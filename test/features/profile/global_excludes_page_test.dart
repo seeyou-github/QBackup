@@ -149,7 +149,10 @@ void main() {
     final router = GoRouter(
       initialLocation: '/profile',
       routes: [
-        GoRoute(path: '/profile', builder: (_, _) => const ProfilePage()),
+        GoRoute(
+          path: '/profile',
+          builder: (_, _) => const Scaffold(body: ProfilePage()),
+        ),
         GoRoute(
           path: '/profile/excludes',
           builder: (_, _) => const GlobalExcludesPage(),
