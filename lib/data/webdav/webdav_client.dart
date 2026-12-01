@@ -9,6 +9,7 @@ import '../../domain/models/remote_entry.dart';
 import 'capability.dart';
 import 'chunk_uploader.dart';
 import 'propfind.dart';
+import 'range_download.dart';
 import 'webdav_path.dart';
 
 class WebDavConfig {
@@ -52,7 +53,7 @@ class WebDavConfig {
   }
 }
 
-class WebDavClient implements ChunkSink {
+class WebDavClient implements ChunkSink, RangeSource {
   WebDavClient(this.config, {HttpClient? httpClient})
     : _http = httpClient ?? HttpClient() {
     _http.connectionTimeout = config.connectTimeout;
@@ -294,6 +295,50 @@ class WebDavClient implements ChunkSink {
       }
       return builder.takeBytes();
     });
+  }
+
+  @override
+  @override
+  Future<int?> sizeOf(String path) async => (await stat(path))?.size;
+
+  /// Range GET：从 [offset] 起读；服务端忽略 Range 时 [RangeStream.resumed] 为 false。
+  @override
+  Future<RangeStream> read(String path, {required int offset}) async {
+    return _guard(() async {
+      final request = await _open('GET', _uri(path));
+      if (offset > 0) {
+        request.headers.set(HttpHeaders.rangeHeader, 'bytes=$offset-');
+      }
+      final response = await request.close();
+
+      if (response.statusCode == HttpStatus.partialContent) {
+        final contentRange = response.headers.value(
+          HttpHeaders.contentRangeHeader,
+        );
+        return RangeStream(
+          resumed: true,
+          stream: response,
+          totalBytes: _totalFromContentRange(contentRange),
+        );
+      }
+      if (response.statusCode != HttpStatus.ok) {
+        await _throwFor(response, path);
+      }
+      final length = response.contentLength;
+      return RangeStream(
+        resumed: false,
+        stream: response,
+        totalBytes: length >= 0 ? length : null,
+      );
+    });
+  }
+
+  /// `bytes 4-9/10` → 10；无法解析时返回 null。
+  static int? _totalFromContentRange(String? value) {
+    if (value == null) return null;
+    final slash = value.lastIndexOf('/');
+    if (slash < 0 || slash == value.length - 1) return null;
+    return int.tryParse(value.substring(slash + 1).trim());
   }
 
   @override

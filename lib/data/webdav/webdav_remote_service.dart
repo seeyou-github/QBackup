@@ -10,6 +10,7 @@ import '../../domain/models/remote_entry.dart';
 import '../../domain/services/remote_service.dart';
 import '../secure/credential_store.dart';
 import 'chunk_uploader.dart';
+import 'range_download.dart';
 import 'webdav_client.dart';
 import 'webdav_path.dart';
 
@@ -20,6 +21,7 @@ class WebDavRemoteService implements RemoteService {
     this.httpClientFactory,
     this.chunkThresholdBytes = defaultChunkThresholdBytes,
     this.chunkSizeBytes = RemoteCapabilities.defaultChunkSizeBytes,
+    this.resumeThresholdBytes = defaultChunkThresholdBytes,
     this.transferIdFactory,
   });
 
@@ -32,6 +34,9 @@ class WebDavRemoteService implements RemoteService {
 
   /// 单个分块大小（默认 10MiB）。
   final int chunkSizeBytes;
+
+  /// 启用 Range 断点下载的文件大小阈值（设计文档 §6.9，默认 256MiB）。
+  final int resumeThresholdBytes;
 
   /// 分块会话标识生成器；测试可注入固定值以验证断点续传。
   final String Function()? transferIdFactory;
@@ -163,6 +168,19 @@ class WebDavRemoteService implements RemoteService {
     String localPath,
   ) async {
     final client = await _clientFor(cfg);
+
+    // 大文件走 Range 断点下载（.partial 续传）；小文件整文件重传更简单可靠。
+    final size = await client.sizeOf(remotePath);
+    if (size != null && size >= resumeThresholdBytes) {
+      await const RangeDownloader().download(
+        source: client,
+        remotePath: remotePath,
+        localPath: localPath,
+        expectedSize: size,
+      );
+      return;
+    }
+
     final target = File(localPath);
     final partial = File('$localPath.partial');
     try {

@@ -46,6 +46,12 @@ class FakeWebDavServer {
 
   /// 每次 PUT 的目标路径，用于断言走的是分块还是整文件。
   final List<String> putPaths = [];
+
+  /// 收到的 Range 头，用于断言续传偏移。
+  final List<String?> rangeHeaders = [];
+
+  /// 模拟不支持 Range 的服务器：忽略 Range 头，始终返回 200 全量。
+  bool ignoreRange = false;
   Set<String> allowMethods = {
     'OPTIONS',
     'GET',
@@ -244,7 +250,26 @@ class FakeWebDavServer {
       response.statusCode = HttpStatus.notFound;
       return;
     }
+
+    final range = request.headers.value(HttpHeaders.rangeHeader);
+    rangeHeaders.add(range);
+    if (range != null && !ignoreRange) {
+      final match = RegExp(r'bytes=(\d+)-').firstMatch(range);
+      final start = int.tryParse(match?.group(1) ?? '');
+      if (start != null && start < data.length) {
+        response.statusCode = HttpStatus.partialContent;
+        response.headers.set(
+          HttpHeaders.contentRangeHeader,
+          'bytes $start-${data.length - 1}/${data.length}',
+        );
+        response.headers.contentLength = data.length - start;
+        response.add(data.sublist(start));
+        return;
+      }
+    }
+
     response.statusCode = HttpStatus.ok;
+    response.headers.contentLength = data.length;
     response.add(data);
   }
 
