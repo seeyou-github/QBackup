@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:qbackup/app/app.dart';
 import 'package:qbackup/app/providers.dart';
-import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/remote.dart';
 
 import 'support/fakes.dart';
 
