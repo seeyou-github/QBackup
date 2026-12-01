@@ -67,6 +67,25 @@ void main() {
     await file.writeAsString(content);
   }
 
+  /// 差异扫描包含真实文件 IO，假异步环境里需要 runAsync 推进；
+  /// 等待加载指示器消失后再让 UI 稳定，避免 pumpAndSettle 空转到超时。
+  Future<void> settleScan(WidgetTester tester) async {
+    await tester.pump();
+    for (var i = 0; i < 300; i++) {
+      if (find.byType(CircularProgressIndicator).evaluate().isEmpty) break;
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(
+      find.byType(CircularProgressIndicator),
+      findsNothing,
+      reason: '差异扫描未在 3 秒内完成',
+    );
+    await tester.pumpAndSettle();
+  }
+
   Future<void> pumpPage(WidgetTester tester, Task task) async {
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1;
@@ -86,7 +105,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await settleScan(tester);
   }
 
   testWidgets('shows stats, grouped rows and delete hint', (tester) async {
@@ -162,7 +181,7 @@ void main() {
 
     service.listError = null;
     await tester.tap(find.text('重试'));
-    await tester.pumpAndSettle();
+    await settleScan(tester);
     expect(find.text('已是最新'), findsOneWidget);
   });
 
@@ -172,7 +191,7 @@ void main() {
 
     await write('new.txt', 'content');
     await tester.tap(find.byTooltip('刷新'));
-    await tester.pumpAndSettle();
+    await settleScan(tester);
 
     expect(find.text('新增 1'), findsOneWidget);
     expect(find.text('new.txt'), findsOneWidget);
