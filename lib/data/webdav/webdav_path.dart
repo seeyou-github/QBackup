@@ -8,8 +8,11 @@ class WebDavPath {
 
   static String stripBasePath(String hrefPath, String basePath) {
     final base = basePath.endsWith('/') ? basePath : '$basePath/';
+    final baseWithoutSlash = base.endsWith('/')
+        ? base.substring(0, base.length - 1)
+        : base;
     final String relative;
-    if (hrefPath == base || hrefPath == basePath) {
+    if (hrefPath == base || hrefPath == baseWithoutSlash) {
       relative = '';
     } else if (hrefPath.startsWith(base)) {
       relative = hrefPath.substring(base.length);

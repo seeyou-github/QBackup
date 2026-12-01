@@ -40,7 +40,7 @@ class PropfindParser {
       final hrefUri = Uri.tryParse(href);
       final hrefPath = hrefUri == null
           ? href
-          : '/${hrefUri.pathSegments.where((s) => s.isNotEmpty).join('/')}';
+          : _decodedPath(hrefUri, href.endsWith('/'));
       final relative = WebDavPath.stripBasePath(hrefPath, basePath);
       if (skipSelf && relative == selfPath) continue;
 
@@ -75,6 +75,15 @@ class PropfindParser {
     }
 
     return entries;
+  }
+
+  static String _decodedPath(Uri uri, bool trailingSlash) {
+    final segments = uri.pathSegments
+        .where((segment) => segment.isNotEmpty)
+        .join('/');
+    final leading = uri.path.startsWith('/') ? '/' : '';
+    final trailing = trailingSlash && segments.isNotEmpty ? '/' : '';
+    return '$leading$segments$trailing';
   }
 
   static Iterable<XmlElement> _elements(XmlNode node, String localName) => node
