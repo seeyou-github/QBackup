@@ -1,0 +1,212 @@
+import '../rules/path_utils.dart';
+import 'compress_config.dart';
+import 'remote_config.dart';
+import 'sync_direction.dart';
+
+enum TransferMode { direct, compress }
+
+enum ChecksumPolicy { size, md5, sha256 }
+
+enum LocalRootKind { path, saf }
+
+class LocalRoot {
+  const LocalRoot.path(this.path) : kind = LocalRootKind.path;
+
+  const LocalRoot.saf(this.path) : kind = LocalRootKind.saf;
+
+  final LocalRootKind kind;
+  final String path;
+
+  factory LocalRoot.fromJson(Map<String, dynamic> json) {
+    final kind = _enumByName(
+      LocalRootKind.values,
+      json['kind'] as String?,
+      LocalRootKind.path,
+    );
+    final path = json['path'] as String? ?? '';
+    return switch (kind) {
+      LocalRootKind.path => LocalRoot.path(path),
+      LocalRootKind.saf => LocalRoot.saf(path),
+    };
+  }
+
+  Map<String, dynamic> toJson() => {'kind': kind.name, 'path': path};
+}
+
+class Concurrency {
+  const Concurrency({this.upload = 3, this.download = 3});
+
+  static const min = 1;
+  static const max = 16;
+
+  final int upload;
+  final int download;
+
+  bool get isValid =>
+      upload >= min && upload <= max && download >= min && download <= max;
+
+  factory Concurrency.fromJson(Map<String, dynamic> json) => Concurrency(
+    upload: json['upload'] as int? ?? 3,
+    download: json['download'] as int? ?? 3,
+  );
+
+  Map<String, dynamic> toJson() => {'upload': upload, 'download': download};
+}
+
+class Task {
+  const Task({
+    required this.id,
+    required this.name,
+    this.description = '',
+    required this.direction,
+    this.mode = TransferMode.direct,
+    this.checksum = ChecksumPolicy.size,
+    required this.local,
+    this.compress,
+    required this.remote,
+    this.concurrency = const Concurrency(),
+    this.deleteGuardEnabled = true,
+    this.maxDelete = 500,
+    this.modifyWindow = const Duration(seconds: 1),
+    this.sortOrder = 0,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String name;
+  final String description;
+  final SyncDirection direction;
+  final TransferMode mode;
+  final ChecksumPolicy checksum;
+  final LocalRoot local;
+  final CompressConfig? compress;
+  final RemoteTarget remote;
+  final Concurrency concurrency;
+  final bool deleteGuardEnabled;
+  final int maxDelete;
+  final Duration modifyWindow;
+  final double sortOrder;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  /// 返回错误码列表，空表示合法。
+  List<String> validate() {
+    final errors = <String>[];
+    if (id.trim().isEmpty) errors.add('task.id.empty');
+
+    final nameRunes = name.runes.length;
+    if (name.trim().isEmpty) {
+      errors.add('task.name.empty');
+    } else if (nameRunes > 40) {
+      errors.add('task.name.tooLong');
+    }
+    if (description.runes.length > 200) errors.add('task.description.tooLong');
+
+    if (local.path.trim().isEmpty) errors.add('task.local.empty');
+    if (remote.path.isNotEmpty) {
+      final error = PathUtils.validateRelative(remote.path);
+      if (error != null) errors.add('task.remote.invalid ($error)');
+    }
+
+    final compress = this.compress;
+    if (mode == TransferMode.compress) {
+      if (direction.isRemoteToLocal) {
+        errors.add('task.compress.remoteToLocal');
+      }
+      if (compress == null) {
+        errors.add('task.compress.missing');
+      }
+    }
+    if (compress != null) {
+      errors.addAll(compress.validate());
+      final output = compress.outputPath;
+      if (output.trim().isNotEmpty &&
+          local.path.trim().isNotEmpty &&
+          (PathUtils.samePath(output, local.path) ||
+              PathUtils.isWithin(output, local.path) ||
+              PathUtils.isWithin(local.path, output))) {
+        errors.add('task.compress.outputOverlapsLocal');
+      }
+    }
+
+    if (maxDelete < 0) errors.add('task.maxDelete.range');
+    if (!concurrency.isValid) errors.add('task.concurrency.range');
+    if (modifyWindow.isNegative) errors.add('task.modifyWindow.negative');
+    if (sortOrder.isNaN) errors.add('task.sortOrder.nan');
+    return errors;
+  }
+
+  factory Task.fromJson(Map<String, dynamic> json) => Task(
+    id: json['id'] as String? ?? '',
+    name: json['name'] as String? ?? '',
+    description: json['description'] as String? ?? '',
+    direction: _enumByName(
+      SyncDirection.values,
+      json['direction'] as String?,
+      SyncDirection.localToRemoteSync,
+    ),
+    mode: _enumByName(
+      TransferMode.values,
+      json['mode'] as String?,
+      TransferMode.direct,
+    ),
+    checksum: _enumByName(
+      ChecksumPolicy.values,
+      json['checksum'] as String?,
+      ChecksumPolicy.size,
+    ),
+    local: LocalRoot.fromJson(_mapOf(json['local'])),
+    compress: json['compress'] is Map
+        ? CompressConfig.fromJson(_mapOf(json['compress']))
+        : null,
+    remote: RemoteTarget.fromJson(_mapOf(json['remote'])),
+    concurrency: Concurrency.fromJson(_mapOf(json['concurrency'])),
+    deleteGuardEnabled: json['deleteGuardEnabled'] as bool? ?? true,
+    maxDelete: json['maxDelete'] as int? ?? 500,
+    modifyWindow: Duration(
+      milliseconds: json['modifyWindowMs'] as int? ?? 1000,
+    ),
+    sortOrder: (json['sortOrder'] as num?)?.toDouble() ?? 0,
+    createdAt: _dateOf(json['createdAt']),
+    updatedAt: _dateOf(json['updatedAt']),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'description': description,
+    'direction': direction.name,
+    'mode': mode.name,
+    'checksum': checksum.name,
+    'local': local.toJson(),
+    if (compress != null) 'compress': compress!.toJson(),
+    'remote': remote.toJson(),
+    'concurrency': concurrency.toJson(),
+    'deleteGuardEnabled': deleteGuardEnabled,
+    'maxDelete': maxDelete,
+    'modifyWindowMs': modifyWindow.inMilliseconds,
+    'sortOrder': sortOrder,
+    'createdAt': createdAt.toUtc().toIso8601String(),
+    'updatedAt': updatedAt.toUtc().toIso8601String(),
+  };
+}
+
+DateTime _dateOf(Object? value) {
+  if (value is String) {
+    final parsed = DateTime.tryParse(value);
+    if (parsed != null) return parsed;
+  }
+  return DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+}
+
+Map<String, dynamic> _mapOf(Object? value) =>
+    value is Map ? Map<String, dynamic>.from(value) : const {};
+
+T _enumByName<T extends Enum>(List<T> values, String? name, T fallback) {
+  if (name == null) return fallback;
+  for (final value in values) {
+    if (value.name == name) return value;
+  }
+  throw FormatException('Unknown enum value: $name');
+}

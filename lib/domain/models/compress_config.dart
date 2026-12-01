@@ -1,0 +1,215 @@
+import '../rules/path_utils.dart';
+import '../rules/rule_codec.dart';
+
+enum ZipEncryptScope { none, normal, highFreq, all }
+
+enum CompressionLevel { store, fast, normal, max }
+
+class RootSelection {
+  const RootSelection({
+    required this.relPath,
+    this.selected = true,
+    this.encrypt = ZipEncryptScope.none,
+    this.includedChildren = const <String>{},
+  });
+
+  final String relPath;
+  final bool selected;
+  final ZipEncryptScope encrypt;
+
+  /// 空表示全部；否则为相对该根的白名单。
+  final Set<String> includedChildren;
+
+  factory RootSelection.fromJson(Map<String, dynamic> json) => RootSelection(
+    relPath: json['relPath'] as String? ?? '',
+    selected: json['selected'] as bool? ?? true,
+    encrypt: _enumByName(
+      ZipEncryptScope.values,
+      json['encrypt'] as String?,
+      ZipEncryptScope.none,
+    ),
+    includedChildren:
+        (json['includedChildren'] as List?)?.whereType<String>().toSet() ??
+        const <String>{},
+  );
+
+  Map<String, dynamic> toJson() => {
+    'relPath': relPath,
+    'selected': selected,
+    'encrypt': encrypt.name,
+    'includedChildren': includedChildren.toList()..sort(),
+  };
+}
+
+class HighFreqSpec {
+  const HighFreqSpec({this.paths = const <String>[], this.suffix = '_hot'});
+
+  final List<String> paths;
+  final String suffix;
+
+  factory HighFreqSpec.fromJson(Map<String, dynamic> json) => HighFreqSpec(
+    paths: (json['paths'] as List?)?.whereType<String>().toList() ?? const [],
+    suffix: json['suffix'] as String? ?? '_hot',
+  );
+
+  Map<String, dynamic> toJson() => {
+    'paths': List<String>.of(paths),
+    'suffix': suffix,
+  };
+}
+
+class PasswordSpec {
+  const PasswordSpec({
+    this.algo = 'argon2id',
+    this.m = 65536,
+    this.t = 3,
+    this.p = 1,
+    required this.salt,
+    required this.hash,
+    this.hint,
+  });
+
+  final String algo;
+  final int m;
+  final int t;
+  final int p;
+  final String salt;
+  final String hash;
+  final String? hint;
+
+  bool get isValid => salt.isNotEmpty && hash.isNotEmpty;
+
+  factory PasswordSpec.fromJson(Map<String, dynamic> json) => PasswordSpec(
+    algo: json['algo'] as String? ?? 'argon2id',
+    m: json['m'] as int? ?? 65536,
+    t: json['t'] as int? ?? 3,
+    p: json['p'] as int? ?? 1,
+    salt: json['salt'] as String? ?? '',
+    hash: json['hash'] as String? ?? '',
+    hint: json['hint'] as String?,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'algo': algo,
+    'm': m,
+    't': t,
+    'p': p,
+    'salt': salt,
+    'hash': hash,
+    if (hint != null) 'hint': hint,
+  };
+}
+
+class CompressConfig {
+  const CompressConfig({
+    required this.outputPath,
+    required this.roots,
+    this.highFreq = const HighFreqSpec(),
+    this.normalSuffix = '',
+    this.encryptedSuffix = '_enc',
+    this.level = CompressionLevel.normal,
+    this.password,
+    this.exclude = const ExcludeRuleSet(),
+  });
+
+  final String outputPath;
+  final List<RootSelection> roots;
+  final HighFreqSpec highFreq;
+  final String normalSuffix;
+  final String encryptedSuffix;
+  final CompressionLevel level;
+  final PasswordSpec? password;
+  final ExcludeRuleSet exclude;
+
+  bool get hasEncryption => roots.any(
+    (root) => root.selected && root.encrypt != ZipEncryptScope.none,
+  );
+
+  /// 产物命名：`<root><suffix><encSuffix>.zip`。
+  String artifactName({
+    required String rootName,
+    bool highFrequency = false,
+    bool encrypted = false,
+  }) {
+    final suffix = highFrequency ? highFreq.suffix : normalSuffix;
+    final encSuffix = encrypted ? encryptedSuffix : '';
+    return '$rootName$suffix$encSuffix.zip';
+  }
+
+  List<String> validate() {
+    final errors = <String>[];
+    if (outputPath.trim().isEmpty) errors.add('compress.outputPath.empty');
+    if (roots.isEmpty) errors.add('compress.roots.empty');
+
+    final seen = <String>{};
+    for (final root in roots) {
+      final error = PathUtils.validateRelative(root.relPath);
+      if (error != null) {
+        errors.add('compress.root.invalid: ${root.relPath} ($error)');
+        continue;
+      }
+      if (!seen.add(PathUtils.lower(root.relPath))) {
+        errors.add('compress.root.duplicate: ${root.relPath}');
+      }
+      if (root.relPath.contains('/')) {
+        errors.add('compress.root.notFirstLevel: ${root.relPath}');
+      }
+    }
+
+    for (final suffix in [normalSuffix, highFreq.suffix, encryptedSuffix]) {
+      if (suffix.contains('/') || suffix.contains('\\')) {
+        errors.add('compress.suffix.invalid: $suffix');
+      }
+    }
+
+    final password = this.password;
+    if (hasEncryption && (password == null || !password.isValid)) {
+      errors.add('compress.password.missing');
+    }
+    errors.addAll(ExcludeRuleCodec.validate(exclude));
+    return errors;
+  }
+
+  factory CompressConfig.fromJson(Map<String, dynamic> json) => CompressConfig(
+    outputPath: json['outputPath'] as String? ?? '',
+    roots: [
+      for (final root in (json['roots'] as List? ?? const []))
+        if (root is Map)
+          RootSelection.fromJson(Map<String, dynamic>.from(root)),
+    ],
+    highFreq: HighFreqSpec.fromJson(_mapOf(json['highFreq'])),
+    normalSuffix: json['normalSuffix'] as String? ?? '',
+    encryptedSuffix: json['encryptedSuffix'] as String? ?? '_enc',
+    level: _enumByName(
+      CompressionLevel.values,
+      json['level'] as String?,
+      CompressionLevel.normal,
+    ),
+    password: json['password'] is Map
+        ? PasswordSpec.fromJson(_mapOf(json['password']))
+        : null,
+    exclude: ExcludeRuleSet.fromJson(_mapOf(json['exclude'])),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'outputPath': outputPath,
+    'roots': roots.map((root) => root.toJson()).toList(),
+    'highFreq': highFreq.toJson(),
+    'normalSuffix': normalSuffix,
+    'encryptedSuffix': encryptedSuffix,
+    'level': level.name,
+    if (password != null) 'password': password!.toJson(),
+    'exclude': exclude.toJson(),
+  };
+}
+
+T _enumByName<T extends Enum>(List<T> values, String? name, T fallback) {
+  if (name == null) return fallback;
+  for (final value in values) {
+    if (value.name == name) return value;
+  }
+  throw FormatException('Unknown enum value: $name');
+}
+
+Map<String, dynamic> _mapOf(Object? value) =>
+    value is Map ? Map<String, dynamic>.from(value) : const {};

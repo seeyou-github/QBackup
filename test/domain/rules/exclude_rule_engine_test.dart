@@ -1,0 +1,153 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qbackup/domain/rules/exclude_rule_engine.dart';
+import 'package:qbackup/domain/rules/rule_codec.dart';
+
+void main() {
+  group('ExcludeRuleEngine 目录规则', () {
+    final engine = ExcludeRuleEngine(
+      global: const ExcludeRuleSet(dirs: ['a/b']),
+    );
+
+    test('排除目录本身及其后代', () {
+      final dir = engine.evaluate('a/b', isDir: true);
+      expect(dir.excluded, isTrue);
+      expect(dir.reason, ExclusionReason.globalDir);
+      expect(dir.matchedRule, 'a/b');
+
+      final file = engine.evaluate('a/b/c.txt', isDir: false);
+      expect(file.excluded, isTrue);
+      expect(file.reason, ExclusionReason.globalDir);
+    });
+
+    test('按目录段匹配，不受前缀字符串干扰', () {
+      expect(engine.evaluate('a/bc.txt', isDir: false).excluded, isFalse);
+      expect(engine.evaluate('a/bc', isDir: true).excluded, isFalse);
+    });
+
+    test('大小写不敏感', () {
+      expect(engine.evaluate('A/B/file.bin', isDir: false).excluded, isTrue);
+    });
+
+    test('无斜杠目录规则按任意层级目录名匹配', () {
+      final basenameEngine = ExcludeRuleEngine(
+        task: const ExcludeRuleSet(dirs: ['cache']),
+      );
+      expect(basenameEngine.evaluate('x/cache', isDir: true).excluded, isTrue);
+      expect(
+        basenameEngine.evaluate('x/cache/file.bin', isDir: false).excluded,
+        isTrue,
+      );
+      expect(
+        basenameEngine.evaluate('x/cache2', isDir: true).excluded,
+        isFalse,
+      );
+    });
+
+    test('glob 目录规则不跨层级', () {
+      final globEngine = ExcludeRuleEngine(
+        task: const ExcludeRuleSet(dirs: ['*/cache']),
+      );
+      expect(globEngine.evaluate('x/cache', isDir: true).excluded, isTrue);
+      expect(globEngine.evaluate('x/y/cache', isDir: true).excluded, isFalse);
+    });
+  });
+
+  group('ExcludeRuleEngine 文件规则', () {
+    test('后缀规则匹配任意层级文件名', () {
+      final engine = ExcludeRuleEngine(
+        task: const ExcludeRuleSet(files: ['*.log']),
+      );
+      final decision = engine.evaluate('logs/x.LOG', isDir: false);
+      expect(decision.excluded, isTrue);
+      expect(decision.reason, ExclusionReason.taskFile);
+      expect(decision.matchedRule, '*.log');
+      expect(engine.evaluate('x/y/z.log', isDir: false).excluded, isTrue);
+      expect(engine.evaluate('a.log.txt', isDir: false).excluded, isFalse);
+    });
+
+    test('glob 的 * 不跨目录，** 跨目录', () {
+      final engine = ExcludeRuleEngine(
+        global: const ExcludeRuleSet(files: ['temp/**/*.tmp']),
+      );
+      expect(engine.evaluate('temp/x.tmp', isDir: false).excluded, isTrue);
+      expect(engine.evaluate('temp/a/b/x.tmp', isDir: false).excluded, isTrue);
+      expect(engine.evaluate('temp/a/b/x.txt', isDir: false).excluded, isFalse);
+      expect(engine.evaluate('other/x.tmp', isDir: false).excluded, isFalse);
+    });
+
+    test('花括号多选', () {
+      final engine = ExcludeRuleEngine(
+        task: const ExcludeRuleSet(files: ['{a,b}.bin']),
+      );
+      expect(engine.evaluate('a.bin', isDir: false).excluded, isTrue);
+      expect(engine.evaluate('x/b.bin', isDir: false).excluded, isTrue);
+      expect(engine.evaluate('c.bin', isDir: false).excluded, isFalse);
+    });
+
+    test('正则规则匹配完整相对路径且区分大小写', () {
+      final engine = ExcludeRuleEngine(
+        task: const ExcludeRuleSet(files: [r'/^IMG_\d+\.jpg$/']),
+      );
+      expect(engine.evaluate('IMG_12.jpg', isDir: false).excluded, isTrue);
+      expect(engine.evaluate('sub/IMG_12.jpg', isDir: false).excluded, isFalse);
+      expect(engine.evaluate('img_12.jpg', isDir: false).excluded, isFalse);
+    });
+  });
+
+  group('ExcludeRuleEngine 优先级与剪枝', () {
+    test('全局规则优先于任务规则', () {
+      final engine = ExcludeRuleEngine(
+        global: const ExcludeRuleSet(files: ['*.tmp']),
+        task: const ExcludeRuleSet(dirs: ['x']),
+      );
+      final decision = engine.evaluate('x/a.tmp', isDir: false);
+      expect(decision.reason, ExclusionReason.globalFile);
+    });
+
+    test('全局目录规则先于任务文件规则', () {
+      final engine = ExcludeRuleEngine(
+        global: const ExcludeRuleSet(dirs: ['x']),
+        task: const ExcludeRuleSet(files: ['*.tmp']),
+      );
+      expect(
+        engine.evaluate('x/a.tmp', isDir: false).reason,
+        ExclusionReason.globalDir,
+      );
+    });
+
+    test('无正则时可做目录剪枝', () {
+      final engine = ExcludeRuleEngine(
+        global: const ExcludeRuleSet(dirs: ['cache'], files: ['*.log']),
+      );
+      expect(engine.hasRegexRules, isFalse);
+      expect(engine.canPruneDirectories, isTrue);
+    });
+
+    test('存在正则时退化为逐文件匹配', () {
+      final engine = ExcludeRuleEngine(
+        task: const ExcludeRuleSet(files: [r'/^IMG_\d+\.jpg$/']),
+      );
+      expect(engine.hasRegexRules, isTrue);
+      expect(engine.canPruneDirectories, isFalse);
+    });
+
+    test('空引擎与含 .. 的路径不排除', () {
+      final empty = ExcludeRuleEngine(
+        global: const ExcludeRuleSet(files: ['*']),
+      );
+      expect(empty.evaluate('', isDir: false).excluded, isFalse);
+      expect(empty.evaluate('../a', isDir: false).excluded, isFalse);
+    });
+
+    test('非法规则在构造时抛错', () {
+      expect(
+        () => ExcludeRuleEngine(task: const ExcludeRuleSet(files: ['/[/'])),
+        throwsArgumentError,
+      );
+      expect(
+        () => ExcludeRuleEngine(task: const ExcludeRuleSet(dirs: [r'C:\abs'])),
+        throwsArgumentError,
+      );
+    });
+  });
+}
