@@ -1105,6 +1105,246 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'运行中 · {percent}%'**
   String taskRunningBadge(int percent);
+
+  /// No description provided for @compressSettings.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩设置'**
+  String get compressSettings;
+
+  /// No description provided for @compressLevelLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩等级'**
+  String get compressLevelLabel;
+
+  /// No description provided for @compressLevelStore.
+  ///
+  /// In zh, this message translates to:
+  /// **'存储'**
+  String get compressLevelStore;
+
+  /// No description provided for @compressLevelFast.
+  ///
+  /// In zh, this message translates to:
+  /// **'快速'**
+  String get compressLevelFast;
+
+  /// No description provided for @compressLevelNormal.
+  ///
+  /// In zh, this message translates to:
+  /// **'标准'**
+  String get compressLevelNormal;
+
+  /// No description provided for @compressLevelMax.
+  ///
+  /// In zh, this message translates to:
+  /// **'详细'**
+  String get compressLevelMax;
+
+  /// No description provided for @compressSuffixNormalLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'普通后缀'**
+  String get compressSuffixNormalLabel;
+
+  /// No description provided for @compressSuffixHotLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'高频后缀'**
+  String get compressSuffixHotLabel;
+
+  /// No description provided for @compressSuffixEncLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'加密后缀'**
+  String get compressSuffixEncLabel;
+
+  /// No description provided for @compressSelectContent.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择压缩内容'**
+  String get compressSelectContent;
+
+  /// No description provided for @compressSelectAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全选'**
+  String get compressSelectAll;
+
+  /// No description provided for @compressCollapseAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'折叠'**
+  String get compressCollapseAll;
+
+  /// No description provided for @compressRootUnselected.
+  ///
+  /// In zh, this message translates to:
+  /// **'未选中：不备份'**
+  String get compressRootUnselected;
+
+  /// No description provided for @compressExcludedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'匹配排除规则'**
+  String get compressExcludedHint;
+
+  /// No description provided for @compressEncryptScope.
+  ///
+  /// In zh, this message translates to:
+  /// **'加密范围'**
+  String get compressEncryptScope;
+
+  /// No description provided for @compressEncryptNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'无'**
+  String get compressEncryptNone;
+
+  /// No description provided for @compressEncryptNormal.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅非高频'**
+  String get compressEncryptNormal;
+
+  /// No description provided for @compressEncryptHighFreq.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅高频'**
+  String get compressEncryptHighFreq;
+
+  /// No description provided for @compressEncryptAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部'**
+  String get compressEncryptAll;
+
+  /// No description provided for @compressHighFreqTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'高频变动文件'**
+  String get compressHighFreqTitle;
+
+  /// No description provided for @compressHighFreqEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未标记高频项'**
+  String get compressHighFreqEmpty;
+
+  /// No description provided for @compressHighFreqHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'标记的目录或文件会拆到独立 zip，频繁变化时只重建该包'**
+  String get compressHighFreqHint;
+
+  /// No description provided for @compressHighFreqToggle.
+  ///
+  /// In zh, this message translates to:
+  /// **'标记为高频'**
+  String get compressHighFreqToggle;
+
+  /// No description provided for @compressPasswordTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩密码'**
+  String get compressPasswordTitle;
+
+  /// No description provided for @compressPasswordSet.
+  ///
+  /// In zh, this message translates to:
+  /// **'已设置'**
+  String get compressPasswordSet;
+
+  /// No description provided for @compressPasswordSetWithHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'已设置（提示：{hint}）'**
+  String compressPasswordSetWithHint(String hint);
+
+  /// No description provided for @compressPasswordMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'未设置'**
+  String get compressPasswordMissing;
+
+  /// No description provided for @compressPasswordChange.
+  ///
+  /// In zh, this message translates to:
+  /// **'修改'**
+  String get compressPasswordChange;
+
+  /// No description provided for @compressPasswordSetupTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'设置压缩密码'**
+  String get compressPasswordSetupTitle;
+
+  /// No description provided for @compressPasswordField.
+  ///
+  /// In zh, this message translates to:
+  /// **'密码'**
+  String get compressPasswordField;
+
+  /// No description provided for @compressPasswordConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认密码'**
+  String get compressPasswordConfirm;
+
+  /// No description provided for @compressPasswordHintLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'提示（可选）'**
+  String get compressPasswordHintLabel;
+
+  /// No description provided for @compressPasswordMismatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'两次输入的密码不一致'**
+  String get compressPasswordMismatch;
+
+  /// No description provided for @compressPasswordTooShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'密码至少 6 位'**
+  String get compressPasswordTooShort;
+
+  /// No description provided for @compressPasswordWrong.
+  ///
+  /// In zh, this message translates to:
+  /// **'密码错误'**
+  String get compressPasswordWrong;
+
+  /// No description provided for @compressPasswordLocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'错误次数过多，请 {seconds} 秒后重试'**
+  String compressPasswordLocked(int seconds);
+
+  /// No description provided for @compressPasswordPromptTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入压缩密码'**
+  String get compressPasswordPromptTitle;
+
+  /// No description provided for @compressPasswordPromptBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'该任务的压缩包已加密，请输入密码'**
+  String get compressPasswordPromptBody;
+
+  /// No description provided for @compressSelectedRoots.
+  ///
+  /// In zh, this message translates to:
+  /// **'已选 {count} 个根'**
+  String compressSelectedRoots(int count);
+
+  /// No description provided for @compressNoRoots.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地路径下没有可压缩的子文件夹'**
+  String get compressNoRoots;
 }
 
 class _AppLocalizationsDelegate

@@ -56,6 +56,9 @@ dependencies:
   # 压缩引擎（设计文档 §6.7）：流式 zip、AES-256（WinZip AE-1）、ZIP64。
   archive: ^4.7.1
 
+  # Argon2id 口令派生（设计文档 §9.5）：只存 hash + salt，不存明文。
+  pointycastle: ^3.9.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -567,4 +567,132 @@ class AppLocalizationsEn extends AppLocalizations {
   String taskRunningBadge(int percent) {
     return 'Running · $percent%';
   }
+
+  @override
+  String get compressSettings => 'Compress settings';
+
+  @override
+  String get compressLevelLabel => 'Compression level';
+
+  @override
+  String get compressLevelStore => 'Store';
+
+  @override
+  String get compressLevelFast => 'Fast';
+
+  @override
+  String get compressLevelNormal => 'Normal';
+
+  @override
+  String get compressLevelMax => 'Max';
+
+  @override
+  String get compressSuffixNormalLabel => 'Normal suffix';
+
+  @override
+  String get compressSuffixHotLabel => 'High-frequency suffix';
+
+  @override
+  String get compressSuffixEncLabel => 'Encrypted suffix';
+
+  @override
+  String get compressSelectContent => 'Content to compress';
+
+  @override
+  String get compressSelectAll => 'Select all';
+
+  @override
+  String get compressCollapseAll => 'Collapse';
+
+  @override
+  String get compressRootUnselected => 'Not selected: not backed up';
+
+  @override
+  String get compressExcludedHint => 'Matched an exclude rule';
+
+  @override
+  String get compressEncryptScope => 'Encryption';
+
+  @override
+  String get compressEncryptNone => 'None';
+
+  @override
+  String get compressEncryptNormal => 'Normal only';
+
+  @override
+  String get compressEncryptHighFreq => 'High-frequency only';
+
+  @override
+  String get compressEncryptAll => 'All';
+
+  @override
+  String get compressHighFreqTitle => 'High-frequency items';
+
+  @override
+  String get compressHighFreqEmpty => 'Nothing marked yet';
+
+  @override
+  String get compressHighFreqHint =>
+      'Marked folders or files go into a separate zip, so only that zip is rebuilt when they change';
+
+  @override
+  String get compressHighFreqToggle => 'Mark as high-frequency';
+
+  @override
+  String get compressPasswordTitle => 'Compression password';
+
+  @override
+  String get compressPasswordSet => 'Set';
+
+  @override
+  String compressPasswordSetWithHint(String hint) {
+    return 'Set (hint: $hint)';
+  }
+
+  @override
+  String get compressPasswordMissing => 'Not set';
+
+  @override
+  String get compressPasswordChange => 'Change';
+
+  @override
+  String get compressPasswordSetupTitle => 'Set compression password';
+
+  @override
+  String get compressPasswordField => 'Password';
+
+  @override
+  String get compressPasswordConfirm => 'Confirm password';
+
+  @override
+  String get compressPasswordHintLabel => 'Hint (optional)';
+
+  @override
+  String get compressPasswordMismatch => 'Passwords do not match';
+
+  @override
+  String get compressPasswordTooShort => 'Use at least 6 characters';
+
+  @override
+  String get compressPasswordWrong => 'Wrong password';
+
+  @override
+  String compressPasswordLocked(int seconds) {
+    return 'Too many attempts, retry in ${seconds}s';
+  }
+
+  @override
+  String get compressPasswordPromptTitle => 'Enter compression password';
+
+  @override
+  String get compressPasswordPromptBody =>
+      'This task\'s archives are encrypted. Enter the password.';
+
+  @override
+  String compressSelectedRoots(int count) {
+    return '$count roots selected';
+  }
+
+  @override
+  String get compressNoRoots => 'No subfolders under the local path';
 }

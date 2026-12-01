@@ -553,4 +553,130 @@ class AppLocalizationsZh extends AppLocalizations {
   String taskRunningBadge(int percent) {
     return '运行中 · $percent%';
   }
+
+  @override
+  String get compressSettings => '压缩设置';
+
+  @override
+  String get compressLevelLabel => '压缩等级';
+
+  @override
+  String get compressLevelStore => '存储';
+
+  @override
+  String get compressLevelFast => '快速';
+
+  @override
+  String get compressLevelNormal => '标准';
+
+  @override
+  String get compressLevelMax => '详细';
+
+  @override
+  String get compressSuffixNormalLabel => '普通后缀';
+
+  @override
+  String get compressSuffixHotLabel => '高频后缀';
+
+  @override
+  String get compressSuffixEncLabel => '加密后缀';
+
+  @override
+  String get compressSelectContent => '选择压缩内容';
+
+  @override
+  String get compressSelectAll => '全选';
+
+  @override
+  String get compressCollapseAll => '折叠';
+
+  @override
+  String get compressRootUnselected => '未选中：不备份';
+
+  @override
+  String get compressExcludedHint => '匹配排除规则';
+
+  @override
+  String get compressEncryptScope => '加密范围';
+
+  @override
+  String get compressEncryptNone => '无';
+
+  @override
+  String get compressEncryptNormal => '仅非高频';
+
+  @override
+  String get compressEncryptHighFreq => '仅高频';
+
+  @override
+  String get compressEncryptAll => '全部';
+
+  @override
+  String get compressHighFreqTitle => '高频变动文件';
+
+  @override
+  String get compressHighFreqEmpty => '尚未标记高频项';
+
+  @override
+  String get compressHighFreqHint => '标记的目录或文件会拆到独立 zip，频繁变化时只重建该包';
+
+  @override
+  String get compressHighFreqToggle => '标记为高频';
+
+  @override
+  String get compressPasswordTitle => '压缩密码';
+
+  @override
+  String get compressPasswordSet => '已设置';
+
+  @override
+  String compressPasswordSetWithHint(String hint) {
+    return '已设置（提示：$hint）';
+  }
+
+  @override
+  String get compressPasswordMissing => '未设置';
+
+  @override
+  String get compressPasswordChange => '修改';
+
+  @override
+  String get compressPasswordSetupTitle => '设置压缩密码';
+
+  @override
+  String get compressPasswordField => '密码';
+
+  @override
+  String get compressPasswordConfirm => '确认密码';
+
+  @override
+  String get compressPasswordHintLabel => '提示（可选）';
+
+  @override
+  String get compressPasswordMismatch => '两次输入的密码不一致';
+
+  @override
+  String get compressPasswordTooShort => '密码至少 6 位';
+
+  @override
+  String get compressPasswordWrong => '密码错误';
+
+  @override
+  String compressPasswordLocked(int seconds) {
+    return '错误次数过多，请 $seconds 秒后重试';
+  }
+
+  @override
+  String get compressPasswordPromptTitle => '输入压缩密码';
+
+  @override
+  String get compressPasswordPromptBody => '该任务的压缩包已加密，请输入密码';
+
+  @override
+  String compressSelectedRoots(int count) {
+    return '已选 $count 个根';
+  }
+
+  @override
+  String get compressNoRoots => '本地路径下没有可压缩的子文件夹';
 }
