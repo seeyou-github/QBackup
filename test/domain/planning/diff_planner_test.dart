@@ -173,5 +173,51 @@ void main() {
         'deleteLocal:old.txt',
       ]);
     });
+
+    test('statuses cover added/modified/unchanged/deleted', () {
+      final plan = planner.plan(
+        local: {
+          'added.txt': _file('added.txt', size: 2),
+          'changed.txt': _file('changed.txt', size: 9, modified: t0),
+          'same.txt': _file('same.txt', size: 1, modified: t0),
+        },
+        remote: {
+          'changed.txt': _file('changed.txt', size: 3, modified: t0),
+          'same.txt': _file('same.txt', size: 1, modified: t0),
+          'extra.txt': _file('extra.txt'),
+        },
+        direction: SyncDirection.localToRemoteSync,
+      );
+
+      expect(plan.statuses, {
+        'added.txt': DiffFileStatus.added,
+        'changed.txt': DiffFileStatus.modified,
+        'same.txt': DiffFileStatus.unchanged,
+        'extra.txt': DiffFileStatus.deleted,
+      });
+    });
+
+    test('copy mode marks extras as extraKept', () {
+      final plan = planner.plan(
+        local: const {},
+        remote: {'extra.txt': _file('extra.txt')},
+        direction: SyncDirection.remoteToLocalCopy,
+      );
+
+      expect(plan.statuses, {'extra.txt': DiffFileStatus.extraKept});
+      expect(plan.operations, isEmpty);
+    });
+
+    test('excluded paths are absent from statuses', () {
+      final plan = planner.plan(
+        local: {'a.log': _file('a.log'), 'b.txt': _file('b.txt')},
+        remote: const {},
+        direction: SyncDirection.localToRemoteSync,
+        isExcluded: (path) => path.endsWith('.log'),
+      );
+
+      expect(plan.statuses.keys, ['b.txt']);
+      expect(plan.added, 1);
+    });
   });
 }

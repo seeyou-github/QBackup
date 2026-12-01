@@ -184,7 +184,7 @@ class _TaskCard extends ConsumerWidget {
             Row(
               children: [
                 TextButton.icon(
-                  onPressed: comingSoon,
+                  onPressed: () => context.push('/tasks/diff', extra: task),
                   icon: const Icon(Icons.compare_arrows),
                   label: Text(l10n.detectChanges),
                 ),

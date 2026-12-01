@@ -1,0 +1,318 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/errors/app_error.dart';
+import '../../../core/format/byte_format.dart';
+import '../../../core/widgets/empty_state.dart';
+import '../../../domain/models/task.dart';
+import '../../../domain/planning/diff_planner.dart';
+import '../../../l10n/generated/app_localizations.dart';
+import '../application/diff_controller.dart';
+
+class DiffPage extends ConsumerStatefulWidget {
+  const DiffPage({super.key, required this.task});
+
+  final Task task;
+
+  @override
+  ConsumerState<DiffPage> createState() => _DiffPageState();
+}
+
+class _DiffPageState extends ConsumerState<DiffPage> {
+  bool _onlyChanges = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final async = ref.watch(diffProvider(widget.task));
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(l10n.diffTitle(widget.task.name)),
+        actions: [
+          IconButton(
+            tooltip: l10n.refresh,
+            icon: const Icon(Icons.refresh),
+            onPressed: () => ref.invalidate(diffProvider(widget.task)),
+          ),
+        ],
+      ),
+      body: async.when(
+        loading: () => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(height: 12),
+              Text(l10n.diffScanning),
+            ],
+          ),
+        ),
+        error: (error, _) => EmptyState(
+          icon: Icons.error_outline,
+          title: l10n.loadFailed,
+          body: switch (error) {
+            AppError(code: final code?) => code,
+            _ => error.toString(),
+          },
+          actionLabel: l10n.retry,
+          onAction: () => ref.invalidate(diffProvider(widget.task)),
+        ),
+        data: (snapshot) => _DiffBody(
+          snapshot: snapshot,
+          onlyChanges: _onlyChanges,
+          onOnlyChangesChanged: (value) => setState(() => _onlyChanges = value),
+          onRefresh: () => ref.invalidate(diffProvider(widget.task)),
+        ),
+      ),
+    );
+  }
+}
+
+class _DiffBody extends StatelessWidget {
+  const _DiffBody({
+    required this.snapshot,
+    required this.onlyChanges,
+    required this.onOnlyChangesChanged,
+    required this.onRefresh,
+  });
+
+  final DiffSnapshot snapshot;
+  final bool onlyChanges;
+  final ValueChanged<bool> onOnlyChangesChanged;
+  final VoidCallback onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final plan = snapshot.plan;
+
+    final rows = <_Row>[];
+    String? currentGroup;
+    final entries = [
+      for (final entry in plan.statuses.entries)
+        if (!onlyChanges || entry.value != DiffFileStatus.unchanged) entry,
+    ]..sort((a, b) => a.key.compareTo(b.key));
+    for (final entry in entries) {
+      final group = _parentOf(entry.key);
+      if (group != currentGroup) {
+        currentGroup = group;
+        rows.add(_Row.header(group));
+      }
+      rows.add(_Row.file(entry.key, entry.value));
+    }
+
+    return Column(
+      children: [
+        _StatsBar(snapshot: snapshot),
+        SwitchListTile(
+          dense: true,
+          title: Text(l10n.diffOnlyChanges),
+          value: onlyChanges,
+          onChanged: onOnlyChangesChanged,
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: rows.isEmpty
+              ? EmptyState(
+                  icon: Icons.check_circle_outline,
+                  title: l10n.diffUpToDateTitle,
+                  body: l10n.diffUpToDateBody,
+                  actionLabel: l10n.refresh,
+                  onAction: onRefresh,
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.only(bottom: 96),
+                  itemCount: rows.length,
+                  itemBuilder: (context, index) {
+                    final row = rows[index];
+                    if (row.isHeader) {
+                      return _GroupHeader(row: row);
+                    }
+                    return _FileTile(
+                      row: row,
+                      size: snapshot.sizes[row.path] ?? 0,
+                    );
+                  },
+                ),
+        ),
+        if (plan.hasChanges)
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(SnackBar(content: Text(l10n.comingSoon)));
+                  },
+                  icon: const Icon(Icons.play_arrow),
+                  label: Text(l10n.diffStart),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  static String _parentOf(String path) {
+    final index = path.lastIndexOf('/');
+    return index < 0 ? '' : path.substring(0, index);
+  }
+}
+
+class _StatsBar extends StatelessWidget {
+  const _StatsBar({required this.snapshot});
+
+  final DiffSnapshot snapshot;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final plan = snapshot.plan;
+    final chips = <Widget>[
+      _StatChip(
+        label: l10n.diffAdded(plan.added),
+        color: Colors.green.shade700,
+      ),
+      _StatChip(
+        label: l10n.diffModified(plan.modified),
+        color: Colors.blue.shade700,
+      ),
+      _StatChip(
+        label: l10n.diffDeleted(plan.deleteCount),
+        color: theme.colorScheme.error,
+      ),
+      _StatChip(
+        label: l10n.diffUnchanged(plan.unchanged),
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+      if (!snapshot.direction.deletesExtras && plan.extrasKept > 0)
+        _StatChip(
+          label: l10n.diffExtrasKept(plan.extrasKept),
+          color: theme.colorScheme.outline,
+        ),
+      if (snapshot.excludedFiles > 0)
+        _StatChip(
+          label: l10n.diffExcluded(snapshot.excludedFiles),
+          color: theme.colorScheme.outline,
+        ),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Wrap(spacing: 8, runSpacing: 8, children: chips),
+    );
+  }
+}
+
+class _StatChip extends StatelessWidget {
+  const _StatChip({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withAlpha(31),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(color: color),
+      ),
+    );
+  }
+}
+
+class _Row {
+  const _Row.header(this.path) : status = null;
+
+  const _Row.file(this.path, DiffFileStatus this.status);
+
+  final String path;
+  final DiffFileStatus? status;
+
+  bool get isHeader => status == null;
+}
+
+class _GroupHeader extends StatelessWidget {
+  const _GroupHeader({required this.row});
+
+  final _Row row;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      child: Row(
+        children: [
+          Icon(
+            Icons.folder_outlined,
+            size: 18,
+            color: theme.colorScheme.primary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              row.path.isEmpty ? '/' : row.path,
+              style: theme.textTheme.titleSmall,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FileTile extends StatelessWidget {
+  const _FileTile({required this.row, required this.size});
+
+  final _Row row;
+  final int size;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final status = row.status!;
+    final (icon, color) = switch (status) {
+      DiffFileStatus.added => (Icons.add_circle_outline, Colors.green.shade700),
+      DiffFileStatus.modified => (Icons.edit_outlined, Colors.blue.shade700),
+      DiffFileStatus.deleted => (
+        Icons.remove_circle_outline,
+        theme.colorScheme.error,
+      ),
+      DiffFileStatus.extraKept => (Icons.link_off, theme.colorScheme.outline),
+      DiffFileStatus.unchanged => (
+        Icons.insert_drive_file_outlined,
+        theme.colorScheme.onSurfaceVariant,
+      ),
+    };
+    final hint = switch (status) {
+      DiffFileStatus.deleted => ' · ${l10n.diffDeleteHint}',
+      DiffFileStatus.extraKept => ' · ${l10n.diffExtraKeptHint}',
+      _ => '',
+    };
+    final name = row.path.substring(row.path.lastIndexOf('/') + 1);
+    return ListTile(
+      dense: true,
+      leading: Icon(icon, color: color, size: 20),
+      title: Text(
+        name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.bodyMedium,
+      ),
+      subtitle: Text('${formatBytes(size)}$hint'),
+    );
+  }
+}

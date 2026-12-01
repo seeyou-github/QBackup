@@ -1,0 +1,180 @@
+import 'dart:io';
+
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:qbackup/app/providers.dart';
+import 'package:qbackup/core/errors/app_error.dart';
+import 'package:qbackup/data/db/app_database.dart';
+import 'package:qbackup/data/repos/remote_repository.dart';
+import 'package:qbackup/domain/models/remote.dart';
+import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/remote_entry.dart';
+import 'package:qbackup/domain/models/sync_direction.dart';
+import 'package:qbackup/domain/models/task.dart';
+import 'package:qbackup/features/diff/presentation/diff_page.dart';
+import 'package:qbackup/l10n/generated/app_localizations.dart';
+
+import '../../support/fake_remote_service.dart';
+import '../../support/localization_delegates.dart';
+
+const _remote = RemoteConfig(
+  id: 'r1',
+  name: 'NAS',
+  kind: RemoteKind.webdav,
+  webdav: WebDavRemoteConfig(
+    url: 'https://nas.example.com/dav/',
+    username: 'alice',
+    passwordRef: 'remote.r1.password',
+  ),
+);
+
+Task _task(
+  String localPath, {
+  SyncDirection direction = SyncDirection.localToRemoteSync,
+}) => Task(
+  id: 't1',
+  name: '照片备份',
+  direction: direction,
+  mode: TransferMode.direct,
+  local: LocalRoot.path(localPath),
+  remote: const WebDavTarget(remoteId: 'r1', path: 'backup'),
+  createdAt: DateTime.utc(2026, 12, 1),
+  updatedAt: DateTime.utc(2026, 12, 1),
+);
+
+void main() {
+  late AppDatabase db;
+  late FakeRemoteService service;
+  late Directory dir;
+
+  setUp(() async {
+    db = AppDatabase(executor: NativeDatabase.memory());
+    service = FakeRemoteService();
+    await RemoteRepository(db).save(_remote);
+    dir = await Directory.systemTemp.createTemp('diff_page');
+  });
+
+  tearDown(() async {
+    await dir.delete(recursive: true);
+    await db.close();
+  });
+
+  Future<void> write(String name, String content) async {
+    final file = File('${dir.path}/$name');
+    await file.parent.create(recursive: true);
+    await file.writeAsString(content);
+  }
+
+  Future<void> pumpPage(WidgetTester tester, Task task) async {
+    tester.view.physicalSize = const Size(900, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          remoteServiceProvider.overrideWithValue(service),
+        ],
+        child: MaterialApp(
+          home: DiffPage(task: task),
+          locale: const Locale('zh'),
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('shows stats, grouped rows and delete hint', (tester) async {
+    await write('sub/a.txt', 'hello');
+    service.seed('r1', 'backup', [
+      const RemoteEntry(path: 'backup/old.txt', isDirectory: false, size: 9),
+    ]);
+
+    await pumpPage(tester, _task(dir.path));
+
+    expect(find.text('差异：照片备份'), findsOneWidget);
+    expect(find.text('新增 1'), findsOneWidget);
+    expect(find.text('删除 1'), findsOneWidget);
+    expect(find.text('未变 0'), findsOneWidget);
+    expect(find.text('开始执行'), findsOneWidget);
+
+    expect(find.text('sub'), findsOneWidget);
+    expect(find.text('a.txt'), findsOneWidget);
+    expect(find.textContaining('同步将删除'), findsOneWidget);
+    expect(find.text('old.txt'), findsOneWidget);
+  });
+
+  testWidgets('changes-only switch reveals unchanged files', (tester) async {
+    await write('keep.txt', 'same');
+    service.seed('r1', 'backup', [
+      const RemoteEntry(path: 'backup/keep.txt', isDirectory: false, size: 4),
+    ]);
+
+    await pumpPage(tester, _task(dir.path));
+
+    expect(find.text('未变 1'), findsOneWidget);
+    expect(find.text('keep.txt'), findsNothing);
+
+    await tester.tap(find.text('仅显示差异'));
+    await tester.pumpAndSettle();
+    expect(find.text('keep.txt'), findsOneWidget);
+  });
+
+  testWidgets('copy mode keeps remote extras', (tester) async {
+    await write('a.txt', 'x');
+    service.seed('r1', 'backup', [
+      const RemoteEntry(path: 'backup/extra.txt', isDirectory: false, size: 2),
+    ]);
+
+    await pumpPage(
+      tester,
+      _task(dir.path, direction: SyncDirection.localToRemoteCopy),
+    );
+
+    expect(find.text('保留 1'), findsOneWidget);
+    expect(find.textContaining('复制模式保留'), findsOneWidget);
+    expect(find.text('删除 0'), findsOneWidget);
+  });
+
+  testWidgets('shows up-to-date state when nothing differs', (tester) async {
+    await pumpPage(tester, _task(dir.path));
+
+    expect(find.text('已是最新'), findsOneWidget);
+    expect(find.text('本地与远端没有差异。'), findsOneWidget);
+    expect(find.text('开始执行'), findsNothing);
+  });
+
+  testWidgets('surfaces scan errors and retries', (tester) async {
+    service.listError = const AppError(
+      AppErrorCategory.auth,
+      code: 'auth.invalid',
+    );
+
+    await pumpPage(tester, _task(dir.path));
+
+    expect(find.text('加载失败'), findsOneWidget);
+    expect(find.text('auth.invalid'), findsOneWidget);
+
+    service.listError = null;
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('已是最新'), findsOneWidget);
+  });
+
+  testWidgets('refresh action recomputes the diff', (tester) async {
+    await pumpPage(tester, _task(dir.path));
+    expect(find.text('新增 0'), findsOneWidget);
+
+    await write('new.txt', 'content');
+    await tester.tap(find.byTooltip('刷新'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('新增 1'), findsOneWidget);
+    expect(find.text('new.txt'), findsOneWidget);
+  });
+}

@@ -149,5 +149,68 @@
     }
   },
   "folderCreateAction": "Create",
-  "remoteDirEmpty": "This folder is empty"
+  "remoteDirEmpty": "This folder is empty",
+  "diffTitle": "Diff: {name}",
+  "@diffTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "diffAdded": "{count} added",
+  "@diffAdded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diffModified": "{count} modified",
+  "@diffModified": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diffDeleted": "{count} deleted",
+  "@diffDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diffUnchanged": "{count} unchanged",
+  "@diffUnchanged": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diffExtrasKept": "{count} kept",
+  "@diffExtrasKept": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diffExcluded": "{count} excluded",
+  "@diffExcluded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diffOnlyChanges": "Changes only",
+  "diffStart": "Start run",
+  "diffUpToDateTitle": "Up to date",
+  "diffUpToDateBody": "No differences between local and remote.",
+  "diffDeleteHint": "Will be deleted (sync)",
+  "diffExtraKeptHint": "Kept in copy mode",
+  "diffScanning": "Scanning for changes…"
 }

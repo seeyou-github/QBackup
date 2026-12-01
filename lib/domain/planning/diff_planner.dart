@@ -3,6 +3,9 @@ import '../models/sync_direction.dart';
 
 enum TransferOpType { upload, download, deleteRemote, deleteLocal }
 
+/// 差异页展示用：每个文件在本次计划中的状态。
+enum DiffFileStatus { added, modified, deleted, extraKept, unchanged }
+
 class TransferOp {
   const TransferOp({required this.type, required this.path, this.source});
 
@@ -22,6 +25,7 @@ class DiffPlan {
     required this.unchanged,
     required this.extras,
     required this.deleteLimitExceeded,
+    this.statuses = const {},
   });
 
   final List<TransferOp> operations;
@@ -30,6 +34,9 @@ class DiffPlan {
   final int unchanged;
   final int extras;
   final bool deleteLimitExceeded;
+
+  /// 相对路径 → 状态；仅差异页使用，未填充时为空。
+  final Map<String, DiffFileStatus> statuses;
 
   int get deleteCount => operations.where((op) => op.isDelete).length;
 
@@ -60,6 +67,7 @@ class DiffPlanner {
         : TransferOpType.deleteRemote;
 
     final operations = <TransferOp>[];
+    final statuses = <String, DiffFileStatus>{};
     var added = 0;
     var modified = 0;
     var unchanged = 0;
@@ -73,13 +81,16 @@ class DiffPlanner {
       final existing = destination[path];
       if (existing == null || existing.isDirectory) {
         operations.add(TransferOp(type: uploadType, path: path, source: entry));
+        statuses[path] = DiffFileStatus.added;
         added++;
         continue;
       }
       if (_changed(entry, existing, modifyWindow)) {
         operations.add(TransferOp(type: uploadType, path: path, source: entry));
+        statuses[path] = DiffFileStatus.modified;
         modified++;
       } else {
+        statuses[path] = DiffFileStatus.unchanged;
         unchanged++;
       }
     }
@@ -93,6 +104,9 @@ class DiffPlanner {
       extras++;
       if (direction.deletesExtras) {
         operations.add(TransferOp(type: deleteType, path: path));
+        statuses[path] = DiffFileStatus.deleted;
+      } else {
+        statuses[path] = DiffFileStatus.extraKept;
       }
     }
 
@@ -104,6 +118,7 @@ class DiffPlanner {
       unchanged: unchanged,
       extras: extras,
       deleteLimitExceeded: deleteCount > maxDelete,
+      statuses: statuses,
     );
   }
 

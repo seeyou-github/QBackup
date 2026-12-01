@@ -149,5 +149,68 @@
     }
   },
   "folderCreateAction": "创建",
-  "remoteDirEmpty": "此文件夹为空"
+  "remoteDirEmpty": "此文件夹为空",
+  "diffTitle": "差异：{name}",
+  "@diffTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "diffAdded": "新增 {count}",
+  "@diffAdded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diffModified": "修改 {count}",
+  "@diffModified": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diffDeleted": "删除 {count}",
+  "@diffDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diffUnchanged": "未变 {count}",
+  "@diffUnchanged": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diffExtrasKept": "保留 {count}",
+  "@diffExtrasKept": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diffExcluded": "排除 {count}",
+  "@diffExcluded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diffOnlyChanges": "仅显示差异",
+  "diffStart": "开始执行",
+  "diffUpToDateTitle": "已是最新",
+  "diffUpToDateBody": "本地与远端没有差异。",
+  "diffDeleteHint": "同步将删除",
+  "diffExtraKeptHint": "复制模式保留",
+  "diffScanning": "正在扫描差异…"
 }

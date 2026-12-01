@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 
 import '../domain/models/remote.dart';
 import '../domain/models/task.dart';
+import '../features/diff/presentation/diff_page.dart';
 import '../features/profile/global_excludes/presentation/global_excludes_page.dart';
 import '../features/profile/presentation/profile_page.dart';
 import '../features/profile/webdav/presentation/webdav_editor_page.dart';
@@ -58,6 +59,14 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) => TaskEditorPage(
         initial: state.extra is Task ? state.extra as Task : null,
       ),
+    ),
+    GoRoute(
+      path: '/tasks/diff',
+      builder: (context, state) {
+        final task = state.extra;
+        if (task is! Task) return const TasksPage();
+        return DiffPage(task: task);
+      },
     ),
     GoRoute(
       path: '/profile/excludes',
