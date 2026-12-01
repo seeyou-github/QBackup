@@ -70,6 +70,8 @@ class DirectRunService {
     String runId, {
     ExcludeRuleEngine? excludes,
     void Function(RunProgress progress)? onProgress,
+    void Function(RunPhase phase)? onPhase,
+    void Function(String path, bool ok)? onFile,
   }) async {
     final previous = await runs.find(runId);
     if (previous == null) {
@@ -100,6 +102,8 @@ class DirectRunService {
       checkpoint: RunCheckpoint.fromJson(previous.checkpoint),
       runId: runId,
       onProgress: onProgress,
+      onPhase: onPhase,
+      onFile: onFile,
     );
   }
 

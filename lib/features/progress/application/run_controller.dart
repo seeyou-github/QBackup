@@ -72,17 +72,67 @@ class RunController extends Notifier<RunViewState> {
 
   Future<void> start(Task task) async {
     if (state.running) return;
-    final service = DirectRunService(
-      service: ref.read(remoteServiceProvider),
-      remotes: ref.read(remoteRepositoryProvider),
-      tasks: ref.read(taskRepositoryProvider),
-      runs: ref.read(runRepositoryProvider),
-      delete: ref.read(webdavRemoteServiceProvider).delete,
-    );
-    _service = service;
+    final service = _buildService();
     final runId =
         'run-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
     _runId = runId;
+    await _execute(
+      service: service,
+      task: task,
+      runId: runId,
+      invoke: () => service.run(
+        task,
+        runId: runId,
+        onPhase: _appendPhase,
+        onFile: _appendFile,
+        onProgress: _onProgress,
+      ),
+    );
+  }
+
+  /// 继续一次 interrupted 运行：跳过已完成路径，重新扫描未完成部分。
+  Future<void> resume(Task task, RunRecord record) async {
+    if (state.running) return;
+    final service = _buildService();
+    _runId = record.id;
+    await _execute(
+      service: service,
+      task: task,
+      runId: record.id,
+      invoke: () => service.resume(
+        record.id,
+        onPhase: _appendPhase,
+        onFile: _appendFile,
+        onProgress: _onProgress,
+      ),
+    );
+  }
+
+  /// 放弃中断的运行：标记为 cancelled，不再续跑。
+  Future<void> abandon(RunRecord record) async {
+    if (state.running) return;
+    final repos = ref.read(runRepositoryProvider);
+    await repos.abandon(record.id);
+    state = state.copyWith(record: await repos.find(record.id));
+    ref.invalidate(latestRunProvider(record.taskId));
+    ref.invalidate(runHistoryProvider);
+  }
+
+  DirectRunService _buildService() => DirectRunService(
+    service: ref.read(remoteServiceProvider),
+    remotes: ref.read(remoteRepositoryProvider),
+    tasks: ref.read(taskRepositoryProvider),
+    runs: ref.read(runRepositoryProvider),
+    delete: ref.read(webdavRemoteServiceProvider).delete,
+  );
+
+  Future<void> _execute({
+    required DirectRunService service,
+    required Task task,
+    required String runId,
+    required Future<RunRecord> Function() invoke,
+  }) async {
+    _service = service;
     _lastPhase = RunPhase.preflight;
     state = RunViewState(
       task: task,
@@ -92,21 +142,7 @@ class RunController extends Notifier<RunViewState> {
     _foreground.onCancel(cancel);
     await _foreground.start(taskName: task.name);
     try {
-      final record = await service.run(
-        task,
-        runId: runId,
-        onPhase: _appendPhase,
-        onFile: (path, ok) => _append(RunLogEvent.file(path, ok)),
-        onProgress: (progress) {
-          state = state.copyWith(progress: progress);
-          unawaited(
-            _foreground.update(
-              done: progress.doneFiles,
-              total: progress.totalFiles,
-            ),
-          );
-        },
-      );
+      final record = await invoke();
       state = state.copyWith(record: record, running: false);
     } on AppError catch (error) {
       final record = await ref.read(runRepositoryProvider).find(runId);
@@ -124,6 +160,15 @@ class RunController extends Notifier<RunViewState> {
       ref.invalidate(runHistoryProvider);
     }
   }
+
+  void _onProgress(RunProgress progress) {
+    state = state.copyWith(progress: progress);
+    unawaited(
+      _foreground.update(done: progress.doneFiles, total: progress.totalFiles),
+    );
+  }
+
+  void _appendFile(String path, bool ok) => _append(RunLogEvent.file(path, ok));
 
   void cancel() {
     final service = _service;

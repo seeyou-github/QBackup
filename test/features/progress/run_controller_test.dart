@@ -7,6 +7,7 @@ import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
+import 'package:qbackup/data/repos/run_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
@@ -170,6 +171,71 @@ void main() {
     expect(state.running, isFalse);
     expect(state.errorCode, 'auth.invalid');
     expect(state.record!.status, RunStatus.failed);
+  });
+
+  test('resume 跳过已完成文件并成功收尾', () async {
+    await write('a.txt', 'abc');
+    await write('b.txt', 'hello');
+    final task = _task(dir.path);
+    await TaskRepository(db).insert(task);
+    final runs = RunRepository(db);
+    final seeded = RunRecord(
+      id: 'run-old',
+      taskId: task.id,
+      status: RunStatus.interrupted,
+      phase: RunPhase.transfer,
+      startedAt: DateTime.utc(2026, 12, 1),
+      checkpoint: const {
+        'completed': ['a.txt'],
+        'failed': <String, String>{},
+      },
+    );
+    await runs.save(seeded);
+
+    await container.read(runControllerProvider.notifier).resume(task, seeded);
+
+    final state = container.read(runControllerProvider);
+    expect(state.running, isFalse);
+    expect(state.errorCode, isNull);
+    expect(state.record!.id, 'run-old');
+    expect(state.record!.status, RunStatus.success);
+    expect(state.record!.skippedFiles, 1);
+    expect(service.uploads, ['backup/b.txt']);
+    final phases = [
+      for (final event in state.log)
+        if (event.phase != null) event.phase,
+    ];
+    expect(phases, [
+      RunPhase.preflight,
+      RunPhase.scan,
+      RunPhase.plan,
+      RunPhase.transfer,
+      RunPhase.verify,
+      RunPhase.finalize,
+    ]);
+  });
+
+  test('abandon 把中断运行标记为 cancelled', () async {
+    final task = _task(dir.path);
+    await TaskRepository(db).insert(task);
+    final runs = RunRepository(db);
+    final seeded = RunRecord(
+      id: 'run-old',
+      taskId: task.id,
+      status: RunStatus.interrupted,
+      phase: RunPhase.transfer,
+      startedAt: DateTime.utc(2026, 12, 1),
+      checkpoint: const {'completed': <String>[], 'failed': <String, String>{}},
+    );
+    await runs.save(seeded);
+
+    await container.read(runControllerProvider.notifier).abandon(seeded);
+
+    final state = container.read(runControllerProvider);
+    expect(state.running, isFalse);
+    expect(state.record!.status, RunStatus.cancelled);
+    expect((await runs.find('run-old'))!.status, RunStatus.cancelled);
+    expect(service.uploads, isEmpty);
   });
 
   test('校验失败不产生运行（记录为 null）', () async {

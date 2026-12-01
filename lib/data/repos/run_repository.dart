@@ -62,6 +62,18 @@ class RunRepository implements RunStore {
         ),
       );
 
+  /// 放弃中断的运行：标记为 cancelled 并补 finishedAt。
+  Future<int> abandon(String runId) =>
+      (_db.update(_db.runRows)
+            ..where((row) => row.id.equals(runId))
+            ..where((row) => row.status.equals(RunStatus.interrupted.name)))
+          .write(
+            RunRowsCompanion(
+              status: Value(RunStatus.cancelled.name),
+              finishedAt: Value(DateTime.now().toUtc().millisecondsSinceEpoch),
+            ),
+          );
+
   Future<void> recordItem({
     required String runId,
     required String relPath,

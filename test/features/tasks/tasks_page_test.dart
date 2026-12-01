@@ -6,8 +6,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/data/db/app_database.dart';
+import 'package:qbackup/data/repos/run_repository.dart';
+import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/run_record.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/services/task_service.dart';
@@ -30,8 +33,9 @@ Task _task(String id, {String? name}) => Task(
 Widget _app({
   required TaskService service,
   List<RemoteConfig> remotes = const [],
+  AppDatabase? database,
 }) {
-  final database = AppDatabase(executor: NativeDatabase.memory());
+  database ??= AppDatabase(executor: NativeDatabase.memory());
   return ProviderScope(
     overrides: [
       appDatabaseProvider.overrideWithValue(database),
@@ -50,8 +54,9 @@ Widget _app({
 Widget _routerApp({
   required TaskService service,
   List<RemoteConfig> remotes = const [],
+  AppDatabase? database,
 }) {
-  final database = AppDatabase(executor: NativeDatabase.memory());
+  database ??= AppDatabase(executor: NativeDatabase.memory());
   final router = GoRouter(
     initialLocation: '/tasks',
     routes: [
@@ -144,6 +149,44 @@ void main() {
 
     expect(service.deleted, ['a']);
     expect(find.text('还没有任务'), findsOneWidget);
+  });
+
+  testWidgets('interrupted run offers resume and can be abandoned', (
+    tester,
+  ) async {
+    final db = AppDatabase(executor: NativeDatabase.memory());
+    final task = _task('a', name: '照片备份');
+    await TaskRepository(db).insert(task);
+    final runs = RunRepository(db);
+    await runs.save(
+      RunRecord(
+        id: 'run-old',
+        taskId: 'a',
+        status: RunStatus.interrupted,
+        phase: RunPhase.transfer,
+        startedAt: DateTime.utc(2026, 1, 2),
+      ),
+    );
+    await tester.pumpWidget(
+      _routerApp(service: FakeTaskService([task]), database: db),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('已中断'), findsOneWidget);
+    expect(find.text('继续'), findsOneWidget);
+
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('放弃运行'));
+    await tester.pumpAndSettle();
+    expect(find.text('将把该运行标记为已取消，已完成的文件保留。'), findsOneWidget);
+
+    await tester.tap(find.text('放弃运行').last);
+    await tester.pumpAndSettle();
+
+    expect((await runs.find('run-old'))!.status, RunStatus.cancelled);
+    expect(find.text('继续'), findsNothing);
+    expect(find.textContaining('已取消'), findsOneWidget);
   });
 
   testWidgets('shows load error and retries', (tester) async {

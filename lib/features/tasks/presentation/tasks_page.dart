@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../domain/models/run_record.dart';
 import '../../../domain/models/task.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../progress/application/run_controller.dart';
@@ -79,6 +80,7 @@ class _TaskCard extends ConsumerWidget {
       _ => null,
     };
     final runningThis = runState.running && runState.task?.id == task.id;
+    final interrupted = !runningThis && latest?.status == RunStatus.interrupted;
 
     Future<void> pin() async {
       final others = tasks
@@ -122,6 +124,30 @@ class _TaskCard extends ConsumerWidget {
       ref.invalidate(tasksProvider);
     }
 
+    Future<void> abandon() async {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(l10n.abandonRunTitle),
+          content: Text(l10n.abandonRunBody),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(l10n.abandonRun),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || latest == null) {
+        return;
+      }
+      await ref.read(runControllerProvider.notifier).abandon(latest);
+    }
+
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -144,12 +170,18 @@ class _TaskCard extends ConsumerWidget {
                   onSelected: (value) => switch (value) {
                     'edit' => context.push('/tasks/edit', extra: task),
                     'pin' => pin(),
+                    'abandon' => abandon(),
                     'delete' => delete(),
                     _ => null,
                   },
                   itemBuilder: (context) => [
                     PopupMenuItem(value: 'edit', child: Text(l10n.editTask)),
                     PopupMenuItem(value: 'pin', child: Text(l10n.pinTask)),
+                    if (interrupted)
+                      PopupMenuItem(
+                        value: 'abandon',
+                        child: Text(l10n.abandonRun),
+                      ),
                     PopupMenuItem(
                       value: 'delete',
                       child: Text(l10n.deleteTask),
@@ -212,12 +244,19 @@ class _TaskCard extends ConsumerWidget {
                 ),
                 const Spacer(),
                 FilledButton.tonalIcon(
-                  onPressed: () {
-                    ref.read(runControllerProvider.notifier).start(task);
-                    context.go('/progress');
-                  },
+                  onPressed: interrupted
+                      ? () {
+                          ref
+                              .read(runControllerProvider.notifier)
+                              .resume(task, latest!);
+                          context.go('/progress');
+                        }
+                      : () {
+                          ref.read(runControllerProvider.notifier).start(task);
+                          context.go('/progress');
+                        },
                   icon: const Icon(Icons.play_arrow),
-                  label: Text(l10n.runNow),
+                  label: Text(interrupted ? l10n.resumeRun : l10n.runNow),
                 ),
               ],
             ),
