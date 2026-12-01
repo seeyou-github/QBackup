@@ -265,4 +265,103 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get invalidRelativePath =>
       'Path must be relative and must not contain ..';
+
+  @override
+  String get addRemote => 'Add device';
+
+  @override
+  String get editRemote => 'Edit device';
+
+  @override
+  String get remoteNameLabel => 'Name';
+
+  @override
+  String get remoteNameRequired => 'Enter a device name';
+
+  @override
+  String get remoteUrlLabel => 'Server URL';
+
+  @override
+  String get remoteUrlHint =>
+      'e.g. https://dav.example.com/remote.php/dav/files/user/';
+
+  @override
+  String get remoteUrlInvalid => 'Enter a valid http(s) URL';
+
+  @override
+  String get remoteUsernameLabel => 'Username';
+
+  @override
+  String get remotePasswordLabel => 'Password';
+
+  @override
+  String get remotePasswordKeepHint =>
+      'Leave blank to keep the stored password';
+
+  @override
+  String get remotePasswordStoreHint => 'Stored in system secure storage';
+
+  @override
+  String get remoteVendorLabel => 'Provider';
+
+  @override
+  String get vendorNextcloud => 'Nextcloud';
+
+  @override
+  String get vendorOwncloud => 'ownCloud';
+
+  @override
+  String get vendorSynology => 'Synology NAS';
+
+  @override
+  String get vendorJianguoyun => 'Jianguoyun';
+
+  @override
+  String get vendorOther => 'Other';
+
+  @override
+  String get allowInsecureHttpLabel => 'Allow HTTP (insecure)';
+
+  @override
+  String get allowInsecureHttpHint => 'Use only on trusted networks';
+
+  @override
+  String get insecureHttpRequired =>
+      'Enable \"Allow HTTP (insecure)\" to use HTTP';
+
+  @override
+  String get testConnection => 'Test connection';
+
+  @override
+  String get testSuccess => 'Connection succeeded';
+
+  @override
+  String testFailedDetail(String code) {
+    return 'Connection failed ($code)';
+  }
+
+  @override
+  String get capCanWrite => 'Writable';
+
+  @override
+  String get capReadOnly => 'Read-only';
+
+  @override
+  String get capChecksum => 'Checksums';
+
+  @override
+  String get capChunked => 'Chunked upload';
+
+  @override
+  String get remoteNeverTested => 'Not tested yet';
+
+  @override
+  String get remoteLastSeenTooltip => 'Last tested successfully';
+
+  @override
+  String get deleteRemoteTitle => 'Delete device';
+
+  @override
+  String get deleteRemoteBody =>
+      'Removes the device configuration and its stored password; tasks using it will stop working.';
 }

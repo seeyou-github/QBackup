@@ -583,6 +583,192 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'路径不能是绝对路径，也不能包含 ..'**
   String get invalidRelativePath;
+
+  /// No description provided for @addRemote.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加设备'**
+  String get addRemote;
+
+  /// No description provided for @editRemote.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑设备'**
+  String get editRemote;
+
+  /// No description provided for @remoteNameLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'名称'**
+  String get remoteNameLabel;
+
+  /// No description provided for @remoteNameRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请填写设备名称'**
+  String get remoteNameRequired;
+
+  /// No description provided for @remoteUrlLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'服务器地址'**
+  String get remoteUrlLabel;
+
+  /// No description provided for @remoteUrlHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如 https://dav.example.com/remote.php/dav/files/user/'**
+  String get remoteUrlHint;
+
+  /// No description provided for @remoteUrlInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入有效的 http(s) 地址'**
+  String get remoteUrlInvalid;
+
+  /// No description provided for @remoteUsernameLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'用户名'**
+  String get remoteUsernameLabel;
+
+  /// No description provided for @remotePasswordLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'密码'**
+  String get remotePasswordLabel;
+
+  /// No description provided for @remotePasswordKeepHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'留空则保留已保存的密码'**
+  String get remotePasswordKeepHint;
+
+  /// No description provided for @remotePasswordStoreHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'密码保存在系统安全存储中'**
+  String get remotePasswordStoreHint;
+
+  /// No description provided for @remoteVendorLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'服务商'**
+  String get remoteVendorLabel;
+
+  /// No description provided for @vendorNextcloud.
+  ///
+  /// In zh, this message translates to:
+  /// **'Nextcloud'**
+  String get vendorNextcloud;
+
+  /// No description provided for @vendorOwncloud.
+  ///
+  /// In zh, this message translates to:
+  /// **'ownCloud'**
+  String get vendorOwncloud;
+
+  /// No description provided for @vendorSynology.
+  ///
+  /// In zh, this message translates to:
+  /// **'群晖 NAS'**
+  String get vendorSynology;
+
+  /// No description provided for @vendorJianguoyun.
+  ///
+  /// In zh, this message translates to:
+  /// **'坚果云'**
+  String get vendorJianguoyun;
+
+  /// No description provided for @vendorOther.
+  ///
+  /// In zh, this message translates to:
+  /// **'其他'**
+  String get vendorOther;
+
+  /// No description provided for @allowInsecureHttpLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'允许 HTTP（不安全）'**
+  String get allowInsecureHttpLabel;
+
+  /// No description provided for @allowInsecureHttpHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅建议在可信局域网内使用'**
+  String get allowInsecureHttpHint;
+
+  /// No description provided for @insecureHttpRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用 HTTP 需先勾选「允许 HTTP（不安全）」'**
+  String get insecureHttpRequired;
+
+  /// No description provided for @testConnection.
+  ///
+  /// In zh, this message translates to:
+  /// **'测试连接'**
+  String get testConnection;
+
+  /// No description provided for @testSuccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'连接成功'**
+  String get testSuccess;
+
+  /// No description provided for @testFailedDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'连接失败（{code}）'**
+  String testFailedDetail(String code);
+
+  /// No description provided for @capCanWrite.
+  ///
+  /// In zh, this message translates to:
+  /// **'可写'**
+  String get capCanWrite;
+
+  /// No description provided for @capReadOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'只读'**
+  String get capReadOnly;
+
+  /// No description provided for @capChecksum.
+  ///
+  /// In zh, this message translates to:
+  /// **'支持校验和'**
+  String get capChecksum;
+
+  /// No description provided for @capChunked.
+  ///
+  /// In zh, this message translates to:
+  /// **'分块上传'**
+  String get capChunked;
+
+  /// No description provided for @remoteNeverTested.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未测试连接'**
+  String get remoteNeverTested;
+
+  /// No description provided for @remoteLastSeenTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'最近测试成功'**
+  String get remoteLastSeenTooltip;
+
+  /// No description provided for @deleteRemoteTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除设备'**
+  String get deleteRemoteTitle;
+
+  /// No description provided for @deleteRemoteBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将删除设备配置与其保存的密码，使用该设备的任务将无法执行。'**
+  String get deleteRemoteBody;
 }
 
 class _AppLocalizationsDelegate

@@ -255,4 +255,100 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get invalidRelativePath => '路径不能是绝对路径，也不能包含 ..';
+
+  @override
+  String get addRemote => '添加设备';
+
+  @override
+  String get editRemote => '编辑设备';
+
+  @override
+  String get remoteNameLabel => '名称';
+
+  @override
+  String get remoteNameRequired => '请填写设备名称';
+
+  @override
+  String get remoteUrlLabel => '服务器地址';
+
+  @override
+  String get remoteUrlHint =>
+      '例如 https://dav.example.com/remote.php/dav/files/user/';
+
+  @override
+  String get remoteUrlInvalid => '请输入有效的 http(s) 地址';
+
+  @override
+  String get remoteUsernameLabel => '用户名';
+
+  @override
+  String get remotePasswordLabel => '密码';
+
+  @override
+  String get remotePasswordKeepHint => '留空则保留已保存的密码';
+
+  @override
+  String get remotePasswordStoreHint => '密码保存在系统安全存储中';
+
+  @override
+  String get remoteVendorLabel => '服务商';
+
+  @override
+  String get vendorNextcloud => 'Nextcloud';
+
+  @override
+  String get vendorOwncloud => 'ownCloud';
+
+  @override
+  String get vendorSynology => '群晖 NAS';
+
+  @override
+  String get vendorJianguoyun => '坚果云';
+
+  @override
+  String get vendorOther => '其他';
+
+  @override
+  String get allowInsecureHttpLabel => '允许 HTTP（不安全）';
+
+  @override
+  String get allowInsecureHttpHint => '仅建议在可信局域网内使用';
+
+  @override
+  String get insecureHttpRequired => '使用 HTTP 需先勾选「允许 HTTP（不安全）」';
+
+  @override
+  String get testConnection => '测试连接';
+
+  @override
+  String get testSuccess => '连接成功';
+
+  @override
+  String testFailedDetail(String code) {
+    return '连接失败（$code）';
+  }
+
+  @override
+  String get capCanWrite => '可写';
+
+  @override
+  String get capReadOnly => '只读';
+
+  @override
+  String get capChecksum => '支持校验和';
+
+  @override
+  String get capChunked => '分块上传';
+
+  @override
+  String get remoteNeverTested => '尚未测试连接';
+
+  @override
+  String get remoteLastSeenTooltip => '最近测试成功';
+
+  @override
+  String get deleteRemoteTitle => '删除设备';
+
+  @override
+  String get deleteRemoteBody => '将删除设备配置与其保存的密码，使用该设备的任务将无法执行。';
 }
