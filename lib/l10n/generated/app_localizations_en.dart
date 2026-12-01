@@ -236,6 +236,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get runNow => 'Run';
 
   @override
+  String get resumeRun => 'Resume';
+
+  @override
+  String get abandonRun => 'Abandon run';
+
+  @override
+  String get abandonRunTitle => 'Abandon interrupted run?';
+
+  @override
+  String get abandonRunBody =>
+      'Marks the run as cancelled. Files already transferred are kept.';
+
+  @override
   String get pinTask => 'Pin to top';
 
   @override

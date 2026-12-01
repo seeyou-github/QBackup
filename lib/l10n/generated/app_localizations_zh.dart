@@ -228,6 +228,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get runNow => '执行';
 
   @override
+  String get resumeRun => '继续';
+
+  @override
+  String get abandonRun => '放弃运行';
+
+  @override
+  String get abandonRunTitle => '放弃中断的运行？';
+
+  @override
+  String get abandonRunBody => '将把该运行标记为已取消，已完成的文件保留。';
+
+  @override
   String get pinTask => '置顶';
 
   @override

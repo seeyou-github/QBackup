@@ -530,6 +530,30 @@ abstract class AppLocalizations {
   /// **'执行'**
   String get runNow;
 
+  /// No description provided for @resumeRun.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续'**
+  String get resumeRun;
+
+  /// No description provided for @abandonRun.
+  ///
+  /// In zh, this message translates to:
+  /// **'放弃运行'**
+  String get abandonRun;
+
+  /// No description provided for @abandonRunTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'放弃中断的运行？'**
+  String get abandonRunTitle;
+
+  /// No description provided for @abandonRunBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将把该运行标记为已取消，已完成的文件保留。'**
+  String get abandonRunBody;
+
   /// No description provided for @pinTask.
   ///
   /// In zh, this message translates to:
