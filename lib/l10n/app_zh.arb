@@ -132,5 +132,22 @@
   "remoteNeverTested": "尚未测试连接",
   "remoteLastSeenTooltip": "最近测试成功",
   "deleteRemoteTitle": "删除设备",
-  "deleteRemoteBody": "将删除设备配置与其保存的密码，使用该设备的任务将无法执行。"
+  "deleteRemoteBody": "将删除设备配置与其保存的密码，使用该设备的任务将无法执行。",
+  "refresh": "刷新",
+  "newFolder": "新建文件夹",
+  "folderNameLabel": "文件夹名称",
+  "folderNameRequired": "请输入文件夹名称",
+  "folderNameInvalid": "名称不能包含 / 或 ..",
+  "folderExists": "同名文件夹已存在",
+  "folderCreated": "文件夹已创建",
+  "folderCreateFailed": "创建失败（{code}）",
+  "@folderCreateFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "folderCreateAction": "创建",
+  "remoteDirEmpty": "此文件夹为空"
 }
