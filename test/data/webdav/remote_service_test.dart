@@ -63,7 +63,11 @@ void main() {
     final local = File('${workspace.path}/data.bin');
     await local.writeAsBytes(bytes);
 
-    final handle = service.upload(config(), local.path, 'backup/2026/data.bin');
+    final handle = await service.upload(
+      config(),
+      local.path,
+      'backup/2026/data.bin',
+    );
     await handle.done;
 
     expect(server.fileAt('backup/2026/data.bin'), bytes);
@@ -73,7 +77,7 @@ void main() {
     server.putFile('a/b.txt', [9, 8, 7]);
     final local = File('${workspace.path}/out/b.txt');
 
-    final handle = service.download(config(), 'a/b.txt', local.path);
+    final handle = await service.download(config(), 'a/b.txt', local.path);
     await handle.done;
 
     expect(await local.readAsBytes(), [9, 8, 7]);
@@ -84,7 +88,7 @@ void main() {
     final local = File('${workspace.path}/missing.bin');
     server.forcedStatus = 500;
 
-    final handle = service.download(config(), 'a/b.bin', local.path);
+    final handle = await service.download(config(), 'a/b.bin', local.path);
     await expectLater(
       handle.done,
       throwsA(
