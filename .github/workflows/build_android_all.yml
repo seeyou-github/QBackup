@@ -15,7 +15,7 @@ env:
 
 jobs:
   build:
-    name: Android armeabi-v7a + arm64-v8a (apk)
+    name: Android universal apk (armeabi-v7a + arm64-v8a)
     runs-on: ubuntu-latest
     steps:
       - name: 检出代码
@@ -41,45 +41,38 @@ jobs:
       - name: 拉取依赖
         run: flutter pub get
 
-      # 一次构建出两个 ABI 的 APK。必须 --split-per-abi：--target-platform 只限制
-      # Flutter 引擎，插件 AAR（如 path_provider_android 的 libdartjni.so）自带的其它
-      # ABI 原生库会一起塞进同一个 APK；分 ABI 后产出的 APK 只含目标架构的 .so。
-      - name: 构建 APK（armeabi-v7a + arm64-v8a）
+      # 产出一个「通用 APK」，同时内含 armeabi-v7a 与 arm64-v8a 的 libapp.so。
+      # 关键点：不加 --split-per-abi（那会按 ABI 拆成多个 APK），只用
+      # --target-platform 指定要打包进来的引擎架构。
+      - name: 构建 APK（armeabi-v7a + arm64-v8a 通用包）
         run: >
-          flutter build apk --release --split-per-abi
+          flutter build apk --release
           --target-platform android-arm,android-arm64
 
       - name: 组装产物
         run: |
           set -e
-          v7a="build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"
-          arm64="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
-          for f in "$v7a" "$arm64"; do
-            if [ ! -f "$f" ]; then
-              echo "::error::未找到 $f"
+          src="build/app/outputs/flutter-apk/app-release.apk"
+          if [ ! -f "$src" ]; then
+            echo "::error::未找到 $src"
+            exit 1
+          fi
+          cp "$src" QBackup-android-universal.apk
+          # 校验两个 ABI 的 .so 都在同一个包里
+          echo "== QBackup-android-universal.apk 内的 libapp.so =="
+          unzip -l QBackup-android-universal.apk | grep -E 'lib/[^/]+/libapp\.so' || true
+          for abi in armeabi-v7a arm64-v8a; do
+            if ! unzip -l QBackup-android-universal.apk | grep -q "lib/$abi/libapp.so"; then
+              echo "::error::通用包缺少 $abi 的 libapp.so"
               exit 1
             fi
           done
-          cp "$v7a" QBackup-android-armeabi-v7a.apk
-          cp "$arm64" QBackup-android-arm64-v8a.apk
-          # 落一份 ABI 清单，便于下载后核对两个 .so 架构都在
-          for apk in QBackup-android-armeabi-v7a.apk QBackup-android-arm64-v8a.apk; do
-            echo "== $apk =="
-            unzip -l "$apk" | grep -E 'lib/[^/]+/libapp\.so' || true
-          done
+          ls -lh QBackup-android-universal.apk
 
-      - name: 上传产物 armeabi-v7a（保留 1 天）
+      - name: 上传产物（保留 1 天）
         uses: actions/upload-artifact@v4
         with:
-          name: QBackup-android-armeabi-v7a
-          path: QBackup-android-armeabi-v7a.apk
-          retention-days: 1
-          if-no-files-found: error
-
-      - name: 上传产物 arm64-v8a（保留 1 天）
-        uses: actions/upload-artifact@v4
-        with:
-          name: QBackup-android-arm64-v8a
-          path: QBackup-android-arm64-v8a.apk
+          name: QBackup-android-universal
+          path: QBackup-android-universal.apk
           retention-days: 1
           if-no-files-found: error
