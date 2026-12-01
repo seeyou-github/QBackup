@@ -90,6 +90,43 @@ class Task {
   final DateTime createdAt;
   final DateTime updatedAt;
 
+  Task copyWith({
+    String? id,
+    String? name,
+    String? description,
+    SyncDirection? direction,
+    TransferMode? mode,
+    ChecksumPolicy? checksum,
+    LocalRoot? local,
+    CompressConfig? compress,
+    bool clearCompress = false,
+    RemoteTarget? remote,
+    Concurrency? concurrency,
+    bool? deleteGuardEnabled,
+    int? maxDelete,
+    Duration? modifyWindow,
+    double? sortOrder,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => Task(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    direction: direction ?? this.direction,
+    mode: mode ?? this.mode,
+    checksum: checksum ?? this.checksum,
+    local: local ?? this.local,
+    compress: clearCompress ? null : (compress ?? this.compress),
+    remote: remote ?? this.remote,
+    concurrency: concurrency ?? this.concurrency,
+    deleteGuardEnabled: deleteGuardEnabled ?? this.deleteGuardEnabled,
+    maxDelete: maxDelete ?? this.maxDelete,
+    modifyWindow: modifyWindow ?? this.modifyWindow,
+    sortOrder: sortOrder ?? this.sortOrder,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+
   /// 返回错误码列表，空表示合法。
   List<String> validate() {
     final errors = <String>[];
