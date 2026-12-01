@@ -41,14 +41,15 @@ jobs:
       - name: 拉取依赖
         run: flutter pub get
 
+      # 必须 --split-per-abi：--target-platform 只限制 Flutter 引擎，
+      # 插件 AAR（如 path_provider_android 的 libdartjni.so）自带的其它 ABI 原生库
+      # 会一起塞进同一个 APK；分 ABI 后产出的 APK 只含目标架构。
       - name: 构建 APK（armeabi-v7a）
-        env:
-          QBACKUP_TARGET_ABI: armeabi-v7a
-        run: flutter build apk --release --target-platform android-arm
+        run: flutter build apk --release --split-per-abi --target-platform android-arm
 
       - name: 组装产物
         run: |
-          src="build/app/outputs/flutter-apk/app-release.apk"
+          src="build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"
           if [ ! -f "$src" ]; then
             echo "::error::未找到 $src"
             exit 1
