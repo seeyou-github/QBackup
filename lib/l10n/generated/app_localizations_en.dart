@@ -108,7 +108,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get webdavConfig => 'WebDAV configuration';
 
   @override
-  String get backupRestore => 'Backup & restore';
+  String get backupRestore => 'Restore';
 
   @override
   String get exportLogs => 'Export logs';
@@ -798,4 +798,108 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get verifyStrict => 'Strict';
+
+  @override
+  String get backupTargetTitle => 'Backup target';
+
+  @override
+  String get backupTargetRemote => 'Device';
+
+  @override
+  String get backupTargetPath => 'Folder';
+
+  @override
+  String get backupTargetKeep => 'Keep';
+
+  @override
+  String get backupTargetSave => 'Save target';
+
+  @override
+  String get backupTargetMissing => 'Choose a backup device first';
+
+  @override
+  String get backupNow => 'Back up now';
+
+  @override
+  String get backupRestoreFromRemote => 'Restore from WebDAV';
+
+  @override
+  String get backupExportLocal => 'Export locally';
+
+  @override
+  String get backupImportLocal => 'Import locally';
+
+  @override
+  String get backupAutoTitle => 'Automatic backup';
+
+  @override
+  String get backupAutoHint =>
+      'Runs 30s after changes; skipped when nothing changed';
+
+  @override
+  String get backupHistoryTitle => 'WebDAV history';
+
+  @override
+  String get backupLocalTitle => 'Local exports';
+
+  @override
+  String get backupEmpty => 'No backups yet';
+
+  @override
+  String get backupDone => 'Backup complete';
+
+  @override
+  String get backupRestoreDone => 'Restore complete';
+
+  @override
+  String get backupExportDone => 'Exported to the local folder';
+
+  @override
+  String get backupFailed => 'Backup operation failed';
+
+  @override
+  String get backupDeleteTitle => 'Delete this backup?';
+
+  @override
+  String get backupEntryAuto => 'Auto';
+
+  @override
+  String get restoreConfirmTitle => 'Restore this backup?';
+
+  @override
+  String get restoreConfirmBody =>
+      'Current tasks, remotes and exclude rules will be replaced. This cannot be undone.';
+
+  @override
+  String backupRestoredSummary(int tasks, int remotes, int rules) {
+    return 'Tasks $tasks · Devices $remotes · Rules $rules';
+  }
+
+  @override
+  String backupMissingCredentials(int count) {
+    return '$count device(s) need credentials again';
+  }
+
+  @override
+  String backupSourcePlatform(String platform) {
+    return 'From $platform';
+  }
+
+  @override
+  String get settingsAdvancedTitle => 'Verification & concurrency';
+
+  @override
+  String get settingsDataTitle => 'Data';
+
+  @override
+  String get defaultConcurrencyTitle => 'Default concurrency';
+
+  @override
+  String get defaultConcurrencyHint => 'Used for new tasks';
+
+  @override
+  String get aboutVersion => 'Version';
+
+  @override
+  String get openSourceLicenses => 'Open source licenses';
 }

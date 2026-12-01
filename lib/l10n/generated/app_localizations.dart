@@ -287,7 +287,7 @@ abstract class AppLocalizations {
   /// No description provided for @backupRestore.
   ///
   /// In zh, this message translates to:
-  /// **'备份还原'**
+  /// **'还原'**
   String get backupRestore;
 
   /// No description provided for @exportLogs.
@@ -1525,6 +1525,198 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'严格校验'**
   String get verifyStrict;
+
+  /// No description provided for @backupTargetTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份目标'**
+  String get backupTargetTitle;
+
+  /// No description provided for @backupTargetRemote.
+  ///
+  /// In zh, this message translates to:
+  /// **'设备'**
+  String get backupTargetRemote;
+
+  /// No description provided for @backupTargetPath.
+  ///
+  /// In zh, this message translates to:
+  /// **'目录'**
+  String get backupTargetPath;
+
+  /// No description provided for @backupTargetKeep.
+  ///
+  /// In zh, this message translates to:
+  /// **'保留份数'**
+  String get backupTargetKeep;
+
+  /// No description provided for @backupTargetSave.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存目标'**
+  String get backupTargetSave;
+
+  /// No description provided for @backupTargetMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先选择备份设备'**
+  String get backupTargetMissing;
+
+  /// No description provided for @backupNow.
+  ///
+  /// In zh, this message translates to:
+  /// **'立即备份'**
+  String get backupNow;
+
+  /// No description provided for @backupRestoreFromRemote.
+  ///
+  /// In zh, this message translates to:
+  /// **'从 WebDAV 还原'**
+  String get backupRestoreFromRemote;
+
+  /// No description provided for @backupExportLocal.
+  ///
+  /// In zh, this message translates to:
+  /// **'一键导出'**
+  String get backupExportLocal;
+
+  /// No description provided for @backupImportLocal.
+  ///
+  /// In zh, this message translates to:
+  /// **'一键导入'**
+  String get backupImportLocal;
+
+  /// No description provided for @backupAutoTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动备份'**
+  String get backupAutoTitle;
+
+  /// No description provided for @backupAutoHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'配置变更后 30 秒自动备份，内容未变则跳过'**
+  String get backupAutoHint;
+
+  /// No description provided for @backupHistoryTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'WebDAV 历史版本'**
+  String get backupHistoryTitle;
+
+  /// No description provided for @backupLocalTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地导出'**
+  String get backupLocalTitle;
+
+  /// No description provided for @backupEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有备份'**
+  String get backupEmpty;
+
+  /// No description provided for @backupDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份完成'**
+  String get backupDone;
+
+  /// No description provided for @backupRestoreDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'还原完成'**
+  String get backupRestoreDone;
+
+  /// No description provided for @backupExportDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'已导出到本地目录'**
+  String get backupExportDone;
+
+  /// No description provided for @backupFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份操作失败'**
+  String get backupFailed;
+
+  /// No description provided for @backupDeleteTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除这份备份？'**
+  String get backupDeleteTitle;
+
+  /// No description provided for @backupEntryAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动'**
+  String get backupEntryAuto;
+
+  /// No description provided for @restoreConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'从该备份还原？'**
+  String get restoreConfirmTitle;
+
+  /// No description provided for @restoreConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前任务、远端与排除规则会被替换，且无法撤销。'**
+  String get restoreConfirmBody;
+
+  /// No description provided for @backupRestoredSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务 {tasks} · 设备 {remotes} · 规则 {rules}'**
+  String backupRestoredSummary(int tasks, int remotes, int rules);
+
+  /// No description provided for @backupMissingCredentials.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个设备需要重新输入口令'**
+  String backupMissingCredentials(int count);
+
+  /// No description provided for @backupSourcePlatform.
+  ///
+  /// In zh, this message translates to:
+  /// **'来自 {platform}'**
+  String backupSourcePlatform(String platform);
+
+  /// No description provided for @settingsAdvancedTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'校验与并发'**
+  String get settingsAdvancedTitle;
+
+  /// No description provided for @settingsDataTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'数据'**
+  String get settingsDataTitle;
+
+  /// No description provided for @defaultConcurrencyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认并发'**
+  String get defaultConcurrencyTitle;
+
+  /// No description provided for @defaultConcurrencyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建任务时默认'**
+  String get defaultConcurrencyHint;
+
+  /// No description provided for @aboutVersion.
+  ///
+  /// In zh, this message translates to:
+  /// **'版本'**
+  String get aboutVersion;
+
+  /// No description provided for @openSourceLicenses.
+  ///
+  /// In zh, this message translates to:
+  /// **'开源许可'**
+  String get openSourceLicenses;
 }
 
 class _AppLocalizationsDelegate

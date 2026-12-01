@@ -14,7 +14,8 @@ import 'range_download.dart';
 import 'webdav_client.dart';
 import 'webdav_path.dart';
 
-class WebDavRemoteService implements RemoteService {
+class WebDavRemoteService
+    implements RemoteService, RemoteFileRemover, RemoteFileMover {
   WebDavRemoteService(
     this._credentials, {
     this.allowInsecureHttp = false,
@@ -94,10 +95,12 @@ class WebDavRemoteService implements RemoteService {
   }
 
   /// 同步模式删除远端多余文件（404 视为成功）。
+  @override
   Future<void> delete(RemoteConfig cfg, String path) async =>
       (await _clientFor(cfg)).delete(path);
 
   /// 清单写入的原子替换（PUT `.tmp` → MOVE 正式文件）。
+  @override
   Future<void> move(RemoteConfig cfg, String from, String to) async =>
       (await _clientFor(cfg)).move(from, to);
 

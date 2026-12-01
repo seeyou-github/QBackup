@@ -3,6 +3,9 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../core/errors/auto_retry.dart';
+import '../data/backup/auto_backup_state_store.dart';
+import '../data/backup/backup_service.dart';
+import '../data/backup/local_bundle_store.dart';
 import '../data/db/app_database.dart';
 import '../data/repos/exclude_repository.dart';
 import '../data/repos/remote_health.dart';
@@ -12,6 +15,8 @@ import '../data/repos/settings_repository.dart';
 import '../data/repos/task_repository.dart';
 import '../data/secure/credential_store.dart';
 import '../data/webdav/webdav_remote_service.dart';
+import '../domain/backup/auto_backup_config.dart';
+import '../domain/backup/scheduler.dart';
 import '../domain/models/remote.dart';
 import '../domain/models/run_record.dart';
 import '../domain/models/task.dart';
@@ -19,6 +24,7 @@ import '../domain/rules/rule_codec.dart';
 import '../domain/run/compress_run.dart';
 import '../domain/services/remote_service.dart';
 import '../domain/services/task_service.dart';
+import '../features/profile/backup_restore/application/auto_backup_config_controller.dart';
 
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
   final database = AppDatabase();
@@ -107,3 +113,31 @@ final compressSnapshotStoreProvider = FutureProvider<CompressSnapshotStore>((
   final support = await getApplicationSupportDirectory();
   return FileCompressSnapshotStore(p.join(support.path, 'compress'));
 }, retry: noAutoRetry);
+
+/// 应用配置的备份/还原（设计文档 §6.10）。
+final backupServiceProvider = Provider<BackupService>(
+  (ref) => BackupService(
+    db: ref.watch(appDatabaseProvider),
+    tasks: ref.watch(taskRepositoryProvider),
+    remotes: ref.watch(remoteRepositoryProvider),
+    excludes: ref.watch(excludeRepositoryProvider),
+    settings: ref.watch(settingsRepositoryProvider),
+    credentials: ref.watch(credentialStoreProvider),
+  ),
+);
+
+/// 本地导出目录（Windows 下载目录 / Android 外部目录）。
+final localBundleStoreProvider = FutureProvider<LocalBundleStore>((ref) async {
+  return LocalBundleStore(directory: await LocalBundleStore.resolveDefault());
+}, retry: noAutoRetry);
+
+/// 自动备份状态（上次上传时间 + 摘要）。
+final autoBackupStateStoreProvider = Provider<AutoBackupStateStore>(
+  (ref) => SettingsAutoBackupStateStore(ref.watch(settingsRepositoryProvider)),
+);
+
+/// 自动备份配置（开关 + 目标设备 + 目录 + 保留份数）。
+final autoBackupConfigProvider =
+    AsyncNotifierProvider<AutoBackupConfigController, AutoBackupConfig>(
+      AutoBackupConfigController.new,
+    );

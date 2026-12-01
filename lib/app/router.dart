@@ -5,6 +5,7 @@ import '../domain/models/remote.dart';
 import '../domain/models/task.dart';
 import '../features/compress_settings/presentation/compress_settings_page.dart';
 import '../features/diff/presentation/diff_page.dart';
+import '../features/profile/backup_restore/presentation/backup_restore_page.dart';
 import '../features/profile/global_excludes/presentation/global_excludes_page.dart';
 import '../features/profile/presentation/profile_page.dart';
 import '../features/profile/webdav/presentation/webdav_editor_page.dart';
@@ -83,6 +84,10 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: '/profile/excludes',
       builder: (context, state) => const GlobalExcludesPage(),
+    ),
+    GoRoute(
+      path: '/profile/backup',
+      builder: (context, state) => const BackupRestorePage(),
     ),
     GoRoute(
       path: '/profile/remotes',

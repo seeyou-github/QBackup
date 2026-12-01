@@ -11,6 +11,7 @@ import '../../../domain/models/compress_config.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/rules/path_utils.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../profile/application/default_concurrency_controller.dart';
 import '../../compress_settings/presentation/compress_settings_page.dart';
 import 'task_labels.dart';
 
@@ -52,8 +53,10 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     _direction = initial?.direction ?? SyncDirection.localToRemoteSync;
     _mode = initial?.mode ?? TransferMode.direct;
     _checksum = initial?.checksum ?? ChecksumPolicy.size;
-    _upload = initial?.concurrency.upload ?? const Concurrency().upload;
-    _download = initial?.concurrency.download ?? const Concurrency().download;
+    // 新建任务用「我的 → 默认并发」里的值；已保存任务用自身配置。
+    final defaults = ref.defaultConcurrency;
+    _upload = initial?.concurrency.upload ?? defaults;
+    _download = initial?.concurrency.download ?? defaults;
     _compress = initial?.compress;
     _remoteId = switch (initial?.remote) {
       WebDavTarget(:final remoteId) => remoteId,

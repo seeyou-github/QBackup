@@ -23,6 +23,22 @@ abstract class RemoteService {
   );
 }
 
+/// 可选能力：支持删除远端文件的实现（WebDAV 的 `DELETE`）。
+///
+/// 不放进 [RemoteService] 是因为并非所有后端都能删（部分 S3 兼容实现只允许
+/// 写）。调用方用 `service is RemoteFileRemover` 探测，探测不到就退化为
+/// 「不支持删除」而不是编译期报错。
+abstract class RemoteFileRemover {
+  Future<void> delete(RemoteConfig cfg, String path);
+}
+
+/// 可选能力：支持服务端改名/移动（WebDAV 的 `MOVE`）。
+///
+/// 备份包靠它实现「先写 `.part` 再 MOVE」的原子发布；缺失时退化为直接写。
+abstract class RemoteFileMover {
+  Future<void> move(RemoteConfig cfg, String from, String to);
+}
+
 /// 单个传输任务的句柄；[done] 完成即传输成功，失败经 [done] 抛出。
 class TransferHandle {
   TransferHandle({

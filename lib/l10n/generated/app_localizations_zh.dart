@@ -103,7 +103,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get webdavConfig => 'WebDAV 配置';
 
   @override
-  String get backupRestore => '备份还原';
+  String get backupRestore => '还原';
 
   @override
   String get exportLogs => '导出日志';
@@ -779,4 +779,106 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get verifyStrict => '严格校验';
+
+  @override
+  String get backupTargetTitle => '备份目标';
+
+  @override
+  String get backupTargetRemote => '设备';
+
+  @override
+  String get backupTargetPath => '目录';
+
+  @override
+  String get backupTargetKeep => '保留份数';
+
+  @override
+  String get backupTargetSave => '保存目标';
+
+  @override
+  String get backupTargetMissing => '请先选择备份设备';
+
+  @override
+  String get backupNow => '立即备份';
+
+  @override
+  String get backupRestoreFromRemote => '从 WebDAV 还原';
+
+  @override
+  String get backupExportLocal => '一键导出';
+
+  @override
+  String get backupImportLocal => '一键导入';
+
+  @override
+  String get backupAutoTitle => '自动备份';
+
+  @override
+  String get backupAutoHint => '配置变更后 30 秒自动备份，内容未变则跳过';
+
+  @override
+  String get backupHistoryTitle => 'WebDAV 历史版本';
+
+  @override
+  String get backupLocalTitle => '本地导出';
+
+  @override
+  String get backupEmpty => '还没有备份';
+
+  @override
+  String get backupDone => '备份完成';
+
+  @override
+  String get backupRestoreDone => '还原完成';
+
+  @override
+  String get backupExportDone => '已导出到本地目录';
+
+  @override
+  String get backupFailed => '备份操作失败';
+
+  @override
+  String get backupDeleteTitle => '删除这份备份？';
+
+  @override
+  String get backupEntryAuto => '自动';
+
+  @override
+  String get restoreConfirmTitle => '从该备份还原？';
+
+  @override
+  String get restoreConfirmBody => '当前任务、远端与排除规则会被替换，且无法撤销。';
+
+  @override
+  String backupRestoredSummary(int tasks, int remotes, int rules) {
+    return '任务 $tasks · 设备 $remotes · 规则 $rules';
+  }
+
+  @override
+  String backupMissingCredentials(int count) {
+    return '$count 个设备需要重新输入口令';
+  }
+
+  @override
+  String backupSourcePlatform(String platform) {
+    return '来自 $platform';
+  }
+
+  @override
+  String get settingsAdvancedTitle => '校验与并发';
+
+  @override
+  String get settingsDataTitle => '数据';
+
+  @override
+  String get defaultConcurrencyTitle => '默认并发';
+
+  @override
+  String get defaultConcurrencyHint => '新建任务时默认';
+
+  @override
+  String get aboutVersion => '版本';
+
+  @override
+  String get openSourceLicenses => '开源许可';
 }

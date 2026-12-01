@@ -31,7 +31,7 @@
   "ruleDuplicate": "规则已存在",
   "ruleSyntaxHint": "支持通配符 *、**、? 与花括号逗号组合；以 /.../ 表示正则",
   "webdavConfig": "WebDAV 配置",
-  "backupRestore": "备份还原",
+  "backupRestore": "还原",
   "exportLogs": "导出日志",
   "exportLogsEmpty": "暂无可导出的日志",
   "logExported": "日志已导出到 {path}",
@@ -442,5 +442,64 @@
   "verifyStrictTitle": "严格校验",
   "verifyStrictHint": "逐个文件全量回读比对，最可靠但明显更慢",
   "verifyFast": "抽样校验",
-  "verifyStrict": "严格校验"
+  "verifyStrict": "严格校验",
+  "backupTargetTitle": "备份目标",
+  "backupTargetRemote": "设备",
+  "backupTargetPath": "目录",
+  "backupTargetKeep": "保留份数",
+  "backupTargetSave": "保存目标",
+  "backupTargetMissing": "请先选择备份设备",
+  "backupNow": "立即备份",
+  "backupRestoreFromRemote": "从 WebDAV 还原",
+  "backupExportLocal": "一键导出",
+  "backupImportLocal": "一键导入",
+  "backupAutoTitle": "自动备份",
+  "backupAutoHint": "配置变更后 30 秒自动备份，内容未变则跳过",
+  "backupHistoryTitle": "WebDAV 历史版本",
+  "backupLocalTitle": "本地导出",
+  "backupEmpty": "还没有备份",
+  "backupDone": "备份完成",
+  "backupRestoreDone": "还原完成",
+  "backupExportDone": "已导出到本地目录",
+  "backupFailed": "备份操作失败",
+  "backupDeleteTitle": "删除这份备份？",
+  "backupEntryAuto": "自动",
+  "restoreConfirmTitle": "从该备份还原？",
+  "restoreConfirmBody": "当前任务、远端与排除规则会被替换，且无法撤销。",
+  "backupRestoredSummary": "任务 {tasks} · 设备 {remotes} · 规则 {rules}",
+  "backupMissingCredentials": "{count} 个设备需要重新输入口令",
+  "backupSourcePlatform": "来自 {platform}",
+  "@backupRestoredSummary": {
+    "placeholders": {
+      "tasks": {
+        "type": "int"
+      },
+      "remotes": {
+        "type": "int"
+      },
+      "rules": {
+        "type": "int"
+      }
+    }
+  },
+  "@backupMissingCredentials": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@backupSourcePlatform": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsAdvancedTitle": "校验与并发",
+  "settingsDataTitle": "数据",
+  "defaultConcurrencyTitle": "默认并发",
+  "defaultConcurrencyHint": "新建任务时默认",
+  "aboutVersion": "版本",
+  "openSourceLicenses": "开源许可"
 }
