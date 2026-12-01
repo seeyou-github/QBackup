@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
+import '../../../core/app_info.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../data/archive/archive_engine.dart';
 import '../../../data/services/compress_run_coordinator.dart';
@@ -15,6 +16,7 @@ import '../../../domain/run/compress_run.dart';
 import '../../../domain/run/progress.dart';
 import '../../../domain/scanning/local_scanner.dart';
 import '../../../platform/foreground_service.dart';
+import '../../profile/application/verify_mode_controller.dart';
 
 /// 进度页日志：阶段切换或单文件结果。
 class RunLogEvent {
@@ -268,13 +270,22 @@ class RunController extends Notifier<RunViewState> {
   void _publishQueue() =>
       state = state.copyWith(compressQueue: _queue.values.toList());
 
-  DirectRunService _buildService() => DirectRunService(
-    service: ref.read(remoteServiceProvider),
-    remotes: ref.read(remoteRepositoryProvider),
-    tasks: ref.read(taskRepositoryProvider),
-    runs: ref.read(runRepositoryProvider),
-    delete: ref.read(webdavRemoteServiceProvider).delete,
-  );
+  DirectRunService _buildService() {
+    final webdav = ref.read(webdavRemoteServiceProvider);
+    return DirectRunService(
+      service: ref.read(remoteServiceProvider),
+      remotes: ref.read(remoteRepositoryProvider),
+      tasks: ref.read(taskRepositoryProvider),
+      runs: ref.read(runRepositoryProvider),
+      delete: webdav.delete,
+      // 清单靠 MOVE 原子替换；不给 move 会退化成直接覆盖正式文件。
+      move: webdav.move,
+      // L3 抽样回读需要 Range 读取能力。
+      readRange: webdav.readRange,
+      deviceId: AppInfo.deviceLabel,
+      verifyMode: ref.verifyMode,
+    );
+  }
 
   Future<void> _execute({
     required DirectRunService service,

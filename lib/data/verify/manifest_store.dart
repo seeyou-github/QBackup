@@ -54,6 +54,8 @@ class ManifestStore {
     }
   }
 
+  /// 读取清单；不存在或内容损坏（gzip/JSON 非法）都返回 null，
+  /// 由上层整份重写。损坏时**不能**返回空清单——那会把远端残留条目一并抹掉。
   Future<VerifyManifest?> load(String taskId) async {
     final target = pathFor(taskId);
     final dir = await Directory.systemTemp.createTemp('qbackup_manifest');
@@ -68,7 +70,11 @@ class ManifestStore {
         if (error.code == 'webdav.notFound') return null;
         rethrow;
       }
-      return VerifyManifest.decode(await file.readAsBytes());
+      try {
+        return VerifyManifest.decode(await file.readAsBytes());
+      } on FormatException {
+        return null;
+      }
     } finally {
       await dir.delete(recursive: true);
     }

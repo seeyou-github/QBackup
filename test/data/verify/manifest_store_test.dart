@@ -6,6 +6,7 @@ import 'package:qbackup/data/verify/manifest.dart';
 import 'package:qbackup/data/verify/manifest_store.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/services/remote_service.dart';
 
 import '../../support/fake_remote_service.dart';
@@ -79,6 +80,7 @@ void main() {
     expect(service.uploaded, ['backup/.qbackup/manifest/t1.manifest.json.gz']);
     final loaded = await store.load('t1');
     expect(loaded!.files['a.txt']!.sha256, 'aa');
+    expect(loaded.version, VerifyManifest.currentVersion);
   });
 
   test('有 move 时先传 .tmp 再原子替换', () async {
@@ -110,5 +112,40 @@ void main() {
     );
 
     expect(await store.load('missing'), isNull);
+  });
+
+  test('清单内容损坏时返回 null 而不是空清单', () async {
+    final store = ManifestStore(
+      service: service,
+      remote: _remote,
+      remoteRoot: 'backup',
+    );
+    service.files['backup/.qbackup/manifest/t1.manifest.json.gz'] =
+        'not a gzip payload'.codeUnits;
+
+    expect(await store.load('t1'), isNull);
+  });
+
+  test('save 写出 v2 清单，load 读回策略与设备标识', () async {
+    final store = ManifestStore(
+      service: service,
+      remote: _remote,
+      remoteRoot: 'backup',
+    );
+
+    await store.save(
+      VerifyManifest(
+        taskId: 't1',
+        generatedAt: DateTime.utc(2026, 12, 1),
+        policy: ChecksumPolicy.md5,
+        deviceId: 'pc-01',
+        files: const {'a.txt': ManifestFile(size: 3, md5: 'aa')},
+      ),
+    );
+
+    final loaded = (await store.load('t1'))!;
+    expect(loaded.policy, ChecksumPolicy.md5);
+    expect(loaded.deviceId, 'pc-01');
+    expect(loaded.files['a.txt']!.md5, 'aa');
   });
 }

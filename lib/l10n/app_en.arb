@@ -402,7 +402,13 @@
   "compressPasswordTitle": "Compression password",
   "compressPasswordSet": "Set",
   "compressPasswordSetWithHint": "Set (hint: {hint})",
-  "@compressPasswordSetWithHint": {"placeholders": {"hint": {"type": "String"}}},
+  "@compressPasswordSetWithHint": {
+    "placeholders": {
+      "hint": {
+        "type": "String"
+      }
+    }
+  },
   "compressPasswordMissing": "Not set",
   "compressPasswordChange": "Change",
   "compressPasswordSetupTitle": "Set compression password",
@@ -413,12 +419,28 @@
   "compressPasswordTooShort": "Use at least 6 characters",
   "compressPasswordWrong": "Wrong password",
   "compressPasswordLocked": "Too many attempts, retry in {seconds}s",
-  "@compressPasswordLocked": {"placeholders": {"seconds": {"type": "int"}}},
+  "@compressPasswordLocked": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "compressPasswordPromptTitle": "Enter compression password",
   "compressPasswordPromptBody": "This task's archives are encrypted. Enter the password.",
   "compressSelectedRoots": "{count} roots selected",
-  "@compressSelectedRoots": {"placeholders": {"count": {"type": "int"}}},
+  "@compressSelectedRoots": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "compressNoRoots": "No subfolders under the local path",
   "compressDirectStore": "Store already-compressed files",
-  "compressTaskExcludes": "Task-level excludes"
+  "compressTaskExcludes": "Task-level excludes",
+  "verifyStrictTitle": "Strict verification",
+  "verifyStrictHint": "Read back every uploaded file in full; most reliable, much slower",
+  "verifyFast": "Sampled",
+  "verifyStrict": "Strict"
 }

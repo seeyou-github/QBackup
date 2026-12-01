@@ -142,4 +142,128 @@ void main() {
     expect(report.checked, 0);
     expect(report.unchecked, ['a.txt']);
   });
+
+  test('报告记录每个文件实际使用的级别', () async {
+    final report = await VerifyService(
+      remote: _remote,
+      policy: ChecksumPolicy.sha256,
+      readRange: (cfg, path, offset, length) async => 'abc'.codeUnits,
+    ).verify([target()]);
+
+    expect(report.levels, {'a.txt': VerifyLevel.l3});
+  });
+
+  group('严格校验（L4 全量回读）', () {
+    /// 模拟远端完整内容，按 Range 分段返回。
+    ReadRange serverOf(String content, {List<int>? requested}) =>
+        (cfg, path, offset, length) async {
+          requested?.add(offset);
+          final end = (offset + length).clamp(0, content.length);
+          if (offset >= content.length) return const [];
+          return content.substring(offset, end).codeUnits;
+        };
+
+    test('内容一致时通过，且只发一次请求（文件小于分段长度）', () async {
+      final offsets = <int>[];
+      final report = await VerifyService(
+        remote: _remote,
+        policy: ChecksumPolicy.sha256,
+        mode: VerifyMode.strict,
+        readRange: serverOf('abc', requested: offsets),
+      ).verify([target()]);
+
+      expect(report.ok, isTrue);
+      expect(report.checked, 1);
+      expect(report.levels, {'a.txt': VerifyLevel.l4});
+      expect(offsets, [0]);
+    });
+
+    test('按分段长度多次回读，拼接后与整文件哈希一致', () async {
+      final content = 'x' * 10;
+      await file.writeAsString(content);
+      final offsets = <int>[];
+      final report =
+          await VerifyService(
+            remote: _remote,
+            policy: ChecksumPolicy.sha256,
+            mode: VerifyMode.strict,
+            fullReadChunkBytes: 4,
+            readRange: serverOf(content, requested: offsets),
+          ).verify([
+            VerifyTarget(
+              path: 'a.txt',
+              localPath: file.path,
+              remotePath: 'backup/a.txt',
+              size: content.length,
+            ),
+          ]);
+
+      expect(report.ok, isTrue);
+      expect(offsets, [0, 4, 8]);
+    });
+
+    test('内容被篡改时报告 L4 不一致', () async {
+      final report = await VerifyService(
+        remote: _remote,
+        policy: ChecksumPolicy.sha256,
+        mode: VerifyMode.strict,
+        readRange: serverOf('abd'),
+      ).verify([target()]);
+
+      expect(report.ok, isFalse);
+      expect(report.mismatches.single.level, VerifyLevel.l4);
+      expect(report.mismatches.single.actual, isNot('abd'));
+    });
+
+    test('远端比本地短时按长度不一致报告', () async {
+      final report = await VerifyService(
+        remote: _remote,
+        policy: ChecksumPolicy.sha256,
+        mode: VerifyMode.strict,
+        readRange: serverOf('ab'),
+      ).verify([target()]);
+
+      expect(report.ok, isFalse);
+      expect(report.mismatches.single.expected, '3B');
+      expect(report.mismatches.single.actual, '2B');
+    });
+
+    test('size 策略在严格模式下也做内容比对', () async {
+      final report = await VerifyService(
+        remote: _remote,
+        policy: ChecksumPolicy.size,
+        mode: VerifyMode.strict,
+        readRange: serverOf('abd'),
+      ).verify([target()]);
+
+      expect(report.ok, isFalse);
+      expect(report.mismatches.single.level, VerifyLevel.l4);
+    });
+
+    test('严格模式不受抽样额度限制', () async {
+      final report = await VerifyService(
+        remote: _remote,
+        policy: ChecksumPolicy.sha256,
+        mode: VerifyMode.strict,
+        maxReadbacks: 1,
+        readRange: serverOf('abc'),
+      ).verify([target(), target(), target()]);
+
+      expect(report.checked, 3);
+      expect(report.unchecked, isEmpty);
+    });
+
+    test('取消回调中断回读', () async {
+      final report = await VerifyService(
+        remote: _remote,
+        policy: ChecksumPolicy.sha256,
+        mode: VerifyMode.strict,
+        readRange: serverOf('abc'),
+        cancel: () => true,
+      ).verify([target()]);
+
+      expect(report.checked, 0);
+      expect(report.ok, isTrue);
+    });
+  });
 }

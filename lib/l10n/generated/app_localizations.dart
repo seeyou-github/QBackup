@@ -1501,6 +1501,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'任务级排除'**
   String get compressTaskExcludes;
+
+  /// No description provided for @verifyStrictTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'严格校验'**
+  String get verifyStrictTitle;
+
+  /// No description provided for @verifyStrictHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'逐个文件全量回读比对，最可靠但明显更慢'**
+  String get verifyStrictHint;
+
+  /// No description provided for @verifyFast.
+  ///
+  /// In zh, this message translates to:
+  /// **'抽样校验'**
+  String get verifyFast;
+
+  /// No description provided for @verifyStrict.
+  ///
+  /// In zh, this message translates to:
+  /// **'严格校验'**
+  String get verifyStrict;
 }
 
 class _AppLocalizationsDelegate

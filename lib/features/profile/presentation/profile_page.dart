@@ -5,7 +5,9 @@ import 'package:go_router/go_router.dart';
 import '../../../core/app_info.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/theme/theme_mode_provider.dart';
+import '../../../data/verify/matrix.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../application/verify_mode_controller.dart';
 
 class ProfilePage extends ConsumerWidget {
   const ProfilePage({super.key});
@@ -51,6 +53,17 @@ class ProfilePage extends ConsumerWidget {
           ),
         ),
         const Divider(),
+        SwitchListTile(
+          secondary: const Icon(Icons.verified_outlined),
+          title: Text(l10n.verifyStrictTitle),
+          subtitle: Text(l10n.verifyStrictHint),
+          value:
+              (ref.watch(verifyModeProvider).value ?? VerifyMode.fast) ==
+              VerifyMode.strict,
+          onChanged: (on) => ref
+              .read(verifyModeProvider.notifier)
+              .set(on ? VerifyMode.strict : VerifyMode.fast),
+        ),
         ListTile(
           leading: const Icon(Icons.block_outlined),
           title: Text(l10n.globalExcludes),

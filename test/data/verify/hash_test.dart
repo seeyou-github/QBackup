@@ -37,4 +37,45 @@ void main() {
       hashBytes('abc'.codeUnits, ChecksumPolicy.sha256),
     );
   });
+
+  group('IncrementalHasher', () {
+    test('分段喂入与整文件哈希一致', () async {
+      final hasher = IncrementalHasher(ChecksumPolicy.sha256);
+      hasher.add('a'.codeUnits);
+      hasher.add('bc'.codeUnits);
+
+      expect(hasher.finish(), await hashFile(file.path, ChecksumPolicy.sha256));
+      expect(hasher.bytes, 3);
+    });
+
+    test('md5 同样一致', () async {
+      final hasher = IncrementalHasher(ChecksumPolicy.md5);
+      hasher.add('ab'.codeUnits);
+      hasher.add('c'.codeUnits);
+
+      expect(hasher.finish(), await hashFile(file.path, ChecksumPolicy.md5));
+    });
+
+    test('size 策略内部用 sha256，可与 hashFile 对齐', () async {
+      final hasher = IncrementalHasher(ChecksumPolicy.size)
+        ..add('abc'.codeUnits);
+
+      expect(hasher.finish(), await hashFile(file.path, ChecksumPolicy.sha256));
+    });
+
+    test('重复 finish 返回同一结果', () {
+      final hasher = IncrementalHasher(ChecksumPolicy.sha256)
+        ..add('abc'.codeUnits);
+
+      final first = hasher.finish();
+      expect(hasher.finish(), first);
+    });
+
+    test('空内容哈希等于空输入摘要', () {
+      final hasher = IncrementalHasher(ChecksumPolicy.sha256);
+
+      expect(hasher.finish(), hashBytes(const [], ChecksumPolicy.sha256));
+      expect(hasher.bytes, 0);
+    });
+  });
 }

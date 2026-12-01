@@ -36,6 +36,8 @@ class DirectRunService {
     this.delete,
     this.move,
     this.readRange,
+    this.deviceId = '',
+    this.verifyMode = VerifyMode.fast,
     this.localScanner = const LocalScanner(),
     this.planner = const DiffPlanner(),
     RetryPolicy Function()? retryFactory,
@@ -55,6 +57,13 @@ class DirectRunService {
   final RemoteDelete? delete;
   final ManifestMove? move;
   final ReadRange? readRange;
+
+  /// 写入远端清单的 `deviceId`（仅用于诊断是哪台设备写的，不参与决策）。
+  final String deviceId;
+
+  /// 校验强度：fast（默认，抽样）或 strict（全量回读）。
+  final VerifyMode verifyMode;
+
   final LocalScanner localScanner;
   final DiffPlanner planner;
   final RetryPolicy Function() _retryFactory;
@@ -314,6 +323,10 @@ class DirectRunService {
             for (final op in transfers)
               if (op.type == TransferOpType.upload) op,
           ],
+          removed: {
+            for (final op in plan.operations)
+              if (op.type == TransferOpType.deleteRemote) op.path,
+          },
           remoteEntries: remoteScan.entries,
         );
         if (verifyError != null && record.error == null) {
@@ -373,16 +386,27 @@ class DirectRunService {
     }
   }
 
-  /// 校验阶段（设计文档 §6.6）：md5/sha256 上传后抽样回读或比对
-  /// OC-Checksum；失败项整文件重传一次，仍失败记 integrity 错误并保留旧清单。
+  /// 校验阶段（设计文档 §6.6）：按 [VerifyMatrix] 选级别（size / 服务端哈希 /
+  /// 抽样回读 / 严格全量回读）；失败项整文件重传一次，仍失败记 integrity
+  /// 错误并保留旧清单。
   Future<AppErrorSummary?> _verifyPhase({
     required Task task,
     required RemoteConfig cfg,
     required String remoteRoot,
     required List<TransferOp> uploads,
+    Set<String> removed = const {},
     required Map<String, RemoteEntry> remoteEntries,
   }) async {
-    if (uploads.isEmpty || task.checksum == ChecksumPolicy.size) return null;
+    if (uploads.isEmpty) return null;
+
+    // 扫描发生在传输之前，直接拿它比 size/哈希会把「刚覆盖的文件」和旧条目
+    // 比出假不一致。上传后按受影响目录重新列一次，成本是每目录一次 PROPFIND。
+    final freshEntries = await _refreshEntries(
+      cfg: cfg,
+      remoteRoot: remoteRoot,
+      uploads: uploads,
+      scanned: remoteEntries,
+    );
 
     final read =
         readRange ??
@@ -393,6 +417,7 @@ class DirectRunService {
       remote: cfg,
       policy: task.checksum,
       readRange: read,
+      mode: verifyMode,
     );
 
     List<VerifyTarget> targetsOf(Iterable<TransferOp> ops) => [
@@ -402,7 +427,7 @@ class DirectRunService {
           localPath: _localPathFor(task.local.path, op.path),
           remotePath: PathUtils.join(remoteRoot, op.path),
           size: op.source?.size ?? 0,
-          remoteEntry: remoteEntries[op.path],
+          remoteEntry: freshEntries[op.path],
         ),
     ];
 
@@ -438,12 +463,16 @@ class DirectRunService {
       );
     }
 
+    // 清单只在有哈希可记时才有意义（size 策略下全是空哈希）。
+    if (task.checksum == ChecksumPolicy.size) return null;
+
     try {
       await _writeManifest(
         task: task,
         cfg: cfg,
         remoteRoot: remoteRoot,
         uploads: uploads,
+        removed: removed,
       );
     } on AppError catch (error) {
       return AppErrorSummary(
@@ -454,35 +483,103 @@ class DirectRunService {
     return null;
   }
 
+  /// 清单写入（设计文档 §6.6）：先读回旧清单再合并，只覆盖本次真正写过的
+  /// 路径。增量运行（只传了 1 个文件）因此不会把其余条目清空；旧清单损坏或
+  /// 读取失败时退化为整份重写，绝不拿空清单覆盖远端。
   Future<void> _writeManifest({
     required Task task,
     required RemoteConfig cfg,
     required String remoteRoot,
     required List<TransferOp> uploads,
+    Set<String> removed = const {},
   }) async {
-    final files = <String, ManifestFile>{};
+    final updates = <String, ManifestFile>{};
     for (final op in uploads) {
       final localPath = _localPathFor(task.local.path, op.path);
       final hash = await hashFile(localPath, task.checksum);
-      files[op.path] = ManifestFile(
+      updates[op.path] = ManifestFile(
         size: op.source?.size ?? 0,
         mtime: op.source?.modified?.toUtc().toIso8601String(),
         sha256: task.checksum == ChecksumPolicy.sha256 ? hash : null,
         md5: task.checksum == ChecksumPolicy.md5 ? hash : null,
       );
     }
-    await ManifestStore(
+    final store = ManifestStore(
       service: service,
       remote: cfg,
       remoteRoot: remoteRoot,
       move: move,
-    ).save(
-      VerifyManifest(
-        taskId: task.id,
+    );
+    final previous = await _loadManifest(store, task.id);
+    final base =
+        previous ??
+        VerifyManifest(taskId: task.id, generatedAt: _clock().toUtc());
+    await store.save(
+      base.merged(
+        updates: updates,
+        removed: removed,
+        policy: task.checksum,
+        deviceId: deviceId,
         generatedAt: _clock().toUtc(),
-        files: files,
       ),
     );
+  }
+
+  /// 读旧清单用于合并。清单只是派生元数据，读失败不该让整次运行失败——
+  /// 返回 null 让上层整份重写（代价是丢掉本次没写过的条目的哈希）。
+  Future<VerifyManifest?> _loadManifest(
+    ManifestStore store,
+    String taskId,
+  ) async {
+    try {
+      return await store.load(taskId);
+    } on AppError {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// 上传后刷新受影响目录的远端条目（按父目录去重，每目录一次 PROPFIND）。
+  /// 刷新失败时保留扫描时的旧条目，让校验退化为 unchecked 而不是误报。
+  Future<Map<String, RemoteEntry>> _refreshEntries({
+    required RemoteConfig cfg,
+    required String remoteRoot,
+    required List<TransferOp> uploads,
+    required Map<String, RemoteEntry> scanned,
+  }) async {
+    final dirs = {for (final op in uploads) _parentOf(op.path)};
+    if (dirs.isEmpty) return scanned;
+    final prefix = PathUtils.normalize(remoteRoot);
+    final fresh = <String, RemoteEntry>{...scanned};
+    for (final dir in dirs) {
+      try {
+        final entries = await service.list(cfg, PathUtils.join(prefix, dir));
+        for (final entry in entries) {
+          if (entry.isDirectory) continue;
+          final rel = _relativeTo(prefix, PathUtils.normalize(entry.path));
+          if (rel.isEmpty) continue;
+          fresh[rel] = entry;
+        }
+      } on AppError {
+        // 单目录刷新失败不影响整体校验。
+      }
+    }
+    return fresh;
+  }
+
+  String _parentOf(String path) {
+    final segments = PathUtils.segments(path);
+    if (segments.isEmpty) return '';
+    segments.removeLast();
+    return segments.join('/');
+  }
+
+  String _relativeTo(String prefix, String path) {
+    if (prefix.isEmpty) return path;
+    if (path == prefix) return '';
+    if (path.startsWith('$prefix/')) return path.substring(prefix.length + 1);
+    return path;
   }
 
   String _localPathFor(String root, String relPath) {
