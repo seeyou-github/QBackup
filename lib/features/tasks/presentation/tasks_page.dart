@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +8,8 @@ import '../../../core/errors/app_error.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../domain/models/task.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../progress/application/run_controller.dart';
+import '../../progress/presentation/run_labels.dart';
 import 'task_labels.dart';
 
 class TasksPage extends ConsumerWidget {
@@ -69,11 +72,13 @@ class _TaskCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-
-    void comingSoon() {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.comingSoon)));
-    }
+    final runState = ref.watch(runControllerProvider);
+    final latestAsync = ref.watch(latestRunProvider(task.id));
+    final latest = switch (latestAsync) {
+      AsyncData(:final value) => value,
+      _ => null,
+    };
+    final runningThis = runState.running && runState.task?.id == task.id;
 
     Future<void> pin() async {
       final others = tasks
@@ -181,6 +186,23 @@ class _TaskCard extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 4),
+            if (runningThis)
+              Text(
+                l10n.taskRunningBadge(
+                  ((runState.progress?.fraction ?? 0) * 100).round(),
+                ),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.primary,
+                ),
+              )
+            else if (latest != null)
+              Text(
+                '${statusLabel(l10n, latest.status)} · '
+                '${DateFormat('MM-dd HH:mm').format(latest.startedAt.toLocal())}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
             Row(
               children: [
                 TextButton.icon(
@@ -190,7 +212,10 @@ class _TaskCard extends ConsumerWidget {
                 ),
                 const Spacer(),
                 FilledButton.tonalIcon(
-                  onPressed: comingSoon,
+                  onPressed: () {
+                    ref.read(runControllerProvider.notifier).start(task);
+                    context.go('/progress');
+                  },
                   icon: const Icon(Icons.play_arrow),
                   label: Text(l10n.runNow),
                 ),

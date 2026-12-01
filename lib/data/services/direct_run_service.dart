@@ -97,6 +97,8 @@ class DirectRunService {
     RunCheckpoint? checkpoint,
     String? runId,
     void Function(RunProgress progress)? onProgress,
+    void Function(RunPhase phase)? onPhase,
+    void Function(String path, bool ok)? onFile,
   }) async {
     final errors = task.validate();
     if (errors.isNotEmpty) {
@@ -170,11 +172,13 @@ class DirectRunService {
         checkpoint: cp.toJson(),
       );
       await runs.save(record);
+      onPhase?.call(RunPhase.preflight);
       token.throwIfCancelled();
 
       machine.preflightOk();
       record = record.copyWith(phase: RunPhase.scan);
       await runs.update(record);
+      onPhase?.call(RunPhase.scan);
 
       final local = await localScanner.scan(
         task.local.path,
@@ -191,6 +195,7 @@ class DirectRunService {
       machine.scanOk();
       record = record.copyWith(phase: RunPhase.plan);
       await runs.update(record);
+      onPhase?.call(RunPhase.plan);
 
       final plan = planner.plan(
         local: local.entries,
@@ -222,6 +227,7 @@ class DirectRunService {
         plannedBytes: plannedBytes,
       );
       await runs.update(record);
+      onPhase?.call(machine.phase);
 
       if (plan.hasChanges) {
         aggregator.begin(
@@ -252,12 +258,14 @@ class DirectRunService {
             );
             aggregator.fileDone();
             aggregator.addBytes(size);
+            onFile?.call(op.path, true);
             report();
             scheduleFlush();
           },
           onFileFailed: (op, error) {
             cp.fail(op.path, error.code);
             aggregator.fileFailed();
+            onFile?.call(op.path, false);
             report();
             scheduleFlush();
           },
@@ -280,6 +288,7 @@ class DirectRunService {
         machine.transferOk();
         record = record.copyWith(phase: RunPhase.verify);
         await runs.update(record);
+        onPhase?.call(RunPhase.verify);
         machine.verifyOk();
       } else {
         record = record.copyWith(skippedFiles: plan.unchanged);
@@ -297,6 +306,7 @@ class DirectRunService {
       await flushQueue;
       await runs.update(record);
       aggregator.setPhase(RunPhase.finalize);
+      onPhase?.call(RunPhase.finalize);
       report();
       return record;
     } on Object catch (error) {

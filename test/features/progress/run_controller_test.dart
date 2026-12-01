@@ -1,0 +1,185 @@
+import 'dart:io';
+
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qbackup/app/providers.dart';
+import 'package:qbackup/core/errors/app_error.dart';
+import 'package:qbackup/data/db/app_database.dart';
+import 'package:qbackup/data/repos/remote_repository.dart';
+import 'package:qbackup/data/repos/task_repository.dart';
+import 'package:qbackup/domain/models/remote.dart';
+import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/run_record.dart';
+import 'package:qbackup/domain/models/sync_direction.dart';
+import 'package:qbackup/domain/models/task.dart';
+import 'package:qbackup/domain/services/remote_service.dart';
+import 'package:qbackup/features/progress/application/run_controller.dart';
+
+import '../../support/fake_credential_store.dart';
+import '../../support/fake_remote_service.dart';
+
+class _TrackingService extends FakeRemoteService {
+  final List<String> uploads = [];
+  AppError? uploadError;
+
+  @override
+  Future<TransferHandle> upload(
+    RemoteConfig cfg,
+    String localPath,
+    String remotePath,
+  ) async {
+    final error = uploadError;
+    if (error != null) throw error;
+    uploads.add(remotePath);
+    return super.upload(cfg, localPath, remotePath);
+  }
+}
+
+const _remote = RemoteConfig(
+  id: 'r1',
+  name: 'NAS',
+  kind: RemoteKind.webdav,
+  webdav: WebDavRemoteConfig(
+    url: 'https://nas.example.com/dav/',
+    username: 'alice',
+    passwordRef: 'remote.r1.password',
+  ),
+);
+
+Task _task(
+  String localPath, {
+  SyncDirection direction = SyncDirection.localToRemoteCopy,
+  Concurrency concurrency = const Concurrency(upload: 2, download: 2),
+}) => Task(
+  id: 't1',
+  name: '照片备份',
+  direction: direction,
+  mode: TransferMode.direct,
+  local: LocalRoot.path(localPath),
+  remote: const WebDavTarget(remoteId: 'r1', path: 'backup'),
+  concurrency: concurrency,
+  createdAt: DateTime.utc(2026, 12, 1),
+  updatedAt: DateTime.utc(2026, 12, 1),
+);
+
+void main() {
+  late AppDatabase db;
+  late _TrackingService service;
+  late ProviderContainer container;
+  late Directory dir;
+
+  setUp(() async {
+    db = AppDatabase(executor: NativeDatabase.memory());
+    service = _TrackingService();
+    await RemoteRepository(db).save(_remote);
+    dir = await Directory.systemTemp.createTemp('run_controller');
+    container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        remoteServiceProvider.overrideWithValue(service),
+        credentialStoreProvider.overrideWithValue(InMemoryCredentialStore()),
+      ],
+    );
+  });
+
+  tearDown(() async {
+    container.dispose();
+    await dir.delete(recursive: true);
+    await db.close();
+  });
+
+  Future<void> write(String name, String content) async {
+    final file = File('${dir.path}/$name');
+    await file.parent.create(recursive: true);
+    await file.writeAsString(content);
+  }
+
+  test('start 完成后记录成功状态与日志', () async {
+    await write('a.txt', 'abc');
+    await write('b.txt', 'hello');
+    final task = _task(dir.path);
+    await TaskRepository(db).insert(task);
+
+    await container.read(runControllerProvider.notifier).start(task);
+
+    final state = container.read(runControllerProvider);
+    expect(state.running, isFalse);
+    expect(state.errorCode, isNull);
+    expect(state.record!.status, RunStatus.success);
+    expect(state.record!.doneFiles, 2);
+    expect(state.progress, isNotNull);
+
+    final phases = [
+      for (final event in state.log)
+        if (event.phase != null) event.phase,
+    ];
+    expect(phases, [
+      RunPhase.preflight,
+      RunPhase.scan,
+      RunPhase.plan,
+      RunPhase.transfer,
+      RunPhase.verify,
+      RunPhase.finalize,
+    ]);
+    final done = [
+      for (final event in state.log)
+        if (event.phase == null && event.ok) event.path,
+    ];
+    expect(done.toSet(), {'a.txt', 'b.txt'});
+  });
+
+  test('cancel 中止运行并留下 cancelled 记录', () async {
+    await write('a.txt', 'a');
+    await write('b.txt', 'b');
+    await write('c.txt', 'c');
+    final task = _task(
+      dir.path,
+      concurrency: const Concurrency(upload: 1, download: 1),
+    );
+    await TaskRepository(db).insert(task);
+    final controller = container.read(runControllerProvider.notifier);
+
+    container.listen(runControllerProvider, (previous, next) {
+      if (next.running && (next.progress?.doneFiles ?? 0) >= 1) {
+        controller.cancel();
+      }
+    });
+
+    await controller.start(task);
+
+    final state = container.read(runControllerProvider);
+    expect(state.running, isFalse);
+    expect(state.errorCode, 'run.cancelled');
+    expect(state.record!.status, RunStatus.cancelled);
+    expect(service.uploads, hasLength(1));
+  });
+
+  test('auth 失败结束运行并保留错误码', () async {
+    await write('a.txt', 'a');
+    final task = _task(dir.path);
+    await TaskRepository(db).insert(task);
+    service.uploadError = const AppError(
+      AppErrorCategory.auth,
+      code: 'auth.invalid',
+    );
+
+    await container.read(runControllerProvider.notifier).start(task);
+
+    final state = container.read(runControllerProvider);
+    expect(state.running, isFalse);
+    expect(state.errorCode, 'auth.invalid');
+    expect(state.record!.status, RunStatus.failed);
+  });
+
+  test('校验失败不产生运行（记录为 null）', () async {
+    final task = _task(dir.path).copyWith(name: '');
+    await container.read(runControllerProvider.notifier).start(task);
+
+    final state = container.read(runControllerProvider);
+    expect(state.running, isFalse);
+    expect(state.errorCode, 'task.invalid');
+    expect(state.record, isNull);
+    expect(service.uploads, isEmpty);
+  });
+}

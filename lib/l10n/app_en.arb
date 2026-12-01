@@ -212,5 +212,102 @@
   "diffUpToDateBody": "No differences between local and remote.",
   "diffDeleteHint": "Will be deleted (sync)",
   "diffExtraKeptHint": "Kept in copy mode",
-  "diffScanning": "Scanning for changes…"
+  "diffScanning": "Scanning for changes…",
+  "runPhaseIdle": "Idle",
+  "runPhasePreflight": "Preparing",
+  "runPhaseScan": "Scanning",
+  "runPhasePlan": "Planning",
+  "runPhaseCompress": "Compressing",
+  "runPhaseTransfer": "Transferring",
+  "runPhaseVerify": "Verifying",
+  "runPhaseFinalize": "Finishing",
+  "runStatusPending": "Pending",
+  "runStatusRunning": "Running",
+  "runStatusSuccess": "Success",
+  "runStatusPartial": "Partial",
+  "runStatusFailed": "Failed",
+  "runStatusCancelled": "Cancelled",
+  "runStatusInterrupted": "Interrupted",
+  "progressCancel": "Cancel run",
+  "progressSpeed": "{speed}/s",
+  "@progressSpeed": {
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "progressEta": "{eta} left",
+  "@progressEta": {
+    "placeholders": {
+      "eta": {
+        "type": "String"
+      }
+    }
+  },
+  "progressFiles": "{done}/{total} files",
+  "@progressFiles": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "progressLog": "Log",
+  "progressLogPhase": "Phase: {phase}",
+  "@progressLogPhase": {
+    "placeholders": {
+      "phase": {
+        "type": "String"
+      }
+    }
+  },
+  "progressLogFileDone": "Done: {path}",
+  "@progressLogFileDone": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "progressLogFileFailed": "Failed: {path}",
+  "@progressLogFileFailed": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "progressRecent": "Recent runs",
+  "progressRecentEmpty": "No runs yet",
+  "progressRunningTitle": "{name} · {phase}",
+  "@progressRunningTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "phase": {
+        "type": "String"
+      }
+    }
+  },
+  "progressError": "Error: {code}",
+  "@progressError": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "taskRunningBadge": "Running · {percent}%",
+  "@taskRunningBadge": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  }
 }

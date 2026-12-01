@@ -42,10 +42,20 @@ class RunRepository implements RunStore {
     return [for (final row in rows) _toRecord(row)];
   }
 
+  /// 跨任务最近运行，供进度页历史列表使用。
+  Future<List<RunRecord>> listRecent({int limit = 30}) async {
+    final query = _db.select(_db.runRows)
+      ..orderBy([(row) => OrderingTerm.desc(row.startedAt)])
+      ..limit(limit);
+    final rows = await query.get();
+    return [for (final row in rows) _toRecord(row)];
+  }
+
   /// 应用启动时把上次遗留的 running 记录标记为 interrupted。
-  Future<int> interruptRunning() => (_db.update(_db.runRows)
-        ..where((row) => row.status.equals(RunStatus.running.name)))
-      .write(
+  Future<int> interruptRunning() =>
+      (_db.update(
+        _db.runRows,
+      )..where((row) => row.status.equals(RunStatus.running.name))).write(
         RunRowsCompanion(
           status: Value(RunStatus.interrupted.name),
           finishedAt: Value(DateTime.now().toUtc().millisecondsSinceEpoch),
@@ -60,17 +70,19 @@ class RunRepository implements RunStore {
     int bytes = 0,
     int durationMs = 0,
     String? errorCode,
-  }) => _db.into(_db.runItemRows).insertOnConflictUpdate(
-    RunItemRowsCompanion(
-      runId: Value(runId),
-      relPath: Value(relPath),
-      action: Value(action),
-      status: Value(status),
-      bytes: Value(bytes),
-      durationMs: Value(durationMs),
-      errorCode: Value(errorCode),
-    ),
-  );
+  }) => _db
+      .into(_db.runItemRows)
+      .insertOnConflictUpdate(
+        RunItemRowsCompanion(
+          runId: Value(runId),
+          relPath: Value(relPath),
+          action: Value(action),
+          status: Value(status),
+          bytes: Value(bytes),
+          durationMs: Value(durationMs),
+          errorCode: Value(errorCode),
+        ),
+      );
 
   RunRowsCompanion _toCompanion(RunRecord record) => RunRowsCompanion(
     id: Value(record.id),

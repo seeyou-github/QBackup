@@ -17,7 +17,7 @@ import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/retry/retry_policy.dart';
 import 'package:qbackup/domain/services/remote_service.dart';
 
-import '../../../support/fake_remote_service.dart';
+import '../../support/fake_remote_service.dart';
 
 class _TrackingService extends FakeRemoteService {
   final List<String> uploads = [];

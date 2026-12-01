@@ -4,11 +4,13 @@ import '../data/db/app_database.dart';
 import '../data/repos/exclude_repository.dart';
 import '../data/repos/remote_health.dart';
 import '../data/repos/remote_repository.dart';
+import '../data/repos/run_repository.dart';
 import '../data/repos/settings_repository.dart';
 import '../data/repos/task_repository.dart';
 import '../data/secure/credential_store.dart';
 import '../data/webdav/webdav_remote_service.dart';
 import '../domain/models/remote.dart';
+import '../domain/models/run_record.dart';
 import '../domain/models/task.dart';
 import '../domain/rules/rule_codec.dart';
 import '../domain/services/remote_service.dart';
@@ -22,6 +24,18 @@ final appDatabaseProvider = Provider<AppDatabase>((ref) {
 
 final taskRepositoryProvider = Provider<TaskRepository>(
   (ref) => TaskRepository(ref.watch(appDatabaseProvider)),
+);
+
+final runRepositoryProvider = Provider<RunRepository>(
+  (ref) => RunRepository(ref.watch(appDatabaseProvider)),
+);
+
+final latestRunProvider = FutureProvider.autoDispose.family<RunRecord?, String>(
+  (ref, taskId) => ref.watch(runRepositoryProvider).latestForTask(taskId),
+);
+
+final runHistoryProvider = FutureProvider.autoDispose<List<RunRecord>>(
+  (ref) => ref.watch(runRepositoryProvider).listRecent(),
 );
 
 final remoteRepositoryProvider = Provider<RemoteRepository>(

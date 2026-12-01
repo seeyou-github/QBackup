@@ -1,9 +1,11 @@
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:qbackup/app/providers.dart';
+import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
@@ -29,8 +31,10 @@ Widget _app({
   required TaskService service,
   List<RemoteConfig> remotes = const [],
 }) {
+  final database = AppDatabase(executor: NativeDatabase.memory());
   return ProviderScope(
     overrides: [
+      appDatabaseProvider.overrideWithValue(database),
       taskServiceProvider.overrideWithValue(service),
       remotesProvider.overrideWith((ref) async => remotes),
     ],
@@ -47,6 +51,7 @@ Widget _routerApp({
   required TaskService service,
   List<RemoteConfig> remotes = const [],
 }) {
+  final database = AppDatabase(executor: NativeDatabase.memory());
   final router = GoRouter(
     initialLocation: '/tasks',
     routes: [
@@ -59,6 +64,7 @@ Widget _routerApp({
   );
   return ProviderScope(
     overrides: [
+      appDatabaseProvider.overrideWithValue(database),
       taskServiceProvider.overrideWithValue(service),
       remotesProvider.overrideWith((ref) async => remotes),
     ],

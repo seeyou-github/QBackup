@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/errors/app_error.dart';
 import '../../../core/format/byte_format.dart';
@@ -7,6 +10,7 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/diff_planner.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../progress/application/run_controller.dart';
 import '../application/diff_controller.dart';
 
 class DiffPage extends ConsumerStatefulWidget {
@@ -20,6 +24,11 @@ class DiffPage extends ConsumerStatefulWidget {
 
 class _DiffPageState extends ConsumerState<DiffPage> {
   bool _onlyChanges = true;
+
+  void _start() {
+    unawaited(ref.read(runControllerProvider.notifier).start(widget.task));
+    context.go('/progress');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -63,6 +72,7 @@ class _DiffPageState extends ConsumerState<DiffPage> {
           onlyChanges: _onlyChanges,
           onOnlyChangesChanged: (value) => setState(() => _onlyChanges = value),
           onRefresh: () => ref.invalidate(diffProvider(widget.task)),
+          onStart: _start,
         ),
       ),
     );
@@ -75,12 +85,14 @@ class _DiffBody extends StatelessWidget {
     required this.onlyChanges,
     required this.onOnlyChangesChanged,
     required this.onRefresh,
+    required this.onStart,
   });
 
   final DiffSnapshot snapshot;
   final bool onlyChanges;
   final ValueChanged<bool> onOnlyChangesChanged;
   final VoidCallback onRefresh;
+  final VoidCallback onStart;
 
   @override
   Widget build(BuildContext context) {
@@ -144,10 +156,7 @@ class _DiffBody extends StatelessWidget {
               child: SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context)
-                        .showSnackBar(SnackBar(content: Text(l10n.comingSoon)));
-                  },
+                  onPressed: onStart,
                   icon: const Icon(Icons.play_arrow),
                   label: Text(l10n.diffStart),
                 ),

@@ -1,0 +1,169 @@
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:qbackup/app/providers.dart';
+import 'package:qbackup/data/db/app_database.dart';
+import 'package:qbackup/data/repos/run_repository.dart';
+import 'package:qbackup/data/repos/task_repository.dart';
+import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/run_record.dart';
+import 'package:qbackup/domain/models/sync_direction.dart';
+import 'package:qbackup/domain/models/task.dart';
+import 'package:qbackup/domain/run/progress.dart';
+import 'package:qbackup/features/progress/application/run_controller.dart';
+import 'package:qbackup/features/progress/presentation/progress_page.dart';
+import 'package:qbackup/l10n/generated/app_localizations.dart';
+
+import '../../support/localization_delegates.dart';
+
+class _FakeRunController extends RunController {
+  _FakeRunController(this._initial);
+
+  final RunViewState _initial;
+  int cancelCalls = 0;
+
+  @override
+  RunViewState build() => _initial;
+
+  @override
+  void cancel() => cancelCalls++;
+}
+
+Task _task() => Task(
+  id: 't1',
+  name: '照片备份',
+  direction: SyncDirection.localToRemoteSync,
+  local: const LocalRoot.path('/data'),
+  remote: const WebDavTarget(remoteId: 'r1', path: 'backup'),
+  createdAt: DateTime.utc(2026, 12, 1),
+  updatedAt: DateTime.utc(2026, 12, 1),
+);
+
+void main() {
+  late AppDatabase db;
+
+  setUp(() {
+    db = AppDatabase(executor: NativeDatabase.memory());
+  });
+  tearDown(() => db.close());
+
+  Future<void> pumpPage(WidgetTester tester, _FakeRunController fake) async {
+    tester.view.physicalSize = const Size(900, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          runControllerProvider.overrideWith(() => fake),
+        ],
+        child: MaterialApp(
+          home: const ProgressPage(),
+          locale: const Locale('zh'),
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('running view shows phase, progress and cancel action', (
+    tester,
+  ) async {
+    final controllerState = RunViewState(
+      task: _task(),
+      running: true,
+      progress: const RunProgress(
+        phase: RunPhase.transfer,
+        totalFiles: 4,
+        doneFiles: 2,
+        failedFiles: 1,
+        totalBytes: 200,
+        doneBytes: 100,
+        speed: 50,
+      ),
+      log: const [
+        RunLogEvent.phase(RunPhase.scan),
+        RunLogEvent.file('a.txt', true),
+        RunLogEvent.file('b.txt', false),
+      ],
+    );
+    final fake = _FakeRunController(controllerState);
+    await pumpPage(tester, fake);
+
+    expect(find.text('照片备份 · 传输'), findsOneWidget);
+    expect(find.text('2/4 个文件'), findsOneWidget);
+    expect(find.text('取消运行'), findsOneWidget);
+
+    await tester.tap(find.text('日志'));
+    await tester.pumpAndSettle();
+    expect(find.text('完成：a.txt'), findsOneWidget);
+    expect(find.text('失败：b.txt'), findsOneWidget);
+
+    await tester.tap(find.text('取消运行'));
+    expect(fake.cancelCalls, 1);
+  });
+
+  testWidgets('finished run shows status badge and no cancel', (tester) async {
+    final started = DateTime.utc(2026, 12, 1, 8);
+    final state = RunViewState(
+      task: _task(),
+      record: RunRecord(
+        id: 'run-1',
+        taskId: 't1',
+        status: RunStatus.success,
+        phase: RunPhase.finalize,
+        startedAt: started,
+        finishedAt: started.add(const Duration(seconds: 65)),
+        plannedFiles: 2,
+        doneFiles: 2,
+        doneBytes: 10,
+      ),
+      progress: const RunProgress(
+        phase: RunPhase.finalize,
+        totalFiles: 2,
+        doneFiles: 2,
+        failedFiles: 0,
+        totalBytes: 10,
+        doneBytes: 10,
+        speed: 0,
+      ),
+    );
+    await pumpPage(tester, _FakeRunController(state));
+
+    expect(find.text('成功'), findsOneWidget);
+    expect(find.text('取消运行'), findsNothing);
+  });
+
+  testWidgets('lists recent runs with task names', (tester) async {
+    await TaskRepository(db).insert(_task());
+    await RunRepository(db).save(
+      RunRecord(
+        id: 'run-old',
+        taskId: 't1',
+        status: RunStatus.success,
+        phase: RunPhase.finalize,
+        startedAt: DateTime.utc(2026, 12, 1, 8),
+        finishedAt: DateTime.utc(2026, 12, 1, 8, 0, 30),
+        plannedFiles: 3,
+        doneFiles: 3,
+        doneBytes: 300,
+      ),
+    );
+
+    await pumpPage(tester, _FakeRunController(const RunViewState()));
+
+    expect(find.text('最近运行'), findsOneWidget);
+    expect(find.text('照片备份'), findsOneWidget);
+    expect(find.textContaining('3/3 个文件'), findsOneWidget);
+  });
+
+  testWidgets('empty history shows placeholder', (tester) async {
+    await pumpPage(tester, _FakeRunController(const RunViewState()));
+
+    expect(find.text('还没有运行记录'), findsOneWidget);
+  });
+}

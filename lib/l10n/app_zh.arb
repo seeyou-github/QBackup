@@ -212,5 +212,102 @@
   "diffUpToDateBody": "本地与远端没有差异。",
   "diffDeleteHint": "同步将删除",
   "diffExtraKeptHint": "复制模式保留",
-  "diffScanning": "正在扫描差异…"
+  "diffScanning": "正在扫描差异…",
+  "runPhaseIdle": "空闲",
+  "runPhasePreflight": "准备",
+  "runPhaseScan": "扫描",
+  "runPhasePlan": "计划",
+  "runPhaseCompress": "压缩",
+  "runPhaseTransfer": "传输",
+  "runPhaseVerify": "校验",
+  "runPhaseFinalize": "收尾",
+  "runStatusPending": "等待",
+  "runStatusRunning": "运行中",
+  "runStatusSuccess": "成功",
+  "runStatusPartial": "部分完成",
+  "runStatusFailed": "失败",
+  "runStatusCancelled": "已取消",
+  "runStatusInterrupted": "已中断",
+  "progressCancel": "取消运行",
+  "progressSpeed": "{speed}/s",
+  "@progressSpeed": {
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "progressEta": "剩余 {eta}",
+  "@progressEta": {
+    "placeholders": {
+      "eta": {
+        "type": "String"
+      }
+    }
+  },
+  "progressFiles": "{done}/{total} 个文件",
+  "@progressFiles": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "progressLog": "日志",
+  "progressLogPhase": "阶段：{phase}",
+  "@progressLogPhase": {
+    "placeholders": {
+      "phase": {
+        "type": "String"
+      }
+    }
+  },
+  "progressLogFileDone": "完成：{path}",
+  "@progressLogFileDone": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "progressLogFileFailed": "失败：{path}",
+  "@progressLogFileFailed": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "progressRecent": "最近运行",
+  "progressRecentEmpty": "还没有运行记录",
+  "progressRunningTitle": "{name} · {phase}",
+  "@progressRunningTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "phase": {
+        "type": "String"
+      }
+    }
+  },
+  "progressError": "错误：{code}",
+  "@progressError": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "taskRunningBadge": "运行中 · {percent}%",
+  "@taskRunningBadge": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  }
 }
