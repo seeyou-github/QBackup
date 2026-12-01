@@ -53,6 +53,9 @@ dependencies:
   drift: ^2.20.0
   sqlite3_flutter_libs: ^0.5.0
 
+  # 压缩引擎（设计文档 §6.7）：流式 zip、AES-256（WinZip AE-1）、ZIP64。
+  archive: ^4.7.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
