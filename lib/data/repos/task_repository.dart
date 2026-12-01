@@ -1,0 +1,148 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart' show OrderingTerm, Value;
+
+import '../../domain/models/compress_config.dart';
+import '../../domain/models/remote_config.dart';
+import '../../domain/models/sync_direction.dart';
+import '../../domain/models/task.dart';
+import '../db/app_database.dart';
+
+/// Tasks 表仓储：行 ↔ 领域模型映射，JSON 列只承载任务级配置。
+class TaskRepository {
+  TaskRepository(this._db);
+
+  final AppDatabase _db;
+
+  Future<List<Task>> list() async {
+    final query = _db.select(_db.taskRows)
+      ..orderBy([
+        (row) => OrderingTerm.asc(row.sortOrder),
+        (row) => OrderingTerm.asc(row.createdAt),
+      ]);
+    final rows = await query.get();
+    return [for (final row in rows) _toTask(row)];
+  }
+
+  Future<Task?> findById(String id) async {
+    final row = await (_db.select(
+      _db.taskRows,
+    )..where((row) => row.id.equals(id))).getSingleOrNull();
+    return row == null ? null : _toTask(row);
+  }
+
+  Future<bool> nameExists(String name, {String? exceptId}) async {
+    final query = _db.selectOnly(_db.taskRows)
+      ..addColumns([_db.taskRows.id])
+      ..where(_db.taskRows.name.equals(name));
+    if (exceptId != null) {
+      query.where(_db.taskRows.id.equals(exceptId).not());
+    }
+    return await query.getSingleOrNull() != null;
+  }
+
+  Future<void> insert(Task task) =>
+      _db.into(_db.taskRows).insert(_toCompanion(task));
+
+  Future<void> update(Task task) => (_db.update(
+    _db.taskRows,
+  )..where((row) => row.id.equals(task.id))).write(_toCompanion(task));
+
+  Future<void> delete(String id) =>
+      (_db.delete(_db.taskRows)..where((row) => row.id.equals(id))).go();
+
+  /// 按传入顺序写回 [Task.sortOrder]（0 为列表顶部）。
+  Future<void> reorder(List<String> idsInOrder) async {
+    await _db.transaction(() async {
+      for (var index = 0; index < idsInOrder.length; index++) {
+        await (_db.update(_db.taskRows)
+              ..where((row) => row.id.equals(idsInOrder[index])))
+            .write(TaskRowsCompanion(sortOrder: Value(index.toDouble())));
+      }
+    });
+  }
+
+  Task _toTask(TaskRow row) {
+    final compressJson = row.compressJson;
+    final remoteKind = row.remoteKind == RemoteKind.lan.name
+        ? RemoteKind.lan
+        : RemoteKind.webdav;
+    return Task(
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      direction: SyncDirection.values.byName(row.direction),
+      mode: TransferMode.values.byName(row.mode),
+      checksum: ChecksumPolicy.values.byName(row.checksum),
+      local: row.localKind == LocalRootKind.saf.name
+          ? LocalRoot.saf(row.localUri ?? row.localPath)
+          : LocalRoot.path(row.localPath),
+      compress: compressJson == null
+          ? null
+          : CompressConfig.fromJson(
+              Map<String, dynamic>.from(jsonDecode(compressJson) as Map),
+            ),
+      remote: RemoteTarget.fromJson({
+        'kind': remoteKind.name,
+        if (remoteKind == RemoteKind.lan)
+          'deviceId': row.remoteId
+        else
+          'remoteId': row.remoteId,
+        'path': row.remotePath,
+      }),
+      concurrency: Concurrency(
+        upload: row.uploadConcurrency,
+        download: row.downloadConcurrency,
+      ),
+      deleteGuardEnabled: row.deleteGuard,
+      maxDelete: row.maxDelete,
+      modifyWindow: Duration(milliseconds: row.modifyWindowMs),
+      sortOrder: row.sortOrder,
+      createdAt: DateTime.fromMillisecondsSinceEpoch(
+        row.createdAt,
+        isUtc: true,
+      ),
+      updatedAt: DateTime.fromMillisecondsSinceEpoch(
+        row.updatedAt,
+        isUtc: true,
+      ),
+    );
+  }
+
+  TaskRowsCompanion _toCompanion(Task task) {
+    final remote = task.remote;
+    final remoteId = switch (remote) {
+      WebDavTarget(:final remoteId) => remoteId,
+      LanTarget(:final deviceId) => deviceId,
+    };
+    return TaskRowsCompanion(
+      id: Value(task.id),
+      name: Value(task.name),
+      description: Value(task.description),
+      direction: Value(task.direction.name),
+      mode: Value(task.mode.name),
+      checksum: Value(task.checksum.name),
+      localKind: Value(task.local.kind.name),
+      localPath: Value(
+        task.local.kind == LocalRootKind.saf ? '' : task.local.path,
+      ),
+      localUri: Value(
+        task.local.kind == LocalRootKind.saf ? task.local.path : null,
+      ),
+      compressJson: Value(
+        task.compress == null ? null : jsonEncode(task.compress!.toJson()),
+      ),
+      remoteKind: Value(remote.kind.name),
+      remoteId: Value(remoteId),
+      remotePath: Value(remote.path),
+      uploadConcurrency: Value(task.concurrency.upload),
+      downloadConcurrency: Value(task.concurrency.download),
+      deleteGuard: Value(task.deleteGuardEnabled),
+      maxDelete: Value(task.maxDelete),
+      modifyWindowMs: Value(task.modifyWindow.inMilliseconds),
+      sortOrder: Value(task.sortOrder),
+      createdAt: Value(task.createdAt.toUtc().millisecondsSinceEpoch),
+      updatedAt: Value(task.updatedAt.toUtc().millisecondsSinceEpoch),
+    );
+  }
+}

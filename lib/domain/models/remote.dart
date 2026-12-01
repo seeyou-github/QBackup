@@ -1,0 +1,158 @@
+import 'remote_config.dart';
+
+/// WebDAV 远端的非敏感配置；口令以 [passwordRef] 指向系统安全存储。
+class WebDavRemoteConfig {
+  const WebDavRemoteConfig({
+    required this.url,
+    this.vendor,
+    this.username = '',
+    this.passwordRef = '',
+    this.insecureTls = false,
+  });
+
+  final String url;
+  final String? vendor;
+  final String username;
+  final String passwordRef;
+  final bool insecureTls;
+
+  factory WebDavRemoteConfig.fromJson(Map<String, dynamic> json) =>
+      WebDavRemoteConfig(
+        url: json['url'] as String? ?? '',
+        vendor: json['vendor'] as String?,
+        username: json['username'] as String? ?? '',
+        passwordRef: json['passwordRef'] as String? ?? '',
+        insecureTls: json['insecureTls'] as bool? ?? false,
+      );
+
+  Map<String, dynamic> toJson() => {
+    'url': url,
+    if (vendor != null) 'vendor': vendor,
+    'username': username,
+    'passwordRef': passwordRef,
+    'insecureTls': insecureTls,
+  };
+}
+
+/// 局域网远端的非敏感配置；凭据由配对密钥派生的会话保护。
+class LanRemoteConfig {
+  const LanRemoteConfig({
+    required this.fingerprint,
+    required this.alias,
+    this.host,
+    this.port,
+    this.trusted = false,
+  });
+
+  final String fingerprint;
+  final String alias;
+  final String? host;
+  final int? port;
+  final bool trusted;
+
+  factory LanRemoteConfig.fromJson(Map<String, dynamic> json) =>
+      LanRemoteConfig(
+        fingerprint: json['fingerprint'] as String? ?? '',
+        alias: json['alias'] as String? ?? '',
+        host: json['host'] as String?,
+        port: json['port'] as int?,
+        trusted: json['trusted'] as bool? ?? false,
+      );
+
+  Map<String, dynamic> toJson() => {
+    'fingerprint': fingerprint,
+    'alias': alias,
+    if (host != null) 'host': host,
+    if (port != null) 'port': port,
+    'trusted': trusted,
+  };
+}
+
+/// Remotes 表实体（设计文档 §5.3）。
+class RemoteConfig {
+  const RemoteConfig({
+    required this.id,
+    required this.name,
+    required this.kind,
+    this.webdav,
+    this.lan,
+  });
+
+  final String id;
+  final String name;
+  final RemoteKind kind;
+  final WebDavRemoteConfig? webdav;
+  final LanRemoteConfig? lan;
+
+  factory RemoteConfig.fromJson(Map<String, dynamic> json) => RemoteConfig(
+    id: json['id'] as String? ?? '',
+    name: json['name'] as String? ?? '',
+    kind: _enumByName(
+      RemoteKind.values,
+      json['kind'] as String?,
+      RemoteKind.webdav,
+    ),
+    webdav: json['webdav'] is Map
+        ? WebDavRemoteConfig.fromJson(_mapOf(json['webdav']))
+        : null,
+    lan: json['lan'] is Map
+        ? LanRemoteConfig.fromJson(_mapOf(json['lan']))
+        : null,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'kind': kind.name,
+    if (webdav != null) 'webdav': webdav!.toJson(),
+    if (lan != null) 'lan': lan!.toJson(),
+  };
+
+  /// Remotes.config_json 只保存非敏感子对象。
+  Map<String, dynamic> toConfigJson() => {
+    if (webdav != null) 'webdav': webdav!.toJson(),
+    if (lan != null) 'lan': lan!.toJson(),
+  };
+
+  List<String> validate() {
+    final errors = <String>[];
+    if (id.trim().isEmpty) errors.add('remote.id.empty');
+    if (name.trim().isEmpty) errors.add('remote.name.empty');
+
+    switch (kind) {
+      case RemoteKind.webdav:
+        final webdav = this.webdav;
+        if (webdav == null) {
+          errors.add('remote.webdav.missing');
+        } else if (!_isHttpUrl(webdav.url)) {
+          errors.add('remote.webdav.url.invalid');
+        }
+      case RemoteKind.lan:
+        final lan = this.lan;
+        if (lan == null) {
+          errors.add('remote.lan.missing');
+        } else if (lan.fingerprint.trim().isEmpty) {
+          errors.add('remote.lan.fingerprint.empty');
+        }
+    }
+    return errors;
+  }
+
+  static bool _isHttpUrl(String url) {
+    final uri = Uri.tryParse(url.trim());
+    return uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+  }
+}
+
+Map<String, dynamic> _mapOf(Object? value) =>
+    value is Map ? Map<String, dynamic>.from(value) : const {};
+
+T _enumByName<T extends Enum>(List<T> values, String? name, T fallback) {
+  if (name == null) return fallback;
+  for (final value in values) {
+    if (value.name == name) return value;
+  }
+  throw FormatException('Unknown enum value: $name');
+}

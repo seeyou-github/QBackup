@@ -1,0 +1,48 @@
+name: Drift 代码生成
+
+# 本仓库不在本地跑 build_runner（CI-only 约束）。表结构变更时手动触发本工作流，
+# 下载产物后把 lib/**/*.g.dart 与 pubspec.lock 提交进仓库；常规 CI 只做校验。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_CHANNEL: stable
+
+jobs:
+  generate:
+    name: build_runner 生成
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+
+      - name: 拉取依赖
+        run: flutter pub get
+
+      - name: 生成 Drift 代码
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      # 与「项目分析」的格式门保持一致，避免生成产物在格式检查里报红。
+      - name: 格式化生成产物
+        run: dart format lib/data/db
+
+      - name: 上传生成文件（保留 1 天）
+        uses: actions/upload-artifact@v4
+        with:
+          name: drift-generated
+          path: |
+            lib/**/*.g.dart
+            pubspec.lock
+          retention-days: 1
+          if-no-files-found: error

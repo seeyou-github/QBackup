@@ -16,6 +16,8 @@ analyzer:
     - windows/**
     # gen-l10n 产物，固定使用 flutter_localizations，不参与自研代码分析。
     - lib/l10n/generated/**
+    # Drift 生成代码，由「Drift 代码生成」工作流产出，不参与 lint。
+    - lib/data/db/*.g.dart
 
 linter:
   # The lint rules applied to this project can be customized in the

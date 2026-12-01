@@ -44,9 +44,17 @@ dependencies:
   intl: ^0.20.3
   xml: ^6.5.0
 
+  # 本地数据库（设计文档 §7.2）。生成代码由「Drift 代码生成」工作流产出入库，
+  # 本地与常规 CI 不运行 build_runner。
+  drift: ^2.20.0
+  sqlite3_flutter_libs: ^0.5.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
+
+  drift_dev: ^2.20.0
+  build_runner: ^2.4.0
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
