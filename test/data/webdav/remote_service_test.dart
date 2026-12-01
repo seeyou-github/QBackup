@@ -11,6 +11,8 @@ import '../../support/fake_webdav_server.dart';
 
 void main() {
   late FakeWebDavServer server;
+  late String baseUrl;
+  late bool serverClosed;
   late InMemoryCredentialStore credentials;
   late WebDavRemoteService service;
   late Directory workspace;
@@ -20,7 +22,7 @@ void main() {
     name: 'NAS',
     kind: RemoteKind.webdav,
     webdav: WebDavRemoteConfig(
-      url: server.baseUrl,
+      url: baseUrl,
       username: 'user',
       passwordRef: 'r1',
       allowInsecureHttp: true,
@@ -29,6 +31,8 @@ void main() {
 
   setUp(() async {
     server = await FakeWebDavServer.start();
+    baseUrl = server.baseUrl;
+    serverClosed = false;
     credentials = InMemoryCredentialStore();
     await credentials.write('r1', 'pass');
     service = WebDavRemoteService(credentials);
@@ -37,7 +41,7 @@ void main() {
 
   tearDown(() async {
     service.close();
-    await server.close();
+    if (!serverClosed) await server.close();
     await workspace.delete(recursive: true);
   });
 
@@ -136,6 +140,7 @@ void main() {
 
   test('disconnected server surfaces as a network error', () async {
     await server.close();
+    serverClosed = true;
 
     await expectLater(
       service.list(config(), ''),
