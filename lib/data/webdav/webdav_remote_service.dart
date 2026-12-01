@@ -50,7 +50,7 @@ class WebDavRemoteService implements RemoteService {
     RemoteConfig cfg,
     String localPath,
     String remotePath,
-  ) {
+  ) async {
     final done = _upload(cfg, localPath, remotePath);
     return TransferHandle(
       remotePath: remotePath,
@@ -64,7 +64,7 @@ class WebDavRemoteService implements RemoteService {
     RemoteConfig cfg,
     String remotePath,
     String localPath,
-  ) {
+  ) async {
     final done = _download(cfg, remotePath, localPath);
     return TransferHandle(
       remotePath: remotePath,
