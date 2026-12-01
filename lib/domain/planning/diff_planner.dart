@@ -33,6 +33,9 @@ class DiffPlan {
 
   int get deleteCount => operations.where((op) => op.isDelete).length;
 
+  /// 目标端多余条目中不会被删除的数量（复制模式全部保留）。
+  int get extrasKept => extras - deleteCount;
+
   bool get hasChanges => operations.isNotEmpty;
 }
 

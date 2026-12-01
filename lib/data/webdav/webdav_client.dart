@@ -357,10 +357,33 @@ class WebDavClient {
         .decode(builder.takeBytes(), allowMalformed: true)
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
-    throw _mapStatus(response.statusCode, path, snippet);
+    throw _mapStatus(
+      response.statusCode,
+      path,
+      snippet,
+      retryAfter: _parseRetryAfter(response.headers.value('retry-after')),
+    );
   }
 
-  AppError _mapStatus(int status, String path, String snippet) {
+  Duration? _parseRetryAfter(String? value) {
+    if (value == null || value.trim().isEmpty) return null;
+    final seconds = int.tryParse(value.trim());
+    if (seconds != null) return Duration(seconds: seconds);
+    try {
+      final date = HttpDate.parse(value.trim());
+      final delta = date.difference(DateTime.now());
+      return delta.isNegative ? Duration.zero : delta;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  AppError _mapStatus(
+    int status,
+    String path,
+    String snippet, {
+    Duration? retryAfter,
+  }) {
     final message =
         'HTTP $status for $path${snippet.isEmpty ? '' : ': $snippet'}';
     if (status == 401 || status == 403) {
@@ -389,6 +412,7 @@ class WebDavClient {
         AppErrorCategory.server,
         code: 'webdav.rateLimited',
         message: message,
+        retryAfter: retryAfter,
       );
     }
     if (status == 507) {
@@ -402,6 +426,7 @@ class WebDavClient {
       AppErrorCategory.server,
       code: 'webdav.$status',
       message: message,
+      retryAfter: retryAfter,
     );
   }
 }

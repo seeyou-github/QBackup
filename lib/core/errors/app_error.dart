@@ -15,11 +15,14 @@ enum AppErrorCategory {
 }
 
 class AppError implements Exception {
-  const AppError(this.category, {this.code, this.message});
+  const AppError(this.category, {this.code, this.message, this.retryAfter});
 
   final AppErrorCategory category;
   final String? code;
   final String? message;
+
+  /// 服务端建议的重试等待（429 `Retry-After`）。
+  final Duration? retryAfter;
 
   bool get isRetryable => switch (category) {
     AppErrorCategory.network ||

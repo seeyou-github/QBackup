@@ -133,5 +133,45 @@ void main() {
       expect(plan.extras, 1);
       expect(plan.hasChanges, isFalse);
     });
+
+    test('copy mode keeps extras, sync mode deletes them', () {
+      final source = {'a.txt': _file('a.txt', size: 1, modified: t0)};
+      final extras = {
+        'a.txt': _file('a.txt', size: 1, modified: t0),
+        'b.txt': _file('b.txt'),
+        'c.txt': _file('c.txt'),
+      };
+
+      final copy = planner.plan(
+        local: source,
+        remote: extras,
+        direction: SyncDirection.localToRemoteCopy,
+      );
+      expect(copy.extras, 2);
+      expect(copy.deleteCount, 0);
+      expect(copy.extrasKept, 2);
+
+      final sync = planner.plan(
+        local: source,
+        remote: extras,
+        direction: SyncDirection.localToRemoteSync,
+      );
+      expect(sync.extras, 2);
+      expect(sync.deleteCount, 2);
+      expect(sync.extrasKept, 0);
+    });
+
+    test('remote-to-local sync deletes local extras', () {
+      final plan = planner.plan(
+        local: {'old.txt': _file('old.txt')},
+        remote: {'new.txt': _file('new.txt')},
+        direction: SyncDirection.remoteToLocalSync,
+      );
+
+      expect(plan.operations.map((op) => '${op.type.name}:${op.path}'), [
+        'download:new.txt',
+        'deleteLocal:old.txt',
+      ]);
+    });
   });
 }
