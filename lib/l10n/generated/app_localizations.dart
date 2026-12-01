@@ -769,6 +769,66 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'将删除设备配置与其保存的密码，使用该设备的任务将无法执行。'**
   String get deleteRemoteBody;
+
+  /// No description provided for @refresh.
+  ///
+  /// In zh, this message translates to:
+  /// **'刷新'**
+  String get refresh;
+
+  /// No description provided for @newFolder.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建文件夹'**
+  String get newFolder;
+
+  /// No description provided for @folderNameLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件夹名称'**
+  String get folderNameLabel;
+
+  /// No description provided for @folderNameRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入文件夹名称'**
+  String get folderNameRequired;
+
+  /// No description provided for @folderNameInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'名称不能包含 / 或 ..'**
+  String get folderNameInvalid;
+
+  /// No description provided for @folderExists.
+  ///
+  /// In zh, this message translates to:
+  /// **'同名文件夹已存在'**
+  String get folderExists;
+
+  /// No description provided for @folderCreated.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件夹已创建'**
+  String get folderCreated;
+
+  /// No description provided for @folderCreateFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'创建失败（{code}）'**
+  String folderCreateFailed(String code);
+
+  /// No description provided for @folderCreateAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'创建'**
+  String get folderCreateAction;
+
+  /// No description provided for @remoteDirEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'此文件夹为空'**
+  String get remoteDirEmpty;
 }
 
 class _AppLocalizationsDelegate

@@ -364,4 +364,36 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get deleteRemoteBody =>
       'Removes the device configuration and its stored password; tasks using it will stop working.';
+
+  @override
+  String get refresh => 'Refresh';
+
+  @override
+  String get newFolder => 'New folder';
+
+  @override
+  String get folderNameLabel => 'Folder name';
+
+  @override
+  String get folderNameRequired => 'Enter a folder name';
+
+  @override
+  String get folderNameInvalid => 'Name must not contain / or ..';
+
+  @override
+  String get folderExists => 'A folder with this name already exists';
+
+  @override
+  String get folderCreated => 'Folder created';
+
+  @override
+  String folderCreateFailed(String code) {
+    return 'Create failed ($code)';
+  }
+
+  @override
+  String get folderCreateAction => 'Create';
+
+  @override
+  String get remoteDirEmpty => 'This folder is empty';
 }

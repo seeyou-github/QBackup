@@ -351,4 +351,36 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get deleteRemoteBody => '将删除设备配置与其保存的密码，使用该设备的任务将无法执行。';
+
+  @override
+  String get refresh => '刷新';
+
+  @override
+  String get newFolder => '新建文件夹';
+
+  @override
+  String get folderNameLabel => '文件夹名称';
+
+  @override
+  String get folderNameRequired => '请输入文件夹名称';
+
+  @override
+  String get folderNameInvalid => '名称不能包含 / 或 ..';
+
+  @override
+  String get folderExists => '同名文件夹已存在';
+
+  @override
+  String get folderCreated => '文件夹已创建';
+
+  @override
+  String folderCreateFailed(String code) {
+    return '创建失败（$code）';
+  }
+
+  @override
+  String get folderCreateAction => '创建';
+
+  @override
+  String get remoteDirEmpty => '此文件夹为空';
 }
