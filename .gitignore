@@ -27,3 +27,6 @@ windows/flutter/ephemeral/
 *.log
 .DS_Store
 Thumbs.db
+
+# WorkBuddy AI 项目数据
+.workbuddy-ai/
