@@ -141,7 +141,8 @@ void main() {
         .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
         .onChanged!('r2');
     await tester.pumpAndSettle();
-    expect(service.listCalls.last, (remoteId: 'r2', path: ''));
+    // The root listing of r2 was already cached.
+    expect(service.listCalls, hasLength(3));
     expect(find.text('b.txt'), findsOneWidget);
   });
 
@@ -170,7 +171,7 @@ void main() {
 
     await tester.tap(find.widgetWithText(TextButton, 'Photos'));
     await tester.pumpAndSettle();
-    expect(service.listCalls.last, (remoteId: 'r1', path: 'Photos'));
+    expect(find.text('2026'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(TextButton, 'NAS'));
     await tester.pumpAndSettle();

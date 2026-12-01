@@ -34,7 +34,7 @@ class FakeRemoteService implements RemoteService {
     final error = mkdirError;
     if (error != null) throw error;
     final segments = path.split('/');
-    final name = segments.removeLast();
+    segments.removeLast();
     final parent = segments.join('/');
     final parentEntries = (trees[cfg.id] ??= {}).putIfAbsent(
       parent,
