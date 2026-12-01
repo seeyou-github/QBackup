@@ -11,7 +11,7 @@ import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/services/task_service.dart';
-import 'package:qbackup/features/tasks/presentation/path_picker.dart';
+import 'package:qbackup/features/common/path_picker.dart';
 import 'package:qbackup/features/tasks/presentation/task_editor_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 

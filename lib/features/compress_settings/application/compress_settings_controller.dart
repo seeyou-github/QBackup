@@ -53,6 +53,9 @@ class CompressSettingsController extends ChangeNotifier {
 
   CompressionLevel get level => _level;
 
+  /// 压缩产物输出目录（绝对路径）。
+  String get outputPath => _outputPath;
+
   String get normalSuffix => _normalSuffix;
 
   String get hotSuffix => _hotSuffix;

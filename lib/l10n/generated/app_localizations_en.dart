@@ -234,6 +234,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compressOutputLabel => 'Compress output path';
 
   @override
+  String get compressOutputHint => 'Pick where the archives are written';
+
+  @override
+  String get compressScanning => 'Scanning the local folder…';
+
+  @override
+  String get compressScanningHint => 'Large folders take a while — hang tight';
+
+  @override
+  String compressTreeTruncated(int count) {
+    return 'Too much content; showing the first $count items';
+  }
+
+  @override
   String get compressOutputRequired => 'Enter the compress output path';
 
   @override

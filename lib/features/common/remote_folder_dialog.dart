@@ -1,12 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../app/providers.dart';
-import '../../../core/errors/app_error.dart';
-import '../../../domain/models/remote.dart';
-import '../../../domain/models/remote_entry.dart';
-import '../../../domain/rules/path_utils.dart';
-import '../../../l10n/generated/app_localizations.dart';
+import '../../app/providers.dart';
+import '../../core/errors/app_error.dart';
+import '../../domain/models/remote.dart';
+import '../../domain/models/remote_entry.dart';
+import '../../domain/rules/path_utils.dart';
+import '../../l10n/generated/app_localizations.dart';
 
 /// 远端文件夹浏览器：选一个目录作为任务的远端路径。
 ///

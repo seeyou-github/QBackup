@@ -1,3 +1,5 @@
+import 'dart:isolate';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/models/compress_config.dart';
@@ -6,6 +8,7 @@ import '../../../domain/planning/selection_tree.dart';
 import '../../../domain/rules/rule_codec.dart';
 import '../../../domain/scanning/local_scanner.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../common/path_picker.dart';
 import '../application/compress_settings_controller.dart';
 import 'password_setup_dialog.dart';
 
@@ -16,6 +19,7 @@ class CompressSettingsArgs {
     this.initial,
     this.entries,
     this.globalExcludes,
+    this.picker = const SystemPathPicker(),
   });
 
   final String localPath;
@@ -25,7 +29,21 @@ class CompressSettingsArgs {
   final Map<String, FsEntry>? entries;
 
   final ExcludeRuleSet? globalExcludes;
+
+  /// 路径选择器；测试注入假实现，避免拉起系统对话框。
+  final PathPicker picker;
 }
+
+/// 在后台 isolate 里扫描本地目录。
+///
+/// 目录一大（几万个文件、层级又深），扫描就会把主 isolate 占满，
+/// Windows 直接给窗口打上「未响应」。扫描是纯 CPU + IO、结果又是普通对象，
+/// 丢到独立 isolate 里最省事。
+Future<Map<String, FsEntry>> _scanInBackground(String root) =>
+    Isolate.run(() async {
+      final result = await const LocalScanner().scan(root);
+      return result.entries;
+    });
 
 /// 压缩设置页（设计文档 §9.5）。
 class CompressSettingsPage extends StatefulWidget {
@@ -38,8 +56,15 @@ class CompressSettingsPage extends StatefulWidget {
 }
 
 class _CompressSettingsPageState extends State<CompressSettingsPage> {
+  /// 一级目录子项不超过这个数才默认展开。
+  static const _autoExpandLimit = 25;
+
+  /// 树最多渲染这么多行，再多就截断——否则超大目录会直接卡死界面。
+  static const _maxTreeRows = 400;
+
   CompressSettingsController? _controller;
   final Set<String> _expanded = {};
+  final TextEditingController _outputPath = TextEditingController();
   bool _loading = true;
   String? _error;
 
@@ -52,6 +77,7 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
   @override
   void dispose() {
     _controller?.dispose();
+    _outputPath.dispose();
     super.dispose();
   }
 
@@ -60,8 +86,7 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
     var entries = args.entries;
     if (entries == null) {
       try {
-        final result = await const LocalScanner().scan(args.localPath);
-        entries = result.entries;
+        entries = await _scanInBackground(args.localPath);
       } catch (error) {
         if (!mounted) return;
         setState(() {
@@ -79,10 +104,14 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
       initial: args.initial,
       globalExcludes: args.globalExcludes,
     );
-    // 默认展开一级目录，便于确认内容。
+    // 只默认展开「子项不多」的一级目录：给一个几万文件的目录默认全展开，
+    // 光建控件就能把界面卡死。
     for (final root in controller.roots) {
-      _expanded.add(root.relPath);
+      if (root.children.length <= _autoExpandLimit) {
+        _expanded.add(root.relPath);
+      }
     }
+    _outputPath.text = controller.outputPath;
     setState(() {
       _controller = controller;
       _loading = false;
@@ -122,7 +151,21 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CircularProgressIndicator(),
+                  const SizedBox(height: 12),
+                  Text(l10n.compressScanning),
+                  const SizedBox(height: 4),
+                  Text(
+                    l10n.compressScanningHint,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            )
           : _error != null
           ? Center(child: Text(_error!))
           : _buildBody(context, l10n, controller!),
@@ -141,6 +184,8 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           children: [
             _levelSection(context, l10n, controller),
+            const SizedBox(height: 20),
+            _outputSection(context, l10n, controller),
             const SizedBox(height: 20),
             _suffixSection(context, l10n, controller),
             const SizedBox(height: 12),
@@ -206,6 +251,53 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
         ),
       ],
     );
+  }
+
+  Widget _outputSection(
+    BuildContext context,
+    AppLocalizations l10n,
+    CompressSettingsController controller,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          l10n.compressOutputLabel,
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        const SizedBox(height: 8),
+        TextFormField(
+          key: const Key('compress-output-path'),
+          // 输出目录由选择器写入，用独立 controller 才能立刻反映到界面上。
+          controller: _outputPath,
+          readOnly: true,
+          onTap: () => _pickOutputPath(controller),
+          decoration: InputDecoration(
+            hintText: l10n.compressOutputHint,
+            suffixIcon: const Icon(Icons.folder_open),
+            isDense: true,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _pickOutputPath(CompressSettingsController controller) async {
+    final l10n = AppLocalizations.of(context)!;
+    final initial = controller.outputPath.trim();
+    try {
+      final picked = await widget.args.picker.pickLocalDirectory(
+        initial: initial.isEmpty ? null : initial,
+      );
+      if (picked != null && mounted) {
+        controller.setOutputPath(picked);
+        setState(() => _outputPath.text = picked);
+      }
+    } on PathPickerUnavailable {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.pathPickerUnavailable)));
+    }
   }
 
   Widget _suffixSection(
@@ -322,9 +414,24 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
     }
     final rows = <Widget>[];
     for (final root in roots) {
+      if (rows.length >= _maxTreeRows) break;
       _appendNode(context, l10n, controller, root, 0, rows);
     }
-    return Column(children: rows);
+    final truncated = rows.length >= _maxTreeRows;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ...rows,
+        if (truncated)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              l10n.compressTreeTruncated(_maxTreeRows),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+      ],
+    );
   }
 
   void _appendNode(
@@ -335,6 +442,7 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
     int depth,
     List<Widget> rows,
   ) {
+    if (rows.length >= _maxTreeRows) return;
     final state = controller.tree.stateOf(node.relPath);
     final excluded = !node.selectable;
     final isRoot = depth == 0;

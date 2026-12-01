@@ -226,6 +226,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compressOutputLabel => '压缩输出路径';
 
   @override
+  String get compressOutputHint => '选择压缩产物的存放目录';
+
+  @override
+  String get compressScanning => '正在扫描本地目录…';
+
+  @override
+  String get compressScanningHint => '目录很大时需要一些时间，请稍候';
+
+  @override
+  String compressTreeTruncated(int count) {
+    return '内容过多，仅显示前 $count 项';
+  }
+
+  @override
   String get compressOutputRequired => '请填写压缩输出路径';
 
   @override

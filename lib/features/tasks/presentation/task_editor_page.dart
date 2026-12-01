@@ -15,7 +15,7 @@ import '../../../domain/rules/path_utils.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../profile/application/verify_mode_controller.dart';
 import '../../compress_settings/presentation/compress_settings_page.dart';
-import 'path_picker.dart';
+import '../../common/path_picker.dart';
 import 'task_labels.dart';
 
 class TaskEditorPage extends ConsumerStatefulWidget {

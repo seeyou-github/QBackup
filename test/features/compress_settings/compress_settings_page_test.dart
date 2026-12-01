@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qbackup/domain/models/compress_config.dart';
 import 'package:qbackup/domain/models/fs_entry.dart';
+import 'package:qbackup/domain/models/remote.dart';
+import 'package:qbackup/features/common/path_picker.dart';
 import 'package:qbackup/features/compress_settings/presentation/compress_settings_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
@@ -18,9 +20,26 @@ Map<String, FsEntry> _entries() => {
     entry.path: entry,
 };
 
+class _FakePicker implements PathPicker {
+  _FakePicker(this.result);
+
+  final String? result;
+
+  @override
+  Future<String?> pickLocalDirectory({String? initial}) async => result;
+
+  @override
+  Future<String?> pickRemoteDirectory(
+    BuildContext context, {
+    required RemoteConfig remote,
+    String? initial,
+  }) async => result;
+}
+
 Future<CompressConfig?> _pumpPage(
   WidgetTester tester, {
   CompressConfig? initial,
+  PathPicker? picker,
 }) async {
   tester.view.physicalSize = const Size(1100, 2000);
   tester.view.devicePixelRatio = 1;
@@ -44,6 +63,7 @@ Future<CompressConfig?> _pumpPage(
                         localPath: 'D:/Photos',
                         initial: initial,
                         entries: _entries(),
+                        picker: picker ?? _FakePicker(null),
                       ),
                     ),
                   ),
@@ -96,6 +116,25 @@ void main() {
     await tester.pumpAndSettle();
 
     // 保存后页面关闭，结果通过 Navigator.pop 返回。
+    expect(find.text('压缩设置'), findsNothing);
+  });
+
+  testWidgets('点击输出路径弹选择器并写入', (tester) async {
+    await _pumpPage(
+      tester,
+      initial: const CompressConfig(outputPath: '', roots: []),
+      picker: _FakePicker('D:/Archives'),
+    );
+
+    expect(find.text('选择压缩产物的存放目录'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('compress-output-path')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('D:/Archives'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('compress-save')));
+    await tester.pumpAndSettle();
     expect(find.text('压缩设置'), findsNothing);
   });
 

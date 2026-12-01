@@ -36,6 +36,7 @@ class LocalScanner {
     final rootPrefix = root.replaceAll(RegExp(r'[\\/]+$'), '');
     final entries = <String, FsEntry>{};
     var excludedFiles = 0;
+    var processed = 0;
     final pending = <String>[''];
 
     while (pending.isNotEmpty) {
@@ -52,6 +53,11 @@ class LocalScanner {
       }
 
       for (final child in children) {
+        // 每处理若干条就让出一次事件循环：超大目录（几万个文件）逐条 stat
+        // 会把主 isolate 的微任务队列塞满，界面就变成「未响应」。
+        if (++processed % 400 == 0) {
+          await Future<void>.delayed(Duration.zero);
+        }
         final relPath = PathUtils.normalize(
           child.path.substring(rootPrefix.length),
         );

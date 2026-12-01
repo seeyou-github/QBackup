@@ -524,6 +524,30 @@ abstract class AppLocalizations {
   /// **'压缩输出路径'**
   String get compressOutputLabel;
 
+  /// No description provided for @compressOutputHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择压缩产物的存放目录'**
+  String get compressOutputHint;
+
+  /// No description provided for @compressScanning.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在扫描本地目录…'**
+  String get compressScanning;
+
+  /// No description provided for @compressScanningHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'目录很大时需要一些时间，请稍候'**
+  String get compressScanningHint;
+
+  /// No description provided for @compressTreeTruncated.
+  ///
+  /// In zh, this message translates to:
+  /// **'内容过多，仅显示前 {count} 项'**
+  String compressTreeTruncated(int count);
+
   /// No description provided for @compressOutputRequired.
   ///
   /// In zh, this message translates to:

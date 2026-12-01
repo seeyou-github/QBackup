@@ -78,6 +78,17 @@
   "localPathLabel": "本地路径",
   "localPathRequired": "请选择或填写本地路径",
   "compressOutputLabel": "压缩输出路径",
+  "compressOutputHint": "选择压缩产物的存放目录",
+  "compressScanning": "正在扫描本地目录…",
+  "compressScanningHint": "目录很大时需要一些时间，请稍候",
+  "compressTreeTruncated": "内容过多，仅显示前 {count} 项",
+  "@compressTreeTruncated": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "compressOutputRequired": "请填写压缩输出路径",
   "remoteLabel": "远端存储",
   "remotePathLabel": "远端路径",

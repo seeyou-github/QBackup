@@ -78,6 +78,17 @@
   "localPathLabel": "Local path",
   "localPathRequired": "Choose or enter a local path",
   "compressOutputLabel": "Compress output path",
+  "compressOutputHint": "Pick where the archives are written",
+  "compressScanning": "Scanning the local folder…",
+  "compressScanningHint": "Large folders take a while — hang tight",
+  "compressTreeTruncated": "Too much content; showing the first {count} items",
+  "@compressTreeTruncated": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "compressOutputRequired": "Enter the compress output path",
   "remoteLabel": "Remote storage",
   "remotePathLabel": "Remote path",
