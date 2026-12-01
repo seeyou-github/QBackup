@@ -1,0 +1,85 @@
+name: 构建 Android 全 ABI APK（v7a + arm64）
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-android-all-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_CHANNEL: stable
+
+jobs:
+  build:
+    name: Android armeabi-v7a + arm64-v8a (apk)
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: 安装 Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-36"
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+
+      - name: 拉取依赖
+        run: flutter pub get
+
+      # 一次构建出两个 ABI 的 APK。必须 --split-per-abi：--target-platform 只限制
+      # Flutter 引擎，插件 AAR（如 path_provider_android 的 libdartjni.so）自带的其它
+      # ABI 原生库会一起塞进同一个 APK；分 ABI 后产出的 APK 只含目标架构的 .so。
+      - name: 构建 APK（armeabi-v7a + arm64-v8a）
+        run: >
+          flutter build apk --release --split-per-abi
+          --target-platform android-arm,android-arm64
+
+      - name: 组装产物
+        run: |
+          set -e
+          v7a="build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"
+          arm64="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+          for f in "$v7a" "$arm64"; do
+            if [ ! -f "$f" ]; then
+              echo "::error::未找到 $f"
+              exit 1
+            fi
+          done
+          cp "$v7a" QBackup-android-armeabi-v7a.apk
+          cp "$arm64" QBackup-android-arm64-v8a.apk
+          # 落一份 ABI 清单，便于下载后核对两个 .so 架构都在
+          for apk in QBackup-android-armeabi-v7a.apk QBackup-android-arm64-v8a.apk; do
+            echo "== $apk =="
+            unzip -l "$apk" | grep -E 'lib/[^/]+/libapp\.so' || true
+          done
+
+      - name: 上传产物 armeabi-v7a（保留 1 天）
+        uses: actions/upload-artifact@v4
+        with:
+          name: QBackup-android-armeabi-v7a
+          path: QBackup-android-armeabi-v7a.apk
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: 上传产物 arm64-v8a（保留 1 天）
+        uses: actions/upload-artifact@v4
+        with:
+          name: QBackup-android-arm64-v8a
+          path: QBackup-android-arm64-v8a.apk
+          retention-days: 1
+          if-no-files-found: error
