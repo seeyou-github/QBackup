@@ -268,7 +268,6 @@ class CompressPlanner {
     for (final root in config.roots) {
       final rootPath = PathUtils.normalize(root.relPath);
       final rootFiles = byRoot[rootPath] ?? const <FsEntry>[];
-      final expectedNames = _expectedArtifactNames(config, rootPath);
 
       if (!root.selected) {
         roots.add(
@@ -278,12 +277,7 @@ class CompressPlanner {
             skippedFiles: rootFiles.length,
           ),
         );
-        // 未选中：不压缩不传输；历史产物进入待清理清单（是否真删由运行层按模式决定）。
-        if (previous != null) {
-          for (final name in expectedNames) {
-            if (previous.artifacts.containsKey(name)) stale.add(name);
-          }
-        }
+        // 未选中：不压缩不传输；其历史产物由末尾的统一判定进入待清理清单。
         continue;
       }
 
@@ -363,14 +357,6 @@ class CompressPlanner {
         }
       }
 
-      // 该根上次产出、本次不再产出的产物 → 待清理。
-      for (final name in expectedNames) {
-        if (!produced.contains(name) &&
-            (previous?.artifacts.containsKey(name) ?? false)) {
-          stale.add(name);
-        }
-      }
-
       _collectChanges(
         rootPath: rootPath,
         config: config,
@@ -389,6 +375,14 @@ class CompressPlanner {
           upToDateNames: rootUpToDateNames,
         ),
       );
+    }
+
+    // 统一判定旧产物：清单由本任务独占，凡上次产出而本次未产出的都是旧产物
+    // （未选中根、被删掉的根、后缀/加密改名、根内容清空都走这条路径）。
+    if (previous != null) {
+      for (final name in previous.artifacts.keys) {
+        if (!produced.contains(name)) stale.add(name);
+      }
     }
 
     changes.sort((a, b) => a.path.compareTo(b.path));
