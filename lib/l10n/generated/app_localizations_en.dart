@@ -396,4 +396,162 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get remoteDirEmpty => 'This folder is empty';
+
+  @override
+  String diffTitle(String name) {
+    return 'Diff: $name';
+  }
+
+  @override
+  String diffAdded(int count) {
+    return '$count added';
+  }
+
+  @override
+  String diffModified(int count) {
+    return '$count modified';
+  }
+
+  @override
+  String diffDeleted(int count) {
+    return '$count deleted';
+  }
+
+  @override
+  String diffUnchanged(int count) {
+    return '$count unchanged';
+  }
+
+  @override
+  String diffExtrasKept(int count) {
+    return '$count kept';
+  }
+
+  @override
+  String diffExcluded(int count) {
+    return '$count excluded';
+  }
+
+  @override
+  String get diffOnlyChanges => 'Changes only';
+
+  @override
+  String get diffStart => 'Start run';
+
+  @override
+  String get diffUpToDateTitle => 'Up to date';
+
+  @override
+  String get diffUpToDateBody => 'No differences between local and remote.';
+
+  @override
+  String get diffDeleteHint => 'Will be deleted (sync)';
+
+  @override
+  String get diffExtraKeptHint => 'Kept in copy mode';
+
+  @override
+  String get diffScanning => 'Scanning for changes…';
+
+  @override
+  String get runPhaseIdle => 'Idle';
+
+  @override
+  String get runPhasePreflight => 'Preparing';
+
+  @override
+  String get runPhaseScan => 'Scanning';
+
+  @override
+  String get runPhasePlan => 'Planning';
+
+  @override
+  String get runPhaseCompress => 'Compressing';
+
+  @override
+  String get runPhaseTransfer => 'Transferring';
+
+  @override
+  String get runPhaseVerify => 'Verifying';
+
+  @override
+  String get runPhaseFinalize => 'Finishing';
+
+  @override
+  String get runStatusPending => 'Pending';
+
+  @override
+  String get runStatusRunning => 'Running';
+
+  @override
+  String get runStatusSuccess => 'Success';
+
+  @override
+  String get runStatusPartial => 'Partial';
+
+  @override
+  String get runStatusFailed => 'Failed';
+
+  @override
+  String get runStatusCancelled => 'Cancelled';
+
+  @override
+  String get runStatusInterrupted => 'Interrupted';
+
+  @override
+  String get progressCancel => 'Cancel run';
+
+  @override
+  String progressSpeed(String speed) {
+    return '$speed/s';
+  }
+
+  @override
+  String progressEta(String eta) {
+    return '$eta left';
+  }
+
+  @override
+  String progressFiles(int done, int total) {
+    return '$done/$total files';
+  }
+
+  @override
+  String get progressLog => 'Log';
+
+  @override
+  String progressLogPhase(String phase) {
+    return 'Phase: $phase';
+  }
+
+  @override
+  String progressLogFileDone(String path) {
+    return 'Done: $path';
+  }
+
+  @override
+  String progressLogFileFailed(String path) {
+    return 'Failed: $path';
+  }
+
+  @override
+  String get progressRecent => 'Recent runs';
+
+  @override
+  String get progressRecentEmpty => 'No runs yet';
+
+  @override
+  String progressRunningTitle(String name, String phase) {
+    return '$name · $phase';
+  }
+
+  @override
+  String progressError(String code) {
+    return 'Error: $code';
+  }
+
+  @override
+  String taskRunningBadge(int percent) {
+    return 'Running · $percent%';
+  }
 }

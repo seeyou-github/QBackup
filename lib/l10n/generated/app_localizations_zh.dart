@@ -383,4 +383,162 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get remoteDirEmpty => '此文件夹为空';
+
+  @override
+  String diffTitle(String name) {
+    return '差异：$name';
+  }
+
+  @override
+  String diffAdded(int count) {
+    return '新增 $count';
+  }
+
+  @override
+  String diffModified(int count) {
+    return '修改 $count';
+  }
+
+  @override
+  String diffDeleted(int count) {
+    return '删除 $count';
+  }
+
+  @override
+  String diffUnchanged(int count) {
+    return '未变 $count';
+  }
+
+  @override
+  String diffExtrasKept(int count) {
+    return '保留 $count';
+  }
+
+  @override
+  String diffExcluded(int count) {
+    return '排除 $count';
+  }
+
+  @override
+  String get diffOnlyChanges => '仅显示差异';
+
+  @override
+  String get diffStart => '开始执行';
+
+  @override
+  String get diffUpToDateTitle => '已是最新';
+
+  @override
+  String get diffUpToDateBody => '本地与远端没有差异。';
+
+  @override
+  String get diffDeleteHint => '同步将删除';
+
+  @override
+  String get diffExtraKeptHint => '复制模式保留';
+
+  @override
+  String get diffScanning => '正在扫描差异…';
+
+  @override
+  String get runPhaseIdle => '空闲';
+
+  @override
+  String get runPhasePreflight => '准备';
+
+  @override
+  String get runPhaseScan => '扫描';
+
+  @override
+  String get runPhasePlan => '计划';
+
+  @override
+  String get runPhaseCompress => '压缩';
+
+  @override
+  String get runPhaseTransfer => '传输';
+
+  @override
+  String get runPhaseVerify => '校验';
+
+  @override
+  String get runPhaseFinalize => '收尾';
+
+  @override
+  String get runStatusPending => '等待';
+
+  @override
+  String get runStatusRunning => '运行中';
+
+  @override
+  String get runStatusSuccess => '成功';
+
+  @override
+  String get runStatusPartial => '部分完成';
+
+  @override
+  String get runStatusFailed => '失败';
+
+  @override
+  String get runStatusCancelled => '已取消';
+
+  @override
+  String get runStatusInterrupted => '已中断';
+
+  @override
+  String get progressCancel => '取消运行';
+
+  @override
+  String progressSpeed(String speed) {
+    return '$speed/s';
+  }
+
+  @override
+  String progressEta(String eta) {
+    return '剩余 $eta';
+  }
+
+  @override
+  String progressFiles(int done, int total) {
+    return '$done/$total 个文件';
+  }
+
+  @override
+  String get progressLog => '日志';
+
+  @override
+  String progressLogPhase(String phase) {
+    return '阶段：$phase';
+  }
+
+  @override
+  String progressLogFileDone(String path) {
+    return '完成：$path';
+  }
+
+  @override
+  String progressLogFileFailed(String path) {
+    return '失败：$path';
+  }
+
+  @override
+  String get progressRecent => '最近运行';
+
+  @override
+  String get progressRecentEmpty => '还没有运行记录';
+
+  @override
+  String progressRunningTitle(String name, String phase) {
+    return '$name · $phase';
+  }
+
+  @override
+  String progressError(String code) {
+    return '错误：$code';
+  }
+
+  @override
+  String taskRunningBadge(int percent) {
+    return '运行中 · $percent%';
+  }
 }

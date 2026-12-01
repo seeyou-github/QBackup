@@ -829,6 +829,258 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'此文件夹为空'**
   String get remoteDirEmpty;
+
+  /// No description provided for @diffTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'差异：{name}'**
+  String diffTitle(String name);
+
+  /// No description provided for @diffAdded.
+  ///
+  /// In zh, this message translates to:
+  /// **'新增 {count}'**
+  String diffAdded(int count);
+
+  /// No description provided for @diffModified.
+  ///
+  /// In zh, this message translates to:
+  /// **'修改 {count}'**
+  String diffModified(int count);
+
+  /// No description provided for @diffDeleted.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除 {count}'**
+  String diffDeleted(int count);
+
+  /// No description provided for @diffUnchanged.
+  ///
+  /// In zh, this message translates to:
+  /// **'未变 {count}'**
+  String diffUnchanged(int count);
+
+  /// No description provided for @diffExtrasKept.
+  ///
+  /// In zh, this message translates to:
+  /// **'保留 {count}'**
+  String diffExtrasKept(int count);
+
+  /// No description provided for @diffExcluded.
+  ///
+  /// In zh, this message translates to:
+  /// **'排除 {count}'**
+  String diffExcluded(int count);
+
+  /// No description provided for @diffOnlyChanges.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅显示差异'**
+  String get diffOnlyChanges;
+
+  /// No description provided for @diffStart.
+  ///
+  /// In zh, this message translates to:
+  /// **'开始执行'**
+  String get diffStart;
+
+  /// No description provided for @diffUpToDateTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'已是最新'**
+  String get diffUpToDateTitle;
+
+  /// No description provided for @diffUpToDateBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地与远端没有差异。'**
+  String get diffUpToDateBody;
+
+  /// No description provided for @diffDeleteHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步将删除'**
+  String get diffDeleteHint;
+
+  /// No description provided for @diffExtraKeptHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制模式保留'**
+  String get diffExtraKeptHint;
+
+  /// No description provided for @diffScanning.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在扫描差异…'**
+  String get diffScanning;
+
+  /// No description provided for @runPhaseIdle.
+  ///
+  /// In zh, this message translates to:
+  /// **'空闲'**
+  String get runPhaseIdle;
+
+  /// No description provided for @runPhasePreflight.
+  ///
+  /// In zh, this message translates to:
+  /// **'准备'**
+  String get runPhasePreflight;
+
+  /// No description provided for @runPhaseScan.
+  ///
+  /// In zh, this message translates to:
+  /// **'扫描'**
+  String get runPhaseScan;
+
+  /// No description provided for @runPhasePlan.
+  ///
+  /// In zh, this message translates to:
+  /// **'计划'**
+  String get runPhasePlan;
+
+  /// No description provided for @runPhaseCompress.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩'**
+  String get runPhaseCompress;
+
+  /// No description provided for @runPhaseTransfer.
+  ///
+  /// In zh, this message translates to:
+  /// **'传输'**
+  String get runPhaseTransfer;
+
+  /// No description provided for @runPhaseVerify.
+  ///
+  /// In zh, this message translates to:
+  /// **'校验'**
+  String get runPhaseVerify;
+
+  /// No description provided for @runPhaseFinalize.
+  ///
+  /// In zh, this message translates to:
+  /// **'收尾'**
+  String get runPhaseFinalize;
+
+  /// No description provided for @runStatusPending.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待'**
+  String get runStatusPending;
+
+  /// No description provided for @runStatusRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'运行中'**
+  String get runStatusRunning;
+
+  /// No description provided for @runStatusSuccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'成功'**
+  String get runStatusSuccess;
+
+  /// No description provided for @runStatusPartial.
+  ///
+  /// In zh, this message translates to:
+  /// **'部分完成'**
+  String get runStatusPartial;
+
+  /// No description provided for @runStatusFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'失败'**
+  String get runStatusFailed;
+
+  /// No description provided for @runStatusCancelled.
+  ///
+  /// In zh, this message translates to:
+  /// **'已取消'**
+  String get runStatusCancelled;
+
+  /// No description provided for @runStatusInterrupted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已中断'**
+  String get runStatusInterrupted;
+
+  /// No description provided for @progressCancel.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消运行'**
+  String get progressCancel;
+
+  /// No description provided for @progressSpeed.
+  ///
+  /// In zh, this message translates to:
+  /// **'{speed}/s'**
+  String progressSpeed(String speed);
+
+  /// No description provided for @progressEta.
+  ///
+  /// In zh, this message translates to:
+  /// **'剩余 {eta}'**
+  String progressEta(String eta);
+
+  /// No description provided for @progressFiles.
+  ///
+  /// In zh, this message translates to:
+  /// **'{done}/{total} 个文件'**
+  String progressFiles(int done, int total);
+
+  /// No description provided for @progressLog.
+  ///
+  /// In zh, this message translates to:
+  /// **'日志'**
+  String get progressLog;
+
+  /// No description provided for @progressLogPhase.
+  ///
+  /// In zh, this message translates to:
+  /// **'阶段：{phase}'**
+  String progressLogPhase(String phase);
+
+  /// No description provided for @progressLogFileDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'完成：{path}'**
+  String progressLogFileDone(String path);
+
+  /// No description provided for @progressLogFileFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'失败：{path}'**
+  String progressLogFileFailed(String path);
+
+  /// No description provided for @progressRecent.
+  ///
+  /// In zh, this message translates to:
+  /// **'最近运行'**
+  String get progressRecent;
+
+  /// No description provided for @progressRecentEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有运行记录'**
+  String get progressRecentEmpty;
+
+  /// No description provided for @progressRunningTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} · {phase}'**
+  String progressRunningTitle(String name, String phase);
+
+  /// No description provided for @progressError.
+  ///
+  /// In zh, this message translates to:
+  /// **'错误：{code}'**
+  String progressError(String code);
+
+  /// No description provided for @taskRunningBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'运行中 · {percent}%'**
+  String taskRunningBadge(int percent);
 }
 
 class _AppLocalizationsDelegate
