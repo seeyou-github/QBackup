@@ -1,0 +1,174 @@
+import 'dart:io';
+
+import '../../core/app_info.dart';
+import '../../core/errors/app_error.dart';
+import '../../domain/models/remote.dart';
+import '../../domain/models/remote_capabilities.dart';
+import '../../domain/models/remote_entry.dart';
+import '../../domain/services/remote_service.dart';
+import '../secure/credential_store.dart';
+import 'webdav_client.dart';
+
+class WebDavRemoteService implements RemoteService {
+  WebDavRemoteService(
+    this._credentials, {
+    this.allowInsecureHttp = false,
+    HttpClient Function()? httpClientFactory,
+  }) : _httpClientFactory = httpClientFactory;
+
+  final CredentialStore _credentials;
+  final bool allowInsecureHttp;
+  final HttpClient Function()? _httpClientFactory;
+  final Map<String, WebDavClient> _clients = {};
+  final Map<String, String> _signatures = {};
+
+  @override
+  Future<RemoteCapabilities> capabilities(RemoteConfig cfg) async =>
+      (await _clientFor(cfg)).probeCapabilities();
+
+  @override
+  Future<List<RemoteEntry>> list(RemoteConfig cfg, String path) async =>
+      (await _clientFor(cfg)).list(path);
+
+  @override
+  Future<void> mkdir(RemoteConfig cfg, String path) async =>
+      (await _clientFor(cfg)).mkdir(path);
+
+  @override
+  Future<TransferHandle> upload(
+    RemoteConfig cfg,
+    String localPath,
+    String remotePath,
+  ) {
+    final done = _upload(cfg, localPath, remotePath);
+    return TransferHandle(
+      remotePath: remotePath,
+      localPath: localPath,
+      done: done,
+    );
+  }
+
+  @override
+  Future<TransferHandle> download(
+    RemoteConfig cfg,
+    String remotePath,
+    String localPath,
+  ) {
+    final done = _download(cfg, remotePath, localPath);
+    return TransferHandle(
+      remotePath: remotePath,
+      localPath: localPath,
+      done: done,
+    );
+  }
+
+  Future<void> _upload(
+    RemoteConfig cfg,
+    String localPath,
+    String remotePath,
+  ) async {
+    final client = await _clientFor(cfg);
+    final file = File(localPath);
+    final int length;
+    try {
+      length = await file.length();
+    } on FileSystemException catch (error) {
+      throw AppError(
+        AppErrorCategory.disk,
+        code: 'io.local',
+        message: error.toString(),
+      );
+    }
+    await client.upload(remotePath, file.openRead(), length: length);
+  }
+
+  Future<void> _download(
+    RemoteConfig cfg,
+    String remotePath,
+    String localPath,
+  ) async {
+    final client = await _clientFor(cfg);
+    final target = File(localPath);
+    final partial = File('$localPath.partial');
+    try {
+      await target.parent.create(recursive: true);
+      if (await partial.exists()) await partial.delete();
+    } on FileSystemException catch (error) {
+      throw AppError(
+        AppErrorCategory.disk,
+        code: 'io.local',
+        message: error.toString(),
+      );
+    }
+
+    final sink = partial.openWrite();
+    try {
+      await client.download(remotePath, sink);
+    } catch (_) {
+      try {
+        await sink.close();
+      } on IOException {
+        // 关闭失败不掩盖原始错误。
+      }
+      await _deleteQuietly(partial);
+      rethrow;
+    }
+    await sink.close();
+    if (await target.exists()) await target.delete();
+    await partial.rename(localPath);
+  }
+
+  Future<void> _deleteQuietly(File file) async {
+    try {
+      if (await file.exists()) await file.delete();
+    } on FileSystemException {
+      // 清理失败不影响主错误。
+    }
+  }
+
+  Future<WebDavClient> _clientFor(RemoteConfig cfg) async {
+    final webdav = cfg.webdav;
+    if (cfg.kind != RemoteKind.webdav || webdav == null) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: 'remote.notWebdav',
+        message: 'Remote ${cfg.id} is not WebDAV',
+      );
+    }
+    final password = webdav.passwordRef.isEmpty
+        ? ''
+        : (await _credentials.read(webdav.passwordRef)) ?? '';
+    final signature = [
+      webdav.url,
+      webdav.username,
+      password,
+      '${webdav.allowInsecureHttp || allowInsecureHttp}',
+    ].join('\u0000');
+    final existing = _clients[cfg.id];
+    if (existing != null && _signatures[cfg.id] == signature) {
+      return existing;
+    }
+    existing?.close();
+    final client = WebDavClient(
+      WebDavConfig(
+        baseUrl: webdav.url,
+        username: webdav.username,
+        password: password,
+        allowInsecureHttp: webdav.allowInsecureHttp || allowInsecureHttp,
+        userAgent: 'QBackup/${AppInfo.version}',
+      ),
+      httpClient: _httpClientFactory?.call(),
+    );
+    _clients[cfg.id] = client;
+    _signatures[cfg.id] = signature;
+    return client;
+  }
+
+  void close() {
+    for (final client in _clients.values) {
+      client.close();
+    }
+    _clients.clear();
+    _signatures.clear();
+  }
+}

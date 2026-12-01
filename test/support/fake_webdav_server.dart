@@ -37,6 +37,17 @@ class FakeWebDavServer {
   };
   int? forcedStatus;
   int _etagCounter = 0;
+  String serverHeader = 'FakeWebDav/1.0';
+  String davHeader = '1, 2';
+  Set<String> allowMethods = {
+    'OPTIONS',
+    'GET',
+    'PUT',
+    'DELETE',
+    'PROPFIND',
+    'MKCOL',
+    'MOVE',
+  };
 
   static Future<FakeWebDavServer> start({
     String username = 'user',
@@ -109,6 +120,12 @@ class FakeWebDavServer {
       }
 
       switch (request.method) {
+        case 'OPTIONS':
+          response.statusCode = HttpStatus.ok;
+          response.headers.set('Allow', allowMethods.join(', '));
+          response.headers.set('DAV', davHeader);
+          response.headers.set(HttpHeaders.serverHeader, serverHeader);
+          break;
         case 'PROPFIND':
           _propfind(request, response);
           break;

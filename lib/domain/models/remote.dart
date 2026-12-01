@@ -8,6 +8,7 @@ class WebDavRemoteConfig {
     this.username = '',
     this.passwordRef = '',
     this.insecureTls = false,
+    this.allowInsecureHttp = false,
   });
 
   final String url;
@@ -15,6 +16,7 @@ class WebDavRemoteConfig {
   final String username;
   final String passwordRef;
   final bool insecureTls;
+  final bool allowInsecureHttp;
 
   factory WebDavRemoteConfig.fromJson(Map<String, dynamic> json) =>
       WebDavRemoteConfig(
@@ -23,6 +25,7 @@ class WebDavRemoteConfig {
         username: json['username'] as String? ?? '',
         passwordRef: json['passwordRef'] as String? ?? '',
         insecureTls: json['insecureTls'] as bool? ?? false,
+        allowInsecureHttp: json['allowInsecureHttp'] as bool? ?? false,
       );
 
   Map<String, dynamic> toJson() => {
@@ -31,6 +34,7 @@ class WebDavRemoteConfig {
     'username': username,
     'passwordRef': passwordRef,
     'insecureTls': insecureTls,
+    'allowInsecureHttp': allowInsecureHttp,
   };
 }
 

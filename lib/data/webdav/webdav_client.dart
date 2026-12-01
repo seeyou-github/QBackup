@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../../core/errors/app_error.dart';
+import '../../domain/models/remote_capabilities.dart';
 import '../../domain/models/remote_entry.dart';
 import 'propfind.dart';
 import 'webdav_path.dart';
@@ -143,6 +144,53 @@ class WebDavClient {
         skipSelf: false,
       );
       return entries.isEmpty ? null : entries.first;
+    });
+  }
+
+  Future<RemoteCapabilities> probeCapabilities() async {
+    return _guard(() async {
+      final request = await _open('OPTIONS', _uri(''));
+      final response = await request.close();
+      if (response.statusCode != HttpStatus.ok &&
+          response.statusCode != HttpStatus.noContent) {
+        await _throwFor(response, '');
+      }
+      final methods = (response.headers.value('allow') ?? '')
+          .split(',')
+          .map((method) => method.trim().toUpperCase())
+          .where((method) => method.isNotEmpty)
+          .toSet();
+      final davClasses = (response.headers.value('dav') ?? '')
+          .split(',')
+          .map((davClass) => davClass.trim())
+          .where((davClass) => davClass.isNotEmpty)
+          .toList();
+      final server = response.headers.value(HttpHeaders.serverHeader) ?? '';
+      await response.drain<void>();
+
+      final lowerServer = server.toLowerCase();
+      final nextcloudChunking =
+          lowerServer.contains('nextcloud') ||
+          lowerServer.contains('owncloud') ||
+          davClasses.any(
+            (davClass) => davClass.toLowerCase() == 'extended-mkcol',
+          );
+
+      var ocChecksum = false;
+      try {
+        final entries = await list('');
+        ocChecksum = entries.any((entry) => entry.serverChecksums.isNotEmpty);
+      } on AppError {
+        // 属性探测失败不阻断连接测试；按不支持处理。
+      }
+
+      return RemoteCapabilities(
+        ocChecksum: ocChecksum,
+        nextcloudChunking: nextcloudChunking,
+        canWrite: methods.contains('PUT') && methods.contains('MKCOL'),
+        davClasses: davClasses,
+        server: server,
+      );
     });
   }
 

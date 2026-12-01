@@ -4,9 +4,12 @@ import '../data/db/app_database.dart';
 import '../data/repos/exclude_repository.dart';
 import '../data/repos/remote_repository.dart';
 import '../data/repos/task_repository.dart';
+import '../data/secure/credential_store.dart';
+import '../data/webdav/webdav_remote_service.dart';
 import '../domain/models/remote.dart';
 import '../domain/models/task.dart';
 import '../domain/rules/rule_codec.dart';
+import '../domain/services/remote_service.dart';
 import '../domain/services/task_service.dart';
 
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
@@ -42,3 +45,13 @@ final remotesProvider = FutureProvider<List<RemoteConfig>>(
 final globalExcludesProvider = FutureProvider<ExcludeRuleSet>(
   (ref) => ref.watch(excludeRepositoryProvider).load(),
 );
+
+final credentialStoreProvider = Provider<CredentialStore>(
+  (ref) => SecureCredentialStore(),
+);
+
+final remoteServiceProvider = Provider<RemoteService>((ref) {
+  final service = WebDavRemoteService(ref.watch(credentialStoreProvider));
+  ref.onDispose(service.close);
+  return service;
+});
