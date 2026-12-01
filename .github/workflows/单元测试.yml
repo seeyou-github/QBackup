@@ -42,7 +42,13 @@ jobs:
         if: always()
         run: |
           if [ -f coverage/lcov.info ]; then
-            awk -F: '/^LF:/{lf+=$2} /^LH:/{lh+=$2} END{if(lf>0) printf "行覆盖率: %.2f%% (%d/%d)\n", 100*lh/lf, lh, lf}' coverage/lcov.info >> "$GITHUB_STEP_SUMMARY"
+            # 生成代码（Drift .g.dart）与 l10n 产物不计入自研行覆盖率。
+            awk -F: '
+              /^SF:/ { skip = ($0 ~ /\.g\.dart|lib\/l10n\/generated\//) }
+              /^LF:/ { if (!skip) lf += $2 }
+              /^LH:/ { if (!skip) lh += $2 }
+              END { if (lf > 0) printf "行覆盖率: %.2f%% (%d/%d)\n", 100*lh/lf, lh, lf }
+            ' coverage/lcov.info >> "$GITHUB_STEP_SUMMARY"
           else
             echo "未生成 coverage/lcov.info" >> "$GITHUB_STEP_SUMMARY"
           fi
