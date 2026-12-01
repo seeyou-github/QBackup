@@ -237,9 +237,46 @@ void main() {
     expect(find.text('编辑任务'), findsOneWidget);
   });
 
-  testWidgets('hint shown when compress is unavailable', (tester) async {
+  testWidgets('compress mode is selectable on a new task', (tester) async {
+    final service = FakeTaskService();
+    await _pumpEditor(
+      tester,
+      service: service,
+      picker: _FakePathPicker(local: '/data/docs', remote: '/data/target'),
+    );
+
+    await tester.tap(find.text('压缩后同步'));
+    await tester.pumpAndSettle();
+
+    // 没配过压缩参数时露出入口并提示先去设置，而不是把模式整个禁掉。
+    expect(find.byKey(const Key('open-compress-settings')), findsOneWidget);
+    expect(find.text('请先设置压缩参数'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextFormField).at(0), '压缩任务');
+    await tester.tap(find.byKey(const Key('task-local-path')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('本地设备').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('task-remote-path')));
+    await tester.pumpAndSettle();
+    await _save(tester);
+
+    expect(service.created, isEmpty);
+    expect(find.text('请先设置压缩参数'), findsWidgets);
+  });
+
+  testWidgets('compress hint shown for remote-to-local direction', (
+    tester,
+  ) async {
     await _pumpEditor(tester, service: FakeTaskService());
 
-    expect(find.text('压缩设置将在后续里程碑提供'), findsOneWidget);
+    await tester.tap(find.byType(DropdownButtonFormField<SyncDirection>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('同步 远端→本地').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('远端→本地方向不支持压缩模式'), findsOneWidget);
   });
 }

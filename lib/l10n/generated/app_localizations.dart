@@ -437,8 +437,14 @@ abstract class AppLocalizations {
   /// No description provided for @modeCompressUnavailable.
   ///
   /// In zh, this message translates to:
-  /// **'压缩设置将在后续里程碑提供'**
+  /// **'远端→本地方向不支持压缩模式'**
   String get modeCompressUnavailable;
+
+  /// No description provided for @compressSettingsRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先设置压缩参数'**
+  String get compressSettingsRequired;
 
   /// No description provided for @deviceGroupLocal.
   ///

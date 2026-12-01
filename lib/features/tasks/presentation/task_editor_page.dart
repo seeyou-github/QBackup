@@ -81,8 +81,6 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final compress = _initial?.compress;
-    final canCompress = compress != null;
     final remotesAsync = ref.watch(remotesProvider);
     final verifyMode = ref.watch(verifyModeProvider).value ?? VerifyMode.fast;
 
@@ -178,7 +176,8 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
                 ButtonSegment(
                   value: TransferMode.compress,
                   label: Text(l10n.modeCompress),
-                  enabled: canCompress,
+                  // 压缩只支持「本地→远端」方向，反向时置灰。
+                  enabled: !_direction.isRemoteToLocal,
                 ),
               ],
               selected: {_mode},
@@ -186,7 +185,7 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
               onSelectionChanged: (selection) =>
                   setState(() => _mode = selection.first),
             ),
-            if (!canCompress)
+            if (_direction.isRemoteToLocal)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
@@ -207,7 +206,9 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
               validator: (value) =>
                   (value ?? '').trim().isEmpty ? l10n.localPathRequired : null,
             ),
-            if (_mode == TransferMode.compress && _compress != null) ...[
+            // 压缩参数是新任务也能配的：切到压缩模式就露出入口，
+            // 没配过时提示先去设置，而不是把模式整个禁掉。
+            if (_mode == TransferMode.compress) ...[
               const SizedBox(height: 12),
               ListTile(
                 key: const Key('open-compress-settings'),
@@ -215,9 +216,13 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
                 leading: const Icon(Icons.archive_outlined),
                 title: Text(l10n.compressSettings),
                 subtitle: Text(
-                  l10n.compressSelectedRoots(
-                    _compress!.roots.where((root) => root.selected).length,
-                  ),
+                  _compress == null
+                      ? l10n.compressSettingsRequired
+                      : l10n.compressSelectedRoots(
+                          _compress!.roots
+                              .where((root) => root.selected)
+                              .length,
+                        ),
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _openCompressSettings,
@@ -425,8 +430,12 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
   }
 
   Future<void> _openCompressSettings() async {
+    final l10n = AppLocalizations.of(context)!;
     final localPath = _localPath.text.trim();
-    if (localPath.isEmpty) return;
+    if (localPath.isEmpty) {
+      _notify(l10n.localPathRequired);
+      return;
+    }
     final result = await context.push<CompressConfig>(
       '/tasks/compress-settings',
       extra: CompressSettingsArgs(localPath: localPath, initial: _compress),
@@ -443,6 +452,10 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     }
     final remotes =
         ref.read(remotesProvider).asData?.value ?? const <RemoteConfig>[];
+    if (_mode == TransferMode.compress && _compress == null) {
+      _notify(l10n.compressSettingsRequired);
+      return;
+    }
     final path = _remotePath.text.trim();
     final RemoteTarget remote;
     if (_remoteId == localRemoteId) {

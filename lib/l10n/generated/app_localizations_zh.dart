@@ -180,7 +180,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get modeCompress => '压缩后同步';
 
   @override
-  String get modeCompressUnavailable => '压缩设置将在后续里程碑提供';
+  String get modeCompressUnavailable => '远端→本地方向不支持压缩模式';
+
+  @override
+  String get compressSettingsRequired => '请先设置压缩参数';
 
   @override
   String get deviceGroupLocal => '本地设备';

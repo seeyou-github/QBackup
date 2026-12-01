@@ -187,7 +187,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get modeCompressUnavailable =>
-      'Compress settings arrive in a later milestone';
+      'Compression is not available for remote → local';
+
+  @override
+  String get compressSettingsRequired => 'Configure compression first';
 
   @override
   String get deviceGroupLocal => 'Local device';
