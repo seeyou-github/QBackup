@@ -29,7 +29,7 @@
   "ruleTraversal": "Rule must not contain ..",
   "ruleRegexInvalid": "Invalid regular expression",
   "ruleDuplicate": "Rule already exists",
-  "ruleSyntaxHint": "Supports wildcards *, **, ?, {a,b}; /.../ denotes a regex",
+  "ruleSyntaxHint": "Supports wildcards *, **, ? and brace alternatives; /.../ denotes a regex",
   "webdavConfig": "WebDAV configuration",
   "backupRestore": "Backup & restore",
   "exportLogs": "Export logs",
