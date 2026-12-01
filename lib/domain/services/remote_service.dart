@@ -1,6 +1,6 @@
-import 'remote.dart';
-import 'remote_capabilities.dart';
-import 'remote_entry.dart';
+import '../models/remote.dart';
+import '../models/remote_capabilities.dart';
+import '../models/remote_entry.dart';
 
 /// 远端操作的统一接口（设计文档 §8.1）。
 abstract class RemoteService {
@@ -28,12 +28,10 @@ class TransferHandle {
   TransferHandle({
     required this.remotePath,
     required this.localPath,
-    required Future<void> done,
-  }) : _done = done;
+    required this.done,
+  });
 
   final String remotePath;
   final String localPath;
-  final Future<void> _done;
-
-  Future<void> get done => _done;
+  final Future<void> done;
 }

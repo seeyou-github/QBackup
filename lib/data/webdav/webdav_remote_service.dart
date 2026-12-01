@@ -4,6 +4,7 @@ import '../../core/app_info.dart';
 import '../../core/errors/app_error.dart';
 import '../../domain/models/remote.dart';
 import '../../domain/models/remote_capabilities.dart';
+import '../../domain/models/remote_config.dart';
 import '../../domain/models/remote_entry.dart';
 import '../../domain/services/remote_service.dart';
 import '../secure/credential_store.dart';
@@ -13,12 +14,12 @@ class WebDavRemoteService implements RemoteService {
   WebDavRemoteService(
     this._credentials, {
     this.allowInsecureHttp = false,
-    HttpClient Function()? httpClientFactory,
-  }) : _httpClientFactory = httpClientFactory;
+    this.httpClientFactory,
+  });
 
   final CredentialStore _credentials;
   final bool allowInsecureHttp;
-  final HttpClient Function()? _httpClientFactory;
+  final HttpClient Function()? httpClientFactory;
   final Map<String, WebDavClient> _clients = {};
   final Map<String, String> _signatures = {};
 
@@ -157,7 +158,7 @@ class WebDavRemoteService implements RemoteService {
         allowInsecureHttp: webdav.allowInsecureHttp || allowInsecureHttp,
         userAgent: 'QBackup/${AppInfo.version}',
       ),
-      httpClient: _httpClientFactory?.call(),
+      httpClient: httpClientFactory?.call(),
     );
     _clients[cfg.id] = client;
     _signatures[cfg.id] = signature;
