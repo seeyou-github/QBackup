@@ -110,6 +110,7 @@ class CompressConfig {
     this.level = CompressionLevel.normal,
     this.password,
     this.exclude = const ExcludeRuleSet(),
+    this.directStore = true,
   });
 
   final String outputPath;
@@ -120,6 +121,9 @@ class CompressConfig {
   final CompressionLevel level;
   final PasswordSpec? password;
   final ExcludeRuleSet exclude;
+
+  /// 已压缩类型（jpg/mp4/zip…）直存，不再 deflate（§6.7，可在设置中关闭）。
+  final bool directStore;
 
   bool get hasEncryption => roots.any(
     (root) => root.selected && root.encrypt != ZipEncryptScope.none,
@@ -189,6 +193,7 @@ class CompressConfig {
         ? PasswordSpec.fromJson(_mapOf(json['password']))
         : null,
     exclude: ExcludeRuleSet.fromJson(_mapOf(json['exclude'])),
+    directStore: json['directStore'] as bool? ?? true,
   );
 
   Map<String, dynamic> toJson() => {
@@ -200,6 +205,7 @@ class CompressConfig {
     'level': level.name,
     if (password != null) 'password': password!.toJson(),
     'exclude': exclude.toJson(),
+    'directStore': directStore,
   };
 }
 

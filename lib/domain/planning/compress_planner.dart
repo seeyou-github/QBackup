@@ -1,0 +1,586 @@
+import '../models/archive.dart';
+import '../models/compress_config.dart';
+import '../models/fs_entry.dart';
+import '../rules/exclude_rule_engine.dart';
+import '../rules/path_utils.dart';
+
+/// 已压缩类型直存清单（设计文档 §6.7）。这些后缀再 deflate 基本不缩小，
+/// 直存可以省掉 CPU 与等待。
+const Set<String> defaultDirectStoreSuffixes = {
+  'jpg',
+  'jpeg',
+  'png',
+  'gif',
+  'webp',
+  'mp4',
+  'mov',
+  'mkv',
+  'mp3',
+  'flac',
+  'zip',
+  '7z',
+  'rar',
+  'gz',
+  'apk',
+  'docx',
+  'xlsx',
+  'pptx',
+};
+
+/// 产物类型：普通包 / 高频包。
+enum CompressArtifactKind { normal, hot }
+
+/// 重建原因（§6.3「增量重建判定」）。
+enum RebuildReason {
+  /// 首次运行：全部选中根重建。
+  firstRun,
+
+  /// 普通集合有新增/修改/删除。
+  filesChanged,
+
+  /// 仅高频集合有变化。
+  hotChanged,
+
+  /// 上次产物缺失。
+  artifactMissing,
+
+  /// 产物哈希与清单不一致。
+  hashMismatch,
+
+  /// 上次运行该产物失败。
+  previousFailure,
+}
+
+/// 压缩模式下单个文件相对上次成功运行的变化。
+enum CompressFileStatus { added, modified, deleted }
+
+/// 上次运行留下的产物状态（来自清单）。
+class ArtifactState {
+  const ArtifactState({
+    required this.name,
+    this.sha256,
+    this.size = 0,
+    this.files = const {},
+  });
+
+  final String name;
+  final String? sha256;
+  final int size;
+
+  /// 上次打进该 zip 的文件快照（相对 local.path）。
+  final Map<String, FsEntry> files;
+}
+
+/// 产物在磁盘上的实际状态，由调用方检查后传入，计划器本身不碰文件系统。
+class ArtifactPresence {
+  const ArtifactPresence({required this.exists, this.sha256});
+
+  final bool exists;
+  final String? sha256;
+}
+
+/// 上次成功运行的快照。
+class CompressSnapshot {
+  const CompressSnapshot({this.artifacts = const {}, this.failed = const {}});
+
+  final Map<String, ArtifactState> artifacts;
+
+  /// 上次失败的产物名；这些一律重建。
+  final Set<String> failed;
+}
+
+/// 一个待产出的 zip。
+class CompressArtifactPlan {
+  const CompressArtifactPlan({
+    required this.rootRelPath,
+    required this.kind,
+    required this.artifactName,
+    required this.outputPath,
+    required this.encrypted,
+    required this.entries,
+    required this.rebuild,
+    this.reason,
+  });
+
+  final String rootRelPath;
+  final CompressArtifactKind kind;
+
+  /// 产物文件名（`<root><suffix><encSuffix>.zip`）。
+  final String artifactName;
+
+  /// 产物绝对路径（`compress.outputPath` + 文件名）。
+  final String outputPath;
+
+  final bool encrypted;
+
+  /// 写入该 zip 的条目，按路径排序保证产物稳定。
+  final List<ZipEntryPlan> entries;
+
+  final bool rebuild;
+
+  /// 需要重建时的原因；跳过时为 null。
+  final RebuildReason? reason;
+
+  int get totalBytes => entries.fold(0, (sum, e) => sum + e.size);
+
+  int get storedEntries => entries.where((e) => e.store).length;
+
+  bool get isHighFrequency => kind == CompressArtifactKind.hot;
+}
+
+/// 每个根的汇总（含未选中根）。
+class CompressRootPlan {
+  const CompressRootPlan({
+    required this.relPath,
+    required this.selected,
+    this.fileCount = 0,
+    this.skippedFiles = 0,
+    this.artifactNames = const [],
+    this.upToDateNames = const [],
+  });
+
+  final String relPath;
+  final bool selected;
+
+  /// 参与压缩的文件数（未选中根为 0）。
+  final int fileCount;
+
+  /// 因未选中而跳过的文件数。
+  final int skippedFiles;
+
+  final List<String> artifactNames;
+  final List<String> upToDateNames;
+}
+
+/// 差异视图用的一条文件变化（M4-T7 直接消费）。
+class CompressFileChange {
+  const CompressFileChange({
+    required this.path,
+    required this.status,
+    required this.artifactName,
+  });
+
+  final String path;
+  final CompressFileStatus status;
+
+  /// 该文件将进入（或曾属于）的产物名。
+  final String artifactName;
+}
+
+/// 压缩计划的完整结果。
+class CompressPlan {
+  const CompressPlan({
+    required this.artifacts,
+    required this.upToDate,
+    required this.roots,
+    required this.changes,
+    required this.fileTargets,
+    required this.staleArtifacts,
+    this.excludedFiles = 0,
+  });
+
+  /// 需要重建并上传的产物。
+  final List<CompressArtifactPlan> artifacts;
+
+  /// 内容未变、可直接跳过的产物。
+  final List<CompressArtifactPlan> upToDate;
+
+  final List<CompressRootPlan> roots;
+
+  final List<CompressFileChange> changes;
+
+  /// 文件 → 产物名，用于差异页标注「→ Camera.zip」。
+  final Map<String, String> fileTargets;
+
+  /// 上次产出、本次不再产出的产物名（同步模式按清单清理，复制模式保留）。
+  final List<String> staleArtifacts;
+
+  final int excludedFiles;
+
+  int get totalInputBytes => artifacts.fold(0, (sum, a) => sum + a.totalBytes);
+
+  int get totalFiles => artifacts.fold(0, (sum, a) => sum + a.entries.length);
+
+  bool get hasWork => artifacts.isNotEmpty;
+
+  int get addedCount =>
+      changes.where((c) => c.status == CompressFileStatus.added).length;
+
+  int get modifiedCount =>
+      changes.where((c) => c.status == CompressFileStatus.modified).length;
+
+  int get deletedCount =>
+      changes.where((c) => c.status == CompressFileStatus.deleted).length;
+}
+
+/// 压缩计划器（§6.3 阶段 1 的前半段）。
+///
+/// 职责：把扫描结果按「一级子文件夹」归并成产物，套用选择树/排除规则，
+/// 拆分高频集合，决定产物命名与加密，并判定每个产物是否需要重建。
+/// 不读写文件系统、不压缩、不传输。
+class CompressPlanner {
+  const CompressPlanner({
+    this.storeSuffixes = defaultDirectStoreSuffixes,
+    this.modifyWindow = const Duration(seconds: 1),
+  });
+
+  final Set<String> storeSuffixes;
+
+  /// mtime 比较容差，与直连模式保持一致。
+  final Duration modifyWindow;
+
+  CompressPlan plan({
+    required CompressConfig config,
+    required Map<String, FsEntry> local,
+    required String localRootPath,
+    CompressSnapshot? previous,
+    Map<String, ArtifactPresence> presence = const {},
+  }) {
+    final excludeEngine = ExcludeRuleEngine(task: config.exclude);
+    final hotPrefixes = [
+      for (final path in config.highFreq.paths)
+        if (PathUtils.normalize(path).isNotEmpty) PathUtils.normalize(path),
+    ];
+
+    // 1) 按一级子文件夹归类；排除规则在归类时生效。
+    final byRoot = <String, List<FsEntry>>{};
+    var excludedFiles = 0;
+    final files = local.values.where((entry) => !entry.isDirectory).toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+    for (final entry in files) {
+      final segments = PathUtils.segments(entry.path);
+      if (segments.isEmpty) continue;
+      if (excludeEngine.evaluate(entry.path, isDir: false).excluded) {
+        excludedFiles++;
+        continue;
+      }
+      byRoot.putIfAbsent(segments.first, () => <FsEntry>[]).add(entry);
+    }
+
+    final artifacts = <CompressArtifactPlan>[];
+    final upToDate = <CompressArtifactPlan>[];
+    final roots = <CompressRootPlan>[];
+    final changes = <CompressFileChange>[];
+    final fileTargets = <String, String>{};
+    final produced = <String>{};
+    final stale = <String>{};
+
+    for (final root in config.roots) {
+      final rootPath = PathUtils.normalize(root.relPath);
+      final rootFiles = byRoot[rootPath] ?? const <FsEntry>[];
+      final expectedNames = _expectedArtifactNames(config, rootPath);
+
+      if (!root.selected) {
+        roots.add(
+          CompressRootPlan(
+            relPath: rootPath,
+            selected: false,
+            skippedFiles: rootFiles.length,
+          ),
+        );
+        // 未选中：不压缩不传输；历史产物进入待清理清单（是否真删由运行层按模式决定）。
+        if (previous != null) {
+          for (final name in expectedNames) {
+            if (previous.artifacts.containsKey(name)) stale.add(name);
+          }
+        }
+        continue;
+      }
+
+      final included = _applyWhitelist(
+        rootFiles,
+        rootPath,
+        root.includedChildren,
+      );
+      final normalFiles = <FsEntry>[];
+      final hotFiles = <FsEntry>[];
+      for (final file in included) {
+        if (_isHighFrequency(file.path, hotPrefixes)) {
+          hotFiles.add(file);
+        } else {
+          normalFiles.add(file);
+        }
+      }
+
+      final rootArtifactNames = <String>[];
+      final rootUpToDateNames = <String>[];
+
+      for (final kind in CompressArtifactKind.values) {
+        final kindFiles = kind == CompressArtifactKind.hot
+            ? hotFiles
+            : normalFiles;
+        if (kindFiles.isEmpty) continue;
+
+        final encrypted = _encryptedFor(root.encrypt, kind);
+        final name = config.artifactName(
+          rootName: rootPath,
+          highFrequency: kind == CompressArtifactKind.hot,
+          encrypted: encrypted,
+        );
+        produced.add(name);
+        rootArtifactNames.add(name);
+
+        final entries = [
+          for (final file in kindFiles)
+            ZipEntryPlan(
+              srcPath: _sourcePath(localRootPath, file.path),
+              entryName: file.path,
+              size: file.size,
+              modifiedAt: file.modified,
+              store: config.directStore && _isDirectStore(file.path),
+            ),
+        ];
+
+        final state = previous?.artifacts[name];
+        final reason = _rebuildReason(
+          name: name,
+          previous: previous,
+          state: state,
+          presence: presence[name],
+          current: kindFiles,
+          kind: kind,
+        );
+
+        final artifact = CompressArtifactPlan(
+          rootRelPath: rootPath,
+          kind: kind,
+          artifactName: name,
+          outputPath: _joinOutput(config.outputPath, name),
+          encrypted: encrypted,
+          entries: entries,
+          rebuild: reason != null,
+          reason: reason,
+        );
+        if (reason != null) {
+          artifacts.add(artifact);
+        } else {
+          upToDate.add(artifact);
+          rootUpToDateNames.add(name);
+        }
+
+        for (final file in kindFiles) {
+          fileTargets[file.path] = name;
+        }
+      }
+
+      // 该根上次产出、本次不再产出的产物 → 待清理。
+      for (final name in expectedNames) {
+        if (!produced.contains(name) &&
+            (previous?.artifacts.containsKey(name) ?? false)) {
+          stale.add(name);
+        }
+      }
+
+      _collectChanges(
+        rootPath: rootPath,
+        config: config,
+        previous: previous,
+        currentFiles: included,
+        currentTargets: fileTargets,
+        changes: changes,
+      );
+
+      roots.add(
+        CompressRootPlan(
+          relPath: rootPath,
+          selected: true,
+          fileCount: included.length,
+          artifactNames: rootArtifactNames,
+          upToDateNames: rootUpToDateNames,
+        ),
+      );
+    }
+
+    changes.sort((a, b) => a.path.compareTo(b.path));
+    final staleList = stale.toList()..sort();
+
+    return CompressPlan(
+      artifacts: artifacts,
+      upToDate: upToDate,
+      roots: roots,
+      changes: changes,
+      fileTargets: fileTargets,
+      staleArtifacts: staleList,
+      excludedFiles: excludedFiles,
+    );
+  }
+
+  /// 重建判定：命中任一条即重建（§6.3 表格顺序即优先级）。
+  RebuildReason? _rebuildReason({
+    required String name,
+    required CompressSnapshot? previous,
+    required ArtifactState? state,
+    required ArtifactPresence? presence,
+    required List<FsEntry> current,
+    required CompressArtifactKind kind,
+  }) {
+    if (previous == null) return RebuildReason.firstRun;
+    if (previous.failed.contains(name)) {
+      return RebuildReason.previousFailure;
+    }
+    if (state == null) return RebuildReason.artifactMissing;
+    if (presence == null || !presence.exists) {
+      return RebuildReason.artifactMissing;
+    }
+    if (state.sha256 != null &&
+        presence.sha256 != null &&
+        state.sha256 != presence.sha256) {
+      return RebuildReason.hashMismatch;
+    }
+    if (_filesChanged(state.files, current)) {
+      return kind == CompressArtifactKind.hot
+          ? RebuildReason.hotChanged
+          : RebuildReason.filesChanged;
+    }
+    return null;
+  }
+
+  bool _filesChanged(Map<String, FsEntry> before, List<FsEntry> after) {
+    if (before.length != after.length) return true;
+    for (final entry in after) {
+      final old = before[entry.path];
+      if (old == null) return true;
+      if (old.size != entry.size) return true;
+      final oldTime = old.modified;
+      final newTime = entry.modified;
+      if (oldTime != null &&
+          newTime != null &&
+          oldTime.difference(newTime).abs() > modifyWindow) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _collectChanges({
+    required String rootPath,
+    required CompressConfig config,
+    required CompressSnapshot? previous,
+    required List<FsEntry> currentFiles,
+    required Map<String, String> currentTargets,
+    required List<CompressFileChange> changes,
+  }) {
+    final previousFiles = <String, FsEntry>{};
+    final previousTargets = <String, String>{};
+    if (previous != null) {
+      for (final state in previous.artifacts.values) {
+        if (!_belongsToRoot(state.name, rootPath, config)) continue;
+        for (final entry in state.files.values) {
+          previousFiles[entry.path] = entry;
+          previousTargets[entry.path] = state.name;
+        }
+      }
+    }
+
+    for (final entry in currentFiles) {
+      final old = previousFiles[entry.path];
+      final target = currentTargets[entry.path] ?? '';
+      if (old == null) {
+        changes.add(
+          CompressFileChange(
+            path: entry.path,
+            status: CompressFileStatus.added,
+            artifactName: target,
+          ),
+        );
+        continue;
+      }
+      final changed =
+          old.size != entry.size ||
+          (old.modified != null &&
+              entry.modified != null &&
+              old.modified!.difference(entry.modified!).abs() > modifyWindow);
+      if (changed) {
+        changes.add(
+          CompressFileChange(
+            path: entry.path,
+            status: CompressFileStatus.modified,
+            artifactName: target,
+          ),
+        );
+      }
+    }
+
+    for (final path in previousFiles.keys) {
+      if (currentTargets.containsKey(path)) continue;
+      changes.add(
+        CompressFileChange(
+          path: path,
+          status: CompressFileStatus.deleted,
+          artifactName: previousTargets[path] ?? '',
+        ),
+      );
+    }
+  }
+
+  /// 该产物名是否属于某个根（用于把上次清单按根归类）。
+  bool _belongsToRoot(String name, String rootPath, CompressConfig config) =>
+      _expectedArtifactNames(config, rootPath).contains(name);
+
+  Set<String> _expectedArtifactNames(CompressConfig config, String rootPath) =>
+      {
+        for (final hot in [false, true])
+          for (final enc in [false, true])
+            config.artifactName(
+              rootName: rootPath,
+              highFrequency: hot,
+              encrypted: enc,
+            ),
+      };
+
+  bool _encryptedFor(ZipEncryptScope scope, CompressArtifactKind kind) =>
+      switch (scope) {
+        ZipEncryptScope.none => false,
+        ZipEncryptScope.all => true,
+        ZipEncryptScope.normal => kind == CompressArtifactKind.normal,
+        ZipEncryptScope.highFreq => kind == CompressArtifactKind.hot,
+      };
+
+  List<FsEntry> _applyWhitelist(
+    List<FsEntry> files,
+    String rootPath,
+    Set<String> includedChildren,
+  ) {
+    if (includedChildren.isEmpty) return files;
+    final whitelist = [
+      for (final child in includedChildren) PathUtils.normalize(child),
+    ]..removeWhere((child) => child.isEmpty);
+    if (whitelist.isEmpty) return files;
+
+    return files.where((file) {
+      final relative = file.path.substring(
+        rootPath.isEmpty ? 0 : rootPath.length + 1,
+      );
+      for (final child in whitelist) {
+        if (relative == child || PathUtils.isWithin(relative, child)) {
+          return true;
+        }
+      }
+      return false;
+    }).toList();
+  }
+
+  bool _isHighFrequency(String path, List<String> prefixes) {
+    for (final prefix in prefixes) {
+      if (path == prefix || PathUtils.isWithin(path, prefix)) return true;
+    }
+    return false;
+  }
+
+  bool _isDirectStore(String path) {
+    final name = path.split('/').last;
+    final dot = name.lastIndexOf('.');
+    if (dot < 0 || dot == name.length - 1) return false;
+    return storeSuffixes.contains(name.substring(dot + 1).toLowerCase());
+  }
+
+  String _sourcePath(String localRootPath, String relPath) {
+    final root = localRootPath.replaceAll(RegExp(r'[\\/]+$'), '');
+    return '$root/${relPath.replaceAll('\\', '/')}';
+  }
+
+  String _joinOutput(String outputPath, String name) {
+    final base = outputPath.replaceAll(RegExp(r'[\\/]+$'), '');
+    return '$base/$name';
+  }
+}
