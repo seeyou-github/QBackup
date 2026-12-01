@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../core/errors/auto_retry.dart';
 import '../../../data/webdav/remote_scanner.dart';
 import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/sync_direction.dart';
@@ -115,4 +116,4 @@ final diffProvider = FutureProvider.autoDispose.family<DiffSnapshot, Task>((
     excludedFiles: local.excludedFiles + remoteScan.excludedFiles,
     direction: task.direction,
   );
-});
+}, retry: noAutoRetry);

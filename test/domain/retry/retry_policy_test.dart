@@ -127,6 +127,75 @@ void main() {
       );
       expect(calls, 2);
     });
+
+    test('succeeds on the first attempt without sleeping', () async {
+      var calls = 0;
+      final delays = <Duration>[];
+      final policy = RetryPolicy(sleep: (delay) async => delays.add(delay));
+
+      final result = await policy.execute<int>((attempt) async {
+        calls++;
+        return 7;
+      });
+
+      expect(result, 7);
+      expect(calls, 1);
+      expect(delays, isEmpty);
+    });
+
+    test('non-AppError failures are not retried', () async {
+      var calls = 0;
+      final policy = RetryPolicy(sleep: (_) async {});
+
+      await expectLater(
+        policy.execute<void>((attempt) async {
+          calls++;
+          throw StateError('boom');
+        }),
+        throwsA(isA<StateError>()),
+      );
+      expect(calls, 1);
+    });
+
+    test('Retry-After is clamped to maxDelay', () async {
+      final delays = <Duration>[];
+      final policy = RetryPolicy(
+        maxDelay: const Duration(seconds: 5),
+        sleep: (delay) async => delays.add(delay),
+      );
+
+      await expectLater(
+        policy.execute<void>((attempt) async {
+          throw const AppError(
+            AppErrorCategory.server,
+            code: 'webdav.rateLimited',
+            retryAfter: Duration(minutes: 2),
+          );
+        }),
+        throwsA(isA<AppError>()),
+      );
+      expect(delays.first, const Duration(seconds: 5));
+    });
+
+    test('tls, disk and permission errors fail fast', () async {
+      for (final category in [
+        AppErrorCategory.tls,
+        AppErrorCategory.disk,
+        AppErrorCategory.permission,
+        AppErrorCategory.guard,
+      ]) {
+        var calls = 0;
+        final policy = RetryPolicy(sleep: (_) async {});
+        await expectLater(
+          policy.execute<void>((attempt) async {
+            calls++;
+            throw AppError(category, code: 'x.${category.name}');
+          }),
+          throwsA(isA<AppError>()),
+        );
+        expect(calls, 1, reason: '${category.name} 不应重试');
+      }
+    });
   });
 
   group('StallWatchdog', () {

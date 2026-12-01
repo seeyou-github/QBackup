@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../core/errors/auto_retry.dart';
 import '../../../domain/models/remote.dart';
 import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/remote_entry.dart';
@@ -102,4 +103,4 @@ final remoteListingProvider =
           .list(remote, location.path);
       cache.put(location, entries);
       return entries;
-    });
+    }, retry: noAutoRetry);

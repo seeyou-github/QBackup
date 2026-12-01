@@ -219,5 +219,72 @@ void main() {
       expect(plan.statuses.keys, ['b.txt']);
       expect(plan.added, 1);
     });
+
+    test('destination directory with the same name counts as added', () {
+      final plan = planner.plan(
+        local: {'album': _file('album', size: 4)},
+        remote: {'album': _dir('album')},
+        direction: SyncDirection.localToRemoteSync,
+      );
+
+      expect(plan.added, 1);
+      expect(plan.operations.single.type, TransferOpType.upload);
+      expect(plan.statuses, {'album': DiffFileStatus.added});
+    });
+
+    test('delete limit boundary is inclusive', () {
+      final exactly = planner.plan(
+        local: const {},
+        remote: {'a': _file('a'), 'b': _file('b')},
+        direction: SyncDirection.localToRemoteSync,
+        maxDelete: 2,
+      );
+      expect(exactly.deleteCount, 2);
+      expect(exactly.deleteLimitExceeded, isFalse);
+
+      final over = planner.plan(
+        local: const {},
+        remote: {'a': _file('a'), 'b': _file('b'), 'c': _file('c')},
+        direction: SyncDirection.localToRemoteSync,
+        maxDelete: 2,
+      );
+      expect(over.deleteLimitExceeded, isTrue);
+    });
+
+    test('zero modify window treats any timestamp drift as modified', () {
+      final plan = planner.plan(
+        local: {'a.txt': _file('a.txt', size: 3, modified: t0)},
+        remote: {
+          'a.txt': _file(
+            'a.txt',
+            size: 3,
+            modified: t0.add(const Duration(milliseconds: 5)),
+          ),
+        },
+        direction: SyncDirection.localToRemoteSync,
+        modifyWindow: Duration.zero,
+      );
+
+      expect(plan.modified, 1);
+      expect(plan.unchanged, 0);
+    });
+
+    test('operations are emitted in path order regardless of input order', () {
+      final plan = planner.plan(
+        local: {
+          'z.txt': _file('z.txt'),
+          'a/b.txt': _file('a/b.txt'),
+          'm.txt': _file('m.txt'),
+        },
+        remote: const {},
+        direction: SyncDirection.localToRemoteSync,
+      );
+
+      expect(plan.operations.map((op) => op.path), [
+        'a/b.txt',
+        'm.txt',
+        'z.txt',
+      ]);
+    });
   });
 }

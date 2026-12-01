@@ -61,28 +61,40 @@ void main() {
     await db.close();
   });
 
-  Future<void> write(String name, String content) async {
-    final file = File('${dir.path}/$name');
-    await file.parent.create(recursive: true);
-    await file.writeAsString(content);
+  /// `testWidgets` 体内处于 fake-async 区，真实文件 IO 必须放进 `runAsync`，
+  /// 否则 Future 永远不会完成（测试表现为挂死而非失败）。
+  Future<void> write(WidgetTester tester, String name, String content) async {
+    await tester.runAsync(() async {
+      final file = File('${dir.path}/$name');
+      await file.parent.create(recursive: true);
+      await file.writeAsString(content);
+    });
   }
 
-  /// 差异扫描包含真实文件 IO，假异步环境里需要 runAsync 推进；
-  /// 等待加载指示器消失后再让 UI 稳定，避免 pumpAndSettle 空转到超时。
-  Future<void> settleScan(WidgetTester tester) async {
+  /// 差异扫描包含真实文件 IO，假异步环境里需要 runAsync 推进。
+  ///
+  /// 刷新时 Riverpod 会保留上一份数据（`skipLoadingOnRefresh`），加载指示器
+  /// 并不会出现，因此这里用 `until` 谓词等待目标状态，而不是等指示器消失。
+  Future<void> settleScan(
+    WidgetTester tester, {
+    bool Function()? until,
+    String? reason,
+  }) async {
     await tester.pump();
-    for (var i = 0; i < 300; i++) {
-      if (find.byType(CircularProgressIndicator).evaluate().isEmpty) break;
+    var done = false;
+    for (var i = 0; i < 400; i++) {
+      if (until != null
+          ? until()
+          : find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+        done = true;
+        break;
+      }
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
       await tester.pump();
     }
-    expect(
-      find.byType(CircularProgressIndicator),
-      findsNothing,
-      reason: '差异扫描未在 3 秒内完成',
-    );
+    expect(done, isTrue, reason: reason ?? '差异扫描未在 4 秒内完成');
     await tester.pumpAndSettle();
   }
 
@@ -109,7 +121,7 @@ void main() {
   }
 
   testWidgets('shows stats, grouped rows and delete hint', (tester) async {
-    await write('sub/a.txt', 'hello');
+    await write(tester, 'sub/a.txt', 'hello');
     service.seed('r1', 'backup', [
       const RemoteEntry(path: 'backup/old.txt', isDirectory: false, size: 9),
     ]);
@@ -129,7 +141,7 @@ void main() {
   });
 
   testWidgets('changes-only switch reveals unchanged files', (tester) async {
-    await write('keep.txt', 'same');
+    await write(tester, 'keep.txt', 'same');
     service.seed('r1', 'backup', [
       const RemoteEntry(path: 'backup/keep.txt', isDirectory: false, size: 4),
     ]);
@@ -145,7 +157,7 @@ void main() {
   });
 
   testWidgets('copy mode keeps remote extras', (tester) async {
-    await write('a.txt', 'x');
+    await write(tester, 'a.txt', 'x');
     service.seed('r1', 'backup', [
       const RemoteEntry(path: 'backup/extra.txt', isDirectory: false, size: 2),
     ]);
@@ -181,7 +193,10 @@ void main() {
 
     service.listError = null;
     await tester.tap(find.text('重试'));
-    await settleScan(tester);
+    await settleScan(
+      tester,
+      until: () => find.text('已是最新').evaluate().isNotEmpty,
+    );
     expect(find.text('已是最新'), findsOneWidget);
   });
 
@@ -189,9 +204,13 @@ void main() {
     await pumpPage(tester, _task(dir.path));
     expect(find.text('新增 0'), findsOneWidget);
 
-    await write('new.txt', 'content');
+    await write(tester, 'new.txt', 'content');
     await tester.tap(find.byTooltip('刷新'));
-    await settleScan(tester);
+    await settleScan(
+      tester,
+      until: () => find.text('新增 1').evaluate().isNotEmpty,
+      reason: '刷新后没有重新扫描出新增文件',
+    );
 
     expect(find.text('新增 1'), findsOneWidget);
     expect(find.text('new.txt'), findsOneWidget);

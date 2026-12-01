@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/errors/auto_retry.dart';
 import '../data/db/app_database.dart';
 import '../data/repos/exclude_repository.dart';
 import '../data/repos/remote_health.dart';
@@ -32,10 +33,12 @@ final runRepositoryProvider = Provider<RunRepository>(
 
 final latestRunProvider = FutureProvider.autoDispose.family<RunRecord?, String>(
   (ref, taskId) => ref.watch(runRepositoryProvider).latestForTask(taskId),
+  retry: noAutoRetry,
 );
 
 final runHistoryProvider = FutureProvider.autoDispose<List<RunRecord>>(
   (ref) => ref.watch(runRepositoryProvider).listRecent(),
+  retry: noAutoRetry,
 );
 
 final remoteRepositoryProvider = Provider<RemoteRepository>(
@@ -52,14 +55,17 @@ final taskServiceProvider = Provider<TaskService>(
 
 final tasksProvider = FutureProvider<List<Task>>(
   (ref) => ref.watch(taskServiceProvider).list(),
+  retry: noAutoRetry,
 );
 
 final remotesProvider = FutureProvider<List<RemoteConfig>>(
   (ref) => ref.watch(remoteRepositoryProvider).list(),
+  retry: noAutoRetry,
 );
 
 final globalExcludesProvider = FutureProvider<ExcludeRuleSet>(
   (ref) => ref.watch(excludeRepositoryProvider).load(),
+  retry: noAutoRetry,
 );
 
 final credentialStoreProvider = Provider<CredentialStore>(
@@ -76,6 +82,7 @@ final remoteHealthProvider = Provider<RemoteHealth>(
 
 final remoteLastSeenProvider = FutureProvider.family<DateTime?, String>(
   (ref, remoteId) => ref.watch(remoteHealthProvider).lastSeen(remoteId),
+  retry: noAutoRetry,
 );
 
 final webdavRemoteServiceProvider = Provider<WebDavRemoteService>((ref) {
