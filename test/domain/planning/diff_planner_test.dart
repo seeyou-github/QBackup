@@ -1,0 +1,137 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qbackup/domain/models/fs_entry.dart';
+import 'package:qbackup/domain/models/sync_direction.dart';
+import 'package:qbackup/domain/planning/diff_planner.dart';
+
+FsEntry _file(String path, {int size = 1, DateTime? modified}) =>
+    FsEntry(path: path, isDirectory: false, size: size, modified: modified);
+
+FsEntry _dir(String path) => FsEntry(path: path, isDirectory: true);
+
+void main() {
+  const planner = DiffPlanner();
+  final t0 = DateTime.utc(2026, 12, 1, 8);
+
+  group('DiffPlanner', () {
+    test('local-to-remote sync uploads changes and deletes extras', () {
+      final plan = planner.plan(
+        local: {
+          'a.txt': _file('a.txt', size: 10, modified: t0),
+          'shared.txt': _file('shared.txt', size: 5, modified: t0),
+        },
+        remote: {
+          'b.txt': _file('b.txt', size: 5, modified: t0),
+          'shared.txt': _file('shared.txt', size: 5, modified: t0),
+        },
+        direction: SyncDirection.localToRemoteSync,
+      );
+
+      expect(plan.added, 1);
+      expect(plan.unchanged, 1);
+      expect(plan.extras, 1);
+      expect(plan.deleteCount, 1);
+      expect(plan.deleteLimitExceeded, isFalse);
+      expect(plan.operations.map((op) => '${op.type.name}:${op.path}'), [
+        'upload:a.txt',
+        'deleteRemote:b.txt',
+      ]);
+    });
+
+    test('remote-to-local copy downloads extras without deleting', () {
+      final plan = planner.plan(
+        local: {'only-local.txt': _file('only-local.txt')},
+        remote: {'only-remote.txt': _file('only-remote.txt')},
+        direction: SyncDirection.remoteToLocalCopy,
+      );
+
+      expect(plan.added, 1);
+      expect(plan.extras, 1);
+      expect(plan.deleteCount, 0);
+      expect(plan.operations.single.type, TransferOpType.download);
+      expect(plan.operations.single.path, 'only-remote.txt');
+      expect(plan.operations.single.source?.path, 'only-remote.txt');
+    });
+
+    test('modify window treats close timestamps as unchanged', () {
+      final plan = planner.plan(
+        local: {
+          'near.txt': _file('near.txt', modified: t0),
+          'far.txt': _file('far.txt', modified: t0),
+        },
+        remote: {
+          'near.txt': _file(
+            'near.txt',
+            modified: t0.add(const Duration(milliseconds: 500)),
+          ),
+          'far.txt': _file(
+            'far.txt',
+            modified: t0.add(const Duration(seconds: 2)),
+          ),
+        },
+        direction: SyncDirection.localToRemoteCopy,
+      );
+
+      expect(plan.modified, 1);
+      expect(plan.unchanged, 1);
+      expect(plan.operations.single.path, 'far.txt');
+    });
+
+    test('equal size with missing mtime counts as unchanged', () {
+      final plan = planner.plan(
+        local: {'a.txt': _file('a.txt', size: 7)},
+        remote: {'a.txt': _file('a.txt', size: 7, modified: t0)},
+        direction: SyncDirection.localToRemoteCopy,
+      );
+      expect(plan.unchanged, 1);
+      expect(plan.operations, isEmpty);
+    });
+
+    test('size mismatch wins over timestamps', () {
+      final plan = planner.plan(
+        local: {'a.txt': _file('a.txt', size: 7, modified: t0)},
+        remote: {'a.txt': _file('a.txt', size: 9, modified: t0)},
+        direction: SyncDirection.localToRemoteCopy,
+      );
+      expect(plan.modified, 1);
+    });
+
+    test('excluded paths are neither transferred nor deleted', () {
+      final plan = planner.plan(
+        local: {'keep.txt': _file('keep.txt'), 'skip.tmp': _file('skip.tmp')},
+        remote: {'old.tmp': _file('old.tmp'), 'keep.txt': _file('keep.txt')},
+        direction: SyncDirection.localToRemoteSync,
+        isExcluded: (path) => path.endsWith('.tmp'),
+      );
+
+      expect(plan.extras, 0);
+      expect(plan.operations, isEmpty);
+    });
+
+    test('delete limit is reported before deletion starts', () {
+      final plan = planner.plan(
+        local: const {},
+        remote: {'a': _file('a'), 'b': _file('b'), 'c': _file('c')},
+        direction: SyncDirection.localToRemoteSync,
+        maxDelete: 2,
+      );
+
+      expect(plan.deleteCount, 3);
+      expect(plan.deleteLimitExceeded, isTrue);
+    });
+
+    test('directories do not produce operations or extras', () {
+      final plan = planner.plan(
+        local: {'Camera': _dir('Camera')},
+        remote: {
+          'Camera': _dir('Camera'),
+          'Camera/a.jpg': _file('Camera/a.jpg'),
+        },
+        direction: SyncDirection.localToRemoteCopy,
+      );
+
+      expect(plan.operations, isEmpty);
+      expect(plan.extras, 1);
+      expect(plan.hasChanges, isFalse);
+    });
+  });
+}

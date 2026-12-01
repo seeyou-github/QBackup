@@ -12,9 +12,6 @@ concurrency:
 
 env:
   FLUTTER_CHANNEL: stable
-  GO_VERSION: "1.26"
-  ABI: armeabi-v7a
-  NDK_VERSION: "27.0.12077973"
 
 jobs:
   build:
@@ -30,35 +27,16 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: 安装 Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: false
-
-      - name: 安装 Android SDK 与 NDK
+      - name: 安装 Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: "platform-tools platforms;android-36 ndk;${{ env.NDK_VERSION }}"
+          packages: "platform-tools platforms;android-36"
 
       - name: 安装 Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: ${{ env.FLUTTER_CHANNEL }}
           cache: true
-
-      - name: 构建 librclone（armeabi-v7a）
-        run: |
-          export ANDROID_NDK_HOME="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/${NDK_VERSION}"
-          if [ ! -f tool/build_rclone_android.sh ]; then
-            echo "::error::缺少 tool/build_rclone_android.sh（M0-T6 交付物），无法构建 librclone"
-            exit 1
-          fi
-          bash tool/build_rclone_android.sh "$ABI"
-          test -f android/app/src/main/jniLibs/armeabi-v7a/librclone.so || {
-            echo "::error::未生成 android/app/src/main/jniLibs/armeabi-v7a/librclone.so"
-            exit 1
-          }
 
       - name: 拉取依赖
         run: flutter pub get

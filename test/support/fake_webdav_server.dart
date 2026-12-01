@@ -1,0 +1,365 @@
+import 'dart:convert';
+import 'dart:io';
+
+class FakeDavNode {
+  FakeDavNode.directory({required this.modified, this.etag = 'dir'})
+    : isDirectory = true,
+      data = null,
+      checksum = null;
+
+  FakeDavNode.file(
+    List<int> content, {
+    required this.modified,
+    this.etag,
+    this.checksum,
+  }) : isDirectory = false,
+       data = content;
+
+  final bool isDirectory;
+  final List<int>? data;
+  final DateTime modified;
+  final String? etag;
+  final String? checksum;
+}
+
+class FakeWebDavServer {
+  FakeWebDavServer._(
+    this._server, {
+    required this.username,
+    required this.password,
+  });
+
+  final HttpServer _server;
+  final String username;
+  final String password;
+  final Map<String, FakeDavNode> nodes = {
+    '': FakeDavNode.directory(modified: DateTime.utc(2026, 1, 1)),
+  };
+  int? forcedStatus;
+  int _etagCounter = 0;
+
+  static Future<FakeWebDavServer> start({
+    String username = 'user',
+    String password = 'pass',
+  }) async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final fake = FakeWebDavServer._(
+      server,
+      username: username,
+      password: password,
+    );
+    server.listen(fake._handle);
+    return fake;
+  }
+
+  String get baseUrl => 'http://127.0.0.1:${_server.port}/dav/';
+
+  Future<void> close() => _server.close(force: true);
+
+  void putDirectory(String path) {
+    nodes[_normalize(path)] = FakeDavNode.directory(
+      modified: DateTime.utc(2026, 1, 1),
+    );
+  }
+
+  void putFile(
+    String path,
+    List<int> content, {
+    DateTime? modified,
+    String? checksum,
+  }) {
+    final normalized = _normalize(path);
+    _ensureParent(normalized);
+    nodes[normalized] = FakeDavNode.file(
+      content,
+      modified: modified ?? DateTime.utc(2026, 1, 1),
+      etag: 'etag-${_etagCounter++}',
+      checksum: checksum,
+    );
+  }
+
+  bool exists(String path) => nodes.containsKey(_normalize(path));
+
+  bool isDirectory(String path) =>
+      nodes[_normalize(path)]?.isDirectory ?? false;
+
+  List<int>? fileAt(String path) => nodes[_normalize(path)]?.data;
+
+  Future<void> _handle(HttpRequest request) async {
+    final response = request.response;
+    try {
+      if (!_authorized(request)) {
+        response.statusCode = HttpStatus.unauthorized;
+        response.headers.set(
+          HttpHeaders.wwwAuthenticateHeader,
+          'Basic realm="fake"',
+        );
+        return;
+      }
+
+      final body = await request.fold<List<int>>(
+        <int>[],
+        (buffer, chunk) => buffer..addAll(chunk),
+      );
+      final status = forcedStatus;
+      if (status != null) {
+        response.statusCode = status;
+        response.write('forced failure');
+        return;
+      }
+
+      switch (request.method) {
+        case 'PROPFIND':
+          _propfind(request, response);
+          break;
+        case 'MKCOL':
+          _mkcol(request, response);
+          break;
+        case 'PUT':
+          _put(request, response, body);
+          break;
+        case 'GET':
+          _get(request, response);
+          break;
+        case 'MOVE':
+          _move(request, response);
+          break;
+        case 'DELETE':
+          _delete(request, response);
+          break;
+        default:
+          response.statusCode = HttpStatus.methodNotAllowed;
+      }
+    } catch (error) {
+      response.statusCode = HttpStatus.internalServerError;
+      response.write('fake server error: $error');
+    } finally {
+      await response.close();
+    }
+  }
+
+  bool _authorized(HttpRequest request) {
+    final expected = base64Encode(utf8.encode('$username:$password'));
+    final header = request.headers.value(HttpHeaders.authorizationHeader);
+    return header == 'Basic $expected';
+  }
+
+  void _propfind(HttpRequest request, HttpResponse response) {
+    final path = _relativePath(request);
+    final node = nodes[path];
+    if (node == null) {
+      response.statusCode = HttpStatus.notFound;
+      response.write('not found');
+      return;
+    }
+
+    final depth = request.headers.value('Depth') ?? '1';
+    final targets = <MapEntry<String, FakeDavNode>>[MapEntry(path, node)];
+    if (depth != '0' && node.isDirectory) {
+      targets.addAll(_children(path));
+    }
+
+    final buffer = StringBuffer(
+      '<?xml version="1.0" encoding="utf-8"?>'
+      '<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">',
+    );
+    for (final entry in targets) {
+      buffer.write(_entryXml(entry.key, entry.value));
+    }
+    buffer.write('</d:multistatus>');
+
+    response.statusCode = 207;
+    response.headers.contentType = ContentType(
+      'application',
+      'xml',
+      charset: 'utf-8',
+    );
+    response.write(buffer.toString());
+  }
+
+  void _mkcol(HttpRequest request, HttpResponse response) {
+    final path = _relativePath(request);
+    if (path.isEmpty || nodes.containsKey(path)) {
+      response.statusCode = HttpStatus.methodNotAllowed;
+      return;
+    }
+    if (!_parentExists(path)) {
+      response.statusCode = HttpStatus.conflict;
+      return;
+    }
+    nodes[path] = FakeDavNode.directory(modified: DateTime.utc(2026, 1, 1));
+    response.statusCode = HttpStatus.created;
+  }
+
+  void _put(HttpRequest request, HttpResponse response, List<int> body) {
+    final path = _relativePath(request);
+    if (path.isEmpty) {
+      response.statusCode = HttpStatus.conflict;
+      return;
+    }
+    if (!_parentExists(path)) {
+      response.statusCode = HttpStatus.conflict;
+      return;
+    }
+    final existed = nodes.containsKey(path);
+    nodes[path] = FakeDavNode.file(
+      body,
+      modified: DateTime.now().toUtc(),
+      etag: 'etag-${_etagCounter++}',
+    );
+    response.statusCode = existed ? HttpStatus.noContent : HttpStatus.created;
+  }
+
+  void _get(HttpRequest request, HttpResponse response) {
+    final node = nodes[_relativePath(request)];
+    final data = node?.data;
+    if (node == null || data == null) {
+      response.statusCode = HttpStatus.notFound;
+      return;
+    }
+    response.statusCode = HttpStatus.ok;
+    response.add(data);
+  }
+
+  void _move(HttpRequest request, HttpResponse response) {
+    final from = _relativePath(request);
+    final destination = request.headers.value('Destination');
+    if (destination == null || !nodes.containsKey(from)) {
+      response.statusCode = HttpStatus.notFound;
+      return;
+    }
+    final to = _relativeSegments(Uri.parse(destination).pathSegments);
+    if (to.isEmpty || !_parentExists(to)) {
+      response.statusCode = HttpStatus.conflict;
+      return;
+    }
+
+    final moving = Map.of(nodes);
+    for (final entry in moving.entries) {
+      if (entry.key == from || entry.key.startsWith('$from/')) {
+        final suffix = entry.key.substring(from.length);
+        nodes.remove(entry.key);
+        nodes['$to$suffix'] = entry.value;
+      }
+    }
+    response.statusCode = HttpStatus.created;
+  }
+
+  void _delete(HttpRequest request, HttpResponse response) {
+    final path = _relativePath(request);
+    final node = nodes[path];
+    if (node == null) {
+      response.statusCode = HttpStatus.notFound;
+      return;
+    }
+    if (node.isDirectory) {
+      nodes.removeWhere((key, _) => key == path || key.startsWith('$path/'));
+    } else {
+      nodes.remove(path);
+    }
+    response.statusCode = HttpStatus.noContent;
+  }
+
+  String _entryXml(String path, FakeDavNode node) {
+    final buffer = StringBuffer()
+      ..write('<d:response><d:href>')
+      ..write(_escape(_href(path, node.isDirectory)))
+      ..write('</d:href><d:propstat><d:prop><d:resourcetype>');
+    if (node.isDirectory) {
+      buffer.write('<d:collection/>');
+    }
+    buffer.write('</d:resourcetype>');
+    if (!node.isDirectory) {
+      buffer.write(
+        '<d:getcontentlength>${node.data!.length}</d:getcontentlength>',
+      );
+    }
+    buffer
+      ..write('<d:getlastmodified>')
+      ..write(HttpDate.format(node.modified))
+      ..write('</d:getlastmodified>');
+    final etag = node.etag;
+    if (etag != null) {
+      buffer
+        ..write('<d:getetag>"')
+        ..write(etag)
+        ..write('"</d:getetag>');
+    }
+    buffer
+      ..write('<d:displayname>')
+      ..write(_escape(_basename(path)))
+      ..write('</d:displayname>');
+    final checksum = node.checksum;
+    if (checksum != null) {
+      buffer
+        ..write('<oc:checksum>')
+        ..write(_escape(checksum))
+        ..write('</oc:checksum>');
+    }
+    buffer.write(
+      '</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>',
+    );
+    return buffer.toString();
+  }
+
+  Iterable<MapEntry<String, FakeDavNode>> _children(String directory) {
+    final prefix = directory.isEmpty ? '' : '$directory/';
+    return nodes.entries.where((entry) {
+      if (entry.key.isEmpty || entry.key == directory) return false;
+      if (!entry.key.startsWith(prefix)) return false;
+      return !entry.key.substring(prefix.length).contains('/');
+    });
+  }
+
+  String _relativePath(HttpRequest request) =>
+      _relativeSegments(request.uri.pathSegments);
+
+  String _relativeSegments(Iterable<String> segments) {
+    final parts = segments.where((segment) => segment.isNotEmpty).toList();
+    if (parts.isNotEmpty && parts.first == 'dav') parts.removeAt(0);
+    return parts.join('/');
+  }
+
+  String _href(String path, bool isDirectory) {
+    final encoded = path
+        .split('/')
+        .where((segment) => segment.isNotEmpty)
+        .map(Uri.encodeComponent)
+        .join('/');
+    if (encoded.isEmpty) return '/dav/';
+    return isDirectory ? '/dav/$encoded/' : '/dav/$encoded';
+  }
+
+  bool _parentExists(String path) {
+    final index = path.lastIndexOf('/');
+    final parent = index < 0 ? '' : path.substring(0, index);
+    return nodes[parent]?.isDirectory ?? false;
+  }
+
+  void _ensureParent(String path) {
+    final index = path.lastIndexOf('/');
+    if (index < 0) return;
+    final parent = path.substring(0, index);
+    _ensureDirectory(parent);
+  }
+
+  void _ensureDirectory(String path) {
+    if (path.isEmpty) return;
+    putDirectory(path);
+    _ensureParent(path);
+  }
+
+  String _basename(String path) {
+    final index = path.lastIndexOf('/');
+    return index < 0 ? path : path.substring(index + 1);
+  }
+
+  static String _normalize(String path) =>
+      path.split('/').where((segment) => segment.isNotEmpty).join('/');
+
+  static String _escape(String value) => value
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;');
+}

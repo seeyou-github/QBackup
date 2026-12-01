@@ -17,10 +17,12 @@ Flutter：3.50.1 stable / Dart 3.14.0（`material_ui` 导入）
 - 单元测试行覆盖率：66.96%（227/339），满足整体 ≥ 65% 的 v1 目标。
 - 首次 PR 分析失败为 Flutter 3.50 的 `material.dart` 弃用信息（14 条 info），已在 `c0a71d8` 迁移为 `material_ui` 并排除 `lib/l10n/generated/**`，复跑通过。
 
-## 产物抽查
+## 产物抽查（v1.4 前的历史记录）
 
-- Windows ZIP 内含 `rclone.exe`（CI 由 `tool/build_rclone_windows.ps1` 构建）。
-- APK 内含 `lib/arm64-v8a/librclone.so`（90.5MB）、`libflutter.so`、`libapp.so`；`useLegacyPackaging=true` 保证安装时解压为可执行文件。
+> v1.4 起移除 rclone 运行时：构建链路不再包含 Go/NDK/`rclone.exe`/`librclone.so`，WebDAV 由自研 Dart 客户端承担。以下为切换前的存量记录，仅作存档。
+
+- Windows ZIP 含 `rclone.exe`（旧链路，已废弃）。
+- APK 含 `lib/arm64-v8a/librclone.so`（旧链路，已废弃）。
 - Android v7a 构建同样成功（产物结构一致）。
 
 ## 说明

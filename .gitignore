@@ -23,12 +23,6 @@ android/app/release/
 # Windows
 windows/flutter/ephemeral/
 
-# CI 构建产物（仅由 workflow 生成，不入库）
-windows/runtime/rclone.exe
-windows/runtime/rclone.exe.sha256
-android/app/src/main/jniLibs/**/librclone.so
-android/app/src/main/jniLibs/**/librclone.so.sha256
-
 # 杂项
 *.log
 .DS_Store

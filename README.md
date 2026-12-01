@@ -26,10 +26,10 @@ gh workflow run "构建 Android armeabi-v7a APK"
 
 ```
 lib/            Flutter 应用（分层：app/core/domain/data/features）
-android/        Android 壳（rclone 可执行放在 jniLibs，legacy packaging）
-windows/        Windows 壳（rclone.exe 放在 windows/runtime）
-lib_rclone-1.76.0/  嵌入的 rclone 源码（由 CI 构建，不入库产物）
-tool/           CI 构建脚本
+android/        Android 壳
+windows/        Windows 壳
+lib_rclone-1.76.0/  仅作 WebDAV/同步语义参考，不参与构建、不进入依赖
+tool/           CI 辅助脚本
 .github/workflows/  5 个手动触发工作流
 docs/           设计文档与开发计划
 ```

@@ -12,7 +12,6 @@ concurrency:
 
 env:
   FLUTTER_CHANNEL: stable
-  GO_VERSION: "1.26"
 
 jobs:
   build:
@@ -24,25 +23,6 @@ jobs:
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
-
-      - name: 安装 Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: false
-
-      - name: 构建 rclone.exe
-        run: |
-          if (Test-Path tool/build_rclone_windows.ps1) {
-            ./tool/build_rclone_windows.ps1
-          } else {
-            Write-Error "缺少 tool/build_rclone_windows.ps1（M0-T6 交付物），无法构建 rclone.exe"
-            exit 1
-          }
-          if (-not (Test-Path windows/runtime/rclone.exe)) {
-            Write-Error "未生成 windows/runtime/rclone.exe"
-            exit 1
-          }
 
       - name: 安装 Flutter
         uses: subosito/flutter-action@v2
@@ -62,9 +42,6 @@ jobs:
           if (-not (Test-Path $release)) {
             Write-Error "未找到构建输出目录 $release"
             exit 1
-          }
-          if (Test-Path windows/runtime/rclone.exe) {
-            Copy-Item windows/runtime/rclone.exe $release -Force
           }
           Compress-Archive -Path "$release/*" -DestinationPath "QBackup-windows-x64.zip" -Force
 

@@ -7,7 +7,6 @@ plugins {
 android {
     namespace = "app.qbackup.qbackup"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = "27.0.12077973"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -34,13 +33,6 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
-        }
-    }
-
-    packaging {
-        // rclone 以可执行文件形式放在 jniLibs 中，必须保持未压缩解压。
-        jniLibs {
-            useLegacyPackaging = true
         }
     }
 }
