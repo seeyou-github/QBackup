@@ -1,0 +1,227 @@
+import 'dart:io';
+
+import '../../core/errors/app_error.dart';
+import '../../domain/models/remote.dart';
+import '../../domain/planning/diff_planner.dart';
+import '../../domain/retry/retry_policy.dart';
+import '../../domain/rules/path_utils.dart';
+import '../../domain/services/remote_service.dart';
+
+typedef RemoteDelete = Future<void> Function(RemoteConfig cfg, String path);
+
+class TransferFailure {
+  const TransferFailure({
+    required this.path,
+    required this.error,
+    required this.attempts,
+  });
+
+  final String path;
+  final AppError error;
+  final int attempts;
+}
+
+class TransferResult {
+  const TransferResult({
+    this.succeeded = 0,
+    this.skipped = 0,
+    this.deleted = 0,
+    this.failures = const [],
+  });
+
+  final int succeeded;
+  final int skipped;
+  final int deleted;
+  final List<TransferFailure> failures;
+
+  bool get hasFailures => failures.isNotEmpty;
+}
+
+/// 直连模式传输执行（设计文档 §6.5/§8.2）：先传输后删除；父目录由
+/// RemoteService 上传/下载时确保；失败按 [RetryPolicy] 逐文件重试，
+/// 致命分类（auth/tls/disk/permission/guard/config/cancelled）中止整个队列。
+class TransferEngine {
+  TransferEngine({
+    required this.service,
+    required this.remote,
+    required this.localRoot,
+    required this.remoteRoot,
+    this.delete,
+    this.concurrency = 4,
+    RetryPolicy? retry,
+    this.isCancelled,
+    this.onFileDone,
+    this.onFileFailed,
+    this.onDeleteDone,
+    this.skipPaths = const {},
+  }) : retry = retry ?? RetryPolicy();
+
+  final RemoteService service;
+  final RemoteConfig remote;
+  final String localRoot;
+  final String remoteRoot;
+  final RemoteDelete? delete;
+  final int concurrency;
+  final RetryPolicy retry;
+  final bool Function()? isCancelled;
+  final void Function(TransferOp op)? onFileDone;
+  final void Function(TransferOp op, AppError error)? onFileFailed;
+  final void Function(TransferOp op)? onDeleteDone;
+  final Set<String> skipPaths;
+
+  Future<TransferResult> run(DiffPlan plan) async {
+    final transfers = [
+      for (final op in plan.operations)
+        if (!op.isDelete) op,
+    ];
+    final deletes = [
+      for (final op in plan.operations)
+        if (op.isDelete) op,
+    ];
+
+    var succeeded = 0;
+    var skipped = 0;
+    var deleted = 0;
+    final failures = <TransferFailure>[];
+    AppError? fatal;
+
+    var next = 0;
+    Future<void> worker() async {
+      while (true) {
+        if (fatal != null) return;
+        if (isCancelled?.call() ?? false) {
+          fatal = const AppError(
+            AppErrorCategory.cancelled,
+            code: 'run.cancelled',
+          );
+          return;
+        }
+        if (next >= transfers.length) return;
+        final op = transfers[next++];
+        if (skipPaths.contains(op.path)) {
+          skipped++;
+          continue;
+        }
+
+        var attempts = 0;
+        try {
+          await retry.execute((attempt) async {
+            attempts = attempt;
+            await _transfer(op);
+            return true;
+          });
+          succeeded++;
+          onFileDone?.call(op);
+        } on AppError catch (error) {
+          if (error.category == AppErrorCategory.cancelled) {
+            fatal = error;
+            return;
+          }
+          failures.add(
+            TransferFailure(path: op.path, error: error, attempts: attempts),
+          );
+          onFileFailed?.call(op, error);
+          if (_isFatal(error)) {
+            fatal = error;
+            return;
+          }
+        }
+      }
+    }
+
+    final workers = concurrency < 1 ? 1 : concurrency;
+    await Future.wait([for (var index = 0; index < workers; index++) worker()]);
+    if (fatal != null) throw fatal!;
+
+    for (final op in deletes) {
+      if (isCancelled?.call() ?? false) {
+        throw const AppError(AppErrorCategory.cancelled, code: 'run.cancelled');
+      }
+      if (skipPaths.contains(op.path)) {
+        skipped++;
+        continue;
+      }
+      try {
+        await retry.execute((_) => _transfer(op));
+        deleted++;
+        onDeleteDone?.call(op);
+      } on AppError catch (error) {
+        if (error.category == AppErrorCategory.cancelled || _isFatal(error)) {
+          throw error;
+        }
+        failures.add(TransferFailure(path: op.path, error: error, attempts: 0));
+        onFileFailed?.call(op, error);
+      }
+    }
+
+    return TransferResult(
+      succeeded: succeeded,
+      skipped: skipped,
+      deleted: deleted,
+      failures: failures,
+    );
+  }
+
+  Future<void> _transfer(TransferOp op) async {
+    switch (op.type) {
+      case TransferOpType.upload:
+        final handle = await service.upload(
+          remote,
+          _localPath(op.path),
+          _remotePath(op.path),
+        );
+        await handle.done;
+      case TransferOpType.download:
+        final handle = await service.download(
+          remote,
+          _remotePath(op.path),
+          _localPath(op.path),
+        );
+        await handle.done;
+      case TransferOpType.deleteRemote:
+        final deleteFn = delete;
+        if (deleteFn == null) {
+          throw const AppError(
+            AppErrorCategory.config,
+            code: 'run.deleteUnsupported',
+          );
+        }
+        await deleteFn(remote, _remotePath(op.path));
+      case TransferOpType.deleteLocal:
+        final file = File(_localPath(op.path));
+        if (!await file.exists()) return;
+        try {
+          await file.delete();
+        } on FileSystemException catch (error) {
+          throw AppError(
+            AppErrorCategory.disk,
+            code: 'io.local',
+            message: error.toString(),
+          );
+        }
+    }
+  }
+
+  bool _isFatal(AppError error) => switch (error.category) {
+    AppErrorCategory.auth ||
+    AppErrorCategory.tls ||
+    AppErrorCategory.disk ||
+    AppErrorCategory.permission ||
+    AppErrorCategory.guard ||
+    AppErrorCategory.config ||
+    AppErrorCategory.cancelled => true,
+    _ => false,
+  };
+
+  String _localPath(String relPath) {
+    if (localRoot.trim().isEmpty) return relPath;
+    return '${localRoot.replaceAll(RegExp(r'[\\/]+$'), '')}/$relPath';
+  }
+
+  String _remotePath(String relPath) => _joinRemote(remoteRoot, relPath);
+
+  static String _joinRemote(String root, String relPath) {
+    if (root.trim().isEmpty) return relPath;
+    return PathUtils.join(root, relPath);
+  }
+}

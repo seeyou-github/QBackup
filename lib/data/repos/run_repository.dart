@@ -1,0 +1,123 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart' show OrderingTerm, Value;
+
+import '../../domain/models/run_record.dart';
+import '../../domain/run/run_store.dart';
+import '../db/app_database.dart';
+
+/// Runs / run_items 表仓储；checkpoint 以 JSON 存于 checkpoint_json。
+class RunRepository implements RunStore {
+  RunRepository(this._db);
+
+  final AppDatabase _db;
+
+  @override
+  Future<void> save(RunRecord record) =>
+      _db.into(_db.runRows).insertOnConflictUpdate(_toCompanion(record));
+
+  @override
+  Future<void> update(RunRecord record) => (_db.update(
+    _db.runRows,
+  )..where((row) => row.id.equals(record.id))).write(_toCompanion(record));
+
+  Future<RunRecord?> find(String id) async {
+    final row = await (_db.select(
+      _db.runRows,
+    )..where((row) => row.id.equals(id))).getSingleOrNull();
+    return row == null ? null : _toRecord(row);
+  }
+
+  Future<RunRecord?> latestForTask(String taskId) async {
+    final records = await listForTask(taskId, limit: 1);
+    return records.isEmpty ? null : records.first;
+  }
+
+  Future<List<RunRecord>> listForTask(String taskId, {int limit = 20}) async {
+    final query = _db.select(_db.runRows)
+      ..where((row) => row.taskId.equals(taskId))
+      ..orderBy([(row) => OrderingTerm.desc(row.startedAt)])
+      ..limit(limit);
+    final rows = await query.get();
+    return [for (final row in rows) _toRecord(row)];
+  }
+
+  /// 应用启动时把上次遗留的 running 记录标记为 interrupted。
+  Future<int> interruptRunning() => (_db.update(_db.runRows)
+        ..where((row) => row.status.equals(RunStatus.running.name)))
+      .write(
+        RunRowsCompanion(
+          status: Value(RunStatus.interrupted.name),
+          finishedAt: Value(DateTime.now().toUtc().millisecondsSinceEpoch),
+        ),
+      );
+
+  Future<void> recordItem({
+    required String runId,
+    required String relPath,
+    required String action,
+    required String status,
+    int bytes = 0,
+    int durationMs = 0,
+    String? errorCode,
+  }) => _db.into(_db.runItemRows).insertOnConflictUpdate(
+    RunItemRowsCompanion(
+      runId: Value(runId),
+      relPath: Value(relPath),
+      action: Value(action),
+      status: Value(status),
+      bytes: Value(bytes),
+      durationMs: Value(durationMs),
+      errorCode: Value(errorCode),
+    ),
+  );
+
+  RunRowsCompanion _toCompanion(RunRecord record) => RunRowsCompanion(
+    id: Value(record.id),
+    taskId: Value(record.taskId),
+    status: Value(record.status.name),
+    phase: Value(record.phase.name),
+    startedAt: Value(record.startedAt.toUtc().millisecondsSinceEpoch),
+    finishedAt: Value(record.finishedAt?.toUtc().millisecondsSinceEpoch),
+    plannedFiles: Value(record.plannedFiles),
+    plannedBytes: Value(record.plannedBytes),
+    doneFiles: Value(record.doneFiles),
+    doneBytes: Value(record.doneBytes),
+    deletedFiles: Value(record.deletedFiles),
+    skippedFiles: Value(record.skippedFiles),
+    errorCode: Value(record.error?.code),
+    errorMessage: Value(record.error?.message),
+    checkpointJson: Value(jsonEncode(record.checkpoint)),
+  );
+
+  RunRecord _toRecord(RunRow row) {
+    final checkpointJson = row.checkpointJson;
+    return RunRecord(
+      id: row.id,
+      taskId: row.taskId,
+      status: RunStatus.values.byName(row.status),
+      phase: RunPhase.values.byName(row.phase),
+      startedAt: DateTime.fromMillisecondsSinceEpoch(
+        row.startedAt,
+        isUtc: true,
+      ),
+      finishedAt: row.finishedAt == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(row.finishedAt!, isUtc: true),
+      plannedFiles: row.plannedFiles,
+      plannedBytes: row.plannedBytes,
+      doneFiles: row.doneFiles,
+      doneBytes: row.doneBytes,
+      deletedFiles: row.deletedFiles,
+      skippedFiles: row.skippedFiles,
+      error: row.errorCode == null
+          ? null
+          : AppErrorSummary(code: row.errorCode!, message: row.errorMessage),
+      checkpoint: checkpointJson == null
+          ? const <String, dynamic>{}
+          : Map<String, dynamic>.from(
+              jsonDecode(checkpointJson) as Map<String, dynamic>,
+            ),
+    );
+  }
+}

@@ -73,6 +73,10 @@ class WebDavRemoteService implements RemoteService {
     );
   }
 
+  /// 同步模式删除远端多余文件（404 视为成功）。
+  Future<void> delete(RemoteConfig cfg, String path) async =>
+      (await _clientFor(cfg)).delete(path);
+
   Future<void> _upload(
     RemoteConfig cfg,
     String localPath,

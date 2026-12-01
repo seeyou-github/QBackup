@@ -1,0 +1,273 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qbackup/core/errors/app_error.dart';
+import 'package:qbackup/data/webdav/transfer_engine.dart';
+import 'package:qbackup/domain/models/fs_entry.dart';
+import 'package:qbackup/domain/models/remote.dart';
+import 'package:qbackup/domain/models/remote_capabilities.dart';
+import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/remote_entry.dart';
+import 'package:qbackup/domain/planning/diff_planner.dart';
+import 'package:qbackup/domain/retry/retry_policy.dart';
+import 'package:qbackup/domain/services/remote_service.dart';
+
+class _EngineService implements RemoteService {
+  final List<String> uploads = [];
+  final List<String> downloads = [];
+  final Map<String, AppError> uploadErrors = {};
+  AppError? listError;
+
+  @override
+  Future<RemoteCapabilities> capabilities(RemoteConfig cfg) async =>
+      RemoteCapabilities.unknown;
+
+  @override
+  Future<List<RemoteEntry>> list(RemoteConfig cfg, String path) async =>
+      const [];
+
+  @override
+  Future<void> mkdir(RemoteConfig cfg, String path) async {}
+
+  @override
+  Future<TransferHandle> upload(
+    RemoteConfig cfg,
+    String localPath,
+    String remotePath,
+  ) async {
+    final error = uploadErrors.remove(remotePath);
+    if (error != null) throw error;
+    uploads.add(remotePath);
+    return TransferHandle(
+      remotePath: remotePath,
+      localPath: localPath,
+      done: Future.value(),
+    );
+  }
+
+  @override
+  Future<TransferHandle> download(
+    RemoteConfig cfg,
+    String remotePath,
+    String localPath,
+  ) async {
+    downloads.add(remotePath);
+    return TransferHandle(
+      remotePath: remotePath,
+      localPath: localPath,
+      done: Future.value(),
+    );
+  }
+}
+
+const cfg = RemoteConfig(
+  id: 'r1',
+  name: 'NAS',
+  kind: RemoteKind.webdav,
+  webdav: WebDavRemoteConfig(url: 'https://nas.example.com/dav/'),
+);
+
+TransferOp uploadOp(String path, {int size = 4}) => TransferOp(
+  type: TransferOpType.upload,
+  path: path,
+  source: FsEntry(path: path, isDirectory: false, size: size),
+);
+
+DiffPlan planOf(List<TransferOp> operations) => DiffPlan(
+  operations: operations,
+  added: 0,
+  modified: 0,
+  unchanged: 0,
+  extras: 0,
+  deleteLimitExceeded: false,
+);
+
+TransferEngine engine(
+  _EngineService service, {
+  int concurrency = 2,
+  RemoteDelete? delete,
+  Set<String> skipPaths = const {},
+  void Function(TransferOp op)? onFileDone,
+  void Function(TransferOp op, AppError error)? onFileFailed,
+  void Function(TransferOp op)? onDeleteDone,
+  bool Function()? isCancelled,
+}) => TransferEngine(
+  service: service,
+  remote: cfg,
+  localRoot: '/local/root',
+  remoteRoot: 'backup',
+  delete: delete,
+  concurrency: concurrency,
+  retry: RetryPolicy(sleep: (_) async {}, jitter: () => 1),
+  skipPaths: skipPaths,
+  onFileDone: onFileDone,
+  onFileFailed: onFileFailed,
+  onDeleteDone: onDeleteDone,
+  isCancelled: isCancelled,
+);
+
+void main() {
+  test('并发上传全部成功并回报路径', () async {
+    final service = _EngineService();
+    final done = <String>[];
+    final result = await engine(
+      service,
+      onFileDone: (op) => done.add(op.path),
+    ).run(planOf([uploadOp('a.txt'), uploadOp('b.txt'), uploadOp('c.txt')]));
+
+    expect(result.succeeded, 3);
+    expect(result.hasFailures, isFalse);
+    expect(result.skipped, 0);
+    expect(done, hasLength(3));
+    expect(service.uploads.toSet(), {
+      'backup/a.txt',
+      'backup/b.txt',
+      'backup/c.txt',
+    });
+  });
+
+  test('skipPaths 跳过已完成文件', () async {
+    final service = _EngineService();
+    final result = await engine(
+      service,
+      skipPaths: {'a.txt'},
+    ).run(planOf([uploadOp('a.txt'), uploadOp('b.txt')]));
+
+    expect(result.skipped, 1);
+    expect(result.succeeded, 1);
+    expect(service.uploads, ['backup/b.txt']);
+  });
+
+  test('网络错误按策略重试后成功', () async {
+    final service = _EngineService()
+      ..uploadErrors['backup/a.txt'] = const AppError(
+        AppErrorCategory.network,
+        code: 'net.reset',
+      );
+    final result = await engine(service).run(planOf([uploadOp('a.txt')]));
+
+    expect(result.succeeded, 1);
+    expect(result.hasFailures, isFalse);
+    expect(service.uploads, ['backup/a.txt']);
+  });
+
+  test('auth 错误致命：中止队列并抛出', () async {
+    final service = _EngineService()
+      ..uploadErrors['backup/a.txt'] = const AppError(
+        AppErrorCategory.auth,
+        code: 'auth.invalid',
+      );
+    final failed = <String>[];
+    await expectLater(
+      engine(
+        service,
+        concurrency: 1,
+        onFileFailed: (op, _) => failed.add(op.path),
+      ).run(planOf([uploadOp('a.txt'), uploadOp('b.txt')])),
+      throwsA(
+        isA<AppError>().having(
+          (error) => error.category,
+          'category',
+          AppErrorCategory.auth,
+        ),
+      ),
+    );
+    expect(failed, ['a.txt']);
+    expect(service.uploads, isEmpty);
+  });
+
+  test('先传输后删除，删除回调在传输完成后执行', () async {
+    final service = _EngineService();
+    final order = <String>[];
+    final result =
+        await engine(
+          service,
+          delete: (cfg, path) async => order.add(path),
+          onDeleteDone: (op) => order.add('done:${op.path}'),
+        ).run(
+          planOf([
+            TransferOp(type: TransferOpType.deleteRemote, path: 'old.txt'),
+            uploadOp('a.txt'),
+          ]),
+        );
+
+    expect(result.succeeded, 1);
+    expect(result.deleted, 1);
+    expect(order, ['backup/old.txt', 'done:old.txt']);
+    expect(service.uploads, ['backup/a.txt']);
+  });
+
+  test('缺少删除回调时报 config 错误', () async {
+    final service = _EngineService();
+    await expectLater(
+      engine(service).run(
+        planOf([TransferOp(type: TransferOpType.deleteRemote, path: 'x.txt')]),
+      ),
+      throwsA(
+        isA<AppError>().having(
+          (error) => error.code,
+          'code',
+          'run.deleteUnsupported',
+        ),
+      ),
+    );
+  });
+
+  test('deleteLocal 删除磁盘文件并计数', () async {
+    final dir = await Directory.systemTemp.createTemp('engine_delete');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/gone.txt');
+    await file.writeAsString('x');
+
+    final result =
+        await TransferEngine(
+          service: _EngineService(),
+          remote: cfg,
+          localRoot: dir.path,
+          remoteRoot: '',
+          retry: RetryPolicy(sleep: (_) async {}),
+        ).run(
+          planOf([
+            TransferOp(type: TransferOpType.deleteLocal, path: 'gone.txt'),
+          ]),
+        );
+
+    expect(result.deleted, 1);
+    expect(await file.exists(), isFalse);
+  });
+
+  test('下载使用远端根与本地根的拼接', () async {
+    final service = _EngineService();
+    await engine(service).run(
+      planOf([
+        TransferOp(
+          type: TransferOpType.download,
+          path: 'sub/x.bin',
+          source: FsEntry(path: 'sub/x.bin', isDirectory: false, size: 1),
+        ),
+      ]),
+    );
+    expect(service.downloads, ['backup/sub/x.bin']);
+  });
+
+  test('取消在文件间生效', () async {
+    final service = _EngineService();
+    var calls = 0;
+    await expectLater(
+      engine(
+        service,
+        concurrency: 1,
+        onFileDone: (_) => calls++,
+        isCancelled: () => calls > 0,
+      ).run(planOf([uploadOp('a.txt'), uploadOp('b.txt')])),
+      throwsA(
+        isA<AppError>().having(
+          (error) => error.category,
+          'category',
+          AppErrorCategory.cancelled,
+        ),
+      ),
+    );
+    expect(service.uploads, ['backup/a.txt']);
+  });
+}

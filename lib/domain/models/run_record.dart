@@ -71,6 +71,36 @@ class RunRecord {
   final AppErrorSummary? error;
   final Map<String, dynamic> checkpoint;
 
+  RunRecord copyWith({
+    RunStatus? status,
+    RunPhase? phase,
+    DateTime? finishedAt,
+    int? plannedFiles,
+    int? plannedBytes,
+    int? doneFiles,
+    int? doneBytes,
+    int? deletedFiles,
+    int? skippedFiles,
+    AppErrorSummary? error,
+    bool clearError = false,
+    Map<String, dynamic>? checkpoint,
+  }) => RunRecord(
+    id: id,
+    taskId: taskId,
+    status: status ?? this.status,
+    phase: phase ?? this.phase,
+    startedAt: startedAt,
+    finishedAt: finishedAt ?? this.finishedAt,
+    plannedFiles: plannedFiles ?? this.plannedFiles,
+    plannedBytes: plannedBytes ?? this.plannedBytes,
+    doneFiles: doneFiles ?? this.doneFiles,
+    doneBytes: doneBytes ?? this.doneBytes,
+    deletedFiles: deletedFiles ?? this.deletedFiles,
+    skippedFiles: skippedFiles ?? this.skippedFiles,
+    error: clearError ? null : (error ?? this.error),
+    checkpoint: checkpoint ?? this.checkpoint,
+  );
+
   factory RunRecord.fromJson(Map<String, dynamic> json) => RunRecord(
     id: json['id'] as String? ?? '',
     taskId: json['taskId'] as String? ?? '',
