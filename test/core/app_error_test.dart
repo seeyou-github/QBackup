@@ -3,6 +3,24 @@ import 'package:qbackup/core/errors/app_error.dart';
 
 void main() {
   group('AppError', () {
+    test('summary 带上底层详情，便于定位', () {
+      const bare = AppError(AppErrorCategory.network, code: 'webdav.network');
+      expect(bare.summary, 'webdav.network');
+
+      const detailed = AppError(
+        AppErrorCategory.config,
+        code: 'task.invalid',
+        message: 'task.remote.invalid (path.absolute)',
+      );
+      expect(
+        detailed.summary,
+        'task.invalid · task.remote.invalid (path.absolute)',
+      );
+
+      const noCode = AppError(AppErrorCategory.internal, message: 'boom');
+      expect(noCode.summary, 'internal · boom');
+    });
+
     test('可重试分类与设计文档一致', () {
       const retryable = {
         AppErrorCategory.network,

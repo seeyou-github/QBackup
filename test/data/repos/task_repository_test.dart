@@ -76,6 +76,28 @@ void main() {
     expect(loaded.toJson(), task.toJson());
   });
 
+  test('本地设备目标往返仍是 LocalTarget', () async {
+    // 曾经把 local 折叠成 webdav，读回来绝对路径被当成相对路径校验失败。
+    final task = buildTask(remote: const LocalTarget(path: 'D:/Download/Test'));
+    await repo.insert(task);
+
+    final loaded = await repo.findById('t1');
+    expect(loaded!.remote, isA<LocalTarget>());
+    expect(loaded.remote.path, 'D:/Download/Test');
+    expect(loaded.validate(), isEmpty);
+  });
+
+  test('局域网设备目标往返仍是 LanTarget', () async {
+    final task = buildTask(
+      remote: const LanTarget(deviceId: 'd1', path: 'photos'),
+    );
+    await repo.insert(task);
+
+    final loaded = await repo.findById('t1');
+    expect(loaded!.remote, isA<LanTarget>());
+    expect((loaded.remote as LanTarget).deviceId, 'd1');
+  });
+
   test('列表按 sortOrder 升序、创建时间兜底', () async {
     await repo.insert(
       buildTask(

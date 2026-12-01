@@ -29,7 +29,7 @@ class TasksPage extends ConsumerWidget {
           icon: Icons.error_outline,
           title: l10n.loadFailed,
           body: switch (error) {
-            AppError(code: final code?) => code,
+            AppError(:final summary) => summary,
             _ => error.toString(),
           },
           actionLabel: l10n.retry,

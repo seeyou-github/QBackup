@@ -65,9 +65,13 @@ class TaskRepository {
 
   Task _toTask(TaskRow row) {
     final compressJson = row.compressJson;
-    final remoteKind = row.remoteKind == RemoteKind.lan.name
-        ? RemoteKind.lan
-        : RemoteKind.webdav;
+    // 三种目标都要原样还原：早先这里把 local 也折叠成 webdav，
+    // 导致本地设备任务读回来变成 WebDavTarget，绝对目标路径被当成
+    // 相对路径校验失败（task.invalid / task.remote.invalid）。
+    final remoteKind = RemoteKind.values.firstWhere(
+      (kind) => kind.name == row.remoteKind,
+      orElse: () => RemoteKind.webdav,
+    );
     return Task(
       id: row.id,
       name: row.name,
@@ -83,14 +87,17 @@ class TaskRepository {
           : CompressConfig.fromJson(
               Map<String, dynamic>.from(jsonDecode(compressJson) as Map),
             ),
-      remote: RemoteTarget.fromJson({
-        'kind': remoteKind.name,
-        if (remoteKind == RemoteKind.lan)
-          'deviceId': row.remoteId
-        else
-          'remoteId': row.remoteId,
-        'path': row.remotePath,
-      }),
+      remote: switch (remoteKind) {
+        RemoteKind.webdav => WebDavTarget(
+          remoteId: row.remoteId,
+          path: row.remotePath,
+        ),
+        RemoteKind.lan => LanTarget(
+          deviceId: row.remoteId,
+          path: row.remotePath,
+        ),
+        RemoteKind.local => LocalTarget(path: row.remotePath),
+      },
       concurrency: Concurrency(
         upload: row.uploadConcurrency,
         download: row.downloadConcurrency,
