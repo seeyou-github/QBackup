@@ -679,4 +679,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compressNoRoots => '本地路径下没有可压缩的子文件夹';
+
+  @override
+  String get compressDirectStore => '已压缩类型直存';
+
+  @override
+  String get compressTaskExcludes => '任务级排除';
 }

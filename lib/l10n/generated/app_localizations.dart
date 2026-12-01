@@ -1345,6 +1345,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'本地路径下没有可压缩的子文件夹'**
   String get compressNoRoots;
+
+  /// No description provided for @compressDirectStore.
+  ///
+  /// In zh, this message translates to:
+  /// **'已压缩类型直存'**
+  String get compressDirectStore;
+
+  /// No description provided for @compressTaskExcludes.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务级排除'**
+  String get compressTaskExcludes;
 }
 
 class _AppLocalizationsDelegate

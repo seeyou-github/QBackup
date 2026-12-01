@@ -7,9 +7,11 @@ import '../../../core/errors/app_error.dart';
 import '../../../domain/models/remote.dart';
 import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/sync_direction.dart';
+import '../../../domain/models/compress_config.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/rules/path_utils.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../compress_settings/presentation/compress_settings_page.dart';
 import 'task_labels.dart';
 
 class TaskEditorPage extends ConsumerStatefulWidget {
@@ -34,6 +36,7 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
   late int _upload;
   late int _download;
   String? _remoteId;
+  CompressConfig? _compress;
   bool _saving = false;
 
   Task? get _initial => widget.initial;
@@ -51,6 +54,7 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     _checksum = initial?.checksum ?? ChecksumPolicy.size;
     _upload = initial?.concurrency.upload ?? const Concurrency().upload;
     _download = initial?.concurrency.download ?? const Concurrency().download;
+    _compress = initial?.compress;
     _remoteId = switch (initial?.remote) {
       WebDavTarget(:final remoteId) => remoteId,
       LanTarget(:final deviceId) => deviceId,
@@ -177,17 +181,20 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
               validator: (value) =>
                   (value ?? '').trim().isEmpty ? l10n.localPathRequired : null,
             ),
-            if (_mode == TransferMode.compress && compress != null) ...[
+            if (_mode == TransferMode.compress && _compress != null) ...[
               const SizedBox(height: 12),
-              TextFormField(
-                initialValue: compress.outputPath,
-                readOnly: true,
-                decoration: InputDecoration(
-                  labelText: l10n.compressOutputLabel,
+              ListTile(
+                key: const Key('open-compress-settings'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.archive_outlined),
+                title: Text(l10n.compressSettings),
+                subtitle: Text(
+                  l10n.compressSelectedRoots(
+                    _compress!.roots.where((root) => root.selected).length,
+                  ),
                 ),
-                validator: (value) => (value ?? '').trim().isEmpty
-                    ? l10n.compressOutputRequired
-                    : null,
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _openCompressSettings,
               ),
             ],
             const SizedBox(height: 16),
@@ -283,6 +290,18 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
       DropdownMenuItem(value: value, child: Text('$value')),
   ];
 
+  Future<void> _openCompressSettings() async {
+    final localPath = _localPath.text.trim();
+    if (localPath.isEmpty) return;
+    final result = await context.push<CompressConfig>(
+      '/tasks/compress-settings',
+      extra: CompressSettingsArgs(localPath: localPath, initial: _compress),
+    );
+    if (result != null && mounted) {
+      setState(() => _compress = result);
+    }
+  }
+
   Future<void> _save() async {
     final l10n = AppLocalizations.of(context)!;
     if (!(_formKey.currentState?.validate() ?? false)) {
@@ -316,7 +335,7 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
       local: _initial?.local.kind == LocalRootKind.saf
           ? LocalRoot.saf(localPath)
           : LocalRoot.path(localPath),
-      compress: _initial?.compress,
+      compress: _compress,
       remote: remote,
       concurrency: Concurrency(upload: _upload, download: _download),
       deleteGuardEnabled: _initial?.deleteGuardEnabled ?? true,

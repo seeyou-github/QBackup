@@ -356,5 +356,7 @@
   "compressPasswordPromptBody": "This task's archives are encrypted. Enter the password.",
   "compressSelectedRoots": "{count} roots selected",
   "@compressSelectedRoots": {"placeholders": {"count": {"type": "int"}}},
-  "compressNoRoots": "No subfolders under the local path"
+  "compressNoRoots": "No subfolders under the local path",
+  "compressDirectStore": "Store already-compressed files",
+  "compressTaskExcludes": "Task-level excludes"
 }

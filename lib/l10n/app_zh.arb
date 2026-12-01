@@ -356,5 +356,7 @@
   "compressPasswordPromptBody": "该任务的压缩包已加密，请输入密码",
   "compressSelectedRoots": "已选 {count} 个根",
   "@compressSelectedRoots": {"placeholders": {"count": {"type": "int"}}},
-  "compressNoRoots": "本地路径下没有可压缩的子文件夹"
+  "compressNoRoots": "本地路径下没有可压缩的子文件夹",
+  "compressDirectStore": "已压缩类型直存",
+  "compressTaskExcludes": "任务级排除"
 }

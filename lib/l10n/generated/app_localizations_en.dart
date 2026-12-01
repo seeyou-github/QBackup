@@ -695,4 +695,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compressNoRoots => 'No subfolders under the local path';
+
+  @override
+  String get compressDirectStore => 'Store already-compressed files';
+
+  @override
+  String get compressTaskExcludes => 'Task-level excludes';
 }

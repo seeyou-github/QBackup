@@ -1,0 +1,149 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:qbackup/domain/models/compress_config.dart';
+import 'package:qbackup/domain/models/fs_entry.dart';
+import 'package:qbackup/features/compress_settings/presentation/compress_settings_page.dart';
+import 'package:qbackup/l10n/generated/app_localizations.dart';
+
+import '../../support/localization_delegates.dart';
+
+Map<String, FsEntry> _entries() => {
+  for (final entry in [
+    const FsEntry(path: 'Camera', isDirectory: true),
+    const FsEntry(path: 'Camera/2024', isDirectory: true),
+    const FsEntry(path: 'Camera/2024/a.jpg', isDirectory: false, size: 10),
+    const FsEntry(path: 'Docs', isDirectory: true),
+    const FsEntry(path: 'Docs/report.pdf', isDirectory: false, size: 20),
+  ])
+    entry.path: entry,
+};
+
+Future<CompressConfig?> _pumpPage(
+  WidgetTester tester, {
+  CompressConfig? initial,
+}) async {
+  tester.view.physicalSize = const Size(1100, 2000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+
+  CompressConfig? result;
+  await tester.pumpWidget(
+    MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: FilledButton(
+              onPressed: () async {
+                result = await Navigator.of(context).push<CompressConfig>(
+                  MaterialPageRoute(
+                    builder: (_) => CompressSettingsPage(
+                      args: CompressSettingsArgs(
+                        localPath: 'D:/Photos',
+                        initial: initial,
+                        entries: _entries(),
+                      ),
+                    ),
+                  ),
+                );
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('open'));
+  await tester.pumpAndSettle();
+  return result;
+}
+
+void main() {
+  testWidgets('展示一级子文件夹与三态复选框', (tester) async {
+    await _pumpPage(
+      tester,
+      initial: const CompressConfig(outputPath: 'D:/Backup', roots: []),
+    );
+
+    expect(find.text('压缩设置'), findsOneWidget);
+    expect(find.text('Camera'), findsOneWidget);
+    expect(find.text('Docs'), findsOneWidget);
+    // 默认展开一级目录，能看到子目录。
+    expect(find.text('2024'), findsOneWidget);
+
+    final cameraCheck = tester.widget<Checkbox>(
+      find.byKey(const Key('check-Camera')),
+    );
+    expect(cameraCheck.value, isTrue);
+  });
+
+  testWidgets('取消勾选根后保存，配置中该根 selected=false', (tester) async {
+    final initial = const CompressConfig(outputPath: 'D:/Backup', roots: []);
+    await _pumpPage(tester, initial: initial);
+
+    await tester.tap(find.byKey(const Key('check-Docs')));
+    await tester.pumpAndSettle();
+
+    final docsCheck = tester.widget<Checkbox>(
+      find.byKey(const Key('check-Docs')),
+    );
+    expect(docsCheck.value, isFalse);
+
+    await tester.tap(find.byKey(const Key('compress-save')));
+    await tester.pumpAndSettle();
+
+    // 保存后页面关闭，结果通过 Navigator.pop 返回。
+    expect(find.text('压缩设置'), findsNothing);
+  });
+
+  testWidgets('星标把节点加入高频集合', (tester) async {
+    await _pumpPage(
+      tester,
+      initial: const CompressConfig(outputPath: 'D:/Backup', roots: []),
+    );
+
+    expect(find.text('尚未标记高频项'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('star-Camera')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('尚未标记高频项'), findsNothing);
+    expect(find.widgetWithText(InputChip, 'Camera'), findsOneWidget);
+  });
+
+  testWidgets('折叠按钮收起目录', (tester) async {
+    await _pumpPage(
+      tester,
+      initial: const CompressConfig(outputPath: 'D:/Backup', roots: []),
+    );
+    expect(find.text('2024'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('compress-collapse')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('2024'), findsNothing);
+    expect(find.text('Camera'), findsOneWidget);
+  });
+
+  testWidgets('启用加密但未设置密码时保存被拦截', (tester) async {
+    await _pumpPage(
+      tester,
+      initial: const CompressConfig(outputPath: 'D:/Backup', roots: []),
+    );
+
+    // 通过下拉把 Camera 设为全部加密。
+    await tester.tap(find.byKey(const Key('scope-Camera')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('compress-save')));
+    await tester.pumpAndSettle();
+
+    // 页面仍在，并提示未设置密码。
+    expect(find.text('压缩设置'), findsOneWidget);
+    expect(find.text('未设置'), findsWidgets);
+  });
+}

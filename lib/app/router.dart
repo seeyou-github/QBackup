@@ -1,7 +1,9 @@
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../domain/models/remote.dart';
 import '../domain/models/task.dart';
+import '../features/compress_settings/presentation/compress_settings_page.dart';
 import '../features/diff/presentation/diff_page.dart';
 import '../features/profile/global_excludes/presentation/global_excludes_page.dart';
 import '../features/profile/presentation/profile_page.dart';
@@ -59,6 +61,16 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) => TaskEditorPage(
         initial: state.extra is Task ? state.extra as Task : null,
       ),
+    ),
+    GoRoute(
+      path: '/tasks/compress-settings',
+      builder: (context, state) {
+        final args = state.extra;
+        if (args is! CompressSettingsArgs) {
+          return const SizedBox.shrink();
+        }
+        return CompressSettingsPage(args: args);
+      },
     ),
     GoRoute(
       path: '/tasks/diff',
