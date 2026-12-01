@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import '../../core/errors/app_error.dart';
 import '../../domain/models/remote_capabilities.dart';
 import '../../domain/models/remote_entry.dart';
+import 'capability.dart';
+import 'chunk_uploader.dart';
 import 'propfind.dart';
 import 'webdav_path.dart';
 
@@ -50,7 +52,7 @@ class WebDavConfig {
   }
 }
 
-class WebDavClient {
+class WebDavClient implements ChunkSink {
   WebDavClient(this.config, {HttpClient? httpClient})
     : _http = httpClient ?? HttpClient() {
     _http.connectionTimeout = config.connectTimeout;
@@ -60,6 +62,7 @@ class WebDavClient {
   final WebDavConfig config;
   final HttpClient _http;
   final Set<String> _ensuredDirectories = {};
+  RemoteCapabilities? _capabilities;
 
   String get _basePath {
     final segments = config.baseUrl.pathSegments.where(
@@ -89,11 +92,24 @@ class WebDavClient {
     return request;
   }
 
+  @override
   Future<List<RemoteEntry>> list(String path) async {
-    final uri = _uri(path, trailingSlash: true);
+    final xmlText = await propfind(path, depth: '1');
+    return PropfindParser.parse(
+      xmlText,
+      basePath: _basePath,
+      requestPath: path,
+    );
+  }
+
+  /// 原始 PROPFIND：能力探测需要未解析的 XML（配额、属性都在里面）。
+  Future<String> propfind(String path, {String depth = '1'}) async {
     return _guard(() async {
-      final request = await _open('PROPFIND', uri);
-      request.headers.set('Depth', '1');
+      final request = await _open(
+        'PROPFIND',
+        _uri(path, trailingSlash: path.isEmpty),
+      );
+      request.headers.set('Depth', depth);
       request.headers.set(
         HttpHeaders.contentTypeHeader,
         'application/xml; charset=utf-8',
@@ -106,12 +122,7 @@ class WebDavClient {
       if (response.statusCode != HttpStatus.multiStatus) {
         await _throwFor(response, path);
       }
-      final xmlText = await utf8.decoder.bind(response).join();
-      return PropfindParser.parse(
-        xmlText,
-        basePath: _basePath,
-        requestPath: path,
-      );
+      return utf8.decoder.bind(response).join();
     });
   }
 
@@ -147,7 +158,10 @@ class WebDavClient {
     });
   }
 
-  Future<RemoteCapabilities> probeCapabilities() async {
+  Future<RemoteCapabilities> probeCapabilities({bool refresh = false}) async {
+    final cached = _capabilities;
+    if (cached != null && !refresh) return cached;
+
     return _guard(() async {
       final request = await _open('OPTIONS', _uri(''));
       final response = await request.close();
@@ -155,45 +169,32 @@ class WebDavClient {
           response.statusCode != HttpStatus.noContent) {
         await _throwFor(response, '');
       }
-      final methods = (response.headers.value('allow') ?? '')
-          .split(',')
-          .map((method) => method.trim().toUpperCase())
-          .where((method) => method.isNotEmpty)
-          .toSet();
-      final davClasses = (response.headers.value('dav') ?? '')
-          .split(',')
-          .map((davClass) => davClass.trim())
-          .where((davClass) => davClass.isNotEmpty)
-          .toList();
+      final allow = response.headers.value('allow') ?? '';
+      final dav = response.headers.value('dav') ?? '';
       final server = response.headers.value(HttpHeaders.serverHeader) ?? '';
       await response.drain<void>();
 
-      final lowerServer = server.toLowerCase();
-      final nextcloudChunking =
-          lowerServer.contains('nextcloud') ||
-          lowerServer.contains('owncloud') ||
-          davClasses.any(
-            (davClass) => davClass.toLowerCase() == 'extended-mkcol',
-          );
-
-      var ocChecksum = false;
+      var rootXml = '';
       try {
-        final entries = await list('');
-        ocChecksum = entries.any((entry) => entry.serverChecksums.isNotEmpty);
-      } on AppError {
-        // 属性探测失败不阻断连接测试；按不支持处理。
+        // 根目录 Depth:1 一次拿全：自身属性给配额，子项属性给 OC-Checksum。
+        rootXml = await propfind('');
+      } on AppError catch (error) {
+        // 认证失败要暴露；其余（目录为空、服务器不支持该 Depth）按最小能力集。
+        if (error.category == AppErrorCategory.auth) rethrow;
       }
 
-      return RemoteCapabilities(
-        ocChecksum: ocChecksum,
-        nextcloudChunking: nextcloudChunking,
-        canWrite: methods.contains('PUT') && methods.contains('MKCOL'),
-        davClasses: davClasses,
+      final capabilities = CapabilityProbe.parse(
+        allow: allow,
+        dav: dav,
         server: server,
+        rootXml: rootXml,
       );
+      _capabilities = capabilities;
+      return capabilities;
     });
   }
 
+  @override
   Future<void> mkdir(String path) async {
     return _guard(() async {
       final request = await _open('MKCOL', _uri(path, trailingSlash: true));
@@ -295,16 +296,45 @@ class WebDavClient {
     });
   }
 
-  Future<void> move(String from, String to) async {
+  @override
+  Future<void> move(
+    String from,
+    String to, {
+    Map<String, String>? headers,
+  }) async {
     return _guard(() async {
       final request = await _open('MOVE', _uri(from));
       request.headers.set('Destination', _uri(to).toString());
       request.headers.set('Overwrite', 'T');
+      headers?.forEach(request.headers.set);
       final response = await request.close();
       await _ensure(response, from, {200, 201, 204});
     });
   }
 
+  /// 分块 PUT：块名即偏移，服务端按字典序组装。
+  @override
+  Future<void> putChunk(
+    String path,
+    Stream<List<int>> data, {
+    required int length,
+    Map<String, String>? headers,
+  }) async {
+    return _guard(() async {
+      final request = await _open('PUT', _uri(path));
+      request.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'application/octet-stream',
+      );
+      headers?.forEach(request.headers.set);
+      request.contentLength = length;
+      await request.addStream(data);
+      final response = await request.close();
+      await _ensure(response, path, {200, 201, 204});
+    });
+  }
+
+  @override
   Future<void> delete(String path) async {
     return _guard(() async {
       final request = await _open('DELETE', _uri(path));
@@ -317,7 +347,10 @@ class WebDavClient {
     });
   }
 
-  void close() => _http.close(force: true);
+  void close() {
+    _capabilities = null;
+    _http.close(force: true);
+  }
 
   Future<T> _guard<T>(Future<T> Function() action) async {
     try {

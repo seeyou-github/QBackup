@@ -1,0 +1,127 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qbackup/data/webdav/webdav_remote_service.dart';
+import 'package:qbackup/domain/models/remote.dart';
+import 'package:qbackup/domain/models/remote_config.dart';
+
+import '../../support/fake_credential_store.dart';
+import '../../support/fake_webdav_server.dart';
+
+void main() {
+  late FakeWebDavServer server;
+  late Directory dir;
+  late File file;
+  late InMemoryCredentialStore credentials;
+
+  RemoteConfig remote() => RemoteConfig(
+    id: 'r1',
+    name: 'NAS',
+    kind: RemoteKind.webdav,
+    webdav: WebDavRemoteConfig(
+      url: server.baseUrl,
+      username: 'user',
+      passwordRef: 'remote.r1.password',
+      allowInsecureHttp: true,
+    ),
+  );
+
+  WebDavRemoteService service({
+    int chunkThresholdBytes = 4,
+    int chunkSizeBytes = 4,
+    String Function()? transferIdFactory,
+  }) => WebDavRemoteService(
+    credentials,
+    allowInsecureHttp: true,
+    chunkThresholdBytes: chunkThresholdBytes,
+    chunkSizeBytes: chunkSizeBytes,
+    transferIdFactory: transferIdFactory,
+  );
+
+  setUp(() async {
+    server = await FakeWebDavServer.start();
+    credentials = InMemoryCredentialStore();
+    await credentials.write('remote.r1.password', 'pass');
+    dir = await Directory.systemTemp.createTemp('chunk_service');
+    file = File('${dir.path}/big.bin');
+    await file.writeAsBytes(List<int>.generate(10, (i) => i));
+    server.putDirectory('backup');
+  });
+
+  tearDown(() async {
+    await server.close();
+    if (await dir.exists()) await dir.delete(recursive: true);
+  });
+
+  test('Nextcloud 大文件走分块：分块 PUT + MOVE 组装出完整文件', () async {
+    server.serverHeader = 'Nextcloud/27.1.4';
+    final dav = service();
+    addTearDown(dav.close);
+
+    final handle = await dav.upload(remote(), file.path, 'backup/big.bin');
+    await handle.done;
+
+    // 分块目录被清理，目标文件内容正确。
+    expect(server.nodes.containsKey('backup/big.bin'), isTrue);
+    expect(
+      server.nodes['backup/big.bin']!.data,
+      List<int>.generate(10, (i) => i),
+    );
+    expect(
+      server.nodes.keys.where((key) => key.contains('-chunking-')),
+      isEmpty,
+    );
+    // PUT 落在分块目录里，而不是目标路径。
+    expect(server.putPaths, hasLength(3));
+    expect(
+      server.putPaths.every((path) => path.contains('-chunking-')),
+      isTrue,
+    );
+  });
+
+  test('续传：服务端已有分块被跳过，只补缺失块', () async {
+    server.serverHeader = 'Nextcloud/27.1.4';
+    // 预置前两块（块名=偏移），模拟上次中断留下的进度。
+    server.putDirectory('backup/big.bin-chunking-fixed');
+    server.putFile('backup/big.bin-chunking-fixed/0000000000', [0, 1, 2, 3]);
+    server.putFile('backup/big.bin-chunking-fixed/0000000004', [4, 5, 6, 7]);
+
+    final dav = service(transferIdFactory: () => 'fixed');
+    addTearDown(dav.close);
+
+    final handle = await dav.upload(remote(), file.path, 'backup/big.bin');
+    await handle.done;
+
+    // 只补最后一块。
+    expect(server.putPaths, ['backup/big.bin-chunking-fixed/0000000008']);
+    expect(
+      server.nodes['backup/big.bin']!.data,
+      List<int>.generate(10, (i) => i),
+    );
+  });
+
+  test('非 Nextcloud：整文件流式 PUT，不建分块目录', () async {
+    final dav = service();
+    addTearDown(dav.close);
+
+    final handle = await dav.upload(remote(), file.path, 'backup/big.bin');
+    await handle.done;
+
+    expect(server.putPaths, ['backup/big.bin']);
+    expect(
+      server.nodes['backup/big.bin']!.data,
+      List<int>.generate(10, (i) => i),
+    );
+  });
+
+  test('文件小于阈值时仍走整文件 PUT', () async {
+    server.serverHeader = 'Nextcloud/27.1.4';
+    final dav = service(chunkThresholdBytes: 1024);
+    addTearDown(dav.close);
+
+    final handle = await dav.upload(remote(), file.path, 'backup/big.bin');
+    await handle.done;
+
+    expect(server.putPaths, ['backup/big.bin']);
+  });
+}

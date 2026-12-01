@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import '../../core/app_info.dart';
 import '../../core/errors/app_error.dart';
@@ -8,18 +9,32 @@ import '../../domain/models/remote_config.dart';
 import '../../domain/models/remote_entry.dart';
 import '../../domain/services/remote_service.dart';
 import '../secure/credential_store.dart';
+import 'chunk_uploader.dart';
 import 'webdav_client.dart';
+import 'webdav_path.dart';
 
 class WebDavRemoteService implements RemoteService {
   WebDavRemoteService(
     this._credentials, {
     this.allowInsecureHttp = false,
     this.httpClientFactory,
+    this.chunkThresholdBytes = defaultChunkThresholdBytes,
+    this.chunkSizeBytes = RemoteCapabilities.defaultChunkSizeBytes,
+    this.transferIdFactory,
   });
 
   final CredentialStore _credentials;
   final bool allowInsecureHttp;
   final HttpClient Function()? httpClientFactory;
+
+  /// 分块上传阈值（设计文档 §8.2）；小阈值便于测试与受限服务器。
+  final int chunkThresholdBytes;
+
+  /// 单个分块大小（默认 10MiB）。
+  final int chunkSizeBytes;
+
+  /// 分块会话标识生成器；测试可注入固定值以验证断点续传。
+  final String Function()? transferIdFactory;
   final Map<String, WebDavClient> _clients = {};
   final Map<String, String> _signatures = {};
 
@@ -106,8 +121,41 @@ class WebDavRemoteService implements RemoteService {
         message: error.toString(),
       );
     }
+
+    // 大文件优先走 Nextcloud 分块（可断点续传）；探测不到或失败则回退整文件 PUT。
+    if (length > 0) {
+      final capabilities = await client.probeCapabilities();
+      if (capabilities
+          .copyWith(chunkThresholdBytes: chunkThresholdBytes)
+          .shouldChunk(length)) {
+        try {
+          await client.ensureDirectory(WebDavPath.dirname(remotePath));
+          await WebDavChunkUploader(
+            sink: client,
+            chunkSizeBytes: chunkSizeBytes,
+          ).upload(
+            remotePath: remotePath,
+            file: file,
+            totalBytes: length,
+            transferId: transferIdFactory?.call() ?? _transferId(),
+          );
+          return;
+        } on AppError catch (error) {
+          if (error.category == AppErrorCategory.auth ||
+              error.category == AppErrorCategory.cancelled) {
+            rethrow;
+          }
+          // 分块失败（服务端不支持/目录冲突/组装失败）回退整文件流式 PUT。
+        }
+      }
+    }
     await client.upload(remotePath, file.openRead(), length: length);
   }
+
+  /// 分块上传的会话标识：仅用于服务端分块目录命名，不含任何敏感信息。
+  String _transferId() =>
+      '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}'
+      '${Random().nextInt(0x7fffffff).toRadixString(36)}';
 
   Future<void> _download(
     RemoteConfig cfg,

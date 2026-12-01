@@ -39,6 +39,13 @@ class FakeWebDavServer {
   int _etagCounter = 0;
   String serverHeader = 'FakeWebDav/1.0';
   String davHeader = '1, 2';
+
+  /// 根目录配额属性；为 null 时不下发（模拟不提供配额的服务器）。
+  int? quotaAvailableBytes;
+  int? quotaUsedBytes;
+
+  /// 每次 PUT 的目标路径，用于断言走的是分块还是整文件。
+  final List<String> putPaths = [];
   Set<String> allowMethods = {
     'OPTIONS',
     'GET',
@@ -178,7 +185,9 @@ class FakeWebDavServer {
 
     final buffer = StringBuffer(
       '<?xml version="1.0" encoding="utf-8"?>'
-      '<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">',
+      '<d:multistatus xmlns:d="DAV:" '
+      'xmlns:oc="http://owncloud.org/ns" '
+      'xmlns:nc="http://nextcloud.org/ns">',
     );
     for (final entry in targets) {
       buffer.write(_entryXml(entry.key, entry.value));
@@ -210,6 +219,7 @@ class FakeWebDavServer {
 
   void _put(HttpRequest request, HttpResponse response, List<int> body) {
     final path = _relativePath(request);
+    putPaths.add(path);
     if (path.isEmpty) {
       response.statusCode = HttpStatus.conflict;
       return;
@@ -241,13 +251,24 @@ class FakeWebDavServer {
   void _move(HttpRequest request, HttpResponse response) {
     final from = _relativePath(request);
     final destination = request.headers.value('Destination');
-    if (destination == null || !nodes.containsKey(from)) {
+    if (destination == null) {
       response.statusCode = HttpStatus.notFound;
       return;
     }
     final to = _relativeSegments(Uri.parse(destination).pathSegments);
     if (to.isEmpty || !_parentExists(to)) {
       response.statusCode = HttpStatus.conflict;
+      return;
+    }
+
+    // Nextcloud 分块组装：MOVE <chunkDir>/.file → 目标，按块名顺序拼接。
+    if (from == '.file' || from.endsWith('/.file')) {
+      _assembleChunks(request, response, from, to);
+      return;
+    }
+
+    if (!nodes.containsKey(from)) {
+      response.statusCode = HttpStatus.notFound;
       return;
     }
 
@@ -259,6 +280,45 @@ class FakeWebDavServer {
         nodes['$to$suffix'] = entry.value;
       }
     }
+    response.statusCode = HttpStatus.created;
+  }
+
+  void _assembleChunks(
+    HttpRequest request,
+    HttpResponse response,
+    String from,
+    String to,
+  ) {
+    final dir = from.endsWith('/.file')
+        ? from.substring(0, from.length - '.file'.length - 1)
+        : '';
+    final prefix = dir.isEmpty ? '' : '$dir/';
+    final chunks =
+        nodes.entries
+            .where(
+              (entry) =>
+                  entry.key.startsWith(prefix) &&
+                  !entry.value.isDirectory &&
+                  int.tryParse(_basename(entry.key)) != null,
+            )
+            .toList()
+          ..sort((a, b) => _basename(a.key).compareTo(_basename(b.key)));
+    if (chunks.isEmpty) {
+      response.statusCode = HttpStatus.notFound;
+      return;
+    }
+    final bytes = <int>[];
+    for (final chunk in chunks) {
+      bytes.addAll(chunk.value.data ?? const <int>[]);
+    }
+    nodes[to] = FakeDavNode.file(
+      bytes,
+      modified: DateTime.now().toUtc(),
+      etag: 'etag-${_etagCounter++}',
+    );
+    nodes.removeWhere(
+      (key, _) => key == dir || (prefix.isNotEmpty && key.startsWith(prefix)),
+    );
     response.statusCode = HttpStatus.created;
   }
 
@@ -306,6 +366,18 @@ class FakeWebDavServer {
       ..write('<d:displayname>')
       ..write(_escape(_basename(path)))
       ..write('</d:displayname>');
+    if (path.isEmpty) {
+      final available = quotaAvailableBytes;
+      final used = quotaUsedBytes;
+      if (available != null) {
+        buffer.write(
+          '<nc:quota-available-bytes>$available</nc:quota-available-bytes>',
+        );
+      }
+      if (used != null) {
+        buffer.write('<nc:quota-used-bytes>$used</nc:quota-used-bytes>');
+      }
+    }
     final checksum = node.checksum;
     if (checksum != null) {
       buffer
