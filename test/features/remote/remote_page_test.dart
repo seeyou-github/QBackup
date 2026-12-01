@@ -175,7 +175,8 @@ void main() {
 
     await tester.tap(find.widgetWithText(TextButton, 'NAS'));
     await tester.pumpAndSettle();
-    expect(service.listCalls.last, (remoteId: 'r1', path: ''));
+    // Root and Photos listings are still cached.
+    expect(service.listCalls, hasLength(3));
     expect(find.text('Photos'), findsOneWidget);
   });
 
