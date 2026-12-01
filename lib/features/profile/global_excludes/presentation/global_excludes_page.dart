@@ -168,7 +168,7 @@ class _RuleSection extends ConsumerWidget {
         l10n: l10n,
       ),
     );
-    if (result == null) {
+    if (result == null || !context.mounted) {
       return;
     }
     final updated = List<String>.of(rules);
