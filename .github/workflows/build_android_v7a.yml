@@ -42,6 +42,8 @@ jobs:
         run: flutter pub get
 
       - name: 构建 APK（armeabi-v7a）
+        env:
+          ORG_GRADLE_PROJECT_targetAbi: armeabi-v7a
         run: flutter build apk --release --target-platform android-arm
 
       - name: 组装产物

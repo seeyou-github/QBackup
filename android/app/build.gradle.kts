@@ -4,6 +4,9 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// CI 通过 ORG_GRADLE_PROJECT_targetAbi 传入目标 ABI，用于裁剪插件 AAR 自带的其它架构 .so
+val targetAbi = (project.findProperty("targetAbi") as String?)?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "app.qbackup.qbackup"
     compileSdk = flutter.compileSdkVersion
@@ -26,6 +29,10 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        if (targetAbi != null) {
+            ndk { abiFilters.add(targetAbi) }
+        }
     }
 
     buildTypes {
