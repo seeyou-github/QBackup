@@ -1,16 +1,8 @@
 name: 单元测试
 
 on:
-  # 推到 main 就自动跑，本地不再跑 flutter test，验证统一交给 CI。
-  # 只改文档的提交不触发，省额度。
-  push:
-    branches: [main]
-    paths:
-      - 'lib/**'
-      - 'test/**'
-      - 'pubspec.yaml'
-      - 'pubspec.lock'
-      - '.github/workflows/单元测试.yml'
+  # 手动触发：本地不跑 flutter test，需要验证时由 CI 跑。
+  # 不挂 push，避免每次提交都占额度。
   workflow_dispatch:
 
 permissions:
