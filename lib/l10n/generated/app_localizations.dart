@@ -241,6 +241,270 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'该功能将在后续里程碑提供'**
   String get comingSoon;
+
+  /// No description provided for @editTask.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑任务'**
+  String get editTask;
+
+  /// No description provided for @nameLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'名称'**
+  String get nameLabel;
+
+  /// No description provided for @nameRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入任务名称'**
+  String get nameRequired;
+
+  /// No description provided for @nameTooLong.
+  ///
+  /// In zh, this message translates to:
+  /// **'名称不能超过 40 个字符'**
+  String get nameTooLong;
+
+  /// No description provided for @descriptionLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'描述'**
+  String get descriptionLabel;
+
+  /// No description provided for @descriptionTooLong.
+  ///
+  /// In zh, this message translates to:
+  /// **'描述不能超过 200 个字符'**
+  String get descriptionTooLong;
+
+  /// No description provided for @checksumLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'校验方式'**
+  String get checksumLabel;
+
+  /// No description provided for @checksumSize.
+  ///
+  /// In zh, this message translates to:
+  /// **'大小'**
+  String get checksumSize;
+
+  /// No description provided for @checksumMd5.
+  ///
+  /// In zh, this message translates to:
+  /// **'MD5'**
+  String get checksumMd5;
+
+  /// No description provided for @checksumSha256.
+  ///
+  /// In zh, this message translates to:
+  /// **'SHA-256'**
+  String get checksumSha256;
+
+  /// No description provided for @checksumSha256Hint.
+  ///
+  /// In zh, this message translates to:
+  /// **'首次运行需计算本地哈希'**
+  String get checksumSha256Hint;
+
+  /// No description provided for @directionLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'方向'**
+  String get directionLabel;
+
+  /// No description provided for @directionLocalToRemoteSync.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步 本地→远端'**
+  String get directionLocalToRemoteSync;
+
+  /// No description provided for @directionRemoteToLocalSync.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步 远端→本地'**
+  String get directionRemoteToLocalSync;
+
+  /// No description provided for @directionLocalToRemoteCopy.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制 本地→远端'**
+  String get directionLocalToRemoteCopy;
+
+  /// No description provided for @directionRemoteToLocalCopy.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制 远端→本地'**
+  String get directionRemoteToLocalCopy;
+
+  /// No description provided for @modeLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'模式'**
+  String get modeLabel;
+
+  /// No description provided for @modeDirect.
+  ///
+  /// In zh, this message translates to:
+  /// **'直接同步'**
+  String get modeDirect;
+
+  /// No description provided for @modeCompress.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩后同步'**
+  String get modeCompress;
+
+  /// No description provided for @modeCompressUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩设置将在后续里程碑提供'**
+  String get modeCompressUnavailable;
+
+  /// No description provided for @localPathLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地路径'**
+  String get localPathLabel;
+
+  /// No description provided for @localPathRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请选择或填写本地路径'**
+  String get localPathRequired;
+
+  /// No description provided for @compressOutputLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩输出路径'**
+  String get compressOutputLabel;
+
+  /// No description provided for @compressOutputRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请填写压缩输出路径'**
+  String get compressOutputRequired;
+
+  /// No description provided for @remoteLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'远端存储'**
+  String get remoteLabel;
+
+  /// No description provided for @remotePathLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'远端路径'**
+  String get remotePathLabel;
+
+  /// No description provided for @remoteEmptyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有远端设备，请先在「我的 → WebDAV 配置」中添加'**
+  String get remoteEmptyHint;
+
+  /// No description provided for @remoteRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请选择远端设备'**
+  String get remoteRequired;
+
+  /// No description provided for @concurrencyLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'并发'**
+  String get concurrencyLabel;
+
+  /// No description provided for @uploadConcurrencyLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'上传并发'**
+  String get uploadConcurrencyLabel;
+
+  /// No description provided for @downloadConcurrencyLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载并发'**
+  String get downloadConcurrencyLabel;
+
+  /// No description provided for @save.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存'**
+  String get save;
+
+  /// No description provided for @cancel.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消'**
+  String get cancel;
+
+  /// No description provided for @detectChanges.
+  ///
+  /// In zh, this message translates to:
+  /// **'检测差异'**
+  String get detectChanges;
+
+  /// No description provided for @runNow.
+  ///
+  /// In zh, this message translates to:
+  /// **'执行'**
+  String get runNow;
+
+  /// No description provided for @pinTask.
+  ///
+  /// In zh, this message translates to:
+  /// **'置顶'**
+  String get pinTask;
+
+  /// No description provided for @deleteTask.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除任务'**
+  String get deleteTask;
+
+  /// No description provided for @deleteTaskTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除任务'**
+  String get deleteTaskTitle;
+
+  /// No description provided for @deleteTaskBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将删除本地任务配置，不会删除远端数据。'**
+  String get deleteTaskBody;
+
+  /// No description provided for @delete.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除'**
+  String get delete;
+
+  /// No description provided for @loadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'加载失败'**
+  String get loadFailed;
+
+  /// No description provided for @retry.
+  ///
+  /// In zh, this message translates to:
+  /// **'重试'**
+  String get retry;
+
+  /// No description provided for @saveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存失败（{code}）'**
+  String saveFailed(String code);
+
+  /// No description provided for @invalidRelativePath.
+  ///
+  /// In zh, this message translates to:
+  /// **'路径不能是绝对路径，也不能包含 ..'**
+  String get invalidRelativePath;
 }
 
 class _AppLocalizationsDelegate

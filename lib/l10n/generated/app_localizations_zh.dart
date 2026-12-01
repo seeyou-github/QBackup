@@ -82,4 +82,138 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get comingSoon => '该功能将在后续里程碑提供';
+
+  @override
+  String get editTask => '编辑任务';
+
+  @override
+  String get nameLabel => '名称';
+
+  @override
+  String get nameRequired => '请输入任务名称';
+
+  @override
+  String get nameTooLong => '名称不能超过 40 个字符';
+
+  @override
+  String get descriptionLabel => '描述';
+
+  @override
+  String get descriptionTooLong => '描述不能超过 200 个字符';
+
+  @override
+  String get checksumLabel => '校验方式';
+
+  @override
+  String get checksumSize => '大小';
+
+  @override
+  String get checksumMd5 => 'MD5';
+
+  @override
+  String get checksumSha256 => 'SHA-256';
+
+  @override
+  String get checksumSha256Hint => '首次运行需计算本地哈希';
+
+  @override
+  String get directionLabel => '方向';
+
+  @override
+  String get directionLocalToRemoteSync => '同步 本地→远端';
+
+  @override
+  String get directionRemoteToLocalSync => '同步 远端→本地';
+
+  @override
+  String get directionLocalToRemoteCopy => '复制 本地→远端';
+
+  @override
+  String get directionRemoteToLocalCopy => '复制 远端→本地';
+
+  @override
+  String get modeLabel => '模式';
+
+  @override
+  String get modeDirect => '直接同步';
+
+  @override
+  String get modeCompress => '压缩后同步';
+
+  @override
+  String get modeCompressUnavailable => '压缩设置将在后续里程碑提供';
+
+  @override
+  String get localPathLabel => '本地路径';
+
+  @override
+  String get localPathRequired => '请选择或填写本地路径';
+
+  @override
+  String get compressOutputLabel => '压缩输出路径';
+
+  @override
+  String get compressOutputRequired => '请填写压缩输出路径';
+
+  @override
+  String get remoteLabel => '远端存储';
+
+  @override
+  String get remotePathLabel => '远端路径';
+
+  @override
+  String get remoteEmptyHint => '还没有远端设备，请先在「我的 → WebDAV 配置」中添加';
+
+  @override
+  String get remoteRequired => '请选择远端设备';
+
+  @override
+  String get concurrencyLabel => '并发';
+
+  @override
+  String get uploadConcurrencyLabel => '上传并发';
+
+  @override
+  String get downloadConcurrencyLabel => '下载并发';
+
+  @override
+  String get save => '保存';
+
+  @override
+  String get cancel => '取消';
+
+  @override
+  String get detectChanges => '检测差异';
+
+  @override
+  String get runNow => '执行';
+
+  @override
+  String get pinTask => '置顶';
+
+  @override
+  String get deleteTask => '删除任务';
+
+  @override
+  String get deleteTaskTitle => '删除任务';
+
+  @override
+  String get deleteTaskBody => '将删除本地任务配置，不会删除远端数据。';
+
+  @override
+  String get delete => '删除';
+
+  @override
+  String get loadFailed => '加载失败';
+
+  @override
+  String get retry => '重试';
+
+  @override
+  String saveFailed(String code) {
+    return '保存失败（$code）';
+  }
+
+  @override
+  String get invalidRelativePath => '路径不能是绝对路径，也不能包含 ..';
 }

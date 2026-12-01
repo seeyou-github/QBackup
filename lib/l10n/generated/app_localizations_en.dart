@@ -85,4 +85,143 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get comingSoon => 'This feature arrives in a later milestone';
+
+  @override
+  String get editTask => 'Edit task';
+
+  @override
+  String get nameLabel => 'Name';
+
+  @override
+  String get nameRequired => 'Enter a task name';
+
+  @override
+  String get nameTooLong => 'Name must be 40 characters or fewer';
+
+  @override
+  String get descriptionLabel => 'Description';
+
+  @override
+  String get descriptionTooLong =>
+      'Description must be 200 characters or fewer';
+
+  @override
+  String get checksumLabel => 'Checksum';
+
+  @override
+  String get checksumSize => 'Size';
+
+  @override
+  String get checksumMd5 => 'MD5';
+
+  @override
+  String get checksumSha256 => 'SHA-256';
+
+  @override
+  String get checksumSha256Hint => 'The first run computes local hashes';
+
+  @override
+  String get directionLabel => 'Direction';
+
+  @override
+  String get directionLocalToRemoteSync => 'Sync local → remote';
+
+  @override
+  String get directionRemoteToLocalSync => 'Sync remote → local';
+
+  @override
+  String get directionLocalToRemoteCopy => 'Copy local → remote';
+
+  @override
+  String get directionRemoteToLocalCopy => 'Copy remote → local';
+
+  @override
+  String get modeLabel => 'Mode';
+
+  @override
+  String get modeDirect => 'Direct';
+
+  @override
+  String get modeCompress => 'Compress then transfer';
+
+  @override
+  String get modeCompressUnavailable =>
+      'Compress settings arrive in a later milestone';
+
+  @override
+  String get localPathLabel => 'Local path';
+
+  @override
+  String get localPathRequired => 'Choose or enter a local path';
+
+  @override
+  String get compressOutputLabel => 'Compress output path';
+
+  @override
+  String get compressOutputRequired => 'Enter the compress output path';
+
+  @override
+  String get remoteLabel => 'Remote storage';
+
+  @override
+  String get remotePathLabel => 'Remote path';
+
+  @override
+  String get remoteEmptyHint =>
+      'No remote devices yet. Add one under Profile → WebDAV.';
+
+  @override
+  String get remoteRequired => 'Choose a remote device';
+
+  @override
+  String get concurrencyLabel => 'Concurrency';
+
+  @override
+  String get uploadConcurrencyLabel => 'Upload';
+
+  @override
+  String get downloadConcurrencyLabel => 'Download';
+
+  @override
+  String get save => 'Save';
+
+  @override
+  String get cancel => 'Cancel';
+
+  @override
+  String get detectChanges => 'Compare';
+
+  @override
+  String get runNow => 'Run';
+
+  @override
+  String get pinTask => 'Pin to top';
+
+  @override
+  String get deleteTask => 'Delete task';
+
+  @override
+  String get deleteTaskTitle => 'Delete task';
+
+  @override
+  String get deleteTaskBody =>
+      'Deletes the local task configuration only; remote data is untouched.';
+
+  @override
+  String get delete => 'Delete';
+
+  @override
+  String get loadFailed => 'Failed to load';
+
+  @override
+  String get retry => 'Retry';
+
+  @override
+  String saveFailed(String code) {
+    return 'Save failed ($code)';
+  }
+
+  @override
+  String get invalidRelativePath =>
+      'Path must be relative and must not contain ..';
 }
