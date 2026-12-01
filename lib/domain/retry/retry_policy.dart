@@ -29,10 +29,9 @@ class RetryPolicy {
     this.integrityAttempts = 1,
     this.base = const Duration(seconds: 1),
     this.maxDelay = const Duration(seconds: 60),
-    double Function()? jitter,
+    this.jitter,
     Future<void> Function(Duration)? sleep,
-  }) : _jitter = jitter,
-       _sleep = sleep ?? Future<void>.delayed;
+  }) : _sleep = sleep ?? Future<void>.delayed;
 
   final int maxAttempts;
   final int serverAttempts;
@@ -40,7 +39,7 @@ class RetryPolicy {
   final int integrityAttempts;
   final Duration base;
   final Duration maxDelay;
-  final double Function()? _jitter;
+  final double Function()? jitter;
   final Future<void> Function(Duration) _sleep;
 
   Future<T> execute<T>(Future<T> Function(int attempt) action) async {
@@ -74,7 +73,7 @@ class RetryPolicy {
       attempt,
       base: base,
       maxDelay: maxDelay,
-      jitter: _jitter,
+      jitter: jitter,
     );
   }
 }

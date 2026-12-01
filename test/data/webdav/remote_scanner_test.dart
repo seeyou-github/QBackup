@@ -15,7 +15,7 @@ RemoteEntry _file(String path, {int size = 1}) =>
 void main() {
   late Map<String, List<RemoteEntry>> tree;
   late List<String> calls;
-  late int failures;
+  late Set<String> failOnce;
 
   setUp(() {
     tree = {
@@ -24,7 +24,7 @@ void main() {
       'A/B': [_file('A/B/b.txt')],
     };
     calls = [];
-    failures = 0;
+    failOnce = {};
   });
 
   RemoteScanner scanner({
@@ -34,8 +34,7 @@ void main() {
   }) => RemoteScanner(
     list: (path) async {
       calls.add(path);
-      if (failures > 0) {
-        failures--;
+      if (failOnce.remove(path)) {
         throw const AppError(AppErrorCategory.network, code: 'webdav.network');
       }
       return tree[path] ?? const [];
@@ -73,7 +72,7 @@ void main() {
   });
 
   test('retries a failing directory independently', () async {
-    failures = 1;
+    failOnce.add('A');
 
     final result = await scanner().scan('');
 
