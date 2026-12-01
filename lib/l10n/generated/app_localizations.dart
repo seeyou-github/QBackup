@@ -1166,6 +1166,36 @@ abstract class AppLocalizations {
   /// **'{done}/{total} 个文件'**
   String progressFiles(int done, int total);
 
+  /// No description provided for @progressCompressQueue.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩队列'**
+  String get progressCompressQueue;
+
+  /// No description provided for @progressQueueFiles.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个文件'**
+  String progressQueueFiles(int count);
+
+  /// No description provided for @progressQueueDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'已上传'**
+  String get progressQueueDone;
+
+  /// No description provided for @progressQueueFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'失败'**
+  String get progressQueueFailed;
+
+  /// No description provided for @progressQueueDeleted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已清理'**
+  String get progressQueueDeleted;
+
   /// No description provided for @progressLog.
   ///
   /// In zh, this message translates to:

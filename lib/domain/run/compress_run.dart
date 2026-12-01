@@ -6,6 +6,7 @@ import '../models/archive.dart';
 import '../models/compress_config.dart';
 import '../models/fs_entry.dart';
 import '../models/remote.dart';
+import '../models/run_record.dart';
 import '../models/task.dart';
 import '../planning/compress_planner.dart';
 import '../scanning/local_scanner.dart';
@@ -202,6 +203,42 @@ class CompressRunResult {
   bool get hasWork => uploaded.isNotEmpty || deleted.isNotEmpty;
 }
 
+/// 压缩计划摘要：进度页需要分母，运行期一次性抛给上层。
+class CompressPlanSummary {
+  const CompressPlanSummary({
+    required this.artifacts,
+    required this.files,
+    required this.inputBytes,
+    this.skipped = 0,
+    this.stale = 0,
+  });
+
+  /// 待构建的产物数（zip 个数）。
+  final int artifacts;
+
+  /// 待压缩的文件数。
+  final int files;
+
+  /// 待压缩的源文件总字节数（压缩阶段分母）。
+  final int inputBytes;
+
+  /// 内容未变、直接跳过的产物数。
+  final int skipped;
+
+  /// 待清理的旧产物数。
+  final int stale;
+
+  bool get hasWork => artifacts > 0 || stale > 0;
+}
+
+/// 已构建待上传的产物。
+class _BuiltArtifact {
+  const _BuiltArtifact({required this.plan, required this.bytes});
+
+  final CompressArtifactPlan plan;
+  final int bytes;
+}
+
 /// 压缩模式运行编排（设计文档 §6.3）。
 ///
 /// 阶段 1 在本地构建 zip（ArchiveEngine），阶段 2 只上传选中根的产物：
@@ -235,6 +272,12 @@ class CompressRunService {
     CancellationToken? cancel,
     void Function(ArchiveProgress progress, String artifactName)? onProgress,
     void Function(String artifactName, bool ok)? onArtifact,
+    void Function(RunPhase phase)? onPhase,
+    void Function(CompressPlanSummary summary)? onPlan,
+    void Function(String artifactName, int files, int bytes, String outputPath)?
+    onArtifactStart,
+    void Function(String artifactName, int bytes)? onArtifactUploaded,
+    void Function(String artifactName)? onArtifactDeleted,
   }) async {
     if (task.local.kind != LocalRootKind.path) {
       throw AppError(
@@ -259,12 +302,14 @@ class CompressRunService {
       );
     }
 
+    onPhase?.call(RunPhase.scan);
     final previous = await store.load(task.id);
     final scanned = await scanner.scan(
       task.local.path,
       isCancelled: cancel == null ? null : () => cancel.isCancelled,
     );
 
+    onPhase?.call(RunPhase.plan);
     // 远端已有产物 + 本地残留 zip：用于判定「产物缺失」。
     final presence = await resolveArtifactPresence(
       service: service,
@@ -281,13 +326,29 @@ class CompressRunService {
       previous: previous,
       presence: presence,
     );
+    onPlan?.call(
+      CompressPlanSummary(
+        artifacts: plan.artifacts.length,
+        files: plan.totalFiles,
+        inputBytes: plan.totalInputBytes,
+        skipped: plan.upToDate.length,
+        stale: plan.staleArtifacts.length,
+      ),
+    );
 
-    final uploaded = <String>[];
+    // 阶段 1：本地构建全部 zip。先全部建好再统一上传，
+    // 压缩与传输才能各自拥有独立的进度区间（35% / 65%）。
     final failed = <String>[];
-    var uploadedBytes = 0;
-
+    final built = <_BuiltArtifact>[];
+    if (plan.artifacts.isNotEmpty) onPhase?.call(RunPhase.compress);
     for (final artifact in plan.artifacts) {
       cancel?.throwIfCancelled();
+      onArtifactStart?.call(
+        artifact.artifactName,
+        artifact.entries.length,
+        artifact.totalBytes,
+        artifact.outputPath,
+      );
       try {
         // 只依赖冻结的 ArchiveEngine 接口：消费进度流即可，
         // 产物大小与哈希在落盘后自行读取。
@@ -302,19 +363,12 @@ class CompressRunService {
         )) {
           onProgress?.call(progress, artifact.artifactName);
         }
-        final bytes = await File(artifact.outputPath).length();
-        uploadedBytes += bytes;
-
-        await _ensureRemoteDir(service, remote, remotePath);
-        final target = _remoteJoin(remotePath, artifact.artifactName);
-        final handle = await service.upload(
-          remote,
-          artifact.outputPath,
-          target,
+        built.add(
+          _BuiltArtifact(
+            plan: artifact,
+            bytes: await File(artifact.outputPath).length(),
+          ),
         );
-        await handle.done;
-        uploaded.add(artifact.artifactName);
-        onArtifact?.call(artifact.artifactName, true);
       } on AppError catch (error) {
         if (error.category == AppErrorCategory.cancelled) rethrow;
         failed.add(artifact.artifactName);
@@ -322,6 +376,36 @@ class CompressRunService {
       } catch (_) {
         failed.add(artifact.artifactName);
         onArtifact?.call(artifact.artifactName, false);
+      }
+    }
+
+    // 阶段 2：逐个上传已构建的产物。
+    final uploaded = <String>[];
+    var uploadedBytes = 0;
+    if (built.isNotEmpty) onPhase?.call(RunPhase.transfer);
+    for (final item in built) {
+      cancel?.throwIfCancelled();
+      final name = item.plan.artifactName;
+      try {
+        await _ensureRemoteDir(service, remote, remotePath);
+        final target = _remoteJoin(remotePath, name);
+        final handle = await service.upload(
+          remote,
+          item.plan.outputPath,
+          target,
+        );
+        await handle.done;
+        uploaded.add(name);
+        uploadedBytes += item.bytes;
+        onArtifactUploaded?.call(name, item.bytes);
+        onArtifact?.call(name, true);
+      } on AppError catch (error) {
+        if (error.category == AppErrorCategory.cancelled) rethrow;
+        failed.add(name);
+        onArtifact?.call(name, false);
+      } catch (_) {
+        failed.add(name);
+        onArtifact?.call(name, false);
       }
     }
 
@@ -344,6 +428,7 @@ class CompressRunService {
           if (remove == null) break;
           await remove(remote, _remoteJoin(remotePath, name));
           deleted.add(name);
+          onArtifactDeleted?.call(name);
         } catch (_) {
           // 删除失败不阻塞其它产物；下次运行仍会重试。
         }

@@ -107,6 +107,58 @@ void main() {
     expect(fake.cancelCalls, 1);
   });
 
+  testWidgets('compress queue lists artifacts with percent and status', (
+    tester,
+  ) async {
+    final state = RunViewState(
+      task: _task(),
+      running: true,
+      progress: const RunProgress(
+        phase: RunPhase.compress,
+        totalFiles: 5,
+        doneFiles: 2,
+        failedFiles: 0,
+        totalBytes: 500,
+        doneBytes: 200,
+        speed: 10,
+        phaseWeight: compressPhaseWeight,
+        phaseFraction: 0.4,
+      ),
+      compressQueue: const [
+        CompressQueueItem(
+          name: 'Camera.zip',
+          files: 3,
+          bytes: 300,
+          fraction: 0.42,
+        ),
+        CompressQueueItem(
+          name: 'Docs.zip',
+          files: 2,
+          bytes: 200,
+          fraction: 1,
+          status: CompressQueueStatus.done,
+        ),
+        CompressQueueItem(
+          name: 'Old.zip',
+          files: 0,
+          bytes: 0,
+          fraction: 1,
+          status: CompressQueueStatus.deleted,
+        ),
+      ],
+    );
+    await pumpPage(tester, _FakeRunController(state));
+
+    expect(find.text('压缩队列'), findsOneWidget);
+    expect(find.text('Camera.zip'), findsOneWidget);
+    expect(find.text('42%'), findsOneWidget);
+    expect(find.text('3 个文件'), findsOneWidget);
+    expect(find.text('已上传'), findsOneWidget);
+    expect(find.text('已清理'), findsOneWidget);
+    // 阶段加权：压缩阶段最多推进到 35% 之后才进入传输。
+    expect(find.byType(LinearProgressIndicator), findsWidgets);
+  });
+
   testWidgets('finished run shows status badge and no cancel', (tester) async {
     final started = DateTime.utc(2026, 12, 1, 8);
     final state = RunViewState(

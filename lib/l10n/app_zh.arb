@@ -310,6 +310,18 @@
       }
     }
   },
+  "progressCompressQueue": "压缩队列",
+  "progressQueueFiles": "{count} 个文件",
+  "@progressQueueFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "progressQueueDone": "已上传",
+  "progressQueueFailed": "失败",
+  "progressQueueDeleted": "已清理",
   "progressLog": "日志",
   "progressLogPhase": "阶段：{phase}",
   "@progressLogPhase": {

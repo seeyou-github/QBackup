@@ -4,10 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../data/archive/archive_engine.dart';
+import '../../../data/services/compress_run_coordinator.dart';
 import '../../../data/services/direct_run_service.dart';
+import '../../../domain/models/archive.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../domain/models/task.dart';
+import '../../../domain/planning/compress_planner.dart';
+import '../../../domain/run/compress_run.dart';
 import '../../../domain/run/progress.dart';
+import '../../../domain/scanning/local_scanner.dart';
 import '../../../platform/foreground_service.dart';
 
 /// 进度页日志：阶段切换或单文件结果。
@@ -21,12 +27,46 @@ class RunLogEvent {
   final bool ok;
 }
 
+/// 压缩队列行的状态。
+enum CompressQueueStatus { running, done, failed, deleted }
+
+/// 进度页的压缩队列行：一个产物一行（文件名、百分比、字节数）。
+class CompressQueueItem {
+  const CompressQueueItem({
+    required this.name,
+    required this.files,
+    required this.bytes,
+    this.fraction = 0,
+    this.status = CompressQueueStatus.running,
+  });
+
+  final String name;
+  final int files;
+
+  /// 该产物的输入字节数（压缩阶段的分母）。
+  final int bytes;
+
+  /// 0~1 的产物内进度。
+  final double fraction;
+  final CompressQueueStatus status;
+
+  CompressQueueItem copyWith({double? fraction, CompressQueueStatus? status}) =>
+      CompressQueueItem(
+        name: name,
+        files: files,
+        bytes: bytes,
+        fraction: fraction ?? this.fraction,
+        status: status ?? this.status,
+      );
+}
+
 class RunViewState {
   const RunViewState({
     this.task,
     this.record,
     this.progress,
     this.log = const [],
+    this.compressQueue = const [],
     this.running = false,
     this.errorCode,
   });
@@ -35,6 +75,9 @@ class RunViewState {
   final RunRecord? record;
   final RunProgress? progress;
   final List<RunLogEvent> log;
+
+  /// 压缩模式的产物队列；直连模式为空。
+  final List<CompressQueueItem> compressQueue;
   final bool running;
   final String? errorCode;
 
@@ -43,6 +86,7 @@ class RunViewState {
     RunRecord? record,
     RunProgress? progress,
     List<RunLogEvent>? log,
+    List<CompressQueueItem>? compressQueue,
     bool? running,
     String? errorCode,
   }) => RunViewState(
@@ -50,6 +94,7 @@ class RunViewState {
     record: record ?? this.record,
     progress: progress ?? this.progress,
     log: log ?? this.log,
+    compressQueue: compressQueue ?? this.compressQueue,
     running: running ?? this.running,
     errorCode: errorCode ?? this.errorCode,
   );
@@ -63,15 +108,21 @@ final runControllerProvider = NotifierProvider<RunController, RunViewState>(
 /// 并把阶段/文件事件转为进度页日志。
 class RunController extends Notifier<RunViewState> {
   DirectRunService? _service;
+  CompressRunCoordinator? _coordinator;
   final ForegroundService _foreground = ForegroundService();
+  final Map<String, CompressQueueItem> _queue = {};
   String? _runId;
   RunPhase? _lastPhase;
 
   @override
   RunViewState build() => const RunViewState();
 
-  Future<void> start(Task task) async {
+  Future<void> start(Task task, {String? password}) async {
     if (state.running) return;
+    if (task.mode == TransferMode.compress) {
+      await _startCompress(task, password);
+      return;
+    }
     final service = _buildService();
     final runId =
         'run-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
@@ -117,6 +168,105 @@ class RunController extends Notifier<RunViewState> {
     ref.invalidate(latestRunProvider(record.taskId));
     ref.invalidate(runHistoryProvider);
   }
+
+  /// 压缩模式：协调器负责状态机与 RunRecord，控制器只做事件转译。
+  Future<void> _startCompress(Task task, String? password) async {
+    final store = await ref.read(compressSnapshotStoreProvider.future);
+    final coordinator = CompressRunCoordinator(
+      compress: CompressRunService(
+        engine: DartArchiveEngine(),
+        store: store,
+        scanner: const LocalScanner(),
+        planner: const CompressPlanner(),
+      ),
+      service: ref.read(remoteServiceProvider),
+      remotes: ref.read(remoteRepositoryProvider),
+      runs: ref.read(runRepositoryProvider),
+      delete: ref.read(webdavRemoteServiceProvider).delete,
+    );
+    _coordinator = coordinator;
+    final runId =
+        'run-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+    _runId = runId;
+    _queue.clear();
+    _lastPhase = RunPhase.preflight;
+    state = RunViewState(
+      task: task,
+      running: true,
+      log: const [RunLogEvent.phase(RunPhase.preflight)],
+    );
+    _foreground.onCancel(cancel);
+    await _foreground.start(taskName: task.name);
+    try {
+      final record = await coordinator.run(
+        task,
+        password: password,
+        runId: runId,
+        onRunProgress: _onProgress,
+        onPhase: _appendPhase,
+        onArtifactStart: _onArtifactStart,
+        onArchiveProgress: _onArtifactProgress,
+        onArtifact: _onArtifactDone,
+        onArtifactDeleted: _onArtifactDeleted,
+      );
+      state = state.copyWith(record: record, running: false);
+    } on AppError catch (error) {
+      final record = await ref.read(runRepositoryProvider).find(runId);
+      state = state.copyWith(
+        record: record,
+        running: false,
+        errorCode: error.code,
+      );
+    } finally {
+      _coordinator = null;
+      _runId = null;
+      _foreground.onCancel(null);
+      await _foreground.stop();
+      ref.invalidate(latestRunProvider(task.id));
+      ref.invalidate(runHistoryProvider);
+    }
+  }
+
+  void _onArtifactStart(String name, int files, int bytes) {
+    _queue[name] = CompressQueueItem(name: name, files: files, bytes: bytes);
+    _publishQueue();
+  }
+
+  void _onArtifactProgress(ArchiveProgress progress, String name) {
+    final item = _queue[name];
+    if (item == null) return;
+    final fraction = item.bytes <= 0
+        ? 0.0
+        : (progress.overallBytes / item.bytes).clamp(0.0, 1.0);
+    _queue[name] = item.copyWith(fraction: fraction);
+    _publishQueue();
+  }
+
+  void _onArtifactDone(String name, bool ok) {
+    final item = _queue[name];
+    if (item != null) {
+      _queue[name] = item.copyWith(
+        fraction: ok ? 1 : item.fraction,
+        status: ok ? CompressQueueStatus.done : CompressQueueStatus.failed,
+      );
+      _publishQueue();
+    }
+    _appendFile(name, ok);
+  }
+
+  void _onArtifactDeleted(String name) {
+    _queue[name] = CompressQueueItem(
+      name: name,
+      files: 0,
+      bytes: 0,
+      fraction: 1,
+      status: CompressQueueStatus.deleted,
+    );
+    _publishQueue();
+  }
+
+  void _publishQueue() =>
+      state = state.copyWith(compressQueue: _queue.values.toList());
 
   DirectRunService _buildService() => DirectRunService(
     service: ref.read(remoteServiceProvider),
@@ -171,10 +321,10 @@ class RunController extends Notifier<RunViewState> {
   void _appendFile(String path, bool ok) => _append(RunLogEvent.file(path, ok));
 
   void cancel() {
-    final service = _service;
     final runId = _runId;
-    if (service == null || runId == null) return;
-    service.cancel(runId);
+    if (runId == null) return;
+    _coordinator?.cancel(runId);
+    _service?.cancel(runId);
   }
 
   void _appendPhase(RunPhase phase) {

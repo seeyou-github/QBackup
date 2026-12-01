@@ -597,6 +597,23 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get progressCompressQueue => 'Compress queue';
+
+  @override
+  String progressQueueFiles(int count) {
+    return '$count files';
+  }
+
+  @override
+  String get progressQueueDone => 'Uploaded';
+
+  @override
+  String get progressQueueFailed => 'Failed';
+
+  @override
+  String get progressQueueDeleted => 'Cleaned';
+
+  @override
   String get progressLog => 'Log';
 
   @override

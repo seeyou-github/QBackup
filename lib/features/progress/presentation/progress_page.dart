@@ -152,6 +152,12 @@ class _ActiveRun extends StatelessWidget {
             ),
           ),
         ],
+        if (state.compressQueue.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(l10n.progressCompressQueue, style: theme.textTheme.titleSmall),
+          const SizedBox(height: 4),
+          for (final item in state.compressQueue) _QueueRow(item: item),
+        ],
         const SizedBox(height: 8),
         Theme(
           data: theme.copyWith(dividerColor: Colors.transparent),
@@ -196,6 +202,85 @@ class _ActiveRun extends StatelessWidget {
     return event.ok
         ? l10n.progressLogFileDone(path)
         : l10n.progressLogFileFailed(path);
+  }
+}
+
+/// 压缩队列行：产物名、百分比与文件数，一行一个 zip。
+class _QueueRow extends StatelessWidget {
+  const _QueueRow({required this.item});
+
+  final CompressQueueItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final (icon, color, label) = switch (item.status) {
+      CompressQueueStatus.running => (
+        Icons.archive_outlined,
+        theme.colorScheme.primary,
+        null,
+      ),
+      CompressQueueStatus.done => (
+        Icons.check_circle_outline,
+        Colors.green.shade700,
+        l10n.progressQueueDone,
+      ),
+      CompressQueueStatus.failed => (
+        Icons.error_outline,
+        theme.colorScheme.error,
+        l10n.progressQueueFailed,
+      ),
+      CompressQueueStatus.deleted => (
+        Icons.delete_outline,
+        theme.colorScheme.outline,
+        l10n.progressQueueDeleted,
+      ),
+    };
+    final percent = (item.fraction * 100).round();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 16, color: color),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  item.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+              Text(
+                label ?? '$percent%',
+                style: theme.textTheme.labelSmall?.copyWith(color: color),
+              ),
+            ],
+          ),
+          if (item.status == CompressQueueStatus.running) ...[
+            const SizedBox(height: 4),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                value: item.fraction,
+                minHeight: 3,
+              ),
+            ),
+          ],
+          if (item.files > 0)
+            Text(
+              l10n.progressQueueFiles(item.files),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 

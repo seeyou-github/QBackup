@@ -9,7 +9,9 @@ import '../../../core/format/byte_format.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/compress_planner.dart';
+import '../../../domain/security/zip_password.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../compress_settings/presentation/password_prompt_dialog.dart';
 import '../../progress/application/run_controller.dart';
 import '../application/compress_diff_controller.dart';
 import '../compress_diff.dart';
@@ -27,9 +29,25 @@ class CompressDiffBody extends ConsumerStatefulWidget {
 class _CompressDiffBodyState extends ConsumerState<CompressDiffBody> {
   bool _onlyRebuild = true;
 
-  void _start() {
-    unawaited(ref.read(runControllerProvider.notifier).start(widget.task));
-    context.go('/progress');
+  Future<void> _start() async {
+    final config = widget.task.compress;
+    final spec = config?.password;
+    String? password;
+    // 加密任务在执行前校验口令（Argon2id 比对 + 3 次锁定），明文不落盘。
+    if (config != null && config.hasEncryption) {
+      if (spec == null || !spec.isValid) return;
+      password = await PasswordPromptDialog.show(
+        context,
+        ZipPasswordGate(spec: spec),
+      );
+      if (password == null || !mounted) return;
+    }
+    unawaited(
+      ref
+          .read(runControllerProvider.notifier)
+          .start(widget.task, password: password),
+    );
+    if (mounted) context.go('/progress');
   }
 
   @override

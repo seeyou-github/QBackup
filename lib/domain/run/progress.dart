@@ -1,5 +1,12 @@
 import '../models/run_record.dart';
 
+/// 压缩模式的阶段权重（设计文档 §6.7）：压缩占 35%，传输占 65%。
+///
+/// 两阶段的字节口径不同（压缩读的是源文件字节，传输发的是 zip 字节），
+/// 因此不能放进同一个字节分母，改用阶段内比例加权合成整体进度。
+const double compressPhaseWeight = 0.35;
+const double transferPhaseWeight = 0.65;
+
 /// 一次性进度快照（设计文档 §6.5）：由聚合器按采样窗口计算速度与 ETA。
 class RunProgress {
   const RunProgress({
@@ -10,6 +17,9 @@ class RunProgress {
     required this.totalBytes,
     required this.doneBytes,
     required this.speed,
+    this.completedWeight = 0,
+    this.phaseWeight = 1,
+    this.phaseFraction,
   });
 
   final RunPhase phase;
@@ -19,10 +29,25 @@ class RunProgress {
   final int totalBytes;
   final int doneBytes;
 
+  /// 进入当前阶段前已完成的整体比重（压缩模式：0 或 0.35）。
+  final double completedWeight;
+
+  /// 当前阶段在整体中的比重（压缩模式：0.35 或 0.65）；1 表示不分阶段。
+  final double phaseWeight;
+
+  /// 当前阶段内部的 0~1 进度；为空时按字节/文件数推导。
+  final double? phaseFraction;
+
   /// 最近采样窗口内的字节/秒。
   final double speed;
 
   double get fraction {
+    final inner = phaseFraction ?? _innerFraction;
+    if (phaseWeight >= 1) return inner;
+    return (completedWeight + phaseWeight * inner).clamp(0.0, 1.0).toDouble();
+  }
+
+  double get _innerFraction {
     if (totalBytes > 0) {
       return (doneBytes / totalBytes).clamp(0, 1).toDouble();
     }
@@ -36,6 +61,30 @@ class RunProgress {
     if (remaining <= 0) return Duration.zero;
     return Duration(milliseconds: (remaining / speed * 1000).round());
   }
+
+  RunProgress copyWith({
+    RunPhase? phase,
+    int? totalFiles,
+    int? doneFiles,
+    int? failedFiles,
+    int? totalBytes,
+    int? doneBytes,
+    double? speed,
+    double? completedWeight,
+    double? phaseWeight,
+    double? phaseFraction,
+  }) => RunProgress(
+    phase: phase ?? this.phase,
+    totalFiles: totalFiles ?? this.totalFiles,
+    doneFiles: doneFiles ?? this.doneFiles,
+    failedFiles: failedFiles ?? this.failedFiles,
+    totalBytes: totalBytes ?? this.totalBytes,
+    doneBytes: doneBytes ?? this.doneBytes,
+    speed: speed ?? this.speed,
+    completedWeight: completedWeight ?? this.completedWeight,
+    phaseWeight: phaseWeight ?? this.phaseWeight,
+    phaseFraction: phaseFraction ?? this.phaseFraction,
+  );
 }
 
 /// 进度聚合：500ms 采样由调用方驱动（[addBytes]），速度按滑动窗口计算。

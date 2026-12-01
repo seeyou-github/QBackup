@@ -310,6 +310,18 @@
       }
     }
   },
+  "progressCompressQueue": "Compress queue",
+  "progressQueueFiles": "{count} files",
+  "@progressQueueFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "progressQueueDone": "Uploaded",
+  "progressQueueFailed": "Failed",
+  "progressQueueDeleted": "Cleaned",
   "progressLog": "Log",
   "progressLogPhase": "Phase: {phase}",
   "@progressLogPhase": {

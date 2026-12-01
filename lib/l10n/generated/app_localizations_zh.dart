@@ -581,6 +581,23 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get progressCompressQueue => '压缩队列';
+
+  @override
+  String progressQueueFiles(int count) {
+    return '$count 个文件';
+  }
+
+  @override
+  String get progressQueueDone => '已上传';
+
+  @override
+  String get progressQueueFailed => '失败';
+
+  @override
+  String get progressQueueDeleted => '已清理';
+
+  @override
   String get progressLog => '日志';
 
   @override
