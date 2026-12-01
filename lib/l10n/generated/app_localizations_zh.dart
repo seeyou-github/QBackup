@@ -61,6 +61,45 @@ class AppLocalizationsZh extends AppLocalizations {
   String get globalExcludes => '全局排除';
 
   @override
+  String get globalExcludesHint => '全局规则优先于任务级规则';
+
+  @override
+  String get excludesDirsTitle => '文件夹规则';
+
+  @override
+  String get excludesFilesTitle => '文件规则';
+
+  @override
+  String get excludesEmpty => '暂无规则';
+
+  @override
+  String get addExclude => '添加规则';
+
+  @override
+  String get editExclude => '编辑规则';
+
+  @override
+  String get ruleLabel => '规则';
+
+  @override
+  String get ruleEmpty => '请填写规则';
+
+  @override
+  String get ruleAbsolute => '请使用相对路径';
+
+  @override
+  String get ruleTraversal => '规则不能包含 ..';
+
+  @override
+  String get ruleRegexInvalid => '正则表达式无效';
+
+  @override
+  String get ruleDuplicate => '规则已存在';
+
+  @override
+  String get ruleSyntaxHint => '支持通配符 *、**、? 与花括号逗号组合；以 /.../ 表示正则';
+
+  @override
   String get webdavConfig => 'WebDAV 配置';
 
   @override

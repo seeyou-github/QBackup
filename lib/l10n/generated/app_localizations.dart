@@ -200,6 +200,84 @@ abstract class AppLocalizations {
   /// **'全局排除'**
   String get globalExcludes;
 
+  /// No description provided for @globalExcludesHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'全局规则优先于任务级规则'**
+  String get globalExcludesHint;
+
+  /// No description provided for @excludesDirsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件夹规则'**
+  String get excludesDirsTitle;
+
+  /// No description provided for @excludesFilesTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件规则'**
+  String get excludesFilesTitle;
+
+  /// No description provided for @excludesEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无规则'**
+  String get excludesEmpty;
+
+  /// No description provided for @addExclude.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加规则'**
+  String get addExclude;
+
+  /// No description provided for @editExclude.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑规则'**
+  String get editExclude;
+
+  /// No description provided for @ruleLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'规则'**
+  String get ruleLabel;
+
+  /// No description provided for @ruleEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'请填写规则'**
+  String get ruleEmpty;
+
+  /// No description provided for @ruleAbsolute.
+  ///
+  /// In zh, this message translates to:
+  /// **'请使用相对路径'**
+  String get ruleAbsolute;
+
+  /// No description provided for @ruleTraversal.
+  ///
+  /// In zh, this message translates to:
+  /// **'规则不能包含 ..'**
+  String get ruleTraversal;
+
+  /// No description provided for @ruleRegexInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'正则表达式无效'**
+  String get ruleRegexInvalid;
+
+  /// No description provided for @ruleDuplicate.
+  ///
+  /// In zh, this message translates to:
+  /// **'规则已存在'**
+  String get ruleDuplicate;
+
+  /// No description provided for @ruleSyntaxHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'支持通配符 *、**、? 与花括号逗号组合；以 /.../ 表示正则'**
+  String get ruleSyntaxHint;
+
   /// No description provided for @webdavConfig.
   ///
   /// In zh, this message translates to:

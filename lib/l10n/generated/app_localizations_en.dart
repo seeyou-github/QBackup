@@ -64,6 +64,47 @@ class AppLocalizationsEn extends AppLocalizations {
   String get globalExcludes => 'Global excludes';
 
   @override
+  String get globalExcludesHint =>
+      'Global rules take precedence over task rules';
+
+  @override
+  String get excludesDirsTitle => 'Folder rules';
+
+  @override
+  String get excludesFilesTitle => 'File rules';
+
+  @override
+  String get excludesEmpty => 'No rules yet';
+
+  @override
+  String get addExclude => 'Add rule';
+
+  @override
+  String get editExclude => 'Edit rule';
+
+  @override
+  String get ruleLabel => 'Rule';
+
+  @override
+  String get ruleEmpty => 'Enter a rule';
+
+  @override
+  String get ruleAbsolute => 'Use a relative path';
+
+  @override
+  String get ruleTraversal => 'Rule must not contain ..';
+
+  @override
+  String get ruleRegexInvalid => 'Invalid regular expression';
+
+  @override
+  String get ruleDuplicate => 'Rule already exists';
+
+  @override
+  String get ruleSyntaxHint =>
+      'Supports wildcards *, **, ? and brace alternatives; /.../ denotes a regex';
+
+  @override
   String get webdavConfig => 'WebDAV configuration';
 
   @override
