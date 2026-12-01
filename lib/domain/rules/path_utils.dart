@@ -50,4 +50,17 @@ class PathUtils {
     if (segments(normalized).contains('..')) return 'path.traversal';
     return null;
   }
+
+  /// 校验绝对路径（「本地设备」的目标目录）；返回错误码，合法时返回 null。
+  ///
+  /// 本地设备的目标是本机文件夹，必须是绝对路径：`D:/Backup`、`/storage/...`、
+  /// UNC 的 `//server/share`。相对路径交给 [validateRelative] 用在远端设备上。
+  static String? validateAbsolute(String path) {
+    final raw = path.trim();
+    if (raw.isEmpty) return 'path.empty';
+    final unified = raw.replaceAll('\\', '/');
+    if (RegExp(r'^[A-Za-z]:/').hasMatch(unified)) return null;
+    if (unified.startsWith('/')) return null;
+    return 'path.relative';
+  }
 }

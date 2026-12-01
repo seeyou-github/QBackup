@@ -141,7 +141,11 @@ class Task {
     if (description.runes.length > 200) errors.add('task.description.tooLong');
 
     if (local.path.trim().isEmpty) errors.add('task.local.empty');
-    if (remote.path.isNotEmpty) {
+    // 「本地设备」的目标是本机绝对目录，其余远端设备要相对设备根的路径。
+    if (remote is LocalTarget) {
+      final error = PathUtils.validateAbsolute(remote.path);
+      if (error != null) errors.add('task.remote.invalid ($error)');
+    } else if (remote.path.isNotEmpty) {
       final error = PathUtils.validateRelative(remote.path);
       if (error != null) errors.add('task.remote.invalid ($error)');
     }

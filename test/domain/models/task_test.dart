@@ -76,6 +76,31 @@ void main() {
       expect(errors.any((e) => e.startsWith('task.remote.invalid')), isTrue);
     });
 
+    test('local device target requires an absolute path', () {
+      expect(
+        makeTask(remote: const LocalTarget(path: 'D:/Backup/Photos'))
+            .validate(),
+        isEmpty,
+      );
+      expect(
+        makeTask(remote: const LocalTarget(path: '/storage/emulated/0/B'))
+            .validate(),
+        isEmpty,
+      );
+      expect(
+        makeTask(remote: const LocalTarget(path: 'photos'))
+            .validate()
+            .any((error) => error.startsWith('task.remote.invalid')),
+        isTrue,
+      );
+      expect(
+        makeTask(remote: const LocalTarget(path: ''))
+            .validate()
+            .any((error) => error.startsWith('task.remote.invalid')),
+        isTrue,
+      );
+    });
+
     test('compress mode requires config and local-to-remote', () {
       expect(
         makeTask(mode: TransferMode.compress).validate(),
