@@ -27,6 +27,11 @@ jobs:
           channel: ${{ env.FLUTTER_CHANNEL }}
           cache: true
 
+      # Drift 仓储测试使用 NativeDatabase.memory()，宿主 sqlite3 动态库
+      # （libsqlite3.so）在 ubuntu-latest 上不保证存在，需显式安装开发包。
+      - name: 安装 SQLite 开发库
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+
       - name: 拉取依赖
         run: flutter pub get
 
