@@ -94,5 +94,43 @@
       }
     }
   },
-  "invalidRelativePath": "Path must be relative and must not contain .."
+  "invalidRelativePath": "Path must be relative and must not contain ..",
+  "addRemote": "Add device",
+  "editRemote": "Edit device",
+  "remoteNameLabel": "Name",
+  "remoteNameRequired": "Enter a device name",
+  "remoteUrlLabel": "Server URL",
+  "remoteUrlHint": "e.g. https://dav.example.com/remote.php/dav/files/user/",
+  "remoteUrlInvalid": "Enter a valid http(s) URL",
+  "remoteUsernameLabel": "Username",
+  "remotePasswordLabel": "Password",
+  "remotePasswordKeepHint": "Leave blank to keep the stored password",
+  "remotePasswordStoreHint": "Stored in system secure storage",
+  "remoteVendorLabel": "Provider",
+  "vendorNextcloud": "Nextcloud",
+  "vendorOwncloud": "ownCloud",
+  "vendorSynology": "Synology NAS",
+  "vendorJianguoyun": "Jianguoyun",
+  "vendorOther": "Other",
+  "allowInsecureHttpLabel": "Allow HTTP (insecure)",
+  "allowInsecureHttpHint": "Use only on trusted networks",
+  "insecureHttpRequired": "Enable \"Allow HTTP (insecure)\" to use HTTP",
+  "testConnection": "Test connection",
+  "testSuccess": "Connection succeeded",
+  "testFailedDetail": "Connection failed ({code})",
+  "@testFailedDetail": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "capCanWrite": "Writable",
+  "capReadOnly": "Read-only",
+  "capChecksum": "Checksums",
+  "capChunked": "Chunked upload",
+  "remoteNeverTested": "Not tested yet",
+  "remoteLastSeenTooltip": "Last tested successfully",
+  "deleteRemoteTitle": "Delete device",
+  "deleteRemoteBody": "Removes the device configuration and its stored password; tasks using it will stop working."
 }

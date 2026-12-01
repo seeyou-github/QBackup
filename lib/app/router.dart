@@ -1,8 +1,11 @@
 import 'package:go_router/go_router.dart';
 
+import '../domain/models/remote.dart';
 import '../domain/models/task.dart';
 import '../features/profile/global_excludes/presentation/global_excludes_page.dart';
 import '../features/profile/presentation/profile_page.dart';
+import '../features/profile/webdav/presentation/webdav_editor_page.dart';
+import '../features/profile/webdav/presentation/webdav_settings_page.dart';
 import '../features/progress/presentation/progress_page.dart';
 import '../features/remote/presentation/remote_page.dart';
 import '../features/tasks/presentation/task_editor_page.dart';
@@ -59,6 +62,18 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: '/profile/excludes',
       builder: (context, state) => const GlobalExcludesPage(),
+    ),
+    GoRoute(
+      path: '/profile/remotes',
+      builder: (context, state) => const WebDavSettingsPage(),
+    ),
+    GoRoute(
+      path: '/profile/remotes/edit',
+      builder: (context, state) => WebDavEditorPage(
+        initial: state.extra is RemoteConfig
+            ? state.extra as RemoteConfig
+            : null,
+      ),
     ),
   ],
 );

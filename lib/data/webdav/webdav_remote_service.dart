@@ -27,6 +27,16 @@ class WebDavRemoteService implements RemoteService {
   Future<RemoteCapabilities> capabilities(RemoteConfig cfg) async =>
       (await _clientFor(cfg)).probeCapabilities();
 
+  /// 临时探测：直接使用给定配置构建一次性客户端，不缓存、不落盘。
+  Future<RemoteCapabilities> probeDirect(WebDavConfig config) async {
+    final client = WebDavClient(config);
+    try {
+      return await client.probeCapabilities();
+    } finally {
+      client.close();
+    }
+  }
+
   @override
   Future<List<RemoteEntry>> list(RemoteConfig cfg, String path) async =>
       (await _clientFor(cfg)).list(path);

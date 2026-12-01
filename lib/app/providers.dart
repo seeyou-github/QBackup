@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/db/app_database.dart';
 import '../data/repos/exclude_repository.dart';
+import '../data/repos/remote_health.dart';
 import '../data/repos/remote_repository.dart';
+import '../data/repos/settings_repository.dart';
 import '../data/repos/task_repository.dart';
 import '../data/secure/credential_store.dart';
 import '../data/webdav/webdav_remote_service.dart';
@@ -50,8 +52,24 @@ final credentialStoreProvider = Provider<CredentialStore>(
   (ref) => SecureCredentialStore(),
 );
 
-final remoteServiceProvider = Provider<RemoteService>((ref) {
+final settingsRepositoryProvider = Provider<SettingsRepository>(
+  (ref) => SettingsRepository(ref.watch(appDatabaseProvider)),
+);
+
+final remoteHealthProvider = Provider<RemoteHealth>(
+  (ref) => RemoteHealth(ref.watch(settingsRepositoryProvider)),
+);
+
+final remoteLastSeenProvider = FutureProvider.family<DateTime?, String>(
+  (ref, remoteId) => ref.watch(remoteHealthProvider).lastSeen(remoteId),
+);
+
+final webdavRemoteServiceProvider = Provider<WebDavRemoteService>((ref) {
   final service = WebDavRemoteService(ref.watch(credentialStoreProvider));
   ref.onDispose(service.close);
   return service;
 });
+
+final remoteServiceProvider = Provider<RemoteService>(
+  (ref) => ref.watch(webdavRemoteServiceProvider),
+);

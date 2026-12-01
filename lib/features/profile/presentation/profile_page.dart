@@ -59,7 +59,7 @@ class ProfilePage extends ConsumerWidget {
         ListTile(
           leading: const Icon(Icons.cloud_outlined),
           title: Text(l10n.webdavConfig),
-          onTap: comingSoon,
+          onTap: () => context.push('/profile/remotes'),
         ),
         ListTile(
           leading: const Icon(Icons.restore_outlined),
