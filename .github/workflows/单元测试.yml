@@ -1,0 +1,52 @@
+name: 单元测试
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unit-test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_CHANNEL: stable
+
+jobs:
+  test:
+    name: flutter test + 覆盖率
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+
+      - name: 拉取依赖
+        run: flutter pub get
+
+      - name: 运行单元测试
+        run: flutter test --coverage --reporter expanded
+
+      - name: 计算行覆盖率
+        if: always()
+        run: |
+          if [ -f coverage/lcov.info ]; then
+            awk -F: '/^LF:/{lf+=$2} /^LH:/{lh+=$2} END{if(lf>0) printf "行覆盖率: %.2f%% (%d/%d)\n", 100*lh/lf, lh, lf}' coverage/lcov.info >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "未生成 coverage/lcov.info" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: 上传覆盖率报告（保留 1 天）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-lcov
+          path: coverage/lcov.info
+          retention-days: 1
+          if-no-files-found: warn

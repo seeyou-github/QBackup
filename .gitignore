@@ -1,0 +1,35 @@
+# Flutter/Dart
+.dart_tool/
+.packages
+.pub/
+.pub-cache/
+build/
+coverage/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.idea/
+.vscode/
+
+# Android
+android/local.properties
+android/key.properties
+android/app/debug/
+android/app/profile/
+android/app/release/
+*.jks
+*.keystore
+
+# Windows
+windows/flutter/ephemeral/
+
+# CI 构建产物（仅由 workflow 生成，不入库）
+windows/runtime/rclone.exe
+windows/runtime/rclone.exe.sha256
+android/app/src/main/jniLibs/**/librclone.so
+android/app/src/main/jniLibs/**/librclone.so.sha256
+
+# 杂项
+*.log
+.DS_Store
+Thumbs.db

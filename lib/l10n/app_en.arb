@@ -1,0 +1,34 @@
+{
+  "@@locale": "en",
+  "appTitle": "QBackup",
+  "navTasks": "Tasks",
+  "navProgress": "Progress",
+  "navRemote": "Remote",
+  "navProfile": "Profile",
+  "tasksEmptyTitle": "No tasks yet",
+  "tasksEmptyBody": "Tap the button at the bottom right to create your first backup task.",
+  "newTask": "New task",
+  "progressEmptyTitle": "No runs yet",
+  "progressEmptyBody": "Live progress and history will appear here after a task runs.",
+  "remoteEmptyTitle": "No remotes yet",
+  "remoteEmptyBody": "Add a device in Profile → WebDAV configuration.",
+  "themeTitle": "Theme",
+  "themeSystem": "System",
+  "themeLight": "Light",
+  "themeDark": "Dark",
+  "globalExcludes": "Global excludes",
+  "webdavConfig": "WebDAV configuration",
+  "backupRestore": "Backup & restore",
+  "exportLogs": "Export logs",
+  "exportLogsEmpty": "No logs to export",
+  "logExported": "Logs exported to {path}",
+  "@logExported": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "about": "About",
+  "comingSoon": "This feature arrives in a later milestone"
+}

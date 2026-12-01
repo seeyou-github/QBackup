@@ -1,0 +1,84 @@
+name: 构建 Android arm64-v8a APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-android-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_CHANNEL: stable
+  GO_VERSION: "1.26"
+  ABI: arm64-v8a
+  NDK_VERSION: "27.0.12077973"
+
+jobs:
+  build:
+    name: Android arm64-v8a (apk)
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: 安装 Android SDK 与 NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-36 ndk;${{ env.NDK_VERSION }}"
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+
+      - name: 构建 librclone（arm64-v8a）
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/${NDK_VERSION}"
+          if [ ! -f tool/build_rclone_android.sh ]; then
+            echo "::error::缺少 tool/build_rclone_android.sh（M0-T6 交付物），无法构建 librclone"
+            exit 1
+          fi
+          bash tool/build_rclone_android.sh "$ABI"
+          test -f android/app/src/main/jniLibs/arm64-v8a/librclone.so || {
+            echo "::error::未生成 android/app/src/main/jniLibs/arm64-v8a/librclone.so"
+            exit 1
+          }
+
+      - name: 拉取依赖
+        run: flutter pub get
+
+      - name: 构建 APK（arm64-v8a）
+        run: flutter build apk --release --target-platform android-arm64
+
+      - name: 组装产物
+        run: |
+          src="build/app/outputs/flutter-apk/app-release.apk"
+          if [ ! -f "$src" ]; then
+            echo "::error::未找到 $src"
+            exit 1
+          fi
+          cp "$src" QBackup-android-arm64-v8a.apk
+
+      - name: 上传产物（保留 1 天）
+        uses: actions/upload-artifact@v4
+        with:
+          name: QBackup-android-arm64-v8a
+          path: QBackup-android-arm64-v8a.apk
+          retention-days: 1
+          if-no-files-found: error
