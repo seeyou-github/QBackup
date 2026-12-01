@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../data/webdav/remote_scanner.dart';
-import '../../../domain/models/remote.dart';
 import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/sync_direction.dart';
 import '../../../domain/models/task.dart';
@@ -106,9 +105,9 @@ final diffProvider = FutureProvider.autoDispose.family<DiffSnapshot, Task>((
 
   final sizes = <String, int>{
     for (final entry in remoteScan.entries.values)
-      if (!entry.isDirectory) entry.path: entry.size ?? 0,
+      if (!entry.isDirectory) entry.path: entry.size,
     for (final entry in local.entries.values)
-      if (!entry.isDirectory) entry.path: entry.size ?? 0,
+      if (!entry.isDirectory) entry.path: entry.size,
   };
   return DiffSnapshot(
     plan: plan,

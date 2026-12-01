@@ -52,13 +52,14 @@ Task _task(
   SyncDirection direction = SyncDirection.localToRemoteSync,
   int maxDelete = 500,
   bool deleteGuard = true,
+  ChecksumPolicy checksum = ChecksumPolicy.size,
   Concurrency concurrency = const Concurrency(upload: 2, download: 2),
 }) => Task(
   id: 't1',
   name: '备份',
   direction: direction,
   mode: TransferMode.direct,
-  checksum: ChecksumPolicy.size,
+  checksum: checksum,
   local: LocalRoot.path(localPath),
   remote: const WebDavTarget(remoteId: 'r1', path: 'backup'),
   concurrency: concurrency,
@@ -109,6 +110,26 @@ void main() {
     await file.parent.create(recursive: true);
     await file.writeAsString(content);
   }
+
+  DirectRunService runnerWithRead(
+    Future<List<int>> Function(
+      RemoteConfig cfg,
+      String path,
+      int offset,
+      int length,
+    )
+    readRange,
+  ) => DirectRunService(
+    service: service,
+    remotes: remotes,
+    tasks: tasks,
+    runs: runs,
+    delete: (cfg, path) async => deletes.add(path),
+    readRange: readRange,
+    retryFactory: () => RetryPolicy(sleep: (_) async {}, jitter: () => 1),
+    idFactory: () => 'run-test',
+    clock: () => DateTime.utc(2026, 12, 1, 9),
+  );
 
   test('本地→远端首次同步：上传全部文件并成功收尾', () async {
     await write('a.txt', 'abc');
@@ -293,6 +314,41 @@ void main() {
       throwsA(
         isA<AppError>().having((error) => error.code, 'code', 'task.invalid'),
       ),
+    );
+  });
+
+  test('sha256 策略：抽样回读通过后写入哈希清单', () async {
+    await write('a.txt', 'abc');
+
+    final record = await runnerWithRead((cfg, path, offset, length) async {
+      expect(path, 'backup/a.txt');
+      return 'abc'.codeUnits;
+    }).run(_task(dir.path, checksum: ChecksumPolicy.sha256));
+
+    expect(record.status, RunStatus.success);
+    expect(record.error, isNull);
+    expect(service.uploads.toSet(), {
+      'backup/a.txt',
+      'backup/.qbackup/manifest/t1.manifest.json.gz',
+    });
+  });
+
+  test('抽样回读不一致：重传一次仍失败记 integrity 并保留部分完成', () async {
+    await write('a.txt', 'abc');
+
+    final record = await runnerWithRead(
+      (cfg, path, offset, length) async => 'zzz'.codeUnits,
+    ).run(_task(dir.path, checksum: ChecksumPolicy.sha256));
+
+    expect(record.status, RunStatus.partial);
+    expect(record.error!.code, 'integrity.failed');
+    expect(
+      service.uploads.where((path) => path == 'backup/a.txt'),
+      hasLength(2),
+    );
+    expect(
+      service.uploads,
+      isNot(contains('backup/.qbackup/manifest/t1.manifest.json.gz')),
     );
   });
 }

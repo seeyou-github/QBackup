@@ -43,6 +43,7 @@ dependencies:
   path: ^1.9.1
   intl: ^0.20.3
   xml: ^6.5.0
+  crypto: ^3.0.6
 
   # WebDAV 口令等敏感信息只存系统安全存储（设计文档 §6.4/§9.9）。
   flutter_secure_storage: ^9.2.0

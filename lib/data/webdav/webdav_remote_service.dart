@@ -77,6 +77,18 @@ class WebDavRemoteService implements RemoteService {
   Future<void> delete(RemoteConfig cfg, String path) async =>
       (await _clientFor(cfg)).delete(path);
 
+  /// 清单写入的原子替换（PUT `.tmp` → MOVE 正式文件）。
+  Future<void> move(RemoteConfig cfg, String from, String to) async =>
+      (await _clientFor(cfg)).move(from, to);
+
+  /// 抽样回读（设计文档 §6.6）：用于上传后的前缀哈希校验。
+  Future<List<int>> readRange(
+    RemoteConfig cfg,
+    String path,
+    int offset,
+    int length,
+  ) async => (await _clientFor(cfg)).readRange(path, offset, length);
+
   Future<void> _upload(
     RemoteConfig cfg,
     String localPath,

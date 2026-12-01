@@ -262,6 +262,39 @@ class WebDavClient {
     });
   }
 
+  /// 抽样回读（设计文档 §6.6 L4）：GET + Range；服务器忽略 Range 时取前
+  /// [length] 字节。
+  Future<List<int>> readRange(String path, int offset, int length) async {
+    return _guard(() async {
+      final request = await _open('GET', _uri(path));
+      request.headers.set(
+        HttpHeaders.rangeHeader,
+        'bytes=$offset-${offset + length - 1}',
+      );
+      final response = await request.close();
+      final partial = response.statusCode == HttpStatus.partialContent;
+      if (!partial && response.statusCode != HttpStatus.ok) {
+        await _throwFor(response, path);
+      }
+      if (partial) {
+        return response.fold<List<int>>(
+          <int>[],
+          (buffer, chunk) => buffer..addAll(chunk),
+        );
+      }
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in response) {
+        final remaining = length - builder.length;
+        if (chunk.length >= remaining) {
+          builder.add(chunk.sublist(0, remaining));
+          break;
+        }
+        builder.add(chunk);
+      }
+      return builder.takeBytes();
+    });
+  }
+
   Future<void> move(String from, String to) async {
     return _guard(() async {
       final request = await _open('MOVE', _uri(from));

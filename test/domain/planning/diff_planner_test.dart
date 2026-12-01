@@ -199,8 +199,8 @@ void main() {
 
     test('copy mode marks extras as extraKept', () {
       final plan = planner.plan(
-        local: const {},
-        remote: {'extra.txt': _file('extra.txt')},
+        local: {'extra.txt': _file('extra.txt')},
+        remote: const {},
         direction: SyncDirection.remoteToLocalCopy,
       );
 

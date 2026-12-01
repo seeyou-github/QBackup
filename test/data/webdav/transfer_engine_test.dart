@@ -12,7 +12,7 @@ import 'package:qbackup/domain/planning/diff_planner.dart';
 import 'package:qbackup/domain/retry/retry_policy.dart';
 import 'package:qbackup/domain/services/remote_service.dart';
 
-class _EngineService implements RemoteService {
+class EngineService implements RemoteService {
   final List<String> uploads = [];
   final List<String> downloads = [];
   final Map<String, AppError> uploadErrors = {};
@@ -83,7 +83,7 @@ DiffPlan planOf(List<TransferOp> operations) => DiffPlan(
 );
 
 TransferEngine engine(
-  _EngineService service, {
+  EngineService service, {
   int concurrency = 2,
   RemoteDelete? delete,
   Set<String> skipPaths = const {},
@@ -108,7 +108,7 @@ TransferEngine engine(
 
 void main() {
   test('并发上传全部成功并回报路径', () async {
-    final service = _EngineService();
+    final service = EngineService();
     final done = <String>[];
     final result = await engine(
       service,
@@ -127,7 +127,7 @@ void main() {
   });
 
   test('skipPaths 跳过已完成文件', () async {
-    final service = _EngineService();
+    final service = EngineService();
     final result = await engine(
       service,
       skipPaths: {'a.txt'},
@@ -139,7 +139,7 @@ void main() {
   });
 
   test('网络错误按策略重试后成功', () async {
-    final service = _EngineService()
+    final service = EngineService()
       ..uploadErrors['backup/a.txt'] = const AppError(
         AppErrorCategory.network,
         code: 'net.reset',
@@ -152,7 +152,7 @@ void main() {
   });
 
   test('auth 错误致命：中止队列并抛出', () async {
-    final service = _EngineService()
+    final service = EngineService()
       ..uploadErrors['backup/a.txt'] = const AppError(
         AppErrorCategory.auth,
         code: 'auth.invalid',
@@ -177,7 +177,7 @@ void main() {
   });
 
   test('先传输后删除，删除回调在传输完成后执行', () async {
-    final service = _EngineService();
+    final service = EngineService();
     final order = <String>[];
     final result =
         await engine(
@@ -198,7 +198,7 @@ void main() {
   });
 
   test('缺少删除回调时报 config 错误', () async {
-    final service = _EngineService();
+    final service = EngineService();
     await expectLater(
       engine(service).run(
         planOf([TransferOp(type: TransferOpType.deleteRemote, path: 'x.txt')]),
@@ -221,7 +221,7 @@ void main() {
 
     final result =
         await TransferEngine(
-          service: _EngineService(),
+          service: EngineService(),
           remote: cfg,
           localRoot: dir.path,
           remoteRoot: '',
@@ -237,7 +237,7 @@ void main() {
   });
 
   test('下载使用远端根与本地根的拼接', () async {
-    final service = _EngineService();
+    final service = EngineService();
     await engine(service).run(
       planOf([
         TransferOp(
@@ -251,7 +251,7 @@ void main() {
   });
 
   test('取消在文件间生效', () async {
-    final service = _EngineService();
+    final service = EngineService();
     var calls = 0;
     await expectLater(
       engine(

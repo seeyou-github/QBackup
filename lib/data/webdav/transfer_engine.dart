@@ -147,7 +147,7 @@ class TransferEngine {
         onDeleteDone?.call(op);
       } on AppError catch (error) {
         if (error.category == AppErrorCategory.cancelled || _isFatal(error)) {
-          throw error;
+          rethrow;
         }
         failures.add(TransferFailure(path: op.path, error: error, attempts: 0));
         onFileFailed?.call(op, error);

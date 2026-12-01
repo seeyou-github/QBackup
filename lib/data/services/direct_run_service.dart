@@ -1,10 +1,13 @@
 import '../../core/errors/app_error.dart';
 import '../../domain/models/remote.dart';
+import '../../domain/models/remote_config.dart';
+import '../../domain/models/remote_entry.dart';
 import '../../domain/models/run_record.dart';
 import '../../domain/models/task.dart';
 import '../../domain/planning/diff_planner.dart';
 import '../../domain/retry/retry_policy.dart';
 import '../../domain/rules/exclude_rule_engine.dart';
+import '../../domain/rules/path_utils.dart';
 import '../../domain/run/cancellation.dart';
 import '../../domain/run/checkpoint.dart';
 import '../../domain/run/progress.dart';
@@ -14,18 +17,25 @@ import '../../domain/services/remote_service.dart';
 import '../repos/remote_repository.dart';
 import '../repos/run_repository.dart';
 import '../repos/task_repository.dart';
+import '../verify/hash.dart';
+import '../verify/manifest.dart';
+import '../verify/manifest_store.dart';
+import '../verify/verify_service.dart';
 import '../webdav/remote_scanner.dart';
 import '../webdav/transfer_engine.dart';
+import '../webdav/webdav_remote_service.dart';
 
 /// 直连模式运行编排（设计文档 §6.1/§6.2）：状态机推进 + 扫描 → 差异 →
 /// 传输 → 校验 → 收尾，全程持久化 [RunRecord] 与 [RunCheckpoint]。
 class DirectRunService {
   DirectRunService({
-    required RemoteService service,
-    required RemoteRepository remotes,
-    required TaskRepository tasks,
-    required RunRepository runs,
+    required this.service,
+    required this.remotes,
+    required this.tasks,
+    required this.runs,
     this.delete,
+    this.move,
+    this.readRange,
     this.localScanner = const LocalScanner(),
     this.planner = const DiffPlanner(),
     RetryPolicy Function()? retryFactory,
@@ -43,6 +53,8 @@ class DirectRunService {
   final TaskRepository tasks;
   final RunRepository runs;
   final RemoteDelete? delete;
+  final ManifestMove? move;
+  final ReadRange? readRange;
   final LocalScanner localScanner;
   final DiffPlanner planner;
   final RetryPolicy Function() _retryFactory;
@@ -289,6 +301,22 @@ class DirectRunService {
         record = record.copyWith(phase: RunPhase.verify);
         await runs.update(record);
         onPhase?.call(RunPhase.verify);
+
+        final verifyError = await _verifyPhase(
+          task: task,
+          cfg: cfg,
+          remoteRoot: remote.path,
+          uploads: [
+            for (final op in transfers)
+              if (op.type == TransferOpType.upload) op,
+          ],
+          remoteEntries: remoteScan.entries,
+        );
+        if (verifyError != null && record.error == null) {
+          record = record.copyWith(error: verifyError);
+          aggregator.fileFailed();
+        }
+
         machine.verifyOk();
       } else {
         record = record.copyWith(skippedFiles: plan.unchanged);
@@ -326,7 +354,10 @@ class DirectRunService {
         status: machine.status,
         phase: machine.phase,
         finishedAt: _clock(),
-        error: AppErrorSummary(code: appError.code, message: appError.message),
+        error: AppErrorSummary(
+          code: appError.code,
+          message: appError.message ?? '',
+        ),
         checkpoint: cp.toJson(),
       );
       await flushQueue;
@@ -336,5 +367,122 @@ class DirectRunService {
     } finally {
       _tokens.remove(id);
     }
+  }
+
+  /// 校验阶段（设计文档 §6.6）：md5/sha256 上传后抽样回读或比对
+  /// OC-Checksum；失败项整文件重传一次，仍失败记 integrity 错误并保留旧清单。
+  Future<AppErrorSummary?> _verifyPhase({
+    required Task task,
+    required RemoteConfig cfg,
+    required String remoteRoot,
+    required List<TransferOp> uploads,
+    required Map<String, RemoteEntry> remoteEntries,
+  }) async {
+    if (uploads.isEmpty || task.checksum == ChecksumPolicy.size) return null;
+
+    final read =
+        readRange ??
+        (service is WebDavRemoteService
+            ? (service as WebDavRemoteService).readRange
+            : null);
+    final verifier = VerifyService(
+      remote: cfg,
+      policy: task.checksum,
+      readRange: read,
+    );
+
+    List<VerifyTarget> targetsOf(Iterable<TransferOp> ops) => [
+      for (final op in ops)
+        VerifyTarget(
+          path: op.path,
+          localPath: _localPathFor(task.local.path, op.path),
+          remotePath: PathUtils.join(remoteRoot, op.path),
+          size: op.source?.size ?? 0,
+          remoteEntry: remoteEntries[op.path],
+        ),
+    ];
+
+    var report = await verifier.verify(targetsOf(uploads));
+    if (!report.ok) {
+      final bad = {for (final mismatch in report.mismatches) mismatch.path};
+      final retried = [
+        for (final op in uploads)
+          if (bad.contains(op.path)) op,
+      ];
+      final retry = _retryFactory();
+      for (final op in retried) {
+        try {
+          await retry.execute((_) async {
+            final handle = await service.upload(
+              cfg,
+              _localPathFor(task.local.path, op.path),
+              PathUtils.join(remoteRoot, op.path),
+            );
+            await handle.done;
+            return true;
+          });
+        } on AppError {
+          // 重传失败同样按 integrity 处理，不中止收尾。
+        }
+      }
+      report = await verifier.verify(targetsOf(retried));
+    }
+    if (!report.ok) {
+      return AppErrorSummary(
+        code: 'integrity.failed',
+        message: '${report.mismatches.length} file(s) failed verification',
+      );
+    }
+
+    try {
+      await _writeManifest(
+        task: task,
+        cfg: cfg,
+        remoteRoot: remoteRoot,
+        uploads: uploads,
+      );
+    } on AppError catch (error) {
+      return AppErrorSummary(
+        code: 'integrity.manifest',
+        message: error.message ?? '',
+      );
+    }
+    return null;
+  }
+
+  Future<void> _writeManifest({
+    required Task task,
+    required RemoteConfig cfg,
+    required String remoteRoot,
+    required List<TransferOp> uploads,
+  }) async {
+    final files = <String, ManifestFile>{};
+    for (final op in uploads) {
+      final localPath = _localPathFor(task.local.path, op.path);
+      final hash = await hashFile(localPath, task.checksum);
+      files[op.path] = ManifestFile(
+        size: op.source?.size ?? 0,
+        mtime: op.source?.modified?.toUtc().toIso8601String(),
+        sha256: task.checksum == ChecksumPolicy.sha256 ? hash : null,
+        md5: task.checksum == ChecksumPolicy.md5 ? hash : null,
+      );
+    }
+    await ManifestStore(
+      service: service,
+      remote: cfg,
+      remoteRoot: remoteRoot,
+      move: move,
+    ).save(
+      VerifyManifest(
+        taskId: task.id,
+        generatedAt: _clock().toUtc(),
+        files: files,
+      ),
+    );
+  }
+
+  String _localPathFor(String root, String relPath) {
+    if (root.trim().isEmpty) return relPath;
+    return '${root.replaceAll(RegExp(r'[\\/]+$'), '')}/$relPath';
   }
 }
