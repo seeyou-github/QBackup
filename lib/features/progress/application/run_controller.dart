@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
@@ -6,6 +8,7 @@ import '../../../data/services/direct_run_service.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/run/progress.dart';
+import '../../../platform/foreground_service.dart';
 
 /// 进度页日志：阶段切换或单文件结果。
 class RunLogEvent {
@@ -60,6 +63,7 @@ final runControllerProvider = NotifierProvider<RunController, RunViewState>(
 /// 并把阶段/文件事件转为进度页日志。
 class RunController extends Notifier<RunViewState> {
   DirectRunService? _service;
+  final ForegroundService _foreground = ForegroundService();
   String? _runId;
   RunPhase? _lastPhase;
 
@@ -85,13 +89,23 @@ class RunController extends Notifier<RunViewState> {
       running: true,
       log: const [RunLogEvent.phase(RunPhase.preflight)],
     );
+    _foreground.onCancel(cancel);
+    await _foreground.start(taskName: task.name);
     try {
       final record = await service.run(
         task,
         runId: runId,
         onPhase: _appendPhase,
         onFile: (path, ok) => _append(RunLogEvent.file(path, ok)),
-        onProgress: (progress) => state = state.copyWith(progress: progress),
+        onProgress: (progress) {
+          state = state.copyWith(progress: progress);
+          unawaited(
+            _foreground.update(
+              done: progress.doneFiles,
+              total: progress.totalFiles,
+            ),
+          );
+        },
       );
       state = state.copyWith(record: record, running: false);
     } on AppError catch (error) {
@@ -104,6 +118,8 @@ class RunController extends Notifier<RunViewState> {
     } finally {
       _service = null;
       _runId = null;
+      _foreground.onCancel(null);
+      await _foreground.stop();
       ref.invalidate(latestRunProvider(task.id));
       ref.invalidate(runHistoryProvider);
     }

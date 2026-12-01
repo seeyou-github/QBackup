@@ -355,7 +355,7 @@ class DirectRunService {
         phase: machine.phase,
         finishedAt: _clock(),
         error: AppErrorSummary(
-          code: appError.code,
+          code: appError.code ?? 'run.failed',
           message: appError.message ?? '',
         ),
         checkpoint: cp.toJson(),

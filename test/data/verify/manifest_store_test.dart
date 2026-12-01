@@ -5,6 +5,7 @@ import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/data/verify/manifest.dart';
 import 'package:qbackup/data/verify/manifest_store.dart';
 import 'package:qbackup/domain/models/remote.dart';
+import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/services/remote_service.dart';
 
 import '../../support/fake_remote_service.dart';
