@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:qbackup/app/providers.dart';
-import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
@@ -12,6 +11,9 @@ import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/services/task_service.dart';
 import 'package:qbackup/features/tasks/presentation/tasks_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
+
+import '../../support/fakes.dart';
+import '../../support/localization_delegates.dart';
 
 Task _task(String id, {String? name}) => Task(
   id: id,
@@ -22,46 +24,6 @@ Task _task(String id, {String? name}) => Task(
   createdAt: DateTime.utc(2026, 1, 1),
   updatedAt: DateTime.utc(2026, 1, 1),
 );
-
-class _FakeTaskService implements TaskService {
-  _FakeTaskService(List<Task> tasks) : tasks = List.of(tasks);
-
-  List<Task> tasks;
-  bool failList = false;
-  final List<List<String>> reorderCalls = [];
-  final List<String> deleted = [];
-
-  @override
-  Future<List<Task>> list() async {
-    if (failList) {
-      throw const AppError(AppErrorCategory.internal, code: 'db.fail');
-    }
-    return List.of(tasks);
-  }
-
-  @override
-  Future<Task> create(Task draft) async {
-    tasks.add(draft);
-    return draft;
-  }
-
-  @override
-  Future<Task> update(Task task) async => task;
-
-  @override
-  Future<void> delete(String id) async {
-    deleted.add(id);
-    tasks.removeWhere((task) => task.id == id);
-  }
-
-  @override
-  Future<void> reorder(List<String> idsInOrder) async {
-    reorderCalls.add(List.of(idsInOrder));
-    tasks = [
-      for (final id in idsInOrder) tasks.firstWhere((task) => task.id == id),
-    ];
-  }
-}
 
 Widget _app({
   required TaskService service,
@@ -74,7 +36,7 @@ Widget _app({
     ],
     child: MaterialApp(
       locale: const Locale('zh'),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: const TasksPage(),
     ),
@@ -103,7 +65,7 @@ Widget _routerApp({
     child: MaterialApp.router(
       routerConfig: router,
       locale: const Locale('zh'),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
     ),
   );
@@ -111,7 +73,7 @@ Widget _routerApp({
 
 void main() {
   testWidgets('shows empty state when no tasks exist', (tester) async {
-    await tester.pumpWidget(_app(service: _FakeTaskService(const [])));
+    await tester.pumpWidget(_app(service: FakeTaskService()));
     await tester.pumpAndSettle();
 
     expect(find.text('还没有任务'), findsOneWidget);
@@ -120,7 +82,7 @@ void main() {
 
   testWidgets('renders task card with name and chips', (tester) async {
     await tester.pumpWidget(
-      _app(service: _FakeTaskService([_task('a', name: '照片备份')])),
+      _app(service: FakeTaskService([_task('a', name: '照片备份')])),
     );
     await tester.pumpAndSettle();
 
@@ -132,7 +94,7 @@ void main() {
   });
 
   testWidgets('pin moves the task to the top', (tester) async {
-    final service = _FakeTaskService([_task('a'), _task('b')]);
+    final service = FakeTaskService([_task('a'), _task('b')]);
     await tester.pumpWidget(_app(service: service));
     await tester.pumpAndSettle();
 
@@ -153,7 +115,7 @@ void main() {
   testWidgets('delete asks for confirmation and removes the task', (
     tester,
   ) async {
-    final service = _FakeTaskService([_task('a')]);
+    final service = FakeTaskService([_task('a')]);
     await tester.pumpWidget(_app(service: service));
     await tester.pumpAndSettle();
 
@@ -179,7 +141,7 @@ void main() {
   });
 
   testWidgets('shows load error and retries', (tester) async {
-    final service = _FakeTaskService(const [])..failList = true;
+    final service = FakeTaskService()..failList = true;
     await tester.pumpWidget(_app(service: service));
     await tester.pumpAndSettle();
 
@@ -194,7 +156,7 @@ void main() {
   });
 
   testWidgets('new task button opens the editor', (tester) async {
-    await tester.pumpWidget(_routerApp(service: _FakeTaskService(const [])));
+    await tester.pumpWidget(_routerApp(service: FakeTaskService()));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byType(FloatingActionButton));

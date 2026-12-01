@@ -12,27 +12,8 @@ import 'package:qbackup/domain/services/task_service.dart';
 import 'package:qbackup/features/tasks/presentation/task_editor_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
-class _FakeTaskService implements TaskService {
-  final List<Task> created = [];
-
-  @override
-  Future<List<Task>> list() async => const [];
-
-  @override
-  Future<Task> create(Task draft) async {
-    created.add(draft);
-    return draft;
-  }
-
-  @override
-  Future<Task> update(Task task) async => task;
-
-  @override
-  Future<void> delete(String id) async {}
-
-  @override
-  Future<void> reorder(List<String> idsInOrder) async {}
-}
+import '../../support/fakes.dart';
+import '../../support/localization_delegates.dart';
 
 const _remote = RemoteConfig(
   id: 'r1',
@@ -79,7 +60,7 @@ Future<void> _pumpEditor(
       child: MaterialApp.router(
         routerConfig: router,
         locale: const Locale('zh'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
       ),
     ),
@@ -96,7 +77,7 @@ Future<void> _save(WidgetTester tester) async {
 
 void main() {
   testWidgets('validates required fields', (tester) async {
-    final service = _FakeTaskService();
+    final service = FakeTaskService();
     await _pumpEditor(tester, service: service);
 
     await _save(tester);
@@ -108,7 +89,7 @@ void main() {
   });
 
   testWidgets('creates a task with entered values', (tester) async {
-    final service = _FakeTaskService();
+    final service = FakeTaskService();
     await _pumpEditor(tester, service: service);
 
     await tester.enterText(find.byType(TextFormField).at(0), '文档备份');
@@ -131,7 +112,7 @@ void main() {
   });
 
   testWidgets('rejects invalid remote path', (tester) async {
-    final service = _FakeTaskService();
+    final service = FakeTaskService();
     await _pumpEditor(tester, service: service, initial: _initial());
 
     await tester.enterText(find.byType(TextFormField).at(3), '../escape');
@@ -142,7 +123,7 @@ void main() {
   });
 
   testWidgets('prefills values when editing', (tester) async {
-    await _pumpEditor(tester, service: _FakeTaskService(), initial: _initial());
+    await _pumpEditor(tester, service: FakeTaskService(), initial: _initial());
 
     expect(find.text('照片备份'), findsOneWidget);
     expect(find.text('/data/photos'), findsOneWidget);
@@ -150,7 +131,7 @@ void main() {
   });
 
   testWidgets('hint shown when compress is unavailable', (tester) async {
-    await _pumpEditor(tester, service: _FakeTaskService());
+    await _pumpEditor(tester, service: FakeTaskService());
 
     expect(find.text('压缩设置将在后续里程碑提供'), findsOneWidget);
   });

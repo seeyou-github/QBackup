@@ -18,7 +18,12 @@ class QBackupApp extends ConsumerWidget {
       darkTheme: AppTheme.dark,
       themeMode: ref.watch(themeModeProvider),
       routerConfig: appRouter,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      // material_ui 自带 MaterialLocalizations 类型，需使用它的全局 delegate，
+      // 生成类里的 flutter_localizations 版本在非英文语言下无法满足组件查找。
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
+      ],
       supportedLocales: AppLocalizations.supportedLocales,
     );
   }
