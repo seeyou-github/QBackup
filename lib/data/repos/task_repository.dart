@@ -48,7 +48,7 @@ class TaskRepository {
     _db.taskRows,
   )..where((row) => row.id.equals(task.id))).write(_toCompanion(task));
 
-  Future<void> delete(String id) =>
+  Future<int> delete(String id) =>
       (_db.delete(_db.taskRows)..where((row) => row.id.equals(id))).go();
 
   /// 按传入顺序写回 [Task.sortOrder]（0 为列表顶部）。
