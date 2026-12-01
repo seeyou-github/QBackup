@@ -1,24 +1,45 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:qbackup/app/app.dart';
 import 'package:qbackup/app/providers.dart';
+import 'package:qbackup/app/router.dart';
+import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/domain/models/remote.dart';
 
 import 'support/fakes.dart';
 
+ProviderContainer _container(AppDatabase db) => ProviderContainer(
+  overrides: [
+    appDatabaseProvider.overrideWithValue(db),
+    taskServiceProvider.overrideWithValue(FakeTaskService()),
+    remotesProvider.overrideWith((ref) async => const <RemoteConfig>[]),
+  ],
+);
+
+Widget _app(ProviderContainer container) =>
+    UncontrolledProviderScope(container: container, child: const QBackupApp());
+
 void main() {
+  late AppDatabase db;
+
+  setUp(() {
+    db = AppDatabase(executor: NativeDatabase.memory());
+    // appRouter 是全局单例，用例之间会残留上一次的位置
+    appRouter.go('/tasks');
+  });
+
+  tearDown(() => db.close());
+
   testWidgets('外壳默认进入任务页并可切换到我的页', (tester) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          taskServiceProvider.overrideWithValue(FakeTaskService()),
-          remotesProvider.overrideWith((ref) async => const <RemoteConfig>[]),
-        ],
-        child: const QBackupApp(),
-      ),
-    );
+    final container = _container(db);
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(_app(container));
     await tester.pumpAndSettle();
 
     expect(find.text('No tasks yet'), findsOneWidget);
@@ -26,11 +47,68 @@ void main() {
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Theme'), findsOneWidget);
+    // 「我的」现在只有四个入口，主题设置挪进了「设置」页
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('WebDAV configuration'), findsOneWidget);
 
-    // 「我的」页是长列表，导出日志在下方，需要滚动才会被构建
-    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Export logs'), findsOneWidget);
+    expect(find.text('Theme'), findsOneWidget);
+  });
+
+  testWidgets('桌面端顶栏承载标题与新建入口，二级页面不遮挡左侧栏', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final container = _container(db);
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(_app(container));
+    await tester.pumpAndSettle();
+
+    // 左侧栏常驻；右侧面板自带顶栏，标题在顶栏左侧、新建任务图标在右侧
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byKey(const Key('shell-top-bar')), findsOneWidget);
+    expect(find.byKey(const Key('shell-add-task')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('shell-add-task')));
+    await tester.pumpAndSettle();
+
+    // 二级页面渲染在右侧面板内部：左侧栏仍然在，顶栏让位给页面自己的 AppBar
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byKey(const Key('shell-top-bar')), findsNothing);
+    expect(find.byType(AppBar), findsOneWidget);
+  });
+
+  testWidgets('桌面端鼠标侧键「后退」可返回上一页', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final container = _container(db);
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(_app(container));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('shell-add-task')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('shell-top-bar')), findsNothing);
+
+    // XButton1（鼠标侧键后退）
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(NavigationRail)),
+      kind: PointerDeviceKind.mouse,
+      buttons: kBackMouseButton,
+    );
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    // 回到任务根页面：外壳顶栏重新出现
+    expect(find.byKey(const Key('shell-top-bar')), findsOneWidget);
   });
 }

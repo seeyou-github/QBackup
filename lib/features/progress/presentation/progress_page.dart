@@ -25,6 +25,12 @@ class ProgressPage extends ConsumerWidget {
     };
     final hasActive =
         state.running || state.record != null || state.errorCode != null;
+    final records = history.asData?.value ?? const <RunRecord>[];
+
+    // 没有正在进行的任务、也没有历史记录时整页留白：空状态不摆文字提示。
+    if (!hasActive && records.isEmpty) {
+      return const Scaffold(backgroundColor: Colors.transparent);
+    }
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -40,37 +46,12 @@ class ProgressPage extends ConsumerWidget {
               ),
             ),
           if (hasActive) const SizedBox(height: 24),
-          Text(l10n.progressRecent, style: theme.textTheme.titleMedium),
-          const SizedBox(height: 8),
-          history.when(
-            loading: () => const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-            error: (error, _) => Text(
-              l10n.loadFailed,
-              style: TextStyle(color: theme.colorScheme.error),
-            ),
-            data: (records) {
-              if (records.isEmpty) {
-                return Text(
-                  l10n.progressRecentEmpty,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                );
-              }
-              return Column(
-                children: [
-                  for (final record in records)
-                    _HistoryTile(
-                      record: record,
-                      taskName: taskNames[record.taskId],
-                    ),
-                ],
-              );
-            },
-          ),
+          if (records.isNotEmpty) ...[
+            Text(l10n.progressRecent, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
+            for (final record in records)
+              _HistoryTile(record: record, taskName: taskNames[record.taskId]),
+          ],
         ],
       ),
     );

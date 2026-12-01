@@ -151,16 +151,14 @@ void main() {
     expect(rows.single.configJson.contains('secret'), isFalse);
   });
 
-  testWidgets('validates name and enforces the insecure HTTP switch', (
-    tester,
-  ) async {
+  testWidgets('validates name and rejects plain HTTP URLs', (tester) async {
     await pumpList(tester);
     await openEditor(tester);
 
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
     expect(find.text('请填写设备名称'), findsOneWidget);
-    expect(find.text('请输入有效的 http(s) 地址'), findsOneWidget);
+    expect(find.text('请输入有效的 https 地址'), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField).at(0), 'NAS');
     await tester.enterText(
@@ -169,16 +167,21 @@ void main() {
     );
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
-    expect(find.text('使用 HTTP 需先勾选「允许 HTTP（不安全）」'), findsOneWidget);
+    // 只支持 https，明文 http 直接被拒，页面也不再提供「允许 HTTP」开关
+    expect(find.text('仅支持 https:// 地址，不支持 HTTP'), findsOneWidget);
+    expect(await RemoteRepository(db).list(), isEmpty);
 
-    await tester.tap(find.byType(SwitchListTile));
-    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      'https://example.com/dav/',
+    );
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
     final remote = (await RemoteRepository(db).list()).single;
-    expect(remote.webdav?.url, 'http://example.com/dav/');
-    expect(remote.webdav?.allowInsecureHttp, isTrue);
+    expect(remote.webdav?.url, 'https://example.com/dav/');
+    expect(remote.webdav?.allowInsecureHttp, isFalse);
+    expect(remote.webdav?.vendor, isNull);
   });
 
   testWidgets('prefills and updates an existing device', (tester) async {
@@ -188,8 +191,11 @@ void main() {
     await tester.tap(find.text('NAS'));
     await tester.pumpAndSettle();
     expect(
-      find.widgetWithText(TextFormField, 'https://dav.example.com/dav/'),
-      findsOneWidget,
+      tester
+          .widget<TextFormField>(find.byType(TextFormField).at(1))
+          .controller
+          ?.text,
+      'https://dav.example.com/dav/',
     );
 
     await tester.enterText(find.byType(TextFormField).at(0), 'NAS 2');

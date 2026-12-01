@@ -23,11 +23,6 @@ class TasksPage extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => context.push('/tasks/edit'),
-        icon: const Icon(Icons.add),
-        label: Text(l10n.newTask),
-      ),
       body: tasksAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => EmptyState(

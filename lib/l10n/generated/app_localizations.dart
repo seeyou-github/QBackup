@@ -647,8 +647,14 @@ abstract class AppLocalizations {
   /// No description provided for @remoteUrlInvalid.
   ///
   /// In zh, this message translates to:
-  /// **'请输入有效的 http(s) 地址'**
+  /// **'请输入有效的 https 地址'**
   String get remoteUrlInvalid;
+
+  /// No description provided for @remoteUrlHttpsOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅支持 https:// 地址，不支持 HTTP'**
+  String get remoteUrlHttpsOnly;
 
   /// No description provided for @remoteUsernameLabel.
   ///
@@ -673,60 +679,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'密码保存在系统安全存储中'**
   String get remotePasswordStoreHint;
-
-  /// No description provided for @remoteVendorLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'服务商'**
-  String get remoteVendorLabel;
-
-  /// No description provided for @vendorNextcloud.
-  ///
-  /// In zh, this message translates to:
-  /// **'Nextcloud'**
-  String get vendorNextcloud;
-
-  /// No description provided for @vendorOwncloud.
-  ///
-  /// In zh, this message translates to:
-  /// **'ownCloud'**
-  String get vendorOwncloud;
-
-  /// No description provided for @vendorSynology.
-  ///
-  /// In zh, this message translates to:
-  /// **'群晖 NAS'**
-  String get vendorSynology;
-
-  /// No description provided for @vendorJianguoyun.
-  ///
-  /// In zh, this message translates to:
-  /// **'坚果云'**
-  String get vendorJianguoyun;
-
-  /// No description provided for @vendorOther.
-  ///
-  /// In zh, this message translates to:
-  /// **'其他'**
-  String get vendorOther;
-
-  /// No description provided for @allowInsecureHttpLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'允许 HTTP（不安全）'**
-  String get allowInsecureHttpLabel;
-
-  /// No description provided for @allowInsecureHttpHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'仅建议在可信局域网内使用'**
-  String get allowInsecureHttpHint;
-
-  /// No description provided for @insecureHttpRequired.
-  ///
-  /// In zh, this message translates to:
-  /// **'使用 HTTP 需先勾选「允许 HTTP（不安全）」'**
-  String get insecureHttpRequired;
 
   /// No description provided for @testConnection.
   ///
@@ -1682,29 +1634,17 @@ abstract class AppLocalizations {
   /// **'来自 {platform}'**
   String backupSourcePlatform(String platform);
 
-  /// No description provided for @settingsAdvancedTitle.
+  /// No description provided for @settingsTitle.
   ///
   /// In zh, this message translates to:
-  /// **'校验与并发'**
-  String get settingsAdvancedTitle;
+  /// **'设置'**
+  String get settingsTitle;
 
   /// No description provided for @settingsDataTitle.
   ///
   /// In zh, this message translates to:
   /// **'数据'**
   String get settingsDataTitle;
-
-  /// No description provided for @defaultConcurrencyTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'默认并发'**
-  String get defaultConcurrencyTitle;
-
-  /// No description provided for @defaultConcurrencyHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'新建任务时默认'**
-  String get defaultConcurrencyHint;
 
   /// No description provided for @aboutVersion.
   ///

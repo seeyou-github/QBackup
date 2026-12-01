@@ -54,7 +54,7 @@ void main() {
       routes: [
         GoRoute(path: '/', builder: (_, _) => const RemotePage()),
         GoRoute(
-          path: '/profile/remotes/edit',
+          path: '/remote/edit',
           builder: (_, _) => const Scaffold(body: Text('editor')),
         ),
       ],

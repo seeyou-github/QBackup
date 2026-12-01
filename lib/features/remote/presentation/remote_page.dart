@@ -53,7 +53,7 @@ class RemotePage extends ConsumerWidget {
               title: l10n.remoteEmptyTitle,
               body: l10n.remoteEmptyBody,
               actionLabel: l10n.addRemote,
-              onAction: () => context.push('/profile/remotes/edit'),
+              onAction: () => context.push('/remote/edit'),
             ),
           );
         }
@@ -161,7 +161,7 @@ class _BrowserView extends ConsumerWidget {
           IconButton(
             tooltip: l10n.addRemote,
             icon: const Icon(Icons.add),
-            onPressed: () => context.push('/profile/remotes/edit'),
+            onPressed: () => context.push('/remote/edit'),
           ),
         ],
       ),

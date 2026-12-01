@@ -213,9 +213,11 @@ void main() {
     expect(find.textContaining('3/3 个文件'), findsOneWidget);
   });
 
-  testWidgets('empty history shows placeholder', (tester) async {
+  testWidgets('empty history renders no text at all', (tester) async {
     await pumpPage(tester, _FakeRunController(const RunViewState()));
 
-    expect(find.text('还没有运行记录'), findsOneWidget);
+    // 没有进度时整页留白：连「最近运行」标题与占位文案都不出现
+    expect(find.text('还没有运行记录'), findsNothing);
+    expect(find.text('最近运行'), findsNothing);
   });
 }

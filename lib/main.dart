@@ -6,7 +6,6 @@ import 'app/providers.dart';
 import 'core/errors/auto_retry.dart';
 import 'core/logging/app_logger.dart';
 import 'core/theme/theme_mode_provider.dart';
-import 'features/profile/application/default_concurrency_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,10 +25,9 @@ Future<void> main() async {
       'error': error.toString(),
     });
   }
-  // 预载设置项：避免首帧主题闪一下、新建任务拿到错误的默认并发。
+  // 预载主题设置：避免首帧用 system 再跳变，看起来像闪一下。
   try {
     await container.read(themeModeProvider.future);
-    await container.read(defaultConcurrencyProvider.future);
   } on Object catch (error) {
     AppLogger.instance.warn('app', 'settings.preloadFailed', {
       'error': error.toString(),

@@ -10,6 +10,10 @@ import '../../../../domain/models/remote_capabilities.dart';
 import '../../../../domain/models/remote_config.dart';
 import '../../../../l10n/generated/app_localizations.dart';
 
+/// 添加/编辑设备：只支持通用 WebDAV 协议，且只允许 https。
+///
+/// 参考 Mint-Music 的 WebDAV 配置：地址 / 用户名 / 密码三项 + 测试连接，
+/// 不选服务商（各家 WebDAV 的差异靠能力探测处理），也不给「允许 HTTP」开关。
 class WebDavEditorPage extends ConsumerStatefulWidget {
   const WebDavEditorPage({super.key, this.initial});
 
@@ -26,8 +30,6 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
   late final TextEditingController _url;
   late final TextEditingController _username;
   late final TextEditingController _password;
-  late String? _vendor;
-  late bool _allowInsecureHttp;
   bool _obscurePassword = true;
   bool _busy = false;
   RemoteCapabilities? _caps;
@@ -44,8 +46,6 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
     _url = TextEditingController(text: webdav?.url ?? '');
     _username = TextEditingController(text: webdav?.username ?? '');
     _password = TextEditingController();
-    _vendor = webdav?.vendor;
-    _allowInsecureHttp = webdav?.allowInsecureHttp ?? false;
   }
 
   @override
@@ -66,14 +66,9 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
 
   String? _validateUrl(AppLocalizations l10n, String? value) {
     final uri = Uri.tryParse(value?.trim() ?? '');
-    if (uri == null ||
-        uri.host.isEmpty ||
-        (uri.scheme != 'http' && uri.scheme != 'https')) {
-      return l10n.remoteUrlInvalid;
-    }
-    if (uri.scheme == 'http' && !_allowInsecureHttp) {
-      return l10n.insecureHttpRequired;
-    }
+    if (uri == null || uri.host.isEmpty) return l10n.remoteUrlInvalid;
+    // 只支持 https：明文 http 会暴露账号口令与文件内容，直接不允许。
+    if (uri.scheme != 'https') return l10n.remoteUrlHttpsOnly;
     return null;
   }
 
@@ -83,10 +78,8 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
     kind: RemoteKind.webdav,
     webdav: WebDavRemoteConfig(
       url: _url.text.trim(),
-      vendor: _vendor,
       username: _username.text.trim(),
       passwordRef: _passwordRef,
-      allowInsecureHttp: _allowInsecureHttp,
     ),
   );
 
@@ -133,7 +126,6 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
               baseUrl: _url.text.trim(),
               username: _username.text.trim(),
               password: password,
-              allowInsecureHttp: _allowInsecureHttp,
             ),
           );
       await ref.read(remoteHealthProvider).markAvailable(_id, DateTime.now());
@@ -173,84 +165,69 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
           children: [
-            TextFormField(
-              controller: _name,
-              decoration: InputDecoration(labelText: l10n.remoteNameLabel),
-              textInputAction: TextInputAction.next,
-              validator: (value) => _validateName(l10n, value),
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _url,
-              decoration: InputDecoration(
-                labelText: l10n.remoteUrlLabel,
-                helperText: l10n.remoteUrlHint,
-                helperMaxLines: 2,
+            _LabeledField(
+              icon: Icons.devices_outlined,
+              label: l10n.remoteNameLabel,
+              child: TextFormField(
+                controller: _name,
+                decoration: const InputDecoration(
+                  hintText: 'NAS',
+                  isDense: true,
+                ),
+                textInputAction: TextInputAction.next,
+                validator: (value) => _validateName(l10n, value),
               ),
-              keyboardType: TextInputType.url,
-              textInputAction: TextInputAction.next,
-              validator: (value) => _validateUrl(l10n, value),
             ),
-            const SizedBox(height: 16),
-            DropdownButtonFormField<String?>(
-              initialValue: _vendor,
-              decoration: InputDecoration(labelText: l10n.remoteVendorLabel),
-              items: [
-                DropdownMenuItem(
-                  value: 'nextcloud',
-                  child: Text(l10n.vendorNextcloud),
+            const SizedBox(height: 20),
+            _LabeledField(
+              icon: Icons.cloud_outlined,
+              label: l10n.remoteUrlLabel,
+              child: TextFormField(
+                controller: _url,
+                decoration: const InputDecoration(
+                  hintText: 'https://dav.example.com/dav/',
+                  isDense: true,
                 ),
-                DropdownMenuItem(
-                  value: 'owncloud',
-                  child: Text(l10n.vendorOwncloud),
-                ),
-                DropdownMenuItem(
-                  value: 'synology',
-                  child: Text(l10n.vendorSynology),
-                ),
-                DropdownMenuItem(
-                  value: 'jianguoyun',
-                  child: Text(l10n.vendorJianguoyun),
-                ),
-                DropdownMenuItem(value: null, child: Text(l10n.vendorOther)),
-              ],
-              onChanged: (value) => setState(() => _vendor = value),
+                keyboardType: TextInputType.url,
+                textInputAction: TextInputAction.next,
+                validator: (value) => _validateUrl(l10n, value),
+              ),
             ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _username,
-              decoration: InputDecoration(labelText: l10n.remoteUsernameLabel),
-              textInputAction: TextInputAction.next,
+            const SizedBox(height: 20),
+            _LabeledField(
+              icon: Icons.person_outline,
+              label: l10n.remoteUsernameLabel,
+              child: TextFormField(
+                controller: _username,
+                decoration: const InputDecoration(isDense: true),
+                textInputAction: TextInputAction.next,
+              ),
             ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _password,
-              obscureText: _obscurePassword,
-              decoration: InputDecoration(
-                labelText: l10n.remotePasswordLabel,
-                helperText: widget.initial == null
-                    ? l10n.remotePasswordStoreHint
-                    : l10n.remotePasswordKeepHint,
-                suffixIcon: IconButton(
-                  onPressed: () =>
-                      setState(() => _obscurePassword = !_obscurePassword),
-                  icon: Icon(
-                    _obscurePassword
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
+            const SizedBox(height: 20),
+            _LabeledField(
+              icon: Icons.key_outlined,
+              label: l10n.remotePasswordLabel,
+              child: TextFormField(
+                controller: _password,
+                obscureText: _obscurePassword,
+                decoration: InputDecoration(
+                  isDense: true,
+                  helperText: widget.initial == null
+                      ? l10n.remotePasswordStoreHint
+                      : l10n.remotePasswordKeepHint,
+                  suffixIcon: IconButton(
+                    onPressed: () =>
+                        setState(() => _obscurePassword = !_obscurePassword),
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(l10n.allowInsecureHttpLabel),
-              subtitle: Text(l10n.allowInsecureHttpHint),
-              value: _allowInsecureHttp,
-              onChanged: (value) => setState(() => _allowInsecureHttp = value),
-            ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 20),
             OutlinedButton.icon(
               onPressed: _busy ? null : _testConnection,
               icon: const Icon(Icons.cloud_done_outlined),
@@ -275,6 +252,38 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
           child: Text(l10n.save),
         ),
       ),
+    );
+  }
+}
+
+/// 图标 + 标题在上一行、输入框整行铺开的字段（参考 Mint-Music 的配置样式）。
+class _LabeledField extends StatelessWidget {
+  const _LabeledField({
+    required this.icon,
+    required this.label,
+    required this.child,
+  });
+
+  final IconData icon;
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+            const SizedBox(width: 8),
+            Text(label, style: theme.textTheme.labelLarge),
+          ],
+        ),
+        const SizedBox(height: 6),
+        child,
+      ],
     );
   }
 }

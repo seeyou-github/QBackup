@@ -208,7 +208,8 @@ void main() {
     await tester.pumpWidget(_routerApp(service: FakeTaskService()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byType(FloatingActionButton));
+    // 新建入口在空状态里（桌面上还有一个顶栏图标，这里只验证页面内的按钮）
+    await tester.tap(find.widgetWithText(FilledButton, '新建任务'));
     await tester.pumpAndSettle();
 
     expect(find.text('editor'), findsOneWidget);

@@ -299,7 +299,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'e.g. https://dav.example.com/remote.php/dav/files/user/';
 
   @override
-  String get remoteUrlInvalid => 'Enter a valid http(s) URL';
+  String get remoteUrlInvalid => 'Enter a valid https URL';
+
+  @override
+  String get remoteUrlHttpsOnly => 'Only https:// URLs are supported';
 
   @override
   String get remoteUsernameLabel => 'Username';
@@ -313,34 +316,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get remotePasswordStoreHint => 'Stored in system secure storage';
-
-  @override
-  String get remoteVendorLabel => 'Provider';
-
-  @override
-  String get vendorNextcloud => 'Nextcloud';
-
-  @override
-  String get vendorOwncloud => 'ownCloud';
-
-  @override
-  String get vendorSynology => 'Synology NAS';
-
-  @override
-  String get vendorJianguoyun => 'Jianguoyun';
-
-  @override
-  String get vendorOther => 'Other';
-
-  @override
-  String get allowInsecureHttpLabel => 'Allow HTTP (insecure)';
-
-  @override
-  String get allowInsecureHttpHint => 'Use only on trusted networks';
-
-  @override
-  String get insecureHttpRequired =>
-      'Enable \"Allow HTTP (insecure)\" to use HTTP';
 
   @override
   String get testConnection => 'Test connection';
@@ -886,16 +861,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get settingsAdvancedTitle => 'Verification & concurrency';
+  String get settingsTitle => 'Settings';
 
   @override
   String get settingsDataTitle => 'Data';
-
-  @override
-  String get defaultConcurrencyTitle => 'Default concurrency';
-
-  @override
-  String get defaultConcurrencyHint => 'Used for new tasks';
 
   @override
   String get aboutVersion => 'Version';

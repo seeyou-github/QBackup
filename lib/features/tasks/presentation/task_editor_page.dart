@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../data/verify/matrix.dart';
 import '../../../domain/models/remote.dart';
 import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/sync_direction.dart';
@@ -11,7 +12,7 @@ import '../../../domain/models/compress_config.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/rules/path_utils.dart';
 import '../../../l10n/generated/app_localizations.dart';
-import '../../profile/application/default_concurrency_controller.dart';
+import '../../profile/application/verify_mode_controller.dart';
 import '../../compress_settings/presentation/compress_settings_page.dart';
 import 'task_labels.dart';
 
@@ -53,10 +54,10 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     _direction = initial?.direction ?? SyncDirection.localToRemoteSync;
     _mode = initial?.mode ?? TransferMode.direct;
     _checksum = initial?.checksum ?? ChecksumPolicy.size;
-    // 新建任务用「我的 → 默认并发」里的值；已保存任务用自身配置。
-    final defaults = ref.defaultConcurrency;
-    _upload = initial?.concurrency.upload ?? defaults;
-    _download = initial?.concurrency.download ?? defaults;
+    // 新建任务的并发默认取 Concurrency 的出厂值；已保存任务用自身配置。
+    const defaults = Concurrency();
+    _upload = initial?.concurrency.upload ?? defaults.upload;
+    _download = initial?.concurrency.download ?? defaults.download;
     _compress = initial?.compress;
     _remoteId = switch (initial?.remote) {
       WebDavTarget(:final remoteId) => remoteId,
@@ -80,6 +81,7 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     final compress = _initial?.compress;
     final canCompress = compress != null;
     final remotesAsync = ref.watch(remotesProvider);
+    final verifyMode = ref.watch(verifyModeProvider).value ?? VerifyMode.fast;
 
     return Scaffold(
       appBar: AppBar(
@@ -133,6 +135,18 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
+            // 校验与并发从「我的」迁到这里：跟着任务一起配，改完就能看到效果。
+            SwitchListTile(
+              key: const Key('task-verify-strict'),
+              contentPadding: EdgeInsets.zero,
+              secondary: const Icon(Icons.verified_outlined),
+              title: Text(l10n.verifyStrictTitle),
+              subtitle: Text(l10n.verifyStrictHint),
+              value: verifyMode == VerifyMode.strict,
+              onChanged: (on) => ref
+                  .read(verifyModeProvider.notifier)
+                  .set(on ? VerifyMode.strict : VerifyMode.fast),
+            ),
             const SizedBox(height: 16),
             DropdownButtonFormField<SyncDirection>(
               initialValue: _direction,

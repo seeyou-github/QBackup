@@ -288,7 +288,10 @@ class AppLocalizationsZh extends AppLocalizations {
       '例如 https://dav.example.com/remote.php/dav/files/user/';
 
   @override
-  String get remoteUrlInvalid => '请输入有效的 http(s) 地址';
+  String get remoteUrlInvalid => '请输入有效的 https 地址';
+
+  @override
+  String get remoteUrlHttpsOnly => '仅支持 https:// 地址，不支持 HTTP';
 
   @override
   String get remoteUsernameLabel => '用户名';
@@ -301,33 +304,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get remotePasswordStoreHint => '密码保存在系统安全存储中';
-
-  @override
-  String get remoteVendorLabel => '服务商';
-
-  @override
-  String get vendorNextcloud => 'Nextcloud';
-
-  @override
-  String get vendorOwncloud => 'ownCloud';
-
-  @override
-  String get vendorSynology => '群晖 NAS';
-
-  @override
-  String get vendorJianguoyun => '坚果云';
-
-  @override
-  String get vendorOther => '其他';
-
-  @override
-  String get allowInsecureHttpLabel => '允许 HTTP（不安全）';
-
-  @override
-  String get allowInsecureHttpHint => '仅建议在可信局域网内使用';
-
-  @override
-  String get insecureHttpRequired => '使用 HTTP 需先勾选「允许 HTTP（不安全）」';
 
   @override
   String get testConnection => '测试连接';
@@ -865,16 +841,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get settingsAdvancedTitle => '校验与并发';
+  String get settingsTitle => '设置';
 
   @override
   String get settingsDataTitle => '数据';
-
-  @override
-  String get defaultConcurrencyTitle => '默认并发';
-
-  @override
-  String get defaultConcurrencyHint => '新建任务时默认';
 
   @override
   String get aboutVersion => '版本';
