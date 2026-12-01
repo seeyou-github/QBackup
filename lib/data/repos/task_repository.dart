@@ -35,10 +35,10 @@ class TaskRepository {
     final query = _db.selectOnly(_db.taskRows)
       ..addColumns([_db.taskRows.id])
       ..where(_db.taskRows.name.equals(name));
-    if (exceptId != null) {
-      query.where(_db.taskRows.id.equals(exceptId).not());
-    }
-    return await query.getSingleOrNull() != null;
+    final rows = await query.get();
+    if (rows.isEmpty) return false;
+    if (exceptId == null) return true;
+    return rows.any((row) => row.read(_db.taskRows.id) != exceptId);
   }
 
   Future<void> insert(Task task) =>
