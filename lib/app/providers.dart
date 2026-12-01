@@ -7,6 +7,7 @@ import '../data/backup/auto_backup_state_store.dart';
 import '../data/backup/backup_service.dart';
 import '../data/backup/local_bundle_store.dart';
 import '../data/db/app_database.dart';
+import '../data/local/local_remote_service.dart';
 import '../data/repos/exclude_repository.dart';
 import '../data/repos/remote_health.dart';
 import '../data/repos/remote_repository.dart';
@@ -14,6 +15,7 @@ import '../data/repos/run_repository.dart';
 import '../data/repos/settings_repository.dart';
 import '../data/repos/task_repository.dart';
 import '../data/secure/credential_store.dart';
+import '../data/services/routing_remote_service.dart';
 import '../data/webdav/webdav_remote_service.dart';
 import '../domain/backup/auto_backup_config.dart';
 import '../domain/backup/scheduler.dart';
@@ -100,9 +102,18 @@ final webdavRemoteServiceProvider = Provider<WebDavRemoteService>((ref) {
   return service;
 });
 
-final remoteServiceProvider = Provider<RemoteService>(
-  (ref) => ref.watch(webdavRemoteServiceProvider),
+/// 按远端类型路由：WebDAV 走自研客户端，`local` 走本机文件系统。
+final localRemoteServiceProvider = Provider<LocalRemoteService>(
+  (ref) => LocalRemoteService(),
 );
+
+final remoteServiceProvider = Provider<RemoteService>((ref) {
+  final routing = RoutingRemoteService(
+    webdav: ref.watch(webdavRemoteServiceProvider),
+    local: ref.watch(localRemoteServiceProvider),
+  );
+  return routing;
+});
 
 /// 压缩产物清单：每个任务一个 JSON，落在应用支持目录下。
 ///

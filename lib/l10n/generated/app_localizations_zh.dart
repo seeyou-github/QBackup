@@ -183,6 +183,37 @@ class AppLocalizationsZh extends AppLocalizations {
   String get modeCompressUnavailable => '压缩设置将在后续里程碑提供';
 
   @override
+  String get deviceGroupLocal => '本地设备';
+
+  @override
+  String get deviceGroupRemote => '远端设备';
+
+  @override
+  String get localTargetPathLabel => '目标文件夹';
+
+  @override
+  String get localTargetPathRequired => '请选择目标文件夹';
+
+  @override
+  String get invalidAbsolutePath =>
+      '请填写绝对路径，例如 /storage/emulated/0/Backup 或 D:/Backup';
+
+  @override
+  String get pickPath => '选择路径';
+
+  @override
+  String get remoteFolderPickerTitle => '选择远端文件夹';
+
+  @override
+  String get pickThisFolder => '选择此文件夹';
+
+  @override
+  String get remoteFolderEmpty => '此文件夹为空';
+
+  @override
+  String get pathPickerUnavailable => '当前平台不支持系统文件夹选择，请手动填写';
+
+  @override
   String get localPathLabel => '本地路径';
 
   @override

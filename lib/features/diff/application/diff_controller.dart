@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
+import '../../../data/services/target_resolver.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/errors/auto_retry.dart';
 import '../../../data/webdav/remote_scanner.dart';
-import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/sync_direction.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/diff_planner.dart';
@@ -58,24 +58,18 @@ final diffProvider = FutureProvider.autoDispose.family<DiffSnapshot, Task>((
       message: 'SAF roots are not supported yet',
     );
   }
-  final remote = task.remote;
-  if (remote is! WebDavTarget) {
-    throw AppError(
-      AppErrorCategory.config,
-      code: 'run.remoteUnsupported',
-      message: 'Only WebDAV remotes are supported',
-    );
-  }
-  final cfg = await ref
-      .watch(remoteRepositoryProvider)
-      .findById(remote.remoteId);
-  if (cfg == null || cfg.kind != RemoteKind.webdav || cfg.webdav == null) {
+  final resolved = await resolveTargetConfig(
+    ref.watch(remoteRepositoryProvider),
+    task.remote,
+  );
+  if (resolved == null || !isUsableTargetConfig(resolved)) {
     throw AppError(
       AppErrorCategory.config,
       code: 'remote.notFound',
-      message: 'WebDAV remote ${remote.remoteId} not found',
+      message: 'Remote target ${task.remote.path} is not configured',
     );
   }
+  final cfg = resolved;
 
   final token = CancellationToken();
   ref.onDispose(token.cancel);
@@ -94,7 +88,7 @@ final diffProvider = FutureProvider.autoDispose.family<DiffSnapshot, Task>((
   final remoteScan = await RemoteScanner(
     list: (path) => service.list(cfg, path),
     excludes: excludes,
-  ).scan(remote.path, isCancelled: () => token.isCancelled);
+  ).scan(task.remote.path, isCancelled: () => token.isCancelled);
 
   final plan = const DiffPlanner().plan(
     local: local.entries,

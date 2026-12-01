@@ -180,6 +180,8 @@ class BackupService {
       final ref = switch (remote.kind) {
         RemoteKind.webdav => remote.webdav?.passwordRef ?? '',
         RemoteKind.lan => '',
+        // 本机文件夹目标不需要凭据。
+        RemoteKind.local => '',
       };
       if (ref.isEmpty) continue;
       if ((await store.read(ref))?.isNotEmpty ?? false) continue;

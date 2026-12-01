@@ -1,0 +1,183 @@
+import 'dart:io';
+
+import '../../core/errors/app_error.dart';
+import '../../domain/models/remote.dart';
+import '../../domain/models/remote_capabilities.dart';
+import '../../domain/models/remote_entry.dart';
+import '../../domain/services/remote_service.dart';
+
+/// 「本地设备」后端：把本机文件夹当成一个远端来用（本地→本地复制/同步）。
+///
+/// 存在的意义是让整条流水线（差异、传输、校验、压缩）完全不感知目标类型：
+/// 它们只跟 [RemoteService] 打交道，这里用文件系统实现同一组语义。
+///
+/// 路径约定：`cfg.local.rootPath` 是目标根目录，流水线传进来的一般是相对根的
+/// 子路径；但任务里的 `remote.path` 本身就是绝对目标目录，所以这里同时接受
+/// 绝对路径——只要它没跑出根目录。
+class LocalRemoteService
+    implements RemoteService, RemoteFileRemover, RemoteFileMover {
+  LocalRemoteService();
+
+  String _root(RemoteConfig cfg) {
+    final root = cfg.local?.rootPath.trim() ?? '';
+    if (root.isEmpty) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: 'local.root.missing',
+        message: 'Local target has no root path',
+      );
+    }
+    return root;
+  }
+
+  /// 把路径解析成绝对文件系统路径，并挡住 `..` 越界。
+  String _resolve(RemoteConfig cfg, String path) {
+    final root = _absolute(_root(cfg).replaceAll('\\', '/'));
+    final raw = path.trim().replaceAll('\\', '/');
+    final target = _isAbsolute(raw) ? _absolute(raw) : _absolute('$root/$raw');
+    if (target != root && !target.startsWith('$root/')) {
+      throw const AppError(
+        AppErrorCategory.config,
+        code: 'local.path.traversal',
+        message: 'Path escapes the local target root',
+      );
+    }
+    return target.replaceAll('/', Platform.pathSeparator);
+  }
+
+  static bool _isAbsolute(String path) =>
+      path.startsWith('/') || RegExp(r'^[A-Za-z]:').hasMatch(path);
+
+  /// 归一化成 `D:/a/b` 或 `/a/b` 形式：吃掉 `.`、`..` 与多余分隔符。
+  static String _absolute(String path) {
+    final hasDrive = RegExp(r'^[A-Za-z]:').hasMatch(path);
+    final drive = hasDrive ? path.substring(0, 2) : '';
+    final segments = <String>[];
+    for (final segment in path.substring(hasDrive ? 2 : 0).split('/')) {
+      if (segment.isEmpty || segment == '.') continue;
+      if (segment == '..') {
+        if (segments.isNotEmpty) segments.removeLast();
+        continue;
+      }
+      segments.add(segment);
+    }
+    final body = segments.join('/');
+    return hasDrive ? '$drive/$body' : '/$body';
+  }
+
+  static String _normalize(String path) => path
+      .trim()
+      .replaceAll('\\', '/')
+      .split('/')
+      .where((segment) => segment.isNotEmpty && segment != '.')
+      .join('/');
+
+  @override
+  Future<RemoteCapabilities> capabilities(RemoteConfig cfg) async =>
+      const RemoteCapabilities(
+        canWrite: true,
+        davClasses: ['1'],
+        server: 'local',
+      );
+
+  @override
+  Future<List<RemoteEntry>> list(RemoteConfig cfg, String path) async {
+    final dir = Directory(_resolve(cfg, path));
+    if (!await dir.exists()) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: 'webdav.notFound',
+        message: 'Local directory not found: $path',
+      );
+    }
+    final entries = <RemoteEntry>[];
+    await for (final entity in dir.list(followLinks: false)) {
+      final name = entity.uri.pathSegments
+          .where((segment) => segment.isNotEmpty)
+          .last;
+      final childPath = _normalize('$path/$name');
+      final stat = await entity.stat();
+      entries.add(
+        RemoteEntry(
+          path: childPath,
+          isDirectory: stat.type == FileSystemEntityType.directory,
+          size: stat.type == FileSystemEntityType.file ? stat.size : 0,
+          modified: stat.modified,
+        ),
+      );
+    }
+    return entries;
+  }
+
+  @override
+  Future<void> mkdir(RemoteConfig cfg, String path) async {
+    await Directory(_resolve(cfg, path)).create(recursive: true);
+  }
+
+  @override
+  Future<TransferHandle> upload(
+    RemoteConfig cfg,
+    String localPath,
+    String remotePath,
+  ) async {
+    final target = File(_resolve(cfg, remotePath));
+    final done = () async {
+      await target.parent.create(recursive: true);
+      await File(localPath).copy(target.path);
+    }();
+    return TransferHandle(
+      remotePath: remotePath,
+      localPath: localPath,
+      done: done,
+    );
+  }
+
+  @override
+  Future<TransferHandle> download(
+    RemoteConfig cfg,
+    String remotePath,
+    String localPath,
+  ) async {
+    final source = File(_resolve(cfg, remotePath));
+    final done = () async {
+      final target = File(localPath);
+      await target.parent.create(recursive: true);
+      await source.copy(target.path);
+    }();
+    return TransferHandle(
+      remotePath: remotePath,
+      localPath: localPath,
+      done: done,
+    );
+  }
+
+  @override
+  Future<void> delete(RemoteConfig cfg, String path) async {
+    final target = _resolve(cfg, path);
+    final file = File(target);
+    if (await file.exists()) {
+      await file.delete();
+      return;
+    }
+    final dir = Directory(target);
+    if (await dir.exists()) {
+      await dir.delete(recursive: true);
+    }
+  }
+
+  @override
+  Future<void> move(RemoteConfig cfg, String from, String to) async {
+    final source = _resolve(cfg, from);
+    final target = _resolve(cfg, to);
+    await Directory(target).parent.create(recursive: true);
+    final file = File(source);
+    if (await file.exists()) {
+      await file.rename(target);
+      return;
+    }
+    final dir = Directory(source);
+    if (await dir.exists()) {
+      await dir.rename(target);
+    }
+  }
+}

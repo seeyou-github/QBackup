@@ -1,4 +1,5 @@
-enum RemoteKind { webdav, lan }
+/// 远端类型。`local` 是本机文件夹（任务目标可以是本机目录，形成本地→本地复制）。
+enum RemoteKind { webdav, lan, local }
 
 sealed class RemoteTarget {
   const RemoteTarget({required this.path});
@@ -22,6 +23,7 @@ sealed class RemoteTarget {
         deviceId: json['deviceId'] as String? ?? '',
         path: path,
       ),
+      RemoteKind.local => LocalTarget(path: path),
     };
   }
 }
@@ -56,4 +58,18 @@ class LanTarget extends RemoteTarget {
     'deviceId': deviceId,
     'path': path,
   };
+}
+
+/// 本机文件夹目标：`path` 是**绝对**目录路径，作为该任务远端侧的根。
+///
+/// 与 WebDAV 的 `path`（相对根）不同，这里存的是绝对路径，因为「本地设备」
+/// 没有设备配置行，目标目录就是用户当场选的那个文件夹。
+class LocalTarget extends RemoteTarget {
+  const LocalTarget({required super.path});
+
+  @override
+  RemoteKind get kind => RemoteKind.local;
+
+  @override
+  Map<String, dynamic> toJson() => {'kind': kind.name, 'path': path};
 }

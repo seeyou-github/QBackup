@@ -1,0 +1,74 @@
+import '../../domain/models/remote.dart';
+import '../../domain/models/remote_capabilities.dart';
+import '../../domain/models/remote_config.dart';
+import '../../domain/models/remote_entry.dart';
+import '../../domain/services/remote_service.dart';
+import '../local/local_remote_service.dart';
+
+/// 按 [RemoteConfig.kind] 把调用路由到具体后端。
+///
+/// 流水线（差异/传输/校验/压缩）只持有一个 [RemoteService]，而任务目标可能是
+/// WebDAV 也可能是本机文件夹，所以在注入点做一次路由，比在每处调用点判断类型
+/// 更不容易漏。
+class RoutingRemoteService
+    implements RemoteService, RemoteFileRemover, RemoteFileMover {
+  RoutingRemoteService({required this.webdav, required this.local});
+
+  final RemoteService webdav;
+  final LocalRemoteService local;
+
+  RemoteService _for(RemoteConfig cfg) =>
+      cfg.kind == RemoteKind.local ? local : webdav;
+
+  @override
+  Future<RemoteCapabilities> capabilities(RemoteConfig cfg) =>
+      _for(cfg).capabilities(cfg);
+
+  @override
+  Future<List<RemoteEntry>> list(RemoteConfig cfg, String path) =>
+      _for(cfg).list(cfg, path);
+
+  @override
+  Future<void> mkdir(RemoteConfig cfg, String path) =>
+      _for(cfg).mkdir(cfg, path);
+
+  @override
+  Future<TransferHandle> upload(
+    RemoteConfig cfg,
+    String localPath,
+    String remotePath,
+  ) => _for(cfg).upload(cfg, localPath, remotePath);
+
+  @override
+  Future<TransferHandle> download(
+    RemoteConfig cfg,
+    String remotePath,
+    String localPath,
+  ) => _for(cfg).download(cfg, remotePath, localPath);
+
+  @override
+  Future<void> delete(RemoteConfig cfg, String path) {
+    final backend = _for(cfg);
+    // RemoteService 与 RemoteFileRemover 无继承关系，Dart 不做类型提升，
+    // 必须显式 as 才能拿到 delete 的静态类型。
+    final remover = backend is RemoteFileRemover
+        ? backend as RemoteFileRemover
+        : null;
+    if (remover == null) {
+      throw UnsupportedError('Remote backend does not support delete');
+    }
+    return remover.delete(cfg, path);
+  }
+
+  @override
+  Future<void> move(RemoteConfig cfg, String from, String to) {
+    final backend = _for(cfg);
+    final mover = backend is RemoteFileMover
+        ? backend as RemoteFileMover
+        : null;
+    if (mover == null) {
+      throw UnsupportedError('Remote backend does not support move');
+    }
+    return mover.move(cfg, from, to);
+  }
+}

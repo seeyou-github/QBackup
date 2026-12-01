@@ -190,6 +190,38 @@ class AppLocalizationsEn extends AppLocalizations {
       'Compress settings arrive in a later milestone';
 
   @override
+  String get deviceGroupLocal => 'Local device';
+
+  @override
+  String get deviceGroupRemote => 'Remote device';
+
+  @override
+  String get localTargetPathLabel => 'Target folder';
+
+  @override
+  String get localTargetPathRequired => 'Choose a target folder';
+
+  @override
+  String get invalidAbsolutePath =>
+      'Enter an absolute path, e.g. /storage/emulated/0/Backup or D:/Backup';
+
+  @override
+  String get pickPath => 'Choose path';
+
+  @override
+  String get remoteFolderPickerTitle => 'Choose remote folder';
+
+  @override
+  String get pickThisFolder => 'Use this folder';
+
+  @override
+  String get remoteFolderEmpty => 'This folder is empty';
+
+  @override
+  String get pathPickerUnavailable =>
+      'Folder picking is unavailable on this platform; type the path instead';
+
+  @override
   String get localPathLabel => 'Local path';
 
   @override

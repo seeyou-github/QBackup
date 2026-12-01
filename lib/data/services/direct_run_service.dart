@@ -1,6 +1,5 @@
 import '../../core/errors/app_error.dart';
 import '../../domain/models/remote.dart';
-import '../../domain/models/remote_config.dart';
 import '../../domain/models/remote_entry.dart';
 import '../../domain/models/run_record.dart';
 import '../../domain/models/task.dart';
@@ -15,6 +14,7 @@ import '../../domain/run/state_machine.dart';
 import '../../domain/scanning/local_scanner.dart';
 import '../../domain/services/remote_service.dart';
 import '../repos/remote_repository.dart';
+import 'target_resolver.dart';
 import '../repos/run_repository.dart';
 import '../repos/task_repository.dart';
 import '../verify/hash.dart';
@@ -147,22 +147,15 @@ class DirectRunService {
         message: 'SAF roots are not supported in direct runs yet',
       );
     }
-    final remote = task.remote;
-    if (remote is! WebDavTarget) {
-      throw AppError(
-        AppErrorCategory.config,
-        code: 'run.remoteUnsupported',
-        message: 'Only WebDAV remotes run in direct mode',
-      );
-    }
-    final cfg = await remotes.findById(remote.remoteId);
-    if (cfg == null || cfg.kind != RemoteKind.webdav || cfg.webdav == null) {
+    final resolved = await resolveTargetConfig(remotes, task.remote);
+    if (resolved == null || !isUsableTargetConfig(resolved)) {
       throw AppError(
         AppErrorCategory.config,
         code: 'remote.notFound',
-        message: 'WebDAV remote ${remote.remoteId} not found',
+        message: 'Remote target ${task.remote.path} is not configured',
       );
     }
+    final cfg = resolved;
 
     final id = runId ?? _idFactory();
     final token = CancellationToken();
@@ -214,7 +207,7 @@ class DirectRunService {
         list: (path) => service.list(cfg, path),
         excludes: excludes,
         retry: _retryFactory(),
-      ).scan(remote.path, isCancelled: () => token.isCancelled);
+      ).scan(task.remote.path, isCancelled: () => token.isCancelled);
       token.throwIfCancelled();
 
       machine.scanOk();
@@ -268,7 +261,7 @@ class DirectRunService {
           service: service,
           remote: cfg,
           localRoot: task.local.path,
-          remoteRoot: remote.path,
+          remoteRoot: task.remote.path,
           delete: delete,
           concurrency: concurrency,
           retry: _retryFactory(),
@@ -318,7 +311,7 @@ class DirectRunService {
         final verifyError = await _verifyPhase(
           task: task,
           cfg: cfg,
-          remoteRoot: remote.path,
+          remoteRoot: task.remote.path,
           uploads: [
             for (final op in transfers)
               if (op.type == TransferOpType.upload) op,

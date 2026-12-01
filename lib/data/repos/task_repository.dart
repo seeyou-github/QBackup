@@ -7,6 +7,7 @@ import '../../domain/models/remote_config.dart';
 import '../../domain/models/sync_direction.dart';
 import '../../domain/models/task.dart';
 import '../db/app_database.dart';
+import '../services/target_resolver.dart';
 
 /// Tasks 表仓储：行 ↔ 领域模型映射，JSON 列只承载任务级配置。
 class TaskRepository {
@@ -114,6 +115,7 @@ class TaskRepository {
     final remoteId = switch (remote) {
       WebDavTarget(:final remoteId) => remoteId,
       LanTarget(:final deviceId) => deviceId,
+      LocalTarget() => localRemoteId,
     };
     return TaskRowsCompanion(
       id: Value(task.id),

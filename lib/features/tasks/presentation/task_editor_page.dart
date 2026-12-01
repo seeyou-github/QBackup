@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../data/services/target_resolver.dart';
 import '../../../data/verify/matrix.dart';
 import '../../../domain/models/remote.dart';
 import '../../../domain/models/remote_config.dart';
@@ -14,6 +15,7 @@ import '../../../domain/rules/path_utils.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../profile/application/verify_mode_controller.dart';
 import '../../compress_settings/presentation/compress_settings_page.dart';
+import 'path_picker.dart';
 import 'task_labels.dart';
 
 class TaskEditorPage extends ConsumerStatefulWidget {
@@ -62,6 +64,7 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     _remoteId = switch (initial?.remote) {
       WebDavTarget(:final remoteId) => remoteId,
       LanTarget(:final deviceId) => deviceId,
+      LocalTarget() => localRemoteId,
       null => null,
     };
   }
@@ -193,8 +196,14 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
               ),
             const SizedBox(height: 16),
             TextFormField(
+              key: const Key('task-local-path'),
               controller: _localPath,
-              decoration: InputDecoration(labelText: l10n.localPathLabel),
+              readOnly: true,
+              onTap: _pickLocalPath,
+              decoration: InputDecoration(
+                labelText: l10n.localPathLabel,
+                suffixIcon: const Icon(Icons.folder_open),
+              ),
               validator: (value) =>
                   (value ?? '').trim().isEmpty ? l10n.localPathRequired : null,
             ),
@@ -225,40 +234,61 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   DropdownButtonFormField<String>(
+                    key: const Key('task-device'),
                     initialValue:
-                        remotes.any((remote) => remote.id == _remoteId)
+                        _remoteId == localRemoteId ||
+                            remotes.any((remote) => remote.id == _remoteId)
                         ? _remoteId
                         : null,
+                    isExpanded: true,
                     decoration: InputDecoration(
                       labelText: l10n.remoteLabel,
                       helperText: remotes.isEmpty ? l10n.remoteEmptyHint : null,
                     ),
                     items: [
+                      DropdownMenuItem(
+                        value: localRemoteId,
+                        child: Row(
+                          children: [
+                            const Icon(Icons.phone_android, size: 18),
+                            const SizedBox(width: 8),
+                            Text(l10n.deviceGroupLocal),
+                          ],
+                        ),
+                      ),
+                      _groupHeader(l10n.deviceGroupRemote),
                       for (final remote in remotes)
                         DropdownMenuItem(
                           value: remote.id,
                           child: Text(remote.name),
                         ),
                     ],
-                    onChanged: remotes.isEmpty
-                        ? null
-                        : (value) => setState(() => _remoteId = value),
+                    onChanged: (value) {
+                      if (value == null) return;
+                      final switchedKind =
+                          (value == localRemoteId) != _isLocalTarget;
+                      setState(() {
+                        _remoteId = value;
+                        // 相对路径与绝对路径不通用，换设备类型时清掉旧值。
+                        if (switchedKind) _remotePath.clear();
+                      });
+                    },
                     validator: (value) =>
                         value == null ? l10n.remoteRequired : null,
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
+                    key: const Key('task-remote-path'),
                     controller: _remotePath,
+                    readOnly: true,
+                    onTap: _pickRemotePath,
                     decoration: InputDecoration(
-                      labelText: l10n.remotePathLabel,
+                      labelText: _isLocalTarget
+                          ? l10n.localTargetPathLabel
+                          : l10n.remotePathLabel,
+                      suffixIcon: const Icon(Icons.folder_open),
                     ),
-                    validator: (value) {
-                      final text = (value ?? '').trim();
-                      if (text.isEmpty) return null;
-                      return PathUtils.validateRelative(text) == null
-                          ? null
-                          : l10n.invalidRelativePath;
-                    },
+                    validator: _validateRemotePath,
                   ),
                 ],
               ),
@@ -307,6 +337,93 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
       DropdownMenuItem(value: value, child: Text('$value')),
   ];
 
+  bool get _isLocalTarget => _remoteId == localRemoteId;
+
+  /// 下拉里的分组标题：不可选中，只用来分区。
+  DropdownMenuItem<String> _groupHeader(String text) => DropdownMenuItem(
+    value: '__group_$text',
+    enabled: false,
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.labelSmall
+          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    ),
+  );
+
+  static bool _isAbsolutePath(String path) {
+    final raw = path.trim().replaceAll('\\', '/');
+    return raw.startsWith('/') || RegExp(r'^[A-Za-z]:').hasMatch(raw);
+  }
+
+  /// 本地目标要绝对目录；远端目标要相对路径（可以为空，表示设备根）。
+  String? _validateRemotePath(String? value) {
+    final l10n = AppLocalizations.of(context)!;
+    final text = (value ?? '').trim();
+    if (_isLocalTarget) {
+      if (text.isEmpty) return l10n.localTargetPathRequired;
+      return _isAbsolutePath(text) ? null : l10n.invalidAbsolutePath;
+    }
+    if (text.isEmpty) return null;
+    return PathUtils.validateRelative(text) == null
+        ? null
+        : l10n.invalidRelativePath;
+  }
+
+  Future<void> _pickLocalPath() => _pickFolderInto(_localPath);
+
+  Future<void> _pickRemotePath() async {
+    final l10n = AppLocalizations.of(context)!;
+    final id = _remoteId;
+    if (id == null) {
+      _notify(l10n.remoteRequired);
+      return;
+    }
+    if (id == localRemoteId) {
+      await _pickFolderInto(_remotePath);
+      return;
+    }
+    final remotes =
+        ref.read(remotesProvider).asData?.value ?? const <RemoteConfig>[];
+    RemoteConfig? remote;
+    for (final candidate in remotes) {
+      if (candidate.id == id) {
+        remote = candidate;
+        break;
+      }
+    }
+    if (remote == null) return;
+    final picked = await ref
+        .read(pathPickerProvider)
+        .pickRemoteDirectory(
+          context,
+          remote: remote,
+          initial: _remotePath.text,
+        );
+    if (picked != null && mounted) {
+      setState(() => _remotePath.text = picked);
+    }
+  }
+
+  Future<void> _pickFolderInto(TextEditingController controller) async {
+    final l10n = AppLocalizations.of(context)!;
+    final initial = controller.text.trim();
+    try {
+      final picked = await ref
+          .read(pathPickerProvider)
+          .pickLocalDirectory(initial: initial.isEmpty ? null : initial);
+      if (picked != null && mounted) {
+        setState(() => controller.text = picked);
+      }
+    } on PathPickerUnavailable {
+      if (mounted) _notify(l10n.pathPickerUnavailable);
+    }
+  }
+
+  void _notify(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _openCompressSettings() async {
     final localPath = _localPath.text.trim();
     if (localPath.isEmpty) return;
@@ -326,20 +443,24 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     }
     final remotes =
         ref.read(remotesProvider).asData?.value ?? const <RemoteConfig>[];
-    RemoteConfig? selected;
-    for (final remote in remotes) {
-      if (remote.id == _remoteId) {
-        selected = remote;
-        break;
-      }
-    }
-    if (selected == null) {
-      return;
-    }
     final path = _remotePath.text.trim();
-    final RemoteTarget remote = selected.kind == RemoteKind.webdav
-        ? WebDavTarget(remoteId: selected.id, path: path)
-        : LanTarget(deviceId: selected.id, path: path);
+    final RemoteTarget remote;
+    if (_remoteId == localRemoteId) {
+      // 本地设备没有设备行，目标目录就写在目标路径里。
+      remote = LocalTarget(path: path);
+    } else {
+      RemoteConfig? selected;
+      for (final candidate in remotes) {
+        if (candidate.id == _remoteId) {
+          selected = candidate;
+          break;
+        }
+      }
+      if (selected == null) return;
+      remote = selected.kind == RemoteKind.webdav
+          ? WebDavTarget(remoteId: selected.id, path: path)
+          : LanTarget(deviceId: selected.id, path: path);
+    }
     final localPath = _localPath.text.trim();
     final now = DateTime.now();
     final draft = Task(

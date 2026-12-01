@@ -59,6 +59,9 @@ dependencies:
   # Argon2id 口令派生（设计文档 §9.5）：只存 hash + salt，不存明文。
   pointycastle: ^3.9.1
 
+  # 系统文件夹选择器（任务编辑页的「本地路径」）。
+  file_selector: ^1.0.3
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

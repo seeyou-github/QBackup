@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
+import '../../../data/services/target_resolver.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/errors/auto_retry.dart';
-import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/compress_planner.dart';
 import '../../../domain/rules/exclude_rule_engine.dart';
@@ -41,26 +41,18 @@ final compressDiffProvider = FutureProvider.autoDispose
           message: '压缩模式要求本地路径根（SAF 仅支持直连模式）',
         );
       }
-      final target = task.remote;
-      if (target is! WebDavTarget) {
-        throw AppError(
-          AppErrorCategory.config,
-          code: 'run.remoteUnsupported',
-          message: 'Only WebDAV remotes are supported',
-        );
-      }
-      final remote = await ref
-          .watch(remoteRepositoryProvider)
-          .findById(target.remoteId);
-      if (remote == null ||
-          remote.kind != RemoteKind.webdav ||
-          remote.webdav == null) {
+      final resolved = await resolveTargetConfig(
+        ref.watch(remoteRepositoryProvider),
+        task.remote,
+      );
+      if (resolved == null || !isUsableTargetConfig(resolved)) {
         throw AppError(
           AppErrorCategory.config,
           code: 'remote.notFound',
-          message: 'WebDAV remote ${target.remoteId} not found',
+          message: 'Remote target ${task.remote.path} is not configured',
         );
       }
+      final remote = resolved;
 
       final token = CancellationToken();
       ref.onDispose(token.cancel);
@@ -82,7 +74,7 @@ final compressDiffProvider = FutureProvider.autoDispose
       final presence = await resolveArtifactPresence(
         service: ref.watch(remoteServiceProvider),
         remote: remote,
-        remotePath: target.path,
+        remotePath: task.remote.path,
         config: config,
         previous: previous,
       );

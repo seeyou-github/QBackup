@@ -68,6 +68,17 @@ void main() {
       expect(caps.ocChecksum, isTrue);
     });
 
+    test('OPTIONS 405 still counts as reachable', () async {
+      // TeraCloud 对 OPTIONS 回 405，但 PROPFIND 正常；测试连接不能因此失败。
+      server.optionsStatus = 405;
+      final dav = client();
+      addTearDown(dav.close);
+
+      final caps = await dav.probeCapabilities();
+
+      expect(caps.server, isNotNull);
+    });
+
     test('wrong credentials surface as auth errors', () async {
       final dav = client(password: 'wrong');
       addTearDown(dav.close);

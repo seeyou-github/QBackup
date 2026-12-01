@@ -11,6 +11,7 @@ import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/services/task_service.dart';
+import 'package:qbackup/features/tasks/presentation/path_picker.dart';
 import 'package:qbackup/features/tasks/presentation/task_editor_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
@@ -34,11 +35,40 @@ Task _initial() => Task(
   updatedAt: DateTime.utc(2026, 1, 1),
 );
 
+/// 路径选择器在测试里不该真的拉起系统对话框，用一个固定返回值的假实现。
+class _FakePathPicker implements PathPicker {
+  _FakePathPicker({String? local, this.remote, List<String?>? localQueue})
+    : localQueue = localQueue ?? <String?>[?local];
+
+  /// 本机目录对话框按顺序返回，最后一次会重复使用。
+  final List<String?> localQueue;
+  String? remote;
+  int _localCalls = 0;
+
+  @override
+  Future<String?> pickLocalDirectory({String? initial}) async {
+    if (localQueue.isEmpty) return null;
+    final index = _localCalls < localQueue.length
+        ? _localCalls
+        : localQueue.length - 1;
+    _localCalls++;
+    return localQueue[index];
+  }
+
+  @override
+  Future<String?> pickRemoteDirectory(
+    BuildContext context, {
+    required RemoteConfig remote,
+    String? initial,
+  }) async => this.remote;
+}
+
 Future<void> _pumpEditor(
   WidgetTester tester, {
   required TaskService service,
   Task? initial,
   List<RemoteConfig> remotes = const [_remote],
+  PathPicker? picker,
 }) async {
   final router = GoRouter(
     initialLocation: '/',
@@ -66,6 +96,7 @@ Future<void> _pumpEditor(
         appDatabaseProvider.overrideWithValue(db),
         taskServiceProvider.overrideWithValue(service),
         remotesProvider.overrideWith((ref) async => remotes),
+        pathPickerProvider.overrideWithValue(picker ?? _FakePathPicker()),
       ],
       child: MaterialApp.router(
         routerConfig: router,
@@ -100,14 +131,22 @@ void main() {
 
   testWidgets('creates a task with entered values', (tester) async {
     final service = FakeTaskService();
-    await _pumpEditor(tester, service: service);
+    await _pumpEditor(
+      tester,
+      service: service,
+      picker: _FakePathPicker(local: '/data/docs', remote: 'photos'),
+    );
 
     await tester.enterText(find.byType(TextFormField).at(0), '文档备份');
-    await tester.enterText(find.byType(TextFormField).at(2), '/data/docs');
+    await tester.tap(find.byKey(const Key('task-local-path')));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byType(DropdownButtonFormField<String>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('NAS').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('task-remote-path')));
     await tester.pumpAndSettle();
 
     await _save(tester);
@@ -123,12 +162,70 @@ void main() {
 
   testWidgets('rejects invalid remote path', (tester) async {
     final service = FakeTaskService();
-    await _pumpEditor(tester, service: service, initial: _initial());
+    await _pumpEditor(
+      tester,
+      service: service,
+      initial: _initial(),
+      picker: _FakePathPicker(remote: '../escape'),
+    );
 
-    await tester.enterText(find.byType(TextFormField).at(3), '../escape');
+    await tester.tap(find.byKey(const Key('task-remote-path')));
+    await tester.pumpAndSettle();
     await _save(tester);
 
     expect(find.text('路径不能是绝对路径，也不能包含 ..'), findsOneWidget);
+    expect(service.created, isEmpty);
+  });
+
+  testWidgets('saves a local device target as LocalTarget', (tester) async {
+    final service = FakeTaskService();
+    await _pumpEditor(
+      tester,
+      service: service,
+      picker: _FakePathPicker(localQueue: const ['/data/docs', '/data/target']),
+    );
+
+    await tester.enterText(find.byType(TextFormField).at(0), '本地互备');
+    await tester.tap(find.byKey(const Key('task-local-path')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('本地设备').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('task-remote-path')));
+    await tester.pumpAndSettle();
+    await _save(tester);
+
+    expect(service.created, hasLength(1));
+    final task = service.created.single;
+    expect(task.remote, isA<LocalTarget>());
+    expect(task.remote.path, '/data/target');
+  });
+
+  testWidgets('rejects a relative local target path', (tester) async {
+    final service = FakeTaskService();
+    await _pumpEditor(
+      tester,
+      service: service,
+      picker: _FakePathPicker(localQueue: const ['/data/docs', 'backup']),
+    );
+
+    await tester.enterText(find.byType(TextFormField).at(0), '本地互备');
+    await tester.tap(find.byKey(const Key('task-local-path')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('本地设备').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('task-remote-path')));
+    await tester.pumpAndSettle();
+    await _save(tester);
+
+    expect(find.textContaining('请填写绝对路径'), findsOneWidget);
     expect(service.created, isEmpty);
   });
 

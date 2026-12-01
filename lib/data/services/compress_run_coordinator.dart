@@ -3,7 +3,6 @@ import 'dart:io';
 
 import '../../core/errors/app_error.dart';
 import '../../domain/models/archive.dart';
-import '../../domain/models/remote_config.dart';
 import '../../domain/models/run_record.dart';
 import '../../domain/models/task.dart';
 import '../../domain/run/cancellation.dart';
@@ -12,6 +11,7 @@ import '../../domain/run/progress.dart';
 import '../../domain/run/state_machine.dart';
 import '../../domain/services/remote_service.dart';
 import '../repos/remote_repository.dart';
+import 'target_resolver.dart';
 import '../repos/run_repository.dart';
 import '../webdav/transfer_engine.dart';
 
@@ -84,22 +84,15 @@ class CompressRunCoordinator {
         message: '压缩模式要求本地路径根（SAF 仅支持直连模式）',
       );
     }
-    final target = task.remote;
-    if (target is! WebDavTarget) {
-      throw AppError(
-        AppErrorCategory.config,
-        code: 'run.remoteUnsupported',
-        message: 'Only WebDAV remotes are supported',
-      );
-    }
-    final cfg = await remotes.findById(target.remoteId);
-    if (cfg == null || cfg.kind != RemoteKind.webdav || cfg.webdav == null) {
+    final resolved = await resolveTargetConfig(remotes, task.remote);
+    if (resolved == null || !isUsableTargetConfig(resolved)) {
       throw AppError(
         AppErrorCategory.config,
         code: 'remote.notFound',
-        message: 'WebDAV remote ${target.remoteId} not found',
+        message: 'Remote target ${task.remote.path} is not configured',
       );
     }
+    final cfg = resolved;
 
     final id = runId ?? _idFactory();
     final token = CancellationToken();
@@ -232,7 +225,7 @@ class CompressRunCoordinator {
         config: config,
         service: service,
         remote: cfg,
-        remotePath: target.path,
+        remotePath: task.remote.path,
         password: password,
         delete: delete,
         cancel: token,

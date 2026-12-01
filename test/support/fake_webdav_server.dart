@@ -60,6 +60,9 @@ class FakeWebDavServer {
 
   /// 重定向表：请求路径（含 `/dav` 前缀）→ Location；命中即 301。
   final Map<String, String> redirects = {};
+
+  /// OPTIONS 的状态码；有些服务器（TeraCloud）会对它回 405。
+  int optionsStatus = HttpStatus.ok;
   Set<String> allowMethods = {
     'OPTIONS',
     'GET',
@@ -160,7 +163,7 @@ class FakeWebDavServer {
 
       switch (request.method) {
         case 'OPTIONS':
-          response.statusCode = HttpStatus.ok;
+          response.statusCode = optionsStatus;
           response.headers.set('Allow', allowMethods.join(', '));
           response.headers.set('DAV', davHeader);
           response.headers.set(HttpHeaders.serverHeader, serverHeader);

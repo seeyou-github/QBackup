@@ -72,6 +72,21 @@ class LanRemoteConfig {
   };
 }
 
+/// 本机文件夹目标的配置：只有一个根目录。
+///
+/// 不落 Remotes 表（「本地设备」是内置的，不需要用户添加），由任务里的
+/// [LocalTarget.path] 现场合成一份传给 [LocalRemoteService]。
+class LocalRemoteConfig {
+  const LocalRemoteConfig({required this.rootPath});
+
+  final String rootPath;
+
+  factory LocalRemoteConfig.fromJson(Map<String, dynamic> json) =>
+      LocalRemoteConfig(rootPath: json['rootPath'] as String? ?? '');
+
+  Map<String, dynamic> toJson() => {'rootPath': rootPath};
+}
+
 /// Remotes 表实体（设计文档 §5.3）。
 class RemoteConfig {
   const RemoteConfig({
@@ -80,6 +95,7 @@ class RemoteConfig {
     required this.kind,
     this.webdav,
     this.lan,
+    this.local,
   });
 
   final String id;
@@ -87,6 +103,7 @@ class RemoteConfig {
   final RemoteKind kind;
   final WebDavRemoteConfig? webdav;
   final LanRemoteConfig? lan;
+  final LocalRemoteConfig? local;
 
   factory RemoteConfig.fromJson(Map<String, dynamic> json) => RemoteConfig(
     id: json['id'] as String? ?? '',
@@ -102,6 +119,9 @@ class RemoteConfig {
     lan: json['lan'] is Map
         ? LanRemoteConfig.fromJson(_mapOf(json['lan']))
         : null,
+    local: json['local'] is Map
+        ? LocalRemoteConfig.fromJson(_mapOf(json['local']))
+        : null,
   );
 
   Map<String, dynamic> toJson() => {
@@ -110,12 +130,14 @@ class RemoteConfig {
     'kind': kind.name,
     if (webdav != null) 'webdav': webdav!.toJson(),
     if (lan != null) 'lan': lan!.toJson(),
+    if (local != null) 'local': local!.toJson(),
   };
 
   /// Remotes.config_json 只保存非敏感子对象。
   Map<String, dynamic> toConfigJson() => {
     if (webdav != null) 'webdav': webdav!.toJson(),
     if (lan != null) 'lan': lan!.toJson(),
+    if (local != null) 'local': local!.toJson(),
   };
 
   List<String> validate() {
@@ -137,6 +159,13 @@ class RemoteConfig {
           errors.add('remote.lan.missing');
         } else if (lan.fingerprint.trim().isEmpty) {
           errors.add('remote.lan.fingerprint.empty');
+        }
+      case RemoteKind.local:
+        final local = this.local;
+        if (local == null) {
+          errors.add('remote.local.missing');
+        } else if (local.rootPath.trim().isEmpty) {
+          errors.add('remote.local.rootPath.empty');
         }
     }
     return errors;

@@ -440,6 +440,66 @@ abstract class AppLocalizations {
   /// **'压缩设置将在后续里程碑提供'**
   String get modeCompressUnavailable;
 
+  /// No description provided for @deviceGroupLocal.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地设备'**
+  String get deviceGroupLocal;
+
+  /// No description provided for @deviceGroupRemote.
+  ///
+  /// In zh, this message translates to:
+  /// **'远端设备'**
+  String get deviceGroupRemote;
+
+  /// No description provided for @localTargetPathLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'目标文件夹'**
+  String get localTargetPathLabel;
+
+  /// No description provided for @localTargetPathRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请选择目标文件夹'**
+  String get localTargetPathRequired;
+
+  /// No description provided for @invalidAbsolutePath.
+  ///
+  /// In zh, this message translates to:
+  /// **'请填写绝对路径，例如 /storage/emulated/0/Backup 或 D:/Backup'**
+  String get invalidAbsolutePath;
+
+  /// No description provided for @pickPath.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择路径'**
+  String get pickPath;
+
+  /// No description provided for @remoteFolderPickerTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择远端文件夹'**
+  String get remoteFolderPickerTitle;
+
+  /// No description provided for @pickThisFolder.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择此文件夹'**
+  String get pickThisFolder;
+
+  /// No description provided for @remoteFolderEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'此文件夹为空'**
+  String get remoteFolderEmpty;
+
+  /// No description provided for @pathPickerUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前平台不支持系统文件夹选择，请手动填写'**
+  String get pathPickerUnavailable;
+
   /// No description provided for @localPathLabel.
   ///
   /// In zh, this message translates to:

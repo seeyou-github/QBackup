@@ -275,24 +275,29 @@ class WebDavClient implements ChunkSink, RangeSource {
     if (cached != null && !refresh) return cached;
 
     return _guard(() async {
-      final response = await _send('OPTIONS', _uri(''));
-      if (response.statusCode != HttpStatus.ok &&
-          response.statusCode != HttpStatus.noContent) {
-        await _throwFor(response, '');
-      }
-      final allow = response.headers.value('allow') ?? '';
-      final dav = response.headers.value('dav') ?? '';
-      final server = response.headers.value(HttpHeaders.serverHeader) ?? '';
-      await response.drain<void>();
-
-      var rootXml = '';
+      // OPTIONS 只是「顺便」拿 Allow/DAV/Server 三个头，不能当作连通性判据：
+      // TeraCloud 等服务器会对 OPTIONS 回 405/403，但 PROPFIND 完全正常。
+      var allow = '';
+      var dav = '';
+      var server = '';
       try {
-        // 根目录 Depth:1 一次拿全：自身属性给配额，子项属性给 OC-Checksum。
-        rootXml = await propfind('');
-      } on AppError catch (error) {
-        // 认证失败要暴露；其余（目录为空、服务器不支持该 Depth）按最小能力集。
-        if (error.category == AppErrorCategory.auth) rethrow;
+        final response = await _send('OPTIONS', _uri(''));
+        final ok =
+            response.statusCode >= HttpStatus.ok &&
+            response.statusCode < HttpStatus.multipleChoices;
+        if (ok) {
+          allow = response.headers.value('allow') ?? '';
+          dav = response.headers.value('dav') ?? '';
+          server = response.headers.value(HttpHeaders.serverHeader) ?? '';
+        }
+        await response.drain<void>();
+      } on AppError {
+        // 探测头拿不到就退化成最小能力集，真正的连通性由下面的 PROPFIND 判定。
       }
+
+      // 根目录 Depth:1 一次拿全：自身属性给配额，子项属性给 OC-Checksum。
+      // 这一步失败（含认证失败）才算「连不上」，与用户点开文件夹列表的判定一致。
+      final rootXml = await propfind('');
 
       final capabilities = CapabilityProbe.parse(
         allow: allow,
