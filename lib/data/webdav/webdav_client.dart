@@ -102,6 +102,15 @@ class WebDavClient implements ChunkSink, RangeSource {
     return _base.replace(pathSegments: segments);
   }
 
+  /// 多值安全的响应头读取。
+  ///
+  /// `HttpHeaders.value()` 在同一个头出现多次时会直接抛
+  /// `HttpException: More than one value for header ...`，而 DAV 服务器
+  /// （TeraCloud 就是）经常重复下发 `DAV:`——RFC 4918 明确允许。这里统一按
+  /// 逗号拼成一个值，语义上与单值合并一致。
+  static String _header(HttpClientResponse response, String name) =>
+      (response.headers[name] ?? const <String>[]).join(', ');
+
   Future<HttpClientRequest> _open(String method, Uri uri) async {
     final request = await _http
         .openUrl(method, uri)
@@ -154,7 +163,7 @@ class WebDavClient implements ChunkSink, RangeSource {
         _baseResolved = true;
         return response;
       }
-      final location = response.headers.value(HttpHeaders.locationHeader);
+      final location = response.headers[HttpHeaders.locationHeader]?.first;
       await response.drain<void>();
       if (location == null || location.isEmpty) {
         throw AppError(
@@ -286,9 +295,9 @@ class WebDavClient implements ChunkSink, RangeSource {
             response.statusCode >= HttpStatus.ok &&
             response.statusCode < HttpStatus.multipleChoices;
         if (ok) {
-          allow = response.headers.value('allow') ?? '';
-          dav = response.headers.value('dav') ?? '';
-          server = response.headers.value(HttpHeaders.serverHeader) ?? '';
+          allow = _header(response, 'allow');
+          dav = _header(response, 'dav');
+          server = _header(response, HttpHeaders.serverHeader);
         }
         await response.drain<void>();
       } on AppError {
@@ -429,9 +438,7 @@ class WebDavClient implements ChunkSink, RangeSource {
       );
 
       if (response.statusCode == HttpStatus.partialContent) {
-        final contentRange = response.headers.value(
-          HttpHeaders.contentRangeHeader,
-        );
+        final contentRange = _header(response, HttpHeaders.contentRangeHeader);
         return RangeStream(
           resumed: true,
           stream: response,
@@ -593,7 +600,7 @@ class WebDavClient implements ChunkSink, RangeSource {
       response.statusCode,
       path,
       snippet,
-      retryAfter: _parseRetryAfter(response.headers.value('retry-after')),
+      retryAfter: _parseRetryAfter(_header(response, 'retry-after')),
     );
   }
 

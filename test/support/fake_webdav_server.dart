@@ -63,6 +63,10 @@ class FakeWebDavServer {
 
   /// OPTIONS 的状态码；有些服务器（TeraCloud）会对它回 405。
   int optionsStatus = HttpStatus.ok;
+
+  /// 是否重复下发 `DAV` 头。TeraCloud 会发两次，而 Dart 的
+  /// `HttpHeaders.value()` 遇到多值会抛 `HttpException`。
+  bool duplicateDavHeader = false;
   Set<String> allowMethods = {
     'OPTIONS',
     'GET',
@@ -166,6 +170,7 @@ class FakeWebDavServer {
           response.statusCode = optionsStatus;
           response.headers.set('Allow', allowMethods.join(', '));
           response.headers.set('DAV', davHeader);
+          if (duplicateDavHeader) response.headers.add('DAV', '3');
           response.headers.set(HttpHeaders.serverHeader, serverHeader);
           break;
         case 'PROPFIND':

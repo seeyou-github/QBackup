@@ -79,6 +79,19 @@ void main() {
       expect(caps.server, isNotNull);
     });
 
+    test('repeated DAV headers do not break the probe', () async {
+      // TeraCloud 会重复下发 DAV 头。HttpHeaders.value() 在多值时会抛
+      // HttpException: More than one value for header dav，所以探测统一走
+      // 多值安全的读头方式，这里保证重复头不会把连接判成失败。
+      server.duplicateDavHeader = true;
+      final dav = client();
+      addTearDown(dav.close);
+
+      final caps = await dav.probeCapabilities();
+
+      expect(caps.server, isNotNull);
+    });
+
     test('wrong credentials surface as auth errors', () async {
       final dav = client(password: 'wrong');
       addTearDown(dav.close);
