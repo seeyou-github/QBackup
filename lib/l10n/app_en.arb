@@ -30,5 +30,56 @@
     }
   },
   "about": "About",
-  "comingSoon": "This feature arrives in a later milestone"
+  "comingSoon": "This feature arrives in a later milestone",
+  "editTask": "Edit task",
+  "nameLabel": "Name",
+  "nameRequired": "Enter a task name",
+  "nameTooLong": "Name must be 40 characters or fewer",
+  "descriptionLabel": "Description",
+  "descriptionTooLong": "Description must be 200 characters or fewer",
+  "checksumLabel": "Checksum",
+  "checksumSize": "Size",
+  "checksumMd5": "MD5",
+  "checksumSha256": "SHA-256",
+  "checksumSha256Hint": "The first run computes local hashes",
+  "directionLabel": "Direction",
+  "directionLocalToRemoteSync": "Sync local → remote",
+  "directionRemoteToLocalSync": "Sync remote → local",
+  "directionLocalToRemoteCopy": "Copy local → remote",
+  "directionRemoteToLocalCopy": "Copy remote → local",
+  "modeLabel": "Mode",
+  "modeDirect": "Direct",
+  "modeCompress": "Compress then transfer",
+  "modeCompressUnavailable": "Compress settings arrive in a later milestone",
+  "localPathLabel": "Local path",
+  "localPathRequired": "Choose or enter a local path",
+  "compressOutputLabel": "Compress output path",
+  "compressOutputRequired": "Enter the compress output path",
+  "remoteLabel": "Remote storage",
+  "remotePathLabel": "Remote path",
+  "remoteEmptyHint": "No remote devices yet. Add one under Profile → WebDAV.",
+  "remoteRequired": "Choose a remote device",
+  "concurrencyLabel": "Concurrency",
+  "uploadConcurrencyLabel": "Upload",
+  "downloadConcurrencyLabel": "Download",
+  "save": "Save",
+  "cancel": "Cancel",
+  "detectChanges": "Compare",
+  "runNow": "Run",
+  "pinTask": "Pin to top",
+  "deleteTask": "Delete task",
+  "deleteTaskTitle": "Delete task",
+  "deleteTaskBody": "Deletes the local task configuration only; remote data is untouched.",
+  "delete": "Delete",
+  "loadFailed": "Failed to load",
+  "retry": "Retry",
+  "saveFailed": "Save failed ({code})",
+  "@saveFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "invalidRelativePath": "Path must be relative and must not contain .."
 }

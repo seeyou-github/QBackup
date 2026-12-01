@@ -1,8 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../app/providers.dart';
+import '../../../core/errors/app_error.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../domain/models/task.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import 'task_labels.dart';
 
 class TasksPage extends ConsumerWidget {
   const TasksPage({super.key});
@@ -10,20 +15,189 @@ class TasksPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
+    final tasksAsync = ref.watch(tasksProvider);
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(l10n.comingSoon)));
-        },
+        onPressed: () => context.push('/tasks/edit'),
         icon: const Icon(Icons.add),
         label: Text(l10n.newTask),
       ),
-      body: EmptyState(
-        icon: Icons.checklist_outlined,
-        title: l10n.tasksEmptyTitle,
-        body: l10n.tasksEmptyBody,
+      body: tasksAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, _) => EmptyState(
+          icon: Icons.error_outline,
+          title: l10n.loadFailed,
+          body: switch (error) {
+            AppError(code: final code?) => code,
+            _ => error.toString(),
+          },
+          actionLabel: l10n.retry,
+          onAction: () => ref.invalidate(tasksProvider),
+        ),
+        data: (tasks) {
+          if (tasks.isEmpty) {
+            return EmptyState(
+              icon: Icons.checklist_outlined,
+              title: l10n.tasksEmptyTitle,
+              body: l10n.tasksEmptyBody,
+              actionLabel: l10n.newTask,
+              onAction: () => context.push('/tasks/edit'),
+            );
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+            itemCount: tasks.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, index) =>
+                _TaskCard(task: tasks[index], tasks: tasks),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _TaskCard extends ConsumerWidget {
+  const _TaskCard({required this.task, required this.tasks});
+
+  final Task task;
+  final List<Task> tasks;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+
+    void comingSoon() {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.comingSoon)));
+    }
+
+    Future<void> pin() async {
+      final others = tasks
+          .map((item) => item.id)
+          .where((id) => id != task.id)
+          .toList();
+      await ref.read(taskServiceProvider).reorder([task.id, ...others]);
+      ref.invalidate(tasksProvider);
+    }
+
+    Future<void> delete() async {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(l10n.deleteTaskTitle),
+          content: Text(l10n.deleteTaskBody),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(l10n.delete),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) {
+        return;
+      }
+      try {
+        await ref.read(taskServiceProvider).delete(task.id);
+      } on AppError catch (error) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(l10n.saveFailed(error.code ?? ''))),
+          );
+        }
+      }
+      ref.invalidate(tasksProvider);
+    }
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    task.name,
+                    style: theme.textTheme.titleMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: '',
+                  onSelected: (value) => switch (value) {
+                    'edit' => context.push('/tasks/edit', extra: task),
+                    'pin' => pin(),
+                    'delete' => delete(),
+                    _ => null,
+                  },
+                  itemBuilder: (context) => [
+                    PopupMenuItem(value: 'edit', child: Text(l10n.editTask)),
+                    PopupMenuItem(value: 'pin', child: Text(l10n.pinTask)),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: Text(l10n.deleteTask),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            if (task.description.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                task.description,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                Chip(
+                  avatar: Icon(directionIcon(task.direction), size: 16),
+                  label: Text(directionLabel(l10n, task.direction)),
+                  visualDensity: VisualDensity.compact,
+                ),
+                Chip(
+                  label: Text(modeLabel(l10n, task.mode)),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                TextButton.icon(
+                  onPressed: comingSoon,
+                  icon: const Icon(Icons.compare_arrows),
+                  label: Text(l10n.detectChanges),
+                ),
+                const Spacer(),
+                FilledButton.tonalIcon(
+                  onPressed: comingSoon,
+                  icon: const Icon(Icons.play_arrow),
+                  label: Text(l10n.runNow),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

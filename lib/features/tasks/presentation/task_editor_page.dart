@@ -1,0 +1,354 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../app/providers.dart';
+import '../../../core/errors/app_error.dart';
+import '../../../domain/models/remote.dart';
+import '../../../domain/models/remote_config.dart';
+import '../../../domain/models/sync_direction.dart';
+import '../../../domain/models/task.dart';
+import '../../../domain/rules/path_utils.dart';
+import '../../../l10n/generated/app_localizations.dart';
+import 'task_labels.dart';
+
+class TaskEditorPage extends ConsumerStatefulWidget {
+  const TaskEditorPage({super.key, this.initial});
+
+  final Task? initial;
+
+  @override
+  ConsumerState<TaskEditorPage> createState() => _TaskEditorPageState();
+}
+
+class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _name;
+  late final TextEditingController _description;
+  late final TextEditingController _localPath;
+  late final TextEditingController _remotePath;
+
+  late SyncDirection _direction;
+  late TransferMode _mode;
+  late ChecksumPolicy _checksum;
+  late int _upload;
+  late int _download;
+  String? _remoteId;
+  bool _saving = false;
+
+  Task? get _initial => widget.initial;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = _initial;
+    _name = TextEditingController(text: initial?.name ?? '');
+    _description = TextEditingController(text: initial?.description ?? '');
+    _localPath = TextEditingController(text: initial?.local.path ?? '');
+    _remotePath = TextEditingController(text: initial?.remote.path ?? '');
+    _direction = initial?.direction ?? SyncDirection.localToRemoteSync;
+    _mode = initial?.mode ?? TransferMode.direct;
+    _checksum = initial?.checksum ?? ChecksumPolicy.size;
+    _upload = initial?.concurrency.upload ?? const Concurrency().upload;
+    _download = initial?.concurrency.download ?? const Concurrency().download;
+    _remoteId = switch (initial?.remote) {
+      WebDavTarget(:final remoteId) => remoteId,
+      LanTarget(:final deviceId) => deviceId,
+      null => null,
+    };
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _description.dispose();
+    _localPath.dispose();
+    _remotePath.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final compress = _initial?.compress;
+    final canCompress = compress != null;
+    final remotesAsync = ref.watch(remotesProvider);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_initial == null ? l10n.newTask : l10n.editTask),
+        actions: [
+          TextButton(onPressed: _saving ? null : _save, child: Text(l10n.save)),
+        ],
+      ),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            TextFormField(
+              controller: _name,
+              decoration: InputDecoration(labelText: l10n.nameLabel),
+              validator: (value) {
+                final text = value?.trim() ?? '';
+                if (text.isEmpty) return l10n.nameRequired;
+                if (text.runes.length > 40) return l10n.nameTooLong;
+                return null;
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _description,
+              decoration: InputDecoration(labelText: l10n.descriptionLabel),
+              maxLines: 2,
+              validator: (value) => (value ?? '').runes.length > 200
+                  ? l10n.descriptionTooLong
+                  : null,
+            ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<ChecksumPolicy>(
+              initialValue: _checksum,
+              decoration: InputDecoration(labelText: l10n.checksumLabel),
+              items: [
+                for (final policy in ChecksumPolicy.values)
+                  DropdownMenuItem(
+                    value: policy,
+                    child: Text(checksumLabel(l10n, policy)),
+                  ),
+              ],
+              onChanged: (value) => setState(() => _checksum = value!),
+            ),
+            if (_checksum == ChecksumPolicy.sha256)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  l10n.checksumSha256Hint,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<SyncDirection>(
+              initialValue: _direction,
+              decoration: InputDecoration(labelText: l10n.directionLabel),
+              items: [
+                for (final direction in SyncDirection.values)
+                  DropdownMenuItem(
+                    value: direction,
+                    child: Text(directionLabel(l10n, direction)),
+                  ),
+              ],
+              onChanged: (value) => setState(() {
+                _direction = value!;
+                if (_direction.isRemoteToLocal) {
+                  _mode = TransferMode.direct;
+                }
+              }),
+            ),
+            const SizedBox(height: 16),
+            SegmentedButton<TransferMode>(
+              segments: [
+                ButtonSegment(
+                  value: TransferMode.direct,
+                  label: Text(l10n.modeDirect),
+                ),
+                ButtonSegment(
+                  value: TransferMode.compress,
+                  label: Text(l10n.modeCompress),
+                  enabled: canCompress,
+                ),
+              ],
+              selected: {_mode},
+              showSelectedIcon: false,
+              onSelectionChanged: (selection) =>
+                  setState(() => _mode = selection.first),
+            ),
+            if (!canCompress)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  l10n.modeCompressUnavailable,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _localPath,
+              decoration: InputDecoration(labelText: l10n.localPathLabel),
+              validator: (value) =>
+                  (value ?? '').trim().isEmpty ? l10n.localPathRequired : null,
+            ),
+            if (_mode == TransferMode.compress && compress != null) ...[
+              const SizedBox(height: 12),
+              TextFormField(
+                initialValue: compress.outputPath,
+                readOnly: true,
+                decoration: InputDecoration(
+                  labelText: l10n.compressOutputLabel,
+                ),
+                validator: (value) => (value ?? '').trim().isEmpty
+                    ? l10n.compressOutputRequired
+                    : null,
+              ),
+            ],
+            const SizedBox(height: 16),
+            remotesAsync.when(
+              loading: () => const LinearProgressIndicator(),
+              error: (error, _) => Text(
+                l10n.loadFailed,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+              data: (remotes) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue:
+                        remotes.any((remote) => remote.id == _remoteId)
+                        ? _remoteId
+                        : null,
+                    decoration: InputDecoration(
+                      labelText: l10n.remoteLabel,
+                      helperText: remotes.isEmpty ? l10n.remoteEmptyHint : null,
+                    ),
+                    items: [
+                      for (final remote in remotes)
+                        DropdownMenuItem(
+                          value: remote.id,
+                          child: Text(remote.name),
+                        ),
+                    ],
+                    onChanged: remotes.isEmpty
+                        ? null
+                        : (value) => setState(() => _remoteId = value),
+                    validator: (value) =>
+                        value == null ? l10n.remoteRequired : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _remotePath,
+                    decoration: InputDecoration(
+                      labelText: l10n.remotePathLabel,
+                    ),
+                    validator: (value) {
+                      final text = (value ?? '').trim();
+                      if (text.isEmpty) return null;
+                      return PathUtils.validateRelative(text) == null
+                          ? null
+                          : l10n.invalidRelativePath;
+                    },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<int>(
+                    initialValue: _upload,
+                    decoration: InputDecoration(
+                      labelText:
+                          '${l10n.concurrencyLabel} · ${l10n.uploadConcurrencyLabel}',
+                    ),
+                    items: _concurrencyItems(),
+                    onChanged: (value) => setState(() => _upload = value!),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: DropdownButtonFormField<int>(
+                    initialValue: _download,
+                    decoration: InputDecoration(
+                      labelText:
+                          '${l10n.concurrencyLabel} · ${l10n.downloadConcurrencyLabel}',
+                    ),
+                    items: _concurrencyItems(),
+                    onChanged: (value) => setState(() => _download = value!),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
+            FilledButton(
+              onPressed: _saving ? null : _save,
+              child: Text(l10n.save),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<DropdownMenuItem<int>> _concurrencyItems() => [
+    for (var value = Concurrency.min; value <= Concurrency.max; value++)
+      DropdownMenuItem(value: value, child: Text('$value')),
+  ];
+
+  Future<void> _save() async {
+    final l10n = AppLocalizations.of(context)!;
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
+    final remotes =
+        ref.read(remotesProvider).asData?.value ?? const <RemoteConfig>[];
+    RemoteConfig? selected;
+    for (final remote in remotes) {
+      if (remote.id == _remoteId) {
+        selected = remote;
+        break;
+      }
+    }
+    if (selected == null) {
+      return;
+    }
+    final path = _remotePath.text.trim();
+    final RemoteTarget remote = selected.kind == RemoteKind.webdav
+        ? WebDavTarget(remoteId: selected.id, path: path)
+        : LanTarget(deviceId: selected.id, path: path);
+    final localPath = _localPath.text.trim();
+    final now = DateTime.now();
+    final draft = Task(
+      id: _initial?.id ?? '',
+      name: _name.text.trim(),
+      description: _description.text.trim(),
+      direction: _direction,
+      mode: _mode,
+      checksum: _checksum,
+      local: _initial?.local.kind == LocalRootKind.saf
+          ? LocalRoot.saf(localPath)
+          : LocalRoot.path(localPath),
+      compress: _initial?.compress,
+      remote: remote,
+      concurrency: Concurrency(upload: _upload, download: _download),
+      deleteGuardEnabled: _initial?.deleteGuardEnabled ?? true,
+      maxDelete: _initial?.maxDelete ?? 500,
+      modifyWindow: _initial?.modifyWindow ?? const Duration(seconds: 1),
+      sortOrder: _initial?.sortOrder ?? 0,
+      createdAt: _initial?.createdAt ?? now,
+      updatedAt: now,
+    );
+
+    setState(() => _saving = true);
+    try {
+      final service = ref.read(taskServiceProvider);
+      if (_initial == null) {
+        await service.create(draft);
+      } else {
+        await service.update(draft);
+      }
+      ref.invalidate(tasksProvider);
+      if (mounted) {
+        context.pop();
+      }
+    } on AppError catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.saveFailed(error.code ?? ''))),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
+  }
+}

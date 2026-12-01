@@ -1,8 +1,10 @@
 import 'package:go_router/go_router.dart';
 
+import '../domain/models/task.dart';
 import '../features/profile/presentation/profile_page.dart';
 import '../features/progress/presentation/progress_page.dart';
 import '../features/remote/presentation/remote_page.dart';
+import '../features/tasks/presentation/task_editor_page.dart';
 import '../features/tasks/presentation/tasks_page.dart';
 import 'shell/app_shell.dart';
 
@@ -46,6 +48,12 @@ final GoRouter appRouter = GoRouter(
           ],
         ),
       ],
+    ),
+    GoRoute(
+      path: '/tasks/edit',
+      builder: (context, state) => TaskEditorPage(
+        initial: state.extra is Task ? state.extra as Task : null,
+      ),
     ),
   ],
 );

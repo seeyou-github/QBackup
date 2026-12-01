@@ -1,0 +1,157 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:qbackup/app/providers.dart';
+import 'package:qbackup/domain/models/remote.dart';
+import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/sync_direction.dart';
+import 'package:qbackup/domain/models/task.dart';
+import 'package:qbackup/domain/services/task_service.dart';
+import 'package:qbackup/features/tasks/presentation/task_editor_page.dart';
+import 'package:qbackup/l10n/generated/app_localizations.dart';
+
+class _FakeTaskService implements TaskService {
+  final List<Task> created = [];
+
+  @override
+  Future<List<Task>> list() async => const [];
+
+  @override
+  Future<Task> create(Task draft) async {
+    created.add(draft);
+    return draft;
+  }
+
+  @override
+  Future<Task> update(Task task) async => task;
+
+  @override
+  Future<void> delete(String id) async {}
+
+  @override
+  Future<void> reorder(List<String> idsInOrder) async {}
+}
+
+const _remote = RemoteConfig(
+  id: 'r1',
+  name: 'NAS',
+  kind: RemoteKind.webdav,
+  webdav: WebDavRemoteConfig(url: 'https://nas.local/dav'),
+);
+
+Task _initial() => Task(
+  id: 't1',
+  name: '照片备份',
+  direction: SyncDirection.localToRemoteSync,
+  local: const LocalRoot.path('/data/photos'),
+  remote: const WebDavTarget(remoteId: 'r1', path: 'photos'),
+  createdAt: DateTime.utc(2026, 1, 1),
+  updatedAt: DateTime.utc(2026, 1, 1),
+);
+
+Future<void> _pumpEditor(
+  WidgetTester tester, {
+  required TaskService service,
+  Task? initial,
+  List<RemoteConfig> remotes = const [_remote],
+}) async {
+  final router = GoRouter(
+    initialLocation: '/',
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (_, _) => const Scaffold(body: Text('home')),
+      ),
+      GoRoute(
+        path: '/tasks/edit',
+        builder: (_, _) => TaskEditorPage(initial: initial),
+      ),
+    ],
+  );
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        taskServiceProvider.overrideWithValue(service),
+        remotesProvider.overrideWith((ref) async => remotes),
+      ],
+      child: MaterialApp.router(
+        routerConfig: router,
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  router.push('/tasks/edit');
+  await tester.pumpAndSettle();
+}
+
+Future<void> _save(WidgetTester tester) async {
+  await tester.tap(find.text('保存').first);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('validates required fields', (tester) async {
+    final service = _FakeTaskService();
+    await _pumpEditor(tester, service: service);
+
+    await _save(tester);
+
+    expect(find.text('请输入任务名称'), findsOneWidget);
+    expect(find.text('请选择或填写本地路径'), findsOneWidget);
+    expect(find.text('请选择远端设备'), findsOneWidget);
+    expect(service.created, isEmpty);
+  });
+
+  testWidgets('creates a task with entered values', (tester) async {
+    final service = _FakeTaskService();
+    await _pumpEditor(tester, service: service);
+
+    await tester.enterText(find.byType(TextFormField).at(0), '文档备份');
+    await tester.enterText(find.byType(TextFormField).at(2), '/data/docs');
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('NAS').last);
+    await tester.pumpAndSettle();
+
+    await _save(tester);
+
+    expect(service.created, hasLength(1));
+    final task = service.created.single;
+    expect(task.name, '文档备份');
+    expect(task.local.path, '/data/docs');
+    expect(task.remote, isA<WebDavTarget>());
+    expect((task.remote as WebDavTarget).remoteId, 'r1');
+    expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('rejects invalid remote path', (tester) async {
+    final service = _FakeTaskService();
+    await _pumpEditor(tester, service: service, initial: _initial());
+
+    await tester.enterText(find.byType(TextFormField).at(3), '../escape');
+    await _save(tester);
+
+    expect(find.text('路径不能是绝对路径，也不能包含 ..'), findsOneWidget);
+    expect(service.created, isEmpty);
+  });
+
+  testWidgets('prefills values when editing', (tester) async {
+    await _pumpEditor(tester, service: _FakeTaskService(), initial: _initial());
+
+    expect(find.text('照片备份'), findsOneWidget);
+    expect(find.text('/data/photos'), findsOneWidget);
+    expect(find.text('编辑任务'), findsOneWidget);
+  });
+
+  testWidgets('hint shown when compress is unavailable', (tester) async {
+    await _pumpEditor(tester, service: _FakeTaskService());
+
+    expect(find.text('压缩设置将在后续里程碑提供'), findsOneWidget);
+  });
+}

@@ -30,5 +30,56 @@
     }
   },
   "about": "关于",
-  "comingSoon": "该功能将在后续里程碑提供"
+  "comingSoon": "该功能将在后续里程碑提供",
+  "editTask": "编辑任务",
+  "nameLabel": "名称",
+  "nameRequired": "请输入任务名称",
+  "nameTooLong": "名称不能超过 40 个字符",
+  "descriptionLabel": "描述",
+  "descriptionTooLong": "描述不能超过 200 个字符",
+  "checksumLabel": "校验方式",
+  "checksumSize": "大小",
+  "checksumMd5": "MD5",
+  "checksumSha256": "SHA-256",
+  "checksumSha256Hint": "首次运行需计算本地哈希",
+  "directionLabel": "方向",
+  "directionLocalToRemoteSync": "同步 本地→远端",
+  "directionRemoteToLocalSync": "同步 远端→本地",
+  "directionLocalToRemoteCopy": "复制 本地→远端",
+  "directionRemoteToLocalCopy": "复制 远端→本地",
+  "modeLabel": "模式",
+  "modeDirect": "直接同步",
+  "modeCompress": "压缩后同步",
+  "modeCompressUnavailable": "压缩设置将在后续里程碑提供",
+  "localPathLabel": "本地路径",
+  "localPathRequired": "请选择或填写本地路径",
+  "compressOutputLabel": "压缩输出路径",
+  "compressOutputRequired": "请填写压缩输出路径",
+  "remoteLabel": "远端存储",
+  "remotePathLabel": "远端路径",
+  "remoteEmptyHint": "还没有远端设备，请先在「我的 → WebDAV 配置」中添加",
+  "remoteRequired": "请选择远端设备",
+  "concurrencyLabel": "并发",
+  "uploadConcurrencyLabel": "上传并发",
+  "downloadConcurrencyLabel": "下载并发",
+  "save": "保存",
+  "cancel": "取消",
+  "detectChanges": "检测差异",
+  "runNow": "执行",
+  "pinTask": "置顶",
+  "deleteTask": "删除任务",
+  "deleteTaskTitle": "删除任务",
+  "deleteTaskBody": "将删除本地任务配置，不会删除远端数据。",
+  "delete": "删除",
+  "loadFailed": "加载失败",
+  "retry": "重试",
+  "saveFailed": "保存失败（{code}）",
+  "@saveFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "invalidRelativePath": "路径不能是绝对路径，也不能包含 .."
 }
