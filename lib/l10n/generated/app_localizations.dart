@@ -698,6 +698,12 @@ abstract class AppLocalizations {
   /// **'连接失败（{code}）'**
   String testFailedDetail(String code);
 
+  /// No description provided for @testFailedWithDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'连接失败（{code}）：{detail}'**
+  String testFailedWithDetail(String code, String detail);
+
   /// No description provided for @capCanWrite.
   ///
   /// In zh, this message translates to:

@@ -329,6 +329,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String testFailedWithDetail(String code, String detail) {
+    return 'Connection failed ($code): $detail';
+  }
+
+  @override
   String get capCanWrite => 'Writable';
 
   @override

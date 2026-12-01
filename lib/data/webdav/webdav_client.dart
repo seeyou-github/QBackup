@@ -96,7 +96,9 @@ class WebDavClient implements ChunkSink, RangeSource {
       ..._base.pathSegments.where((segment) => segment.isNotEmpty),
       ...WebDavPath.split(path),
     ];
-    if (trailingSlash) segments.add('');
+    // 根目录永远带尾斜杠：不带的话 Apache/TeraCloud 会先回 302 再加斜杠，
+    // 平白多一跳，而 302 后的连接复用还容易撞上 HttpException。
+    if (trailingSlash || path.isEmpty) segments.add('');
     return _base.replace(pathSegments: segments);
   }
 
@@ -115,7 +117,25 @@ class WebDavClient implements ChunkSink, RangeSource {
   /// 发一个可重放的请求（无 body 或 body 是 `List<int>`）并跟随重定向。
   ///
   /// 流式 PUT 不能重放，走 [_open]；调用前用 [_resolveBase] 先把基地址探好。
+  ///
+  /// 命中 `HttpException` 会整段重发一次：连接池里的旧 keep-alive 连接可能已被
+  /// 服务端关掉，而 Dart 只对 GET/HEAD 自动重试，其它方法直接抛
+  /// `HttpException: Connection closed before full header was received`。
+  /// 走这条路的请求（OPTIONS/PROPFIND/MKCOL/MOVE/DELETE/GET）都是幂等的。
   Future<HttpClientResponse> _send(
+    String method,
+    Uri uri, {
+    Map<String, String>? headers,
+    List<int>? body,
+  }) async {
+    try {
+      return await _sendOnce(method, uri, headers: headers, body: body);
+    } on HttpException {
+      return _sendOnce(method, uri, headers: headers, body: body);
+    }
+  }
+
+  Future<HttpClientResponse> _sendOnce(
     String method,
     Uri uri, {
     Map<String, String>? headers,

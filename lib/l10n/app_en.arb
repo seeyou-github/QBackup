@@ -121,6 +121,17 @@
       }
     }
   },
+  "testFailedWithDetail": "Connection failed ({code}): {detail}",
+  "@testFailedWithDetail": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
   "capCanWrite": "Writable",
   "capReadOnly": "Read-only",
   "capChecksum": "Checksums",

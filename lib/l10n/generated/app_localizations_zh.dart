@@ -317,6 +317,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String testFailedWithDetail(String code, String detail) {
+    return '连接失败（$code）：$detail';
+  }
+
+  @override
   String get capCanWrite => '可写';
 
   @override

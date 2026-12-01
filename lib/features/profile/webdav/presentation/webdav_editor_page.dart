@@ -134,8 +134,16 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
       setState(() => _caps = caps);
       messenger?.showSnackBar(SnackBar(content: Text(l10n.testSuccess)));
     } on AppError catch (error) {
+      final code = error.code ?? '';
+      final detail = error.message?.trim() ?? '';
       messenger?.showSnackBar(
-        SnackBar(content: Text(l10n.testFailedDetail(error.code ?? ''))),
+        SnackBar(
+          content: Text(
+            detail.isEmpty
+                ? l10n.testFailedDetail(code)
+                : l10n.testFailedWithDetail(code, detail),
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _busy = false);

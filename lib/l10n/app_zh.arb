@@ -121,6 +121,17 @@
       }
     }
   },
+  "testFailedWithDetail": "连接失败（{code}）：{detail}",
+  "@testFailedWithDetail": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
   "capCanWrite": "可写",
   "capReadOnly": "只读",
   "capChecksum": "支持校验和",
