@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 
 import '../domain/models/task.dart';
+import '../features/profile/global_excludes/presentation/global_excludes_page.dart';
 import '../features/profile/presentation/profile_page.dart';
 import '../features/progress/presentation/progress_page.dart';
 import '../features/remote/presentation/remote_page.dart';
@@ -54,6 +55,10 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) => TaskEditorPage(
         initial: state.extra is Task ? state.extra as Task : null,
       ),
+    ),
+    GoRoute(
+      path: '/profile/excludes',
+      builder: (context, state) => const GlobalExcludesPage(),
     ),
   ],
 );

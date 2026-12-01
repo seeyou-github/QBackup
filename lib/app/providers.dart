@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/db/app_database.dart';
+import '../data/repos/exclude_repository.dart';
 import '../data/repos/remote_repository.dart';
 import '../data/repos/task_repository.dart';
 import '../domain/models/remote.dart';
 import '../domain/models/task.dart';
+import '../domain/rules/rule_codec.dart';
 import '../domain/services/task_service.dart';
 
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
@@ -21,6 +23,10 @@ final remoteRepositoryProvider = Provider<RemoteRepository>(
   (ref) => RemoteRepository(ref.watch(appDatabaseProvider)),
 );
 
+final excludeRepositoryProvider = Provider<ExcludeRepository>(
+  (ref) => ExcludeRepository(ref.watch(appDatabaseProvider)),
+);
+
 final taskServiceProvider = Provider<TaskService>(
   (ref) => TaskServiceImpl(ref.watch(taskRepositoryProvider)),
 );
@@ -31,4 +37,8 @@ final tasksProvider = FutureProvider<List<Task>>(
 
 final remotesProvider = FutureProvider<List<RemoteConfig>>(
   (ref) => ref.watch(remoteRepositoryProvider).list(),
+);
+
+final globalExcludesProvider = FutureProvider<ExcludeRuleSet>(
+  (ref) => ref.watch(excludeRepositoryProvider).load(),
 );
