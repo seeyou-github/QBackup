@@ -52,6 +52,14 @@ class FakeWebDavServer {
 
   /// 模拟不支持 Range 的服务器：忽略 Range 头，始终返回 200 全量。
   bool ignoreRange = false;
+
+  /// 模拟 TeraCloud 等服务器：目录路径不带尾斜杠时先回 301 要求加斜杠。
+  /// Dart 的 HttpClient 只对 GET/HEAD 自动跟随重定向，PROPFIND 会原样拿到 3xx，
+  /// 客户端必须自己跟。
+  bool redirectDirectoryWithoutSlash = false;
+
+  /// 重定向表：请求路径（含 `/dav` 前缀）→ Location；命中即 301。
+  final Map<String, String> redirects = {};
   Set<String> allowMethods = {
     'OPTIONS',
     'GET',
@@ -130,6 +138,24 @@ class FakeWebDavServer {
         response.statusCode = status;
         response.write('forced failure');
         return;
+      }
+
+      final redirect = redirects[request.uri.path];
+      if (redirect != null) {
+        response.statusCode = HttpStatus.movedPermanently;
+        response.headers.set(HttpHeaders.locationHeader, redirect);
+        return;
+      }
+      if (redirectDirectoryWithoutSlash && !request.uri.path.endsWith('/')) {
+        final node = nodes[_relativePath(request)];
+        if (node != null && node.isDirectory) {
+          response.statusCode = HttpStatus.movedPermanently;
+          response.headers.set(
+            HttpHeaders.locationHeader,
+            '${request.uri.path}/',
+          );
+          return;
+        }
       }
 
       switch (request.method) {

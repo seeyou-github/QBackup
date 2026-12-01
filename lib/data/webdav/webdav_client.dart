@@ -56,6 +56,7 @@ class WebDavConfig {
 class WebDavClient implements ChunkSink, RangeSource {
   WebDavClient(this.config, {HttpClient? httpClient})
     : _http = httpClient ?? HttpClient() {
+    _base = config.baseUrl;
     _http.connectionTimeout = config.connectTimeout;
     _http.idleTimeout = config.idleTimeout;
   }
@@ -65,20 +66,38 @@ class WebDavClient implements ChunkSink, RangeSource {
   final Set<String> _ensuredDirectories = {};
   RemoteCapabilities? _capabilities;
 
+  /// 实际使用的基地址。根目录被 301/302 到区域节点（TeraCloud 的
+  /// `ogi.teracloud.jp` → `svXXXX.teracloud.jp`）后换掉，后续请求不再多一跳。
+  late Uri _base;
+
+  /// 是否已经有过一次成功请求；没有的话流式 PUT 之前先探一次根，
+  /// 避免把 GB 级数据发到会被重定向的地址上（流没法重放）。
+  bool _baseResolved = false;
+
+  static const _maxRedirects = 5;
+
+  /// Dart 的 HttpClient 只对 GET/HEAD 自动跟随重定向，PROPFIND / MKCOL / PUT /
+  /// MOVE / DELETE 拿到的是原始 3xx。rclone 用 PreserveMethodRedirectFn 保持方法
+  /// 不变地跟随，这里做等价的事：同方法重发、最多 5 跳、禁止降到 http。
+  static bool _isRedirect(int status) =>
+      status == HttpStatus.movedPermanently ||
+      status == HttpStatus.found ||
+      status == HttpStatus.seeOther ||
+      status == HttpStatus.temporaryRedirect ||
+      status == HttpStatus.permanentRedirect;
+
   String get _basePath {
-    final segments = config.baseUrl.pathSegments.where(
-      (segment) => segment.isNotEmpty,
-    );
+    final segments = _base.pathSegments.where((segment) => segment.isNotEmpty);
     return segments.isEmpty ? '/' : '/${segments.join('/')}/';
   }
 
   Uri _uri(String path, {bool trailingSlash = false}) {
     final segments = <String>[
-      ...config.baseUrl.pathSegments.where((segment) => segment.isNotEmpty),
+      ..._base.pathSegments.where((segment) => segment.isNotEmpty),
       ...WebDavPath.split(path),
     ];
     if (trailingSlash) segments.add('');
-    return config.baseUrl.replace(pathSegments: segments);
+    return _base.replace(pathSegments: segments);
   }
 
   Future<HttpClientRequest> _open(String method, Uri uri) async {
@@ -93,9 +112,84 @@ class WebDavClient implements ChunkSink, RangeSource {
     return request;
   }
 
+  /// 发一个可重放的请求（无 body 或 body 是 `List<int>`）并跟随重定向。
+  ///
+  /// 流式 PUT 不能重放，走 [_open]；调用前用 [_resolveBase] 先把基地址探好。
+  Future<HttpClientResponse> _send(
+    String method,
+    Uri uri, {
+    Map<String, String>? headers,
+    List<int>? body,
+  }) async {
+    var current = uri;
+    for (var hop = 0; hop <= _maxRedirects; hop++) {
+      final request = await _open(method, current);
+      headers?.forEach(request.headers.set);
+      if (body != null) {
+        request.contentLength = body.length;
+        request.add(body);
+      }
+      final response = await request.close();
+      if (!_isRedirect(response.statusCode)) {
+        _baseResolved = true;
+        return response;
+      }
+      final location = response.headers.value(HttpHeaders.locationHeader);
+      await response.drain<void>();
+      if (location == null || location.isEmpty) {
+        throw AppError(
+          AppErrorCategory.server,
+          code: 'webdav.redirect',
+          message: 'HTTP ${response.statusCode} without Location for $current',
+        );
+      }
+      final next = current.resolve(location);
+      if (next.scheme != 'https' && !config.allowInsecureHttp) {
+        // 不接受降级到明文的重定向，否则口令会裸奔（除非用户显式允许 http）。
+        throw const AppError(
+          AppErrorCategory.config,
+          code: 'webdav.insecureRedirect',
+          message: 'Redirect downgraded to a non-https scheme',
+        );
+      }
+      _adoptBase(current, next);
+      current = next;
+    }
+    throw AppError(
+      AppErrorCategory.server,
+      code: 'webdav.redirectLoop',
+      message: 'Too many redirects for $uri',
+    );
+  }
+
+  /// 根目录本身被重定向时换掉基地址（`/dav/` → 区域节点的 `/dav/`）。
+  void _adoptBase(Uri requestUri, Uri location) {
+    final basePath = _base.path;
+    final trimmed = basePath.endsWith('/')
+        ? basePath.substring(0, basePath.length - 1)
+        : basePath;
+    if (requestUri.path != basePath && requestUri.path != trimmed) return;
+    _base = location.replace(
+      path: location.path.endsWith('/') ? location.path : '${location.path}/',
+    );
+  }
+
+  /// 流式请求（PUT）之前确保基地址已解析：没有成功请求过就先探一次根。
+  Future<void> _resolveBase() async {
+    if (_baseResolved) return;
+    try {
+      await propfind('', depth: '0');
+    } on AppError {
+      // 探测失败不阻断：真正的错误留给后续请求上报。
+    }
+    _baseResolved = true;
+  }
+
   @override
   Future<List<RemoteEntry>> list(String path) async {
-    final xmlText = await propfind(path, depth: '1');
+    // 列目录必须带尾斜杠：不带的话 TeraCloud 等会先回 301 再加斜杠，
+    // 虽然现在会跟随，但少一跳更稳（也避免服务器把 301 当错误返回）。
+    final xmlText = await propfind(path, depth: '1', directory: true);
     return PropfindParser.parse(
       xmlText,
       basePath: _basePath,
@@ -104,22 +198,21 @@ class WebDavClient implements ChunkSink, RangeSource {
   }
 
   /// 原始 PROPFIND：能力探测需要未解析的 XML（配额、属性都在里面）。
-  Future<String> propfind(String path, {String depth = '1'}) async {
+  Future<String> propfind(
+    String path, {
+    String depth = '1',
+    bool directory = false,
+  }) async {
     return _guard(() async {
-      final request = await _open(
+      final response = await _send(
         'PROPFIND',
-        _uri(path, trailingSlash: path.isEmpty),
+        _uri(path, trailingSlash: path.isEmpty || directory),
+        headers: {
+          'Depth': depth,
+          HttpHeaders.contentTypeHeader: 'application/xml; charset=utf-8',
+        },
+        body: utf8.encode(PropfindParser.requestBody),
       );
-      request.headers.set('Depth', depth);
-      request.headers.set(
-        HttpHeaders.contentTypeHeader,
-        'application/xml; charset=utf-8',
-      );
-      final body = utf8.encode(PropfindParser.requestBody);
-      request.contentLength = body.length;
-      request.add(body);
-
-      final response = await request.close();
       if (response.statusCode != HttpStatus.multiStatus) {
         await _throwFor(response, path);
       }
@@ -130,17 +223,15 @@ class WebDavClient implements ChunkSink, RangeSource {
   Future<RemoteEntry?> stat(String path) async {
     final uri = _uri(path, trailingSlash: path.isEmpty);
     return _guard(() async {
-      final request = await _open('PROPFIND', uri);
-      request.headers.set('Depth', '0');
-      request.headers.set(
-        HttpHeaders.contentTypeHeader,
-        'application/xml; charset=utf-8',
+      final response = await _send(
+        'PROPFIND',
+        uri,
+        headers: {
+          'Depth': '0',
+          HttpHeaders.contentTypeHeader: 'application/xml; charset=utf-8',
+        },
+        body: utf8.encode(PropfindParser.requestBody),
       );
-      final body = utf8.encode(PropfindParser.requestBody);
-      request.contentLength = body.length;
-      request.add(body);
-
-      final response = await request.close();
       if (response.statusCode == HttpStatus.notFound) {
         await response.drain<void>();
         return null;
@@ -164,8 +255,7 @@ class WebDavClient implements ChunkSink, RangeSource {
     if (cached != null && !refresh) return cached;
 
     return _guard(() async {
-      final request = await _open('OPTIONS', _uri(''));
-      final response = await request.close();
+      final response = await _send('OPTIONS', _uri(''));
       if (response.statusCode != HttpStatus.ok &&
           response.statusCode != HttpStatus.noContent) {
         await _throwFor(response, '');
@@ -198,8 +288,7 @@ class WebDavClient implements ChunkSink, RangeSource {
   @override
   Future<void> mkdir(String path) async {
     return _guard(() async {
-      final request = await _open('MKCOL', _uri(path, trailingSlash: true));
-      final response = await request.close();
+      final response = await _send('MKCOL', _uri(path, trailingSlash: true));
       if (response.statusCode == HttpStatus.methodNotAllowed) {
         await response.drain<void>();
         return;
@@ -225,6 +314,8 @@ class WebDavClient implements ChunkSink, RangeSource {
   }) async {
     return _guard(() async {
       await ensureDirectory(WebDavPath.dirname(path));
+      // 流不能重放：先确保基地址已解析，避免把整个文件发到会被重定向的地址。
+      await _resolveBase();
       final request = await _open('PUT', _uri(path));
       request.headers.set(
         HttpHeaders.contentTypeHeader,
@@ -239,8 +330,7 @@ class WebDavClient implements ChunkSink, RangeSource {
 
   Future<void> download(String path, StreamSink<List<int>> sink) async {
     return _guard(() async {
-      final request = await _open('GET', _uri(path));
-      final response = await request.close();
+      final response = await _send('GET', _uri(path));
       if (response.statusCode != HttpStatus.ok &&
           response.statusCode != HttpStatus.partialContent) {
         await _throwFor(response, path);
@@ -251,8 +341,7 @@ class WebDavClient implements ChunkSink, RangeSource {
 
   Future<List<int>> readFile(String path) async {
     return _guard(() async {
-      final request = await _open('GET', _uri(path));
-      final response = await request.close();
+      final response = await _send('GET', _uri(path));
       if (response.statusCode != HttpStatus.ok &&
           response.statusCode != HttpStatus.partialContent) {
         await _throwFor(response, path);
@@ -268,12 +357,13 @@ class WebDavClient implements ChunkSink, RangeSource {
   /// [length] 字节。
   Future<List<int>> readRange(String path, int offset, int length) async {
     return _guard(() async {
-      final request = await _open('GET', _uri(path));
-      request.headers.set(
-        HttpHeaders.rangeHeader,
-        'bytes=$offset-${offset + length - 1}',
+      final response = await _send(
+        'GET',
+        _uri(path),
+        headers: {
+          HttpHeaders.rangeHeader: 'bytes=$offset-${offset + length - 1}',
+        },
       );
-      final response = await request.close();
       final partial = response.statusCode == HttpStatus.partialContent;
       if (!partial && response.statusCode != HttpStatus.ok) {
         await _throwFor(response, path);
@@ -305,11 +395,13 @@ class WebDavClient implements ChunkSink, RangeSource {
   @override
   Future<RangeStream> read(String path, {required int offset}) async {
     return _guard(() async {
-      final request = await _open('GET', _uri(path));
-      if (offset > 0) {
-        request.headers.set(HttpHeaders.rangeHeader, 'bytes=$offset-');
-      }
-      final response = await request.close();
+      final response = await _send(
+        'GET',
+        _uri(path),
+        headers: offset > 0
+            ? {HttpHeaders.rangeHeader: 'bytes=$offset-'}
+            : null,
+      );
 
       if (response.statusCode == HttpStatus.partialContent) {
         final contentRange = response.headers.value(
@@ -348,11 +440,15 @@ class WebDavClient implements ChunkSink, RangeSource {
     Map<String, String>? headers,
   }) async {
     return _guard(() async {
-      final request = await _open('MOVE', _uri(from));
-      request.headers.set('Destination', _uri(to).toString());
-      request.headers.set('Overwrite', 'T');
-      headers?.forEach(request.headers.set);
-      final response = await request.close();
+      final response = await _send(
+        'MOVE',
+        _uri(from),
+        headers: {
+          'Destination': _uri(to).toString(),
+          'Overwrite': 'T',
+          ...?headers,
+        },
+      );
       await _ensure(response, from, {200, 201, 204});
     });
   }
@@ -366,6 +462,7 @@ class WebDavClient implements ChunkSink, RangeSource {
     Map<String, String>? headers,
   }) async {
     return _guard(() async {
+      await _resolveBase();
       final request = await _open('PUT', _uri(path));
       request.headers.set(
         HttpHeaders.contentTypeHeader,
@@ -382,8 +479,7 @@ class WebDavClient implements ChunkSink, RangeSource {
   @override
   Future<void> delete(String path) async {
     return _guard(() async {
-      final request = await _open('DELETE', _uri(path));
-      final response = await request.close();
+      final response = await _send('DELETE', _uri(path));
       if (response.statusCode == HttpStatus.notFound) {
         await response.drain<void>();
         return;

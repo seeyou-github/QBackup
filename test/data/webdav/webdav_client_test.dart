@@ -171,6 +171,56 @@ void main() {
       );
     });
 
+    test('follows 301 on a directory PROPFIND (TeraCloud style)', () async {
+      server.putDirectory('App_Sync');
+      server.putFile('App_Sync/a.txt', [1, 2, 3]);
+      // 目录不带尾斜杠 → 301 → 带斜杠才有内容
+      server.redirectDirectoryWithoutSlash = true;
+
+      final entries = await client.list('App_Sync');
+
+      expect(entries.map((e) => e.path), contains('App_Sync/a.txt'));
+    });
+
+    test('follows 301 when stat-ing a directory', () async {
+      server.putDirectory('App_Sync');
+      server.redirectDirectoryWithoutSlash = true;
+
+      final entry = await client.stat('App_Sync');
+
+      expect(entry, isNotNull);
+      expect(entry!.isDirectory, isTrue);
+    });
+
+    test('301 without Location becomes webdav.redirect', () async {
+      server.putDirectory('App_Sync');
+      server.redirects['/dav/App_Sync/'] = '';
+
+      await expectLater(
+        client.list('App_Sync'),
+        throwsA(
+          isA<AppError>().having((e) => e.code, 'code', 'webdav.redirect'),
+        ),
+      );
+    });
+
+    test('stops after too many redirects', () async {
+      server.putDirectory('App_Sync');
+      // 自己指向自己 → 跳数超限
+      server.redirects['/dav/App_Sync/'] = '/dav/App_Sync/';
+
+      await expectLater(
+        client.list('App_Sync'),
+        throwsA(
+          isA<AppError>().having(
+            (e) => e.code,
+            'code',
+            anyOf('webdav.redirectLoop', 'webdav.redirect'),
+          ),
+        ),
+      );
+    });
+
     test('507 maps to a disk error', () async {
       server.forcedStatus = 507;
       await expectLater(
