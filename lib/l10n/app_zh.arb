@@ -217,6 +217,56 @@
   "diffDeleteHint": "同步将删除",
   "diffExtraKeptHint": "复制模式保留",
   "diffScanning": "正在扫描差异…",
+  "compressDiffArtifactMeta": "{count} 个文件 · {size}",
+  "@compressDiffArtifactMeta": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "compressDiffRebuild": "待重建 {count}",
+  "@compressDiffRebuild": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "compressDiffSkipped": "跳过 {count}",
+  "@compressDiffSkipped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "compressDiffStale": "待清理 {count}",
+  "@compressDiffStale": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "compressDiffEncrypted": "加密",
+  "compressDiffHot": "高频",
+  "compressDiffReasonFirstRun": "首次运行，全量压缩",
+  "compressDiffReasonFilesChanged": "文件有变化",
+  "compressDiffReasonHotChanged": "仅高频文件有变化",
+  "compressDiffReasonMissing": "产物缺失，需重建",
+  "compressDiffReasonHashMismatch": "产物哈希不符",
+  "compressDiffReasonFailure": "上次失败，重试",
+  "compressDiffUpToDateTitle": "无需压缩",
+  "compressDiffUpToDateBody": "本地内容与上次产物一致，本次不会产生新的 zip。",
+  "compressDiffFirstRunHint": "首次运行：全部选中根都会重新压缩。",
+  "compressDiffOrphanTitle": "不再产出的产物",
+  "compressDiffStaleHint": "同步模式将删除",
+  "compressDiffSkipHint": "内容未变，跳过",
+  "compressDiffOnlyRebuild": "仅显示待重建",
   "runPhaseIdle": "空闲",
   "runPhasePreflight": "准备",
   "runPhaseScan": "扫描",

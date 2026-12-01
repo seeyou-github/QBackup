@@ -122,6 +122,54 @@ class FileCompressSnapshotStore implements CompressSnapshotStore {
   }
 }
 
+/// 汇总「产物是否已存在」：远端目录列表 + 本地残留 zip。
+///
+/// 差异预览与运行必须用同一套判定，否则会出现「预览说跳过、执行又重建」。
+Future<Map<String, ArtifactPresence>> resolveArtifactPresence({
+  required RemoteService service,
+  required RemoteConfig remote,
+  required String remotePath,
+  required CompressConfig config,
+  CompressSnapshot? previous,
+}) async {
+  final presence = <String, ArtifactPresence>{};
+  for (final name in await listRemoteArtifacts(service, remote, remotePath)) {
+    presence[name] = const ArtifactPresence(exists: true);
+  }
+  // 本地仍有产物时也算存在：远端删除过、本地可复用，不必重建。
+  for (final name in previous?.artifacts.keys ?? const <String>[]) {
+    if (presence.containsKey(name)) continue;
+    final localZip = File(_artifactPath(config, name));
+    if (await localZip.exists()) {
+      presence[name] = const ArtifactPresence(exists: true);
+    }
+  }
+  return presence;
+}
+
+/// 远端目录下已有的文件名集合；目录不存在视为空，网络错误继续上抛。
+Future<Set<String>> listRemoteArtifacts(
+  RemoteService service,
+  RemoteConfig remote,
+  String remotePath,
+) async {
+  try {
+    final entries = await service.list(remote, remotePath);
+    return {
+      for (final entry in entries)
+        if (!entry.isDirectory) entry.name,
+    };
+  } on AppError catch (error) {
+    if (error.category == AppErrorCategory.network) rethrow;
+    return const {};
+  }
+}
+
+String _artifactPath(CompressConfig config, String name) {
+  final base = config.outputPath.replaceAll(RegExp(r'[\\/]+$'), '');
+  return '$base/$name';
+}
+
 /// 一次压缩运行的汇总。
 class CompressRunResult {
   const CompressRunResult({
@@ -217,21 +265,14 @@ class CompressRunService {
       isCancelled: cancel == null ? null : () => cancel.isCancelled,
     );
 
-    // 远端已有产物：用于判定「产物缺失」。
-    final existing = await _listRemote(service, remote, remotePath);
-    final presence = <String, ArtifactPresence>{};
-    for (final name in existing) {
-      presence[name] = const ArtifactPresence(exists: true);
-    }
-    // 本地仍有产物且清单有哈希时，用本地文件哈希复核。
-    for (final entry
-        in previous?.artifacts.entries ??
-            const <MapEntry<String, ArtifactState>>[]) {
-      final localZip = File(_artifactPath(config, entry.key));
-      if (!presence.containsKey(entry.key) && await localZip.exists()) {
-        presence[entry.key] = const ArtifactPresence(exists: true);
-      }
-    }
+    // 远端已有产物 + 本地残留 zip：用于判定「产物缺失」。
+    final presence = await resolveArtifactPresence(
+      service: service,
+      remote: remote,
+      remotePath: remotePath,
+      config: config,
+      previous: previous,
+    );
 
     final plan = planner.plan(
       config: config,
@@ -352,24 +393,6 @@ class CompressRunService {
     );
   }
 
-  Future<Set<String>> _listRemote(
-    RemoteService service,
-    RemoteConfig remote,
-    String remotePath,
-  ) async {
-    try {
-      final entries = await service.list(remote, remotePath);
-      return {
-        for (final entry in entries)
-          if (!entry.isDirectory) entry.name,
-      };
-    } on AppError catch (error) {
-      // 目录不存在视为空；其余错误继续上抛，避免误判为「首次运行」。
-      if (error.category == AppErrorCategory.network) rethrow;
-      return const {};
-    }
-  }
-
   Future<void> _ensureRemoteDir(
     RemoteService service,
     RemoteConfig remote,
@@ -388,11 +411,6 @@ class CompressRunService {
   static String _remoteJoin(String root, String name) {
     final base = root.replaceAll(RegExp(r'/+$'), '');
     return base.isEmpty ? name : '$base/$name';
-  }
-
-  static String _artifactPath(CompressConfig config, String name) {
-    final base = config.outputPath.replaceAll(RegExp(r'[\\/]+$'), '');
-    return '$base/$name';
   }
 
   static Future<String?> _hashIfExists(File file) async =>

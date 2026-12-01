@@ -380,8 +380,26 @@ class CompressPlanner {
     // 统一判定旧产物：清单由本任务独占，凡上次产出而本次未产出的都是旧产物
     // （未选中根、被删掉的根、后缀/加密改名、根内容清空都走这条路径）。
     if (previous != null) {
-      for (final name in previous.artifacts.keys) {
-        if (!produced.contains(name)) stale.add(name);
+      final seen = <String>{
+        for (final change in changes)
+          if (change.status == CompressFileStatus.deleted)
+            '${change.artifactName}\u0000${change.path}',
+      };
+      for (final entry in previous.artifacts.entries) {
+        if (produced.contains(entry.key)) continue;
+        stale.add(entry.key);
+        // 旧产物整体不再产出时，其下的文件对差异视图而言就是删除；
+        // 这些文件不会出现在任何当前根的比对里（根被删/被取消选中）。
+        for (final file in entry.value.files.values) {
+          if (!seen.add('${entry.key}\u0000${file.path}')) continue;
+          changes.add(
+            CompressFileChange(
+              path: file.path,
+              status: CompressFileStatus.deleted,
+              artifactName: entry.key,
+            ),
+          );
+        }
       }
     }
 

@@ -217,6 +217,56 @@
   "diffDeleteHint": "Will be deleted (sync)",
   "diffExtraKeptHint": "Kept in copy mode",
   "diffScanning": "Scanning for changes…",
+  "compressDiffArtifactMeta": "{count} files · {size}",
+  "@compressDiffArtifactMeta": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "compressDiffRebuild": "{count} to rebuild",
+  "@compressDiffRebuild": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "compressDiffSkipped": "{count} skipped",
+  "@compressDiffSkipped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "compressDiffStale": "{count} to clean",
+  "@compressDiffStale": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "compressDiffEncrypted": "Encrypted",
+  "compressDiffHot": "High-freq",
+  "compressDiffReasonFirstRun": "First run, full compression",
+  "compressDiffReasonFilesChanged": "Files changed",
+  "compressDiffReasonHotChanged": "Only high-freq files changed",
+  "compressDiffReasonMissing": "Artifact missing",
+  "compressDiffReasonHashMismatch": "Artifact hash mismatch",
+  "compressDiffReasonFailure": "Last run failed, retrying",
+  "compressDiffUpToDateTitle": "Nothing to compress",
+  "compressDiffUpToDateBody": "Local content matches the last artifacts; no new zip will be produced.",
+  "compressDiffFirstRunHint": "First run: every selected root will be compressed.",
+  "compressDiffOrphanTitle": "Artifacts no longer produced",
+  "compressDiffStaleHint": "Deleted in sync mode",
+  "compressDiffSkipHint": "Unchanged, skipped",
+  "compressDiffOnlyRebuild": "Only rebuilds",
   "runPhaseIdle": "Idle",
   "runPhasePreflight": "Preparing",
   "runPhaseScan": "Scanning",

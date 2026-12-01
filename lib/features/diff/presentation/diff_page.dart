@@ -11,7 +11,9 @@ import '../../../domain/models/task.dart';
 import '../../../domain/planning/diff_planner.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../progress/application/run_controller.dart';
+import '../application/compress_diff_controller.dart';
 import '../application/diff_controller.dart';
+import 'compress_diff_view.dart';
 
 class DiffPage extends ConsumerStatefulWidget {
   const DiffPage({super.key, required this.task});
@@ -33,7 +35,7 @@ class _DiffPageState extends ConsumerState<DiffPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final async = ref.watch(diffProvider(widget.task));
+    final isCompress = widget.task.mode == TransferMode.compress;
 
     return Scaffold(
       appBar: AppBar(
@@ -42,38 +44,47 @@ class _DiffPageState extends ConsumerState<DiffPage> {
           IconButton(
             tooltip: l10n.refresh,
             icon: const Icon(Icons.refresh),
-            onPressed: () => ref.invalidate(diffProvider(widget.task)),
+            onPressed: () => isCompress
+                ? ref.invalidate(compressDiffProvider(widget.task))
+                : ref.invalidate(diffProvider(widget.task)),
           ),
         ],
       ),
-      body: async.when(
-        loading: () => Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const CircularProgressIndicator(),
-              const SizedBox(height: 12),
-              Text(l10n.diffScanning),
-            ],
-          ),
+      body: isCompress
+          ? CompressDiffBody(task: widget.task)
+          : _buildDirectBody(l10n),
+    );
+  }
+
+  Widget _buildDirectBody(AppLocalizations l10n) {
+    final async = ref.watch(diffProvider(widget.task));
+    return async.when(
+      loading: () => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 12),
+            Text(l10n.diffScanning),
+          ],
         ),
-        error: (error, _) => EmptyState(
-          icon: Icons.error_outline,
-          title: l10n.loadFailed,
-          body: switch (error) {
-            AppError(code: final code?) => code,
-            _ => error.toString(),
-          },
-          actionLabel: l10n.retry,
-          onAction: () => ref.invalidate(diffProvider(widget.task)),
-        ),
-        data: (snapshot) => _DiffBody(
-          snapshot: snapshot,
-          onlyChanges: _onlyChanges,
-          onOnlyChangesChanged: (value) => setState(() => _onlyChanges = value),
-          onRefresh: () => ref.invalidate(diffProvider(widget.task)),
-          onStart: _start,
-        ),
+      ),
+      error: (error, _) => EmptyState(
+        icon: Icons.error_outline,
+        title: l10n.loadFailed,
+        body: switch (error) {
+          AppError(code: final code?) => code,
+          _ => error.toString(),
+        },
+        actionLabel: l10n.retry,
+        onAction: () => ref.invalidate(diffProvider(widget.task)),
+      ),
+      data: (snapshot) => _DiffBody(
+        snapshot: snapshot,
+        onlyChanges: _onlyChanges,
+        onOnlyChangesChanged: (value) => setState(() => _onlyChanges = value),
+        onRefresh: () => ref.invalidate(diffProvider(widget.task)),
+        onStart: _start,
       ),
     );
   }

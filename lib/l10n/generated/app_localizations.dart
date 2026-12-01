@@ -938,6 +938,120 @@ abstract class AppLocalizations {
   /// **'正在扫描差异…'**
   String get diffScanning;
 
+  /// No description provided for @compressDiffArtifactMeta.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个文件 · {size}'**
+  String compressDiffArtifactMeta(int count, String size);
+
+  /// No description provided for @compressDiffRebuild.
+  ///
+  /// In zh, this message translates to:
+  /// **'待重建 {count}'**
+  String compressDiffRebuild(int count);
+
+  /// No description provided for @compressDiffSkipped.
+  ///
+  /// In zh, this message translates to:
+  /// **'跳过 {count}'**
+  String compressDiffSkipped(int count);
+
+  /// No description provided for @compressDiffStale.
+  ///
+  /// In zh, this message translates to:
+  /// **'待清理 {count}'**
+  String compressDiffStale(int count);
+
+  /// No description provided for @compressDiffEncrypted.
+  ///
+  /// In zh, this message translates to:
+  /// **'加密'**
+  String get compressDiffEncrypted;
+
+  /// No description provided for @compressDiffHot.
+  ///
+  /// In zh, this message translates to:
+  /// **'高频'**
+  String get compressDiffHot;
+
+  /// No description provided for @compressDiffReasonFirstRun.
+  ///
+  /// In zh, this message translates to:
+  /// **'首次运行，全量压缩'**
+  String get compressDiffReasonFirstRun;
+
+  /// No description provided for @compressDiffReasonFilesChanged.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件有变化'**
+  String get compressDiffReasonFilesChanged;
+
+  /// No description provided for @compressDiffReasonHotChanged.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅高频文件有变化'**
+  String get compressDiffReasonHotChanged;
+
+  /// No description provided for @compressDiffReasonMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'产物缺失，需重建'**
+  String get compressDiffReasonMissing;
+
+  /// No description provided for @compressDiffReasonHashMismatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'产物哈希不符'**
+  String get compressDiffReasonHashMismatch;
+
+  /// No description provided for @compressDiffReasonFailure.
+  ///
+  /// In zh, this message translates to:
+  /// **'上次失败，重试'**
+  String get compressDiffReasonFailure;
+
+  /// No description provided for @compressDiffUpToDateTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'无需压缩'**
+  String get compressDiffUpToDateTitle;
+
+  /// No description provided for @compressDiffUpToDateBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地内容与上次产物一致，本次不会产生新的 zip。'**
+  String get compressDiffUpToDateBody;
+
+  /// No description provided for @compressDiffFirstRunHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'首次运行：全部选中根都会重新压缩。'**
+  String get compressDiffFirstRunHint;
+
+  /// No description provided for @compressDiffOrphanTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'不再产出的产物'**
+  String get compressDiffOrphanTitle;
+
+  /// No description provided for @compressDiffStaleHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步模式将删除'**
+  String get compressDiffStaleHint;
+
+  /// No description provided for @compressDiffSkipHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'内容未变，跳过'**
+  String get compressDiffSkipHint;
+
+  /// No description provided for @compressDiffOnlyRebuild.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅显示待重建'**
+  String get compressDiffOnlyRebuild;
+
   /// No description provided for @runPhaseIdle.
   ///
   /// In zh, this message translates to:

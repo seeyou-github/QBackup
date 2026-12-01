@@ -453,6 +453,71 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diffScanning => '正在扫描差异…';
 
   @override
+  String compressDiffArtifactMeta(int count, String size) {
+    return '$count 个文件 · $size';
+  }
+
+  @override
+  String compressDiffRebuild(int count) {
+    return '待重建 $count';
+  }
+
+  @override
+  String compressDiffSkipped(int count) {
+    return '跳过 $count';
+  }
+
+  @override
+  String compressDiffStale(int count) {
+    return '待清理 $count';
+  }
+
+  @override
+  String get compressDiffEncrypted => '加密';
+
+  @override
+  String get compressDiffHot => '高频';
+
+  @override
+  String get compressDiffReasonFirstRun => '首次运行，全量压缩';
+
+  @override
+  String get compressDiffReasonFilesChanged => '文件有变化';
+
+  @override
+  String get compressDiffReasonHotChanged => '仅高频文件有变化';
+
+  @override
+  String get compressDiffReasonMissing => '产物缺失，需重建';
+
+  @override
+  String get compressDiffReasonHashMismatch => '产物哈希不符';
+
+  @override
+  String get compressDiffReasonFailure => '上次失败，重试';
+
+  @override
+  String get compressDiffUpToDateTitle => '无需压缩';
+
+  @override
+  String get compressDiffUpToDateBody => '本地内容与上次产物一致，本次不会产生新的 zip。';
+
+  @override
+  String get compressDiffFirstRunHint => '首次运行：全部选中根都会重新压缩。';
+
+  @override
+  String get compressDiffOrphanTitle => '不再产出的产物';
+
+  @override
+  String get compressDiffStaleHint => '同步模式将删除';
+
+  @override
+  String get compressDiffSkipHint => '内容未变，跳过';
+
+  @override
+  String get compressDiffOnlyRebuild => '仅显示待重建';
+
+  @override
   String get runPhaseIdle => '空闲';
 
   @override

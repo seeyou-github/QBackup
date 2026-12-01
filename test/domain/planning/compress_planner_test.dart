@@ -126,6 +126,54 @@ void main() {
       final camera = plan.roots.firstWhere((r) => r.relPath == 'Camera');
       expect(camera.selected, isFalse);
       expect(camera.skippedFiles, 3);
+      // 取消选中的根：其历史产物下的文件在差异视图里算删除。
+      expect(
+        plan.changes
+            .where((c) => c.status == CompressFileStatus.deleted)
+            .map((c) => c.path),
+        ['Camera/2024/a.jpg'],
+      );
+    });
+
+    test('根被删除：旧产物下的文件全部进入删除变化', () {
+      final previous = CompressSnapshot(
+        artifacts: {
+          'Camera.zip': ArtifactState(
+            name: 'Camera.zip',
+            files: {
+              'Camera/2024/a.jpg': _file('Camera/2024/a.jpg'),
+              'Camera/notes.txt': _file('Camera/notes.txt'),
+            },
+          ),
+          'Docs.zip': ArtifactState(
+            name: 'Docs.zip',
+            sha256: 'def',
+            files: {'Docs/report.pdf': _file('Docs/report.pdf')},
+          ),
+        },
+      );
+
+      final plan = _plan(
+        config: _config(roots: const [RootSelection(relPath: 'Docs')]),
+        local: _tree(),
+        previous: previous,
+        presence: {
+          'Docs.zip': const ArtifactPresence(exists: true, sha256: 'def'),
+        },
+      );
+
+      expect(plan.staleArtifacts, ['Camera.zip']);
+      final deleted = plan.changes
+          .where((c) => c.status == CompressFileStatus.deleted)
+          .toList();
+      expect(deleted.map((c) => c.path), [
+        'Camera/2024/a.jpg',
+        'Camera/notes.txt',
+      ]);
+      expect(deleted.every((c) => c.artifactName == 'Camera.zip'), isTrue);
+      // 未变根的产物保留，不产生任何变化项。
+      expect(plan.upToDate.map((a) => a.artifactName), ['Docs.zip']);
+      expect(plan.changes.where((c) => c.path.startsWith('Docs/')), isEmpty);
     });
   });
 

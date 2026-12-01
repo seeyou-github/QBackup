@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../core/errors/auto_retry.dart';
 import '../data/db/app_database.dart';
@@ -14,6 +16,7 @@ import '../domain/models/remote.dart';
 import '../domain/models/run_record.dart';
 import '../domain/models/task.dart';
 import '../domain/rules/rule_codec.dart';
+import '../domain/run/compress_run.dart';
 import '../domain/services/remote_service.dart';
 import '../domain/services/task_service.dart';
 
@@ -94,3 +97,13 @@ final webdavRemoteServiceProvider = Provider<WebDavRemoteService>((ref) {
 final remoteServiceProvider = Provider<RemoteService>(
   (ref) => ref.watch(webdavRemoteServiceProvider),
 );
+
+/// 压缩产物清单：每个任务一个 JSON，落在应用支持目录下。
+///
+/// 差异预览与运行共用同一份清单，避免「预览说跳过、执行又重建」。
+final compressSnapshotStoreProvider = FutureProvider<CompressSnapshotStore>((
+  ref,
+) async {
+  final support = await getApplicationSupportDirectory();
+  return FileCompressSnapshotStore(p.join(support.path, 'compress'));
+}, retry: noAutoRetry);

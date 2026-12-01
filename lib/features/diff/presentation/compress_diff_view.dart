@@ -1,0 +1,470 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/errors/app_error.dart';
+import '../../../core/format/byte_format.dart';
+import '../../../core/widgets/empty_state.dart';
+import '../../../domain/models/task.dart';
+import '../../../domain/planning/compress_planner.dart';
+import '../../../l10n/generated/app_localizations.dart';
+import '../../progress/application/run_controller.dart';
+import '../application/compress_diff_controller.dart';
+import '../compress_diff.dart';
+
+/// 压缩模式的差异页主体：自带加载/错误态与「仅显示待重建」开关。
+class CompressDiffBody extends ConsumerStatefulWidget {
+  const CompressDiffBody({super.key, required this.task});
+
+  final Task task;
+
+  @override
+  ConsumerState<CompressDiffBody> createState() => _CompressDiffBodyState();
+}
+
+class _CompressDiffBodyState extends ConsumerState<CompressDiffBody> {
+  bool _onlyRebuild = true;
+
+  void _start() {
+    unawaited(ref.read(runControllerProvider.notifier).start(widget.task));
+    context.go('/progress');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final async = ref.watch(compressDiffProvider(widget.task));
+
+    return async.when(
+      loading: () => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 12),
+            Text(l10n.diffScanning),
+          ],
+        ),
+      ),
+      error: (error, _) => EmptyState(
+        icon: Icons.error_outline,
+        title: l10n.loadFailed,
+        body: switch (error) {
+          AppError(code: final code?) => code,
+          _ => error.toString(),
+        },
+        actionLabel: l10n.retry,
+        onAction: () => ref.invalidate(compressDiffProvider(widget.task)),
+      ),
+      data: (diff) => CompressDiffView(
+        diff: diff,
+        onlyRebuild: _onlyRebuild,
+        onOnlyRebuildChanged: (value) => setState(() => _onlyRebuild = value),
+        onRefresh: () => ref.invalidate(compressDiffProvider(widget.task)),
+        onStart: _start,
+      ),
+    );
+  }
+}
+
+/// 压缩差异视图：按产物分组列出变化，并标注每个产物为何重建。
+class CompressDiffView extends StatelessWidget {
+  const CompressDiffView({
+    super.key,
+    required this.diff,
+    required this.onlyRebuild,
+    required this.onOnlyRebuildChanged,
+    required this.onRefresh,
+    required this.onStart,
+  });
+
+  final CompressDiff diff;
+  final bool onlyRebuild;
+  final ValueChanged<bool> onOnlyRebuildChanged;
+  final VoidCallback onRefresh;
+  final VoidCallback onStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final artifacts = onlyRebuild
+        ? diff.artifacts
+        : [...diff.artifacts, ...diff.upToDate];
+    final hasRows =
+        artifacts.isNotEmpty ||
+        diff.stale.isNotEmpty ||
+        diff.orphanChanges.isNotEmpty;
+
+    return Column(
+      children: [
+        _CompressStatsBar(diff: diff),
+        if (diff.firstRun)
+          _HintBanner(
+            icon: Icons.info_outline,
+            text: l10n.compressDiffFirstRunHint,
+          ),
+        SwitchListTile(
+          dense: true,
+          title: Text(l10n.compressDiffOnlyRebuild),
+          value: onlyRebuild,
+          onChanged: onOnlyRebuildChanged,
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: hasRows
+              ? ListView(
+                  padding: const EdgeInsets.only(bottom: 96),
+                  children: [
+                    for (final artifact in artifacts)
+                      _ArtifactSection(artifact: artifact),
+                    if (diff.stale.isNotEmpty || diff.orphanChanges.isNotEmpty)
+                      _StaleSection(diff: diff),
+                  ],
+                )
+              : EmptyState(
+                  icon: Icons.check_circle_outline,
+                  title: l10n.compressDiffUpToDateTitle,
+                  body: l10n.compressDiffUpToDateBody,
+                  actionLabel: l10n.refresh,
+                  onAction: onRefresh,
+                ),
+        ),
+        if (diff.hasWork)
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: onStart,
+                  icon: const Icon(Icons.play_arrow),
+                  label: Text(l10n.diffStart),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _CompressStatsBar extends StatelessWidget {
+  const _CompressStatsBar({required this.diff});
+
+  final CompressDiff diff;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final chips = <Widget>[
+      _StatChip(
+        label: l10n.diffAdded(diff.addedCount),
+        color: Colors.green.shade700,
+      ),
+      _StatChip(
+        label: l10n.diffModified(diff.modifiedCount),
+        color: Colors.blue.shade700,
+      ),
+      _StatChip(
+        label: l10n.diffDeleted(diff.deletedCount),
+        color: theme.colorScheme.error,
+      ),
+      _StatChip(
+        label: l10n.compressDiffRebuild(diff.artifacts.length),
+        color: theme.colorScheme.primary,
+      ),
+      if (diff.upToDate.isNotEmpty)
+        _StatChip(
+          label: l10n.compressDiffSkipped(diff.upToDate.length),
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      if (diff.stale.isNotEmpty)
+        _StatChip(
+          label: l10n.compressDiffStale(diff.stale.length),
+          color: theme.colorScheme.outline,
+        ),
+      if (diff.excludedFiles > 0)
+        _StatChip(
+          label: l10n.diffExcluded(diff.excludedFiles),
+          color: theme.colorScheme.outline,
+        ),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Wrap(spacing: 8, runSpacing: 8, children: chips),
+    );
+  }
+}
+
+class _HintBanner extends StatelessWidget {
+  const _HintBanner({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.primary.withAlpha(24),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: theme.colorScheme.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 一个产物：标题行（名字 + 重建原因 + 规模）+ 其下的变化行。
+class _ArtifactSection extends StatelessWidget {
+  const _ArtifactSection({required this.artifact});
+
+  final CompressDiffArtifact artifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final rebuild = artifact.rebuild;
+    final meta = l10n.compressDiffArtifactMeta(
+      artifact.fileCount,
+      formatBytes(artifact.totalBytes),
+    );
+
+    return Column(
+      key: Key('compress-artifact-${artifact.name}'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+          child: Row(
+            children: [
+              Icon(
+                rebuild ? Icons.archive_outlined : Icons.check_circle_outline,
+                size: 18,
+                color: rebuild
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  artifact.name,
+                  style: theme.textTheme.titleSmall,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (artifact.isHighFrequency)
+                _MiniTag(label: l10n.compressDiffHot),
+              if (artifact.encrypted)
+                _MiniTag(
+                  label: l10n.compressDiffEncrypted,
+                  color: theme.colorScheme.tertiary,
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(42, 0, 16, 4),
+          child: Text(
+            [
+              meta,
+              if (rebuild)
+                _reasonLabel(l10n, artifact.reason!)
+              else
+                l10n.compressDiffSkipHint,
+            ].join(' · '),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: rebuild
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        for (final row in artifact.changes)
+          _ChangeTile(row: row, key: Key('compress-row-${row.path}')),
+      ],
+    );
+  }
+}
+
+/// 上次产出、本次不再产出的产物：同步模式清理，复制模式保留。
+class _StaleSection extends StatelessWidget {
+  const _StaleSection({required this.diff});
+
+  final CompressDiff diff;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Divider(height: 24),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+          child: Row(
+            children: [
+              Icon(
+                Icons.delete_outline,
+                size: 18,
+                color: theme.colorScheme.error,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                l10n.compressDiffOrphanTitle,
+                style: theme.textTheme.titleSmall,
+              ),
+            ],
+          ),
+        ),
+        for (final name in diff.stale)
+          ListTile(
+            key: Key('compress-stale-$name'),
+            dense: true,
+            leading: Icon(
+              Icons.archive_outlined,
+              size: 20,
+              color: theme.colorScheme.error,
+            ),
+            title: Text(name, style: theme.textTheme.bodyMedium),
+            subtitle: Text(l10n.compressDiffStaleHint),
+          ),
+        for (final entry in diff.orphanChanges.entries) ...[
+          if (entry.key.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(42, 8, 16, 0),
+              child: Text(
+                entry.key,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          for (final row in entry.value) _ChangeTile(row: row),
+        ],
+      ],
+    );
+  }
+}
+
+class _ChangeTile extends StatelessWidget {
+  const _ChangeTile({required this.row, super.key});
+
+  final CompressDiffRow row;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final (icon, color) = switch (row.status) {
+      CompressFileStatus.added => (
+        Icons.add_circle_outline,
+        Colors.green.shade700,
+      ),
+      CompressFileStatus.modified => (
+        Icons.edit_outlined,
+        Colors.blue.shade700,
+      ),
+      CompressFileStatus.deleted => (
+        Icons.remove_circle_outline,
+        theme.colorScheme.error,
+      ),
+    };
+    final hint = switch (row.status) {
+      CompressFileStatus.deleted => ' · ${l10n.diffDeleteHint}',
+      _ => '',
+    };
+    return ListTile(
+      dense: true,
+      contentPadding: const EdgeInsets.only(left: 42, right: 16),
+      leading: Icon(icon, color: color, size: 20),
+      title: Text(
+        row.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.bodyMedium,
+      ),
+      subtitle: Text('${formatBytes(row.size)}$hint'),
+    );
+  }
+}
+
+class _MiniTag extends StatelessWidget {
+  const _MiniTag({required this.label, this.color});
+
+  final String label;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tint = color ?? theme.colorScheme.secondary;
+    return Container(
+      margin: const EdgeInsets.only(left: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: tint.withAlpha(28),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        label,
+        style: theme.textTheme.labelSmall?.copyWith(color: tint),
+      ),
+    );
+  }
+}
+
+class _StatChip extends StatelessWidget {
+  const _StatChip({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withAlpha(31),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(color: color),
+      ),
+    );
+  }
+}
+
+String _reasonLabel(AppLocalizations l10n, RebuildReason reason) =>
+    switch (reason) {
+      RebuildReason.firstRun => l10n.compressDiffReasonFirstRun,
+      RebuildReason.filesChanged => l10n.compressDiffReasonFilesChanged,
+      RebuildReason.hotChanged => l10n.compressDiffReasonHotChanged,
+      RebuildReason.artifactMissing => l10n.compressDiffReasonMissing,
+      RebuildReason.hashMismatch => l10n.compressDiffReasonHashMismatch,
+      RebuildReason.previousFailure => l10n.compressDiffReasonFailure,
+    };

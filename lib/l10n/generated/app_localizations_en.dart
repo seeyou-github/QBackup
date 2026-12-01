@@ -467,6 +467,73 @@ class AppLocalizationsEn extends AppLocalizations {
   String get diffScanning => 'Scanning for changes…';
 
   @override
+  String compressDiffArtifactMeta(int count, String size) {
+    return '$count files · $size';
+  }
+
+  @override
+  String compressDiffRebuild(int count) {
+    return '$count to rebuild';
+  }
+
+  @override
+  String compressDiffSkipped(int count) {
+    return '$count skipped';
+  }
+
+  @override
+  String compressDiffStale(int count) {
+    return '$count to clean';
+  }
+
+  @override
+  String get compressDiffEncrypted => 'Encrypted';
+
+  @override
+  String get compressDiffHot => 'High-freq';
+
+  @override
+  String get compressDiffReasonFirstRun => 'First run, full compression';
+
+  @override
+  String get compressDiffReasonFilesChanged => 'Files changed';
+
+  @override
+  String get compressDiffReasonHotChanged => 'Only high-freq files changed';
+
+  @override
+  String get compressDiffReasonMissing => 'Artifact missing';
+
+  @override
+  String get compressDiffReasonHashMismatch => 'Artifact hash mismatch';
+
+  @override
+  String get compressDiffReasonFailure => 'Last run failed, retrying';
+
+  @override
+  String get compressDiffUpToDateTitle => 'Nothing to compress';
+
+  @override
+  String get compressDiffUpToDateBody =>
+      'Local content matches the last artifacts; no new zip will be produced.';
+
+  @override
+  String get compressDiffFirstRunHint =>
+      'First run: every selected root will be compressed.';
+
+  @override
+  String get compressDiffOrphanTitle => 'Artifacts no longer produced';
+
+  @override
+  String get compressDiffStaleHint => 'Deleted in sync mode';
+
+  @override
+  String get compressDiffSkipHint => 'Unchanged, skipped';
+
+  @override
+  String get compressDiffOnlyRebuild => 'Only rebuilds';
+
+  @override
   String get runPhaseIdle => 'Idle';
 
   @override
