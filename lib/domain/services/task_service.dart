@@ -1,4 +1,5 @@
 import '../../core/errors/app_error.dart';
+import '../../core/logging/app_logger.dart';
 import '../../data/repos/task_repository.dart';
 import '../models/task.dart';
 
@@ -46,6 +47,7 @@ class TaskServiceImpl implements TaskService {
       throw _error('task.name.duplicate');
     }
     await _repo.insert(task);
+    AppLogger.instance.info('task', 'create', _describe(task));
     return task;
   }
 
@@ -63,6 +65,7 @@ class TaskServiceImpl implements TaskService {
       throw _error('task.name.duplicate');
     }
     await _repo.update(updated);
+    AppLogger.instance.info('task', 'update', _describe(updated));
     return updated;
   }
 
@@ -70,6 +73,7 @@ class TaskServiceImpl implements TaskService {
   Future<void> delete(String id) async {
     final removed = await _repo.delete(id);
     if (removed == 0) throw _error('task.notFound');
+    AppLogger.instance.info('task', 'delete', {'taskId': id});
   }
 
   @override
@@ -86,4 +90,16 @@ class TaskServiceImpl implements TaskService {
   }
 
   AppError _error(String code) => AppError(AppErrorCategory.config, code: code);
+
+  /// 任务的关键字段一次性记全：排查时不用再回数据库翻配置。
+  Map<String, Object?> _describe(Task task) => {
+    'taskId': task.id,
+    'name': task.name,
+    'direction': task.direction.name,
+    'mode': task.mode.name,
+    'checksum': task.checksum.name,
+    'local': '${task.local.kind.name}:${task.local.path}',
+    'remote': '${task.remote.kind.name}:${task.remote.path}',
+    'concurrency': '${task.concurrency.upload}/${task.concurrency.download}',
+  };
 }

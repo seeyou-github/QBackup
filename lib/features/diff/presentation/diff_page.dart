@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/errors/app_error.dart';
+import '../../../core/logging/app_logger.dart';
 import '../../../core/format/byte_format.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../domain/models/task.dart';
@@ -28,6 +29,11 @@ class _DiffPageState extends ConsumerState<DiffPage> {
   bool _onlyChanges = true;
 
   void _start() {
+    AppLogger.instance.info('ui', 'diff.start', {
+      'taskId': widget.task.id,
+      'name': widget.task.name,
+      'mode': widget.task.mode.name,
+    });
     unawaited(ref.read(runControllerProvider.notifier).start(widget.task));
     context.go('/progress');
   }

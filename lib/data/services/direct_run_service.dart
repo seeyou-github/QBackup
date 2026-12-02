@@ -1,4 +1,5 @@
 import '../../core/errors/app_error.dart';
+import '../../core/logging/app_logger.dart';
 import '../../domain/models/remote.dart';
 import '../../domain/models/remote_entry.dart';
 import '../../domain/models/run_record.dart';
@@ -181,6 +182,15 @@ class DirectRunService {
 
     void report() => onProgress?.call(aggregator.snapshot());
 
+    void phase(RunPhase next) {
+      AppLogger.instance.info('run', 'phase', {
+        'runId': id,
+        'taskId': task.id,
+        'phase': next.name,
+      });
+      onPhase?.call(next);
+    }
+
     try {
       machine.start();
       record = record.copyWith(
@@ -189,13 +199,13 @@ class DirectRunService {
         checkpoint: cp.toJson(),
       );
       await runs.save(record);
-      onPhase?.call(RunPhase.preflight);
+      phase(RunPhase.preflight);
       token.throwIfCancelled();
 
       machine.preflightOk();
       record = record.copyWith(phase: RunPhase.scan);
       await runs.update(record);
-      onPhase?.call(RunPhase.scan);
+      phase(RunPhase.scan);
 
       final local = await localScanner.scan(
         task.local.path,
@@ -212,7 +222,7 @@ class DirectRunService {
       machine.scanOk();
       record = record.copyWith(phase: RunPhase.plan);
       await runs.update(record);
-      onPhase?.call(RunPhase.plan);
+      phase(RunPhase.plan);
 
       final plan = planner.plan(
         local: local.entries,
@@ -237,6 +247,17 @@ class DirectRunService {
         0,
         (sum, op) => sum + (op.source?.size ?? 0),
       );
+      AppLogger.instance.info('run', 'plan', {
+        'runId': id,
+        'taskId': task.id,
+        'uploads': plan.operations
+            .where((op) => op.type == TransferOpType.upload)
+            .length,
+        'deletes': plan.deleteCount,
+        'unchanged': plan.unchanged,
+        'bytes': plannedBytes,
+        'hasChanges': plan.hasChanges,
+      });
       machine.planOk(hasChanges: plan.hasChanges, mode: task.mode);
       record = record.copyWith(
         phase: machine.phase,
@@ -244,7 +265,7 @@ class DirectRunService {
         plannedBytes: plannedBytes,
       );
       await runs.update(record);
-      onPhase?.call(machine.phase);
+      phase(machine.phase);
 
       if (plan.hasChanges) {
         aggregator.begin(
@@ -280,6 +301,19 @@ class DirectRunService {
             scheduleFlush();
           },
           onFileFailed: (op, error) {
+            AppLogger.instance.exception(
+              'run',
+              'file.failed',
+              error,
+              StackTrace.current,
+              {
+                'runId': id,
+                'path': op.path,
+                'type': op.type.name,
+                'code': error.code ?? '',
+                'category': error.category.name,
+              },
+            );
             cp.fail(op.path, error.code);
             aggregator.fileFailed();
             onFile?.call(op.path, false);
@@ -305,7 +339,7 @@ class DirectRunService {
         machine.transferOk();
         record = record.copyWith(phase: RunPhase.verify);
         await runs.update(record);
-        onPhase?.call(RunPhase.verify);
+        phase(RunPhase.verify);
 
         final verifyError = await _verifyPhase(
           task: task,
@@ -343,10 +377,25 @@ class DirectRunService {
       await flushQueue;
       await runs.update(record);
       aggregator.setPhase(RunPhase.finalize);
-      onPhase?.call(RunPhase.finalize);
+      phase(RunPhase.finalize);
       report();
+      AppLogger.instance.info('run', 'finished', {
+        'runId': id,
+        'taskId': task.id,
+        'status': record.status.name,
+        'doneFiles': record.doneFiles,
+        'failedFiles': record.doneFiles - record.skippedFiles,
+        'doneBytes': record.doneBytes,
+        'deleted': record.deletedFiles,
+        'ms': _clock().difference(record.startedAt).inMilliseconds,
+      });
       return record;
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      AppLogger.instance.exception('run', 'failed', error, stack, {
+        'runId': id,
+        'taskId': task.id,
+        'phase': record.phase.name,
+      });
       final appError = error is AppError
           ? error
           : AppError(

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../core/logging/app_logger.dart';
 import '../../../core/format/byte_format.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../domain/models/remote.dart';
@@ -251,6 +252,7 @@ class _BrowserView extends ConsumerWidget {
       time == null ? '' : DateFormat('yyyy-MM-dd HH:mm').format(time.toLocal());
 
   void _refresh(WidgetRef ref, RemoteLocation location) {
+    AppLogger.instance.debug('ui', 'remote.refresh', {'path': location.path});
     ref.read(remoteListingCacheProvider).invalidate(location);
     ref.invalidate(remoteListingProvider(location));
   }
@@ -276,13 +278,22 @@ class _BrowserView extends ConsumerWidget {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final container = ProviderScope.containerOf(context, listen: false);
     try {
-      await ref
-          .read(remoteServiceProvider)
-          .mkdir(remote, PathUtils.join(location.path, name));
+      final target = PathUtils.join(location.path, name);
+      AppLogger.instance.info('ui', 'remote.mkdir', {
+        'remoteId': remote.id,
+        'kind': remote.kind.name,
+        'path': target,
+      });
+      await ref.read(remoteServiceProvider).mkdir(remote, target);
       ref.read(remoteListingCacheProvider).invalidate(location);
       container.invalidate(remoteListingProvider(location));
       messenger?.showSnackBar(SnackBar(content: Text(l10n.folderCreated)));
-    } on AppError catch (error) {
+    } on AppError catch (error, stack) {
+      AppLogger.instance.exception('ui', 'remote.mkdir.failed', error, stack, {
+        'remoteId': remote.id,
+        'path': location.path,
+        'code': error.code ?? '',
+      });
       messenger?.showSnackBar(
         SnackBar(content: Text(l10n.folderCreateFailed(error.code ?? ''))),
       );

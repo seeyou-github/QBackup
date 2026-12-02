@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../core/logging/app_logger.dart';
 import '../../../data/services/target_resolver.dart';
 import '../../../data/verify/matrix.dart';
 import '../../../domain/models/remote.dart';
@@ -374,7 +375,12 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
         : l10n.invalidRelativePath;
   }
 
-  Future<void> _pickLocalPath() => _pickFolderInto(_localPath);
+  Future<void> _pickLocalPath() {
+    AppLogger.instance.debug('ui', 'task.pickLocal', {
+      'current': _localPath.text,
+    });
+    return _pickFolderInto(_localPath);
+  }
 
   Future<void> _pickRemotePath() async {
     final l10n = AppLocalizations.of(context)!;
@@ -431,6 +437,10 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
 
   Future<void> _openCompressSettings() async {
     final l10n = AppLocalizations.of(context)!;
+    AppLogger.instance.debug('ui', 'task.compressSettings.open', {
+      'local': _localPath.text,
+      'configured': _compress != null,
+    });
     final localPath = _localPath.text.trim();
     if (localPath.isEmpty) {
       _notify(l10n.localPathRequired);
@@ -447,7 +457,18 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
 
   Future<void> _save() async {
     final l10n = AppLocalizations.of(context)!;
+    AppLogger.instance.info('ui', 'task.save.tap', {
+      'editing': _initial != null,
+      'taskId': _initial?.id ?? '',
+      'mode': _mode.name,
+      'direction': _direction.name,
+    });
     if (!(_formKey.currentState?.validate() ?? false)) {
+      AppLogger.instance.warn('ui', 'task.save.invalid', {
+        'name': _name.text,
+        'local': _localPath.text,
+        'remote': _remotePath.text,
+      });
       return;
     }
     final remotes =
@@ -509,12 +530,22 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
       if (mounted) {
         context.pop();
       }
-    } on AppError catch (error) {
+    } on AppError catch (error, stack) {
+      AppLogger.instance.exception('ui', 'task.save.failed', error, stack, {
+        'code': error.code ?? '',
+        'message': error.message ?? '',
+        'name': draft.name,
+        'local': draft.local.path,
+        'remote': '${draft.remote.kind.name}:${draft.remote.path}',
+      });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(l10n.saveFailed(error.code ?? ''))),
         );
       }
+    } on Object catch (error, stack) {
+      AppLogger.instance.exception('ui', 'task.save.crashed', error, stack);
+      rethrow;
     } finally {
       if (mounted) {
         setState(() => _saving = false);

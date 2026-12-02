@@ -33,6 +33,17 @@
   "webdavConfig": "WebDAV 配置",
   "backupRestore": "还原",
   "exportLogs": "导出日志",
+  "logSwitchTitle": "启用日志",
+  "logSwitchOn": "已开启，写入 {path}",
+  "logSwitchOff": "已关闭：不输出日志、不写文件",
+  "logSectionTitle": "日志",
+  "@logSwitchOn": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "exportLogsEmpty": "暂无可导出的日志",
   "logExported": "日志已导出到 {path}",
   "@logExported": {

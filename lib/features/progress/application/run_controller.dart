@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/app_info.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../core/logging/app_logger.dart';
 import '../../../data/archive/archive_engine.dart';
 import '../../../data/services/compress_run_coordinator.dart';
 import '../../../data/services/direct_run_service.dart';
@@ -216,7 +217,13 @@ class RunController extends Notifier<RunViewState> {
         onArtifactDeleted: _onArtifactDeleted,
       );
       state = state.copyWith(record: record, running: false);
-    } on AppError catch (error) {
+    } on AppError catch (error, stack) {
+      AppLogger.instance.exception('run', 'controller.failed', error, stack, {
+        'taskId': task.id,
+        'runId': runId,
+        'code': error.code ?? '',
+        'category': error.category.name,
+      });
       final record = await ref.read(runRepositoryProvider).find(runId);
       state = state.copyWith(
         record: record,
@@ -320,7 +327,13 @@ class RunController extends Notifier<RunViewState> {
     try {
       final record = await invoke();
       state = state.copyWith(record: record, running: false);
-    } on AppError catch (error) {
+    } on AppError catch (error, stack) {
+      AppLogger.instance.exception('run', 'controller.failed', error, stack, {
+        'taskId': task.id,
+        'runId': runId,
+        'code': error.code ?? '',
+        'category': error.category.name,
+      });
       final record = await ref.read(runRepositoryProvider).find(runId);
       state = state.copyWith(
         record: record,

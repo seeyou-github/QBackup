@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qbackup/app/providers.dart';
+import 'package:qbackup/core/logging/app_logger.dart';
 import 'package:qbackup/core/theme/theme_mode_provider.dart';
 import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
+import 'package:qbackup/features/profile/application/log_settings_controller.dart';
 
 void main() {
   late AppDatabase db;
@@ -53,6 +55,22 @@ void main() {
       expect(parseThemeMode('dark'), ThemeMode.dark);
       expect(parseThemeMode(null), ThemeMode.system);
       expect(parseThemeMode('DARK'), ThemeMode.system);
+    });
+  });
+
+  group('日志开关', () {
+    test('默认关闭，打开后持久化并同步到日志器', () async {
+      expect(await container.read(logEnabledProvider.future), isFalse);
+
+      await container.read(logEnabledProvider.notifier).set(true);
+      expect(AppLogger.instance.enabled, isTrue);
+      expect(
+        await SettingsRepository(db).getString(logEnabledSettingKey),
+        'true',
+      );
+
+      await container.read(logEnabledProvider.notifier).set(false);
+      expect(AppLogger.instance.enabled, isFalse);
     });
   });
 }

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../core/logging/app_logger.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../domain/models/task.dart';
@@ -233,7 +234,13 @@ class _TaskCard extends ConsumerWidget {
             Row(
               children: [
                 TextButton.icon(
-                  onPressed: () => context.push('/tasks/diff', extra: task),
+                  onPressed: () {
+                    AppLogger.instance.info('ui', 'task.diff', {
+                      'taskId': task.id,
+                      'name': task.name,
+                    });
+                    context.push('/tasks/diff', extra: task);
+                  },
                   icon: const Icon(Icons.compare_arrows),
                   label: Text(l10n.detectChanges),
                 ),
@@ -241,12 +248,22 @@ class _TaskCard extends ConsumerWidget {
                 FilledButton.tonalIcon(
                   onPressed: interrupted
                       ? () {
+                          AppLogger.instance.info('ui', 'task.resume', {
+                            'taskId': task.id,
+                            'runId': latest?.id ?? '',
+                          });
                           ref
                               .read(runControllerProvider.notifier)
                               .resume(task, latest!);
                           context.go('/progress');
                         }
                       : () {
+                          AppLogger.instance.info('ui', 'task.run', {
+                            'taskId': task.id,
+                            'name': task.name,
+                            'mode': task.mode.name,
+                            'direction': task.direction.name,
+                          });
                           ref.read(runControllerProvider.notifier).start(task);
                           context.go('/progress');
                         },

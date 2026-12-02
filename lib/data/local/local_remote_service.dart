@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import '../../core/errors/app_error.dart';
+import '../../core/logging/app_logger.dart';
 import '../../domain/models/remote.dart';
 import '../../domain/models/remote_capabilities.dart';
 import '../../domain/models/remote_entry.dart';
@@ -86,6 +87,7 @@ class LocalRemoteService
 
   @override
   Future<List<RemoteEntry>> list(RemoteConfig cfg, String path) async {
+    AppLogger.instance.debug('local', 'list', {'path': path});
     final dir = Directory(_resolve(cfg, path));
     if (!await dir.exists()) {
       throw AppError(
@@ -115,6 +117,7 @@ class LocalRemoteService
 
   @override
   Future<void> mkdir(RemoteConfig cfg, String path) async {
+    AppLogger.instance.debug('local', 'mkdir', {'path': path});
     await Directory(_resolve(cfg, path)).create(recursive: true);
   }
 
@@ -124,6 +127,10 @@ class LocalRemoteService
     String localPath,
     String remotePath,
   ) async {
+    AppLogger.instance.debug('local', 'upload', {
+      'from': localPath,
+      'to': remotePath,
+    });
     final target = File(_resolve(cfg, remotePath));
     final done = () async {
       await target.parent.create(recursive: true);
@@ -142,6 +149,10 @@ class LocalRemoteService
     String remotePath,
     String localPath,
   ) async {
+    AppLogger.instance.debug('local', 'download', {
+      'from': remotePath,
+      'to': localPath,
+    });
     final source = File(_resolve(cfg, remotePath));
     final done = () async {
       final target = File(localPath);
@@ -175,6 +186,7 @@ class LocalRemoteService
 
   @override
   Future<void> delete(RemoteConfig cfg, String path) async {
+    AppLogger.instance.debug('local', 'delete', {'path': path});
     final target = _resolve(cfg, path);
     final file = File(target);
     if (await file.exists()) {
@@ -189,6 +201,7 @@ class LocalRemoteService
 
   @override
   Future<void> move(RemoteConfig cfg, String from, String to) async {
+    AppLogger.instance.debug('local', 'move', {'from': from, 'to': to});
     final source = _resolve(cfg, from);
     final target = _resolve(cfg, to);
     await Directory(target).parent.create(recursive: true);

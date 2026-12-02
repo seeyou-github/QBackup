@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../app/providers.dart';
 import '../../../../core/errors/app_error.dart';
+import '../../../../core/logging/app_logger.dart';
 import '../../../../data/webdav/webdav_client.dart';
 import '../../../../domain/models/remote.dart';
 import '../../../../domain/models/remote_capabilities.dart';
@@ -84,6 +85,12 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
   );
 
   Future<void> _save() async {
+    AppLogger.instance.info('ui', 'remote.save.tap', {
+      'remoteId': _id,
+      'url': _url.text.trim(),
+      'username': _username.text.trim(),
+      'editing': widget.initial != null,
+    });
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final l10n = AppLocalizations.of(context)!;
     final messenger = ScaffoldMessenger.maybeOf(context);
@@ -96,8 +103,13 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
       }
       await ref.read(remoteRepositoryProvider).save(_buildRemote());
       ref.invalidate(remotesProvider);
+      AppLogger.instance.info('ui', 'remote.saved', {'remoteId': _id});
       if (mounted) context.pop();
-    } on AppError catch (error) {
+    } on AppError catch (error, stack) {
+      AppLogger.instance.exception('ui', 'remote.save.failed', error, stack, {
+        'code': error.code ?? '',
+        'url': _url.text.trim(),
+      });
       messenger?.showSnackBar(
         SnackBar(content: Text(l10n.saveFailed(error.code ?? ''))),
       );
@@ -130,12 +142,23 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
           );
       await ref.read(remoteHealthProvider).markAvailable(_id, DateTime.now());
       ref.invalidate(remoteLastSeenProvider(_id));
+      AppLogger.instance.info('ui', 'remote.test.ok', {
+        'url': _url.text.trim(),
+        'canWrite': caps.canWrite,
+        'chunked': caps.nextcloudChunking,
+        'ocChecksum': caps.ocChecksum,
+      });
       if (!mounted) return;
       setState(() => _caps = caps);
       messenger?.showSnackBar(SnackBar(content: Text(l10n.testSuccess)));
-    } on AppError catch (error) {
+    } on AppError catch (error, stack) {
       final code = error.code ?? '';
       final detail = error.message?.trim() ?? '';
+      AppLogger.instance.exception('ui', 'remote.test.failed', error, stack, {
+        'url': _url.text.trim(),
+        'username': _username.text.trim(),
+        'code': code,
+      });
       messenger?.showSnackBar(
         SnackBar(
           content: Text(

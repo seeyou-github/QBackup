@@ -109,6 +109,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get exportLogs => '导出日志';
 
   @override
+  String get logSwitchTitle => '启用日志';
+
+  @override
+  String logSwitchOn(String path) {
+    return '已开启，写入 $path';
+  }
+
+  @override
+  String get logSwitchOff => '已关闭：不输出日志、不写文件';
+
+  @override
+  String get logSectionTitle => '日志';
+
+  @override
   String get exportLogsEmpty => '暂无可导出的日志';
 
   @override

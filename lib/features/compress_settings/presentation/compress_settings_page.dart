@@ -2,6 +2,7 @@ import 'dart:isolate';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/logging/app_logger.dart';
 import '../../../domain/models/compress_config.dart';
 import '../../../domain/models/fs_entry.dart';
 import '../../../domain/planning/selection_tree.dart';
@@ -127,11 +128,22 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
     final l10n = AppLocalizations.of(context)!;
     final errors = controller.validate();
     if (errors.isNotEmpty) {
+      AppLogger.instance.warn('ui', 'compress.save.invalid', {
+        'errors': errors.join('; '),
+        'output': controller.outputPath,
+      });
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(_errorText(l10n, errors))));
       return;
     }
-    Navigator.of(context).pop(controller.build());
+    final config = controller.build();
+    AppLogger.instance.info('ui', 'compress.save', {
+      'output': config.outputPath,
+      'roots': config.roots.where((root) => root.selected).length,
+      'level': config.level.name,
+      'encrypted': config.hasEncryption,
+    });
+    Navigator.of(context).pop(config);
   }
 
   @override

@@ -21,7 +21,7 @@ void main() {
 
     setUp(() async {
       tempDir = await Directory.systemTemp.createTemp('qbackup-log-test');
-      await AppLogger.instance.init(directory: tempDir);
+      await AppLogger.instance.init(directory: tempDir, enabled: true);
     });
 
     tearDown(() async {
@@ -43,6 +43,31 @@ void main() {
       expect(line, contains('port=5572'));
       expect(line, contains('password=***'));
       expect(line, isNot(contains('secret-value')));
+    });
+
+    test('开关关闭时不写文件', () async {
+      AppLogger.instance.setEnabled(false);
+      AppLogger.instance.info('core', 'should_not_appear', {'a': 1});
+
+      final file = File('${tempDir.path}/qbackup.log');
+      final text = await file.exists() ? await file.readAsString() : '';
+      expect(text, isNot(contains('should_not_appear')));
+    });
+
+    test('异常日志带上类型、消息与堆栈', () async {
+      try {
+        throw StateError('boom');
+      } on Object catch (error, stack) {
+        AppLogger.instance.exception('webdav', 'request.failed', error, stack, {
+          'url': 'https://nas.local/dav/',
+        });
+      }
+
+      final text = await File('${tempDir.path}/qbackup.log').readAsString();
+      expect(text, contains('request.failed'));
+      expect(text, contains('StateError'));
+      expect(text, contains('boom'));
+      expect(text, contains('stack:'));
     });
 
     test('导出日志返回可读文件路径', () async {

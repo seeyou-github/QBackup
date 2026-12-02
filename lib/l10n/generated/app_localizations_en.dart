@@ -114,6 +114,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get exportLogs => 'Export logs';
 
   @override
+  String get logSwitchTitle => 'Enable logging';
+
+  @override
+  String logSwitchOn(String path) {
+    return 'On — writing to $path';
+  }
+
+  @override
+  String get logSwitchOff => 'Off — no console output, no file';
+
+  @override
+  String get logSectionTitle => 'Logging';
+
+  @override
   String get exportLogsEmpty => 'No logs to export';
 
   @override

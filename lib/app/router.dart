@@ -15,6 +15,7 @@ import '../features/progress/presentation/progress_page.dart';
 import '../features/remote/presentation/remote_page.dart';
 import '../features/tasks/presentation/task_editor_page.dart';
 import '../features/tasks/presentation/tasks_page.dart';
+import 'log_navigator_observer.dart';
 import 'shell/app_shell.dart';
 
 /// 路由表。
@@ -24,6 +25,7 @@ import 'shell/app_shell.dart';
 /// 根 Navigator 整屏覆盖，桌面端看起来就是「二级页面挡住了左侧栏」。
 final GoRouter appRouter = GoRouter(
   initialLocation: '/tasks',
+  observers: [LogNavigatorObserver()],
   routes: [
     StatefulShellRoute.indexedStack(
       builder: (context, state, navigationShell) =>

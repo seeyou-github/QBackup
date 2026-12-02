@@ -296,6 +296,30 @@ abstract class AppLocalizations {
   /// **'导出日志'**
   String get exportLogs;
 
+  /// No description provided for @logSwitchTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'启用日志'**
+  String get logSwitchTitle;
+
+  /// No description provided for @logSwitchOn.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开启，写入 {path}'**
+  String logSwitchOn(String path);
+
+  /// No description provided for @logSwitchOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'已关闭：不输出日志、不写文件'**
+  String get logSwitchOff;
+
+  /// No description provided for @logSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'日志'**
+  String get logSectionTitle;
+
   /// No description provided for @exportLogsEmpty.
   ///
   /// In zh, this message translates to:

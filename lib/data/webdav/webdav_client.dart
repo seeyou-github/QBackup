@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../../core/errors/app_error.dart';
+import '../../core/logging/app_logger.dart';
 import '../../domain/models/remote_capabilities.dart';
 import '../../domain/models/remote_entry.dart';
 import 'capability.dart';
@@ -150,19 +151,47 @@ class WebDavClient implements ChunkSink, RangeSource {
     Map<String, String>? headers,
     List<int>? body,
   }) async {
+    final watch = Stopwatch()..start();
     var current = uri;
     for (var hop = 0; hop <= _maxRedirects; hop++) {
-      final request = await _open(method, current);
-      headers?.forEach(request.headers.set);
-      if (body != null) {
-        request.contentLength = body.length;
-        request.add(body);
+      final HttpClientRequest request;
+      final HttpClientResponse response;
+      try {
+        request = await _open(method, current);
+        headers?.forEach(request.headers.set);
+        if (body != null) {
+          request.contentLength = body.length;
+          request.add(body);
+        }
+        response = await request.close();
+      } on Object catch (error, stack) {
+        // 网络层失败要把方法/地址/耗时都记下来，否则只看异常根本不知道请求的是谁。
+        AppLogger.instance.exception('webdav', 'request.failed', error, stack, {
+          'method': method,
+          'url': current.toString(),
+          'ms': watch.elapsedMilliseconds,
+          'bodyBytes': body?.length ?? 0,
+        });
+        rethrow;
       }
-      final response = await request.close();
       if (!_isRedirect(response.statusCode)) {
         _baseResolved = true;
+        AppLogger.instance.debug('webdav', 'request', {
+          'method': method,
+          'url': current.toString(),
+          'status': response.statusCode,
+          'ms': watch.elapsedMilliseconds,
+          'reqBytes': body?.length ?? 0,
+        });
         return response;
       }
+      AppLogger.instance.debug('webdav', 'request.redirect', {
+        'method': method,
+        'url': current.toString(),
+        'status': response.statusCode,
+        'hop': hop + 1,
+        'ms': watch.elapsedMilliseconds,
+      });
       final location = response.headers[HttpHeaders.locationHeader]?.first;
       await response.drain<void>();
       if (location == null || location.isEmpty) {

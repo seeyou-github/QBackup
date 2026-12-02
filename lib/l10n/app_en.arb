@@ -33,6 +33,17 @@
   "webdavConfig": "WebDAV configuration",
   "backupRestore": "Restore",
   "exportLogs": "Export logs",
+  "logSwitchTitle": "Enable logging",
+  "logSwitchOn": "On — writing to {path}",
+  "logSwitchOff": "Off — no console output, no file",
+  "logSectionTitle": "Logging",
+  "@logSwitchOn": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "exportLogsEmpty": "No logs to export",
   "logExported": "Logs exported to {path}",
   "@logExported": {

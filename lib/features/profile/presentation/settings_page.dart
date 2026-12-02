@@ -5,6 +5,7 @@ import '../../../core/app_info.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/theme/theme_mode_provider.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../application/log_settings_controller.dart';
 
 /// 设置页（「我的 → 设置」）：外观、日志、关于。
 ///
@@ -17,6 +18,8 @@ class SettingsPage extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final themeMode = ref.watch(themeModeProvider).value ?? ThemeMode.system;
     final themeController = ref.read(themeModeProvider.notifier);
+    final logEnabled = ref.watch(logEnabledProvider).value ?? false;
+    final logController = ref.read(logEnabledProvider.notifier);
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.settingsTitle)),
@@ -43,16 +46,36 @@ class SettingsPage extends ConsumerWidget {
               ],
               selected: {themeMode},
               showSelectedIcon: false,
-              onSelectionChanged: (selection) =>
-                  themeController.set(selection.first),
+              onSelectionChanged: (selection) {
+                AppLogger.instance.info('ui', 'settings.theme', {
+                  'mode': selection.first.name,
+                });
+                themeController.set(selection.first);
+              },
             ),
           ),
           const Divider(),
-          _sectionLabel(context, l10n.settingsDataTitle),
+          _sectionLabel(context, l10n.logSectionTitle),
+          SwitchListTile(
+            key: const Key('settings-log-toggle'),
+            secondary: const Icon(Icons.receipt_long_outlined),
+            title: Text(l10n.logSwitchTitle),
+            subtitle: Text(
+              logEnabled
+                  ? l10n.logSwitchOn(AppLogger.instance.logFilePath ?? '(未初始化)')
+                  : l10n.logSwitchOff,
+            ),
+            value: logEnabled,
+            onChanged: (value) => logController.set(value),
+          ),
           ListTile(
             leading: const Icon(Icons.description_outlined),
             title: Text(l10n.exportLogs),
+            enabled: logEnabled,
             onTap: () async {
+              AppLogger.instance.info('ui', 'settings.exportLogs', {
+                'file': AppLogger.instance.logFilePath ?? '',
+              });
               final path = await AppLogger.instance.export();
               if (!context.mounted) {
                 return;

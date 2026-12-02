@@ -1,39 +1,84 @@
+import 'dart:io';
+
+import 'dart:ui';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/app.dart';
 import 'app/providers.dart';
+import 'core/app_info.dart';
 import 'core/errors/auto_retry.dart';
 import 'core/logging/app_logger.dart';
 import 'core/theme/theme_mode_provider.dart';
+import 'features/profile/application/log_settings_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await AppLogger.instance.init();
   // 关闭 Riverpod 的自动重试：重试语义由 RetryPolicy 负责，
   // 失败要立即反映到界面，而不是静默重试十次。
   final container = ProviderContainer(retry: noAutoRetry);
+
+  // 日志开关是「启动即生效」的：先读设置再初始化，否则关闭状态下会先写几行。
+  var logEnabled = false;
+  try {
+    logEnabled =
+        await container
+            .read(settingsRepositoryProvider)
+            .getString(logEnabledSettingKey) ==
+        'true';
+  } on Object {
+    // 读不到就按关闭处理。
+  }
+  try {
+    await AppLogger.instance.init(enabled: logEnabled);
+  } on Object {
+    // 日志目录建不出来也不能拦启动。
+  }
+  _installErrorHandlers();
+
+  final log = AppLogger.instance;
+  log.info('app', 'start', {
+    'version': AppInfo.displayVersion,
+    'platform': Platform.operatingSystem,
+    'os': Platform.operatingSystemVersion,
+    'logFile': log.logFilePath ?? '(unavailable)',
+  });
+
   try {
     final count = await container
         .read(runRepositoryProvider)
         .interruptRunning();
     if (count > 0) {
-      AppLogger.instance.info('app', 'run.interrupted', {'count': count});
+      log.info('app', 'run.interrupted', {'count': count});
     }
-  } on Object catch (error) {
-    AppLogger.instance.warn('app', 'run.interruptFailed', {
-      'error': error.toString(),
-    });
+  } on Object catch (error, stack) {
+    log.exception('app', 'run.interruptFailed', error, stack);
   }
   // 预载主题设置：避免首帧用 system 再跳变，看起来像闪一下。
   try {
     await container.read(themeModeProvider.future);
-  } on Object catch (error) {
-    AppLogger.instance.warn('app', 'settings.preloadFailed', {
-      'error': error.toString(),
-    });
+  } on Object catch (error, stack) {
+    log.exception('app', 'settings.preloadFailed', error, stack);
   }
   runApp(
     UncontrolledProviderScope(container: container, child: const QBackupApp()),
   );
+}
+
+/// 兜住所有漏网的异常：崩溃前至少把类型、message、堆栈落到日志里。
+void _installErrorHandlers() {
+  final log = AppLogger.instance;
+  final previous = FlutterError.onError;
+  FlutterError.onError = (details) {
+    log.exception('flutter', 'uncaught', details.exception, details.stack, {
+      'library': details.library ?? '',
+      'context': details.context?.toString() ?? '',
+    });
+    previous?.call(details);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    log.exception('app', 'uncaught.async', error, stack);
+    return true;
+  };
 }
