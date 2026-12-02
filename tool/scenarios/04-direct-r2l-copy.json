@@ -1,0 +1,46 @@
+{
+  "name": "04-direct-r2l-copy",
+  "root": "D:/Download/Test/cli/04-direct-r2l-copy",
+  "steps": [
+    { "op": "log", "message": "准备：远端 1 个文件，本地 1 个多余文件" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src" },
+    { "op": "fs.write", "path": "${root}/src/local-only.txt", "content": "local" },
+    { "op": "fs.mkdir", "path": "${root}/dst" },
+    { "op": "fs.write", "path": "${root}/dst/remote.txt", "content": "remote" },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-r2l-copy",
+        "name": "cli-r2l-copy",
+        "direction": "remoteToLocalCopy",
+        "mode": "direct",
+        "checksum": "size",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/dst" }
+      }
+    },
+
+    { "op": "log", "message": "反向复制：下载 1 个，本地多余文件保留" },
+    { "op": "diff", "id": "cli-r2l-copy", "expect": { "added": 1, "deletes": 0 } },
+    {
+      "op": "run",
+      "id": "cli-r2l-copy",
+      "expect": { "status": "success", "doneFiles": 1, "deletedFiles": 0 }
+    },
+    {
+      "op": "dir.expect",
+      "path": "${root}/src",
+      "recursive": true,
+      "files": ["local-only.txt", "remote.txt"],
+      "dirs": []
+    },
+    { "op": "fs.expect", "path": "${root}/src/remote.txt", "content": "remote" },
+
+    { "op": "log", "message": "远端删文件：复制模式不删本地对应文件" },
+    { "op": "fs.delete", "path": "${root}/dst/remote.txt" },
+    { "op": "run", "id": "cli-r2l-copy", "expect": { "status": "success", "doneFiles": 0 } },
+    { "op": "fs.expect", "path": "${root}/src/remote.txt", "content": "remote" }
+  ]
+}

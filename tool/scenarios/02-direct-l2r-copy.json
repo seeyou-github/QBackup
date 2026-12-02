@@ -1,0 +1,55 @@
+{
+  "name": "02-direct-l2r-copy",
+  "root": "D:/Download/Test/cli/02-direct-l2r-copy",
+  "steps": [
+    { "op": "log", "message": "准备：源 2 个文件，远端 1 个多余文件" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src" },
+    { "op": "fs.write", "path": "${root}/src/a.txt", "content": "aaa" },
+    { "op": "fs.write", "path": "${root}/src/b.txt", "content": "bbb" },
+    { "op": "fs.mkdir", "path": "${root}/dst" },
+    { "op": "fs.write", "path": "${root}/dst/keep.txt", "content": "keep" },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-l2r-copy",
+        "name": "cli-l2r-copy",
+        "direction": "localToRemoteCopy",
+        "mode": "direct",
+        "checksum": "md5",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/dst" }
+      }
+    },
+
+    { "op": "log", "message": "复制模式：远端多余文件必须保留，deletes=0" },
+    { "op": "diff", "id": "cli-l2r-copy", "expect": { "added": 2, "deletes": 0 } },
+    {
+      "op": "run",
+      "id": "cli-l2r-copy",
+      "expect": { "status": "success", "doneFiles": 2, "deletedFiles": 0 }
+    },
+    {
+      "op": "dir.expect",
+      "path": "${root}/dst",
+      "recursive": true,
+      "files": ["a.txt", "b.txt", "keep.txt"],
+      "dirs": []
+    },
+
+    { "op": "log", "message": "远端被外部新增文件：复制模式同样保留" },
+    { "op": "fs.write", "path": "${root}/dst/extra.txt", "content": "extra" },
+    {
+      "op": "run",
+      "id": "cli-l2r-copy",
+      "expect": { "status": "success", "doneFiles": 0, "deletedFiles": 0 }
+    },
+    { "op": "fs.expect", "path": "${root}/dst/extra.txt", "content": "extra" },
+
+    { "op": "log", "message": "源文件被删除：复制模式不会删远端对应文件" },
+    { "op": "fs.delete", "path": "${root}/src/b.txt" },
+    { "op": "run", "id": "cli-l2r-copy", "expect": { "status": "success", "doneFiles": 0 } },
+    { "op": "fs.expect", "path": "${root}/dst/b.txt", "content": "bbb" }
+  ]
+}

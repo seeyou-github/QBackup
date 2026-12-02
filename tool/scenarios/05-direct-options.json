@@ -1,0 +1,140 @@
+{
+  "name": "05-direct-options",
+  "root": "D:/Download/Test/cli/05-direct-options",
+  "steps": [
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src" },
+    { "op": "fs.write", "path": "${root}/src/a.txt", "content": "aaa" },
+    { "op": "fs.mkdir", "path": "${root}/dst" },
+
+    { "op": "log", "message": "校验策略 size：不产生哈希清单" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-opt-size",
+        "name": "cli-opt-size",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "checksum": "size",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/dst" },
+        "concurrency": { "upload": 1, "download": 1 }
+      }
+    },
+    { "op": "run", "id": "cli-opt-size", "expect": { "status": "success", "doneFiles": 1 } },
+    {
+      "op": "fs.expect",
+      "path": "${root}/dst/.qbackup/manifest/cli-opt-size.manifest.json.gz",
+      "exists": false
+    },
+
+    { "op": "log", "message": "校验策略 sha256：写出清单" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-opt-sha",
+        "name": "cli-opt-sha",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/dst" }
+      }
+    },
+    { "op": "run", "id": "cli-opt-sha", "expect": { "status": "success" } },
+    {
+      "op": "fs.expect",
+      "path": "${root}/dst/.qbackup/manifest/cli-opt-sha.manifest.json.gz",
+      "exists": true
+    },
+
+    { "op": "log", "message": "校验强度 strict：全量回读仍应成功" },
+    { "op": "settings.set", "key": "verify.mode", "value": "strict" },
+    { "op": "fs.write", "path": "${root}/src/b.txt", "content": "bbb" },
+    { "op": "run", "id": "cli-opt-sha", "expect": { "status": "success", "doneFiles": 1 } },
+    { "op": "settings.set", "key": "verify.mode", "value": "fast" },
+
+    { "op": "log", "message": "删除保护：远端 3 个多余文件，maxDelete=1 应被拦截" },
+    { "op": "fs.mkdir", "path": "${root}/guard-src" },
+    { "op": "fs.mkdir", "path": "${root}/guard-dst" },
+    { "op": "fs.write", "path": "${root}/guard-dst/o1.txt", "content": "1" },
+    { "op": "fs.write", "path": "${root}/guard-dst/o2.txt", "content": "2" },
+    { "op": "fs.write", "path": "${root}/guard-dst/o3.txt", "content": "3" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-opt-guard",
+        "name": "cli-opt-guard",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "checksum": "size",
+        "local": { "kind": "path", "path": "${root}/guard-src" },
+        "remote": { "kind": "local", "path": "${root}/guard-dst" },
+        "deleteGuardEnabled": true,
+        "maxDelete": 1
+      }
+    },
+    { "op": "run", "id": "cli-opt-guard", "expectError": "run.maxDelete" },
+    { "op": "fs.expect", "path": "${root}/guard-dst/o1.txt", "exists": true },
+
+    { "op": "log", "message": "关掉删除保护后同样场景应放行" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-opt-guard",
+        "name": "cli-opt-guard",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "checksum": "size",
+        "local": { "kind": "path", "path": "${root}/guard-src" },
+        "remote": { "kind": "local", "path": "${root}/guard-dst" },
+        "deleteGuardEnabled": false,
+        "maxDelete": 1
+      }
+    },
+    {
+      "op": "run",
+      "id": "cli-opt-guard",
+      "expect": { "status": "success", "deletedFiles": 3 }
+    },
+    {
+      "op": "dir.expect",
+      "path": "${root}/guard-dst",
+      "files": [],
+      "dirs": []
+    },
+
+    { "op": "log", "message": "并发 1：5 个文件串行传输仍应全部完成" },
+    { "op": "fs.mkdir", "path": "${root}/many-src" },
+    { "op": "fs.write", "path": "${root}/many-src/f1.txt", "content": "1" },
+    { "op": "fs.write", "path": "${root}/many-src/f2.txt", "content": "2" },
+    { "op": "fs.write", "path": "${root}/many-src/f3.txt", "content": "3" },
+    { "op": "fs.write", "path": "${root}/many-src/f4.txt", "content": "4" },
+    { "op": "fs.write", "path": "${root}/many-src/f5.txt", "content": "5" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-opt-many",
+        "name": "cli-opt-many",
+        "direction": "localToRemoteCopy",
+        "mode": "direct",
+        "checksum": "md5",
+        "local": { "kind": "path", "path": "${root}/many-src" },
+        "remote": { "kind": "local", "path": "${root}/many-dst" },
+        "concurrency": { "upload": 1, "download": 1 }
+      }
+    },
+    { "op": "run", "id": "cli-opt-many", "expect": { "status": "success", "doneFiles": 5 } },
+    {
+      "op": "dir.expect",
+      "path": "${root}/many-dst",
+      "files": ["f1.txt", "f2.txt", "f3.txt", "f4.txt", "f5.txt"],
+      "dirs": []
+    },
+
+    { "op": "log", "message": "任务增删改查" },
+    { "op": "task.expect", "id": "cli-opt-size", "exists": true },
+    { "op": "task.delete", "id": "cli-opt-size" },
+    { "op": "task.expect", "id": "cli-opt-size", "exists": false }
+  ]
+}

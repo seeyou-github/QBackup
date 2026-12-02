@@ -7,14 +7,33 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/app.dart';
 import 'app/providers.dart';
+import 'cli/cli_runner.dart';
 import 'core/app_info.dart';
 import 'core/errors/auto_retry.dart';
 import 'core/logging/app_logger.dart';
 import 'core/theme/theme_mode_provider.dart';
 import 'features/profile/application/log_settings_controller.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // 命令行模式：不建界面、不跑 runApp，执行完直接退出。
+  // Windows runner 只在渲染首帧后才显示窗口，所以这条路径全程无窗口。
+  if (args.contains('--cli')) {
+    await AppLogger.instance.init(enabled: true);
+    AppLogger.instance.info('cli', 'start', {'args': args.join(' ')});
+    var code = 70;
+    try {
+      code = await CliRunner.run(args);
+    } on Object catch (error, stack) {
+      AppLogger.instance.exception('cli', 'failed', error, stack);
+      stderr.writeln('CLI 失败：$error\n$stack');
+    }
+    AppLogger.instance.info('cli', 'exit', {'code': code});
+    await stdout.flush();
+    exit(code);
+  }
+
   // 关闭 Riverpod 的自动重试：重试语义由 RetryPolicy 负责，
   // 失败要立即反映到界面，而不是静默重试十次。
   final container = ProviderContainer(retry: noAutoRetry);

@@ -1,0 +1,84 @@
+{
+  "name": "01-direct-l2r-sync",
+  "root": "D:/Download/Test/cli/01-direct-l2r-sync",
+  "steps": [
+    { "op": "log", "message": "准备：源目录两个文件（含子目录），远端一个多余文件" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src/sub" },
+    { "op": "fs.write", "path": "${root}/src/a.txt", "content": "aaa" },
+    { "op": "fs.write", "path": "${root}/src/sub/b.txt", "content": "bbb" },
+    { "op": "fs.mkdir", "path": "${root}/dst" },
+    { "op": "fs.write", "path": "${root}/dst/stale.txt", "content": "stale" },
+
+    { "op": "log", "message": "建任务：本地→远端 同步，sha256" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-l2r-sync",
+        "name": "cli-l2r-sync",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/dst" },
+        "concurrency": { "upload": 2, "download": 2 }
+      }
+    },
+
+    { "op": "log", "message": "差异预览：2 新增 + 1 删除（同步模式删远端多余）" },
+    { "op": "diff", "id": "cli-l2r-sync", "expect": { "added": 2, "deletes": 1 } },
+
+    { "op": "log", "message": "首次执行：上传 2 个，删除 1 个" },
+    {
+      "op": "run",
+      "id": "cli-l2r-sync",
+      "expect": {
+        "status": "success",
+        "doneFiles": 2,
+        "deletedFiles": 1,
+        "error": null
+      }
+    },
+    {
+      "op": "dir.expect",
+      "path": "${root}/dst",
+      "recursive": true,
+      "files": ["a.txt", "sub/b.txt"],
+      "dirs": ["sub"]
+    },
+    { "op": "fs.expect", "path": "${root}/dst/a.txt", "content": "aaa" },
+    { "op": "fs.expect", "path": "${root}/dst/sub/b.txt", "content": "bbb" },
+    { "op": "fs.expect", "path": "${root}/dst/stale.txt", "exists": false },
+
+    { "op": "log", "message": "无变化再跑：不应有任何传输" },
+    {
+      "op": "run",
+      "id": "cli-l2r-sync",
+      "expect": { "status": "success", "doneFiles": 0, "deletedFiles": 0 }
+    },
+
+    { "op": "log", "message": "改源文件 + 删源文件 + 新增源文件" },
+    { "op": "fs.write", "path": "${root}/src/a.txt", "content": "aaa-v2" },
+    { "op": "fs.delete", "path": "${root}/src/sub/b.txt" },
+    { "op": "fs.write", "path": "${root}/src/c.txt", "content": "ccc" },
+    { "op": "diff", "id": "cli-l2r-sync", "expect": { "added": 1, "modified": 1, "deletes": 1 } },
+    {
+      "op": "run",
+      "id": "cli-l2r-sync",
+      "expect": { "status": "success", "doneFiles": 2, "deletedFiles": 1 }
+    },
+    { "op": "fs.expect", "path": "${root}/dst/a.txt", "content": "aaa-v2" },
+    { "op": "fs.expect", "path": "${root}/dst/c.txt", "content": "ccc" },
+    { "op": "fs.expect", "path": "${root}/dst/sub/b.txt", "exists": false },
+
+    { "op": "log", "message": "远端被外部新增文件：同步模式应删掉它" },
+    { "op": "fs.write", "path": "${root}/dst/intruder.txt", "content": "x" },
+    { "op": "diff", "id": "cli-l2r-sync", "expect": { "added": 0, "deletes": 1 } },
+    {
+      "op": "run",
+      "id": "cli-l2r-sync",
+      "expect": { "status": "success", "doneFiles": 0, "deletedFiles": 1 }
+    },
+    { "op": "fs.expect", "path": "${root}/dst/intruder.txt", "exists": false }
+  ]
+}

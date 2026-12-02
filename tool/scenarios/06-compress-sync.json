@@ -1,0 +1,144 @@
+{
+  "name": "06-compress-sync",
+  "root": "D:/Download/Test/cli/06-compress-sync",
+  "steps": [
+    { "op": "log", "message": "准备：两个一级目录 Docs / Pics，输出目录 zip，远端 dst" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src/Docs" },
+    { "op": "fs.write", "path": "${root}/src/Docs/d1.txt", "content": "doc-one" },
+    { "op": "fs.write", "path": "${root}/src/Docs/d2.txt", "content": "doc-two" },
+    { "op": "fs.mkdir", "path": "${root}/src/Pics" },
+    { "op": "fs.write", "path": "${root}/src/Pics/p1.txt", "content": "pic-one" },
+    { "op": "fs.mkdir", "path": "${root}/zip" },
+    { "op": "fs.mkdir", "path": "${root}/dst" },
+    { "op": "fs.write", "path": "${root}/dst/old-artifact.zip", "content": "old" },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-compress-sync",
+        "name": "cli-compress-sync",
+        "direction": "localToRemoteSync",
+        "mode": "compress",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/dst" },
+        "compress": {
+          "outputPath": "${root}/zip",
+          "roots": [
+            { "relPath": "Docs", "selected": true, "encrypt": "none" },
+            { "relPath": "Pics", "selected": true, "encrypt": "none" }
+          ],
+          "level": "fast"
+        }
+      }
+    },
+
+    { "op": "log", "message": "首次压缩：构建并上传 2 个产物" },
+    { "op": "run", "id": "cli-compress-sync", "expect": { "status": "success" } },
+    {
+      "op": "dir.expect",
+      "path": "${root}/zip",
+      "files": ["Docs.zip", "Pics.zip"],
+      "dirs": []
+    },
+    {
+      "op": "dir.expect",
+      "path": "${root}/dst",
+      "files": ["Docs.zip", "Pics.zip"],
+      "dirs": []
+    },
+    {
+      "op": "zip.expect",
+      "path": "${root}/zip/Docs.zip",
+      "files": ["Docs/d1.txt", "Docs/d2.txt"]
+    },
+    {
+      "op": "zip.expect",
+      "path": "${root}/zip/Pics.zip",
+      "files": ["Pics/p1.txt"]
+    },
+
+    { "op": "log", "message": "无变化再跑：两个产物都跳过，不重建" },
+    {
+      "op": "run",
+      "id": "cli-compress-sync",
+      "expect": { "status": "success", "skippedFiles": 2, "doneFiles": 0 }
+    },
+
+    { "op": "log", "message": "改 Docs 里一个文件：只重建 Docs" },
+    { "op": "fs.write", "path": "${root}/src/Docs/d1.txt", "content": "doc-one-v2" },
+    {
+      "op": "run",
+      "id": "cli-compress-sync",
+      "expect": { "status": "success", "skippedFiles": 1, "doneFiles": 2 }
+    },
+    {
+      "op": "zip.expect",
+      "path": "${root}/zip/Docs.zip",
+      "files": ["Docs/d1.txt", "Docs/d2.txt"]
+    },
+
+    { "op": "log", "message": "新增一个一级目录并加入压缩范围：多出一个产物" },
+    { "op": "fs.mkdir", "path": "${root}/src/Music" },
+    { "op": "fs.write", "path": "${root}/src/Music/m1.txt", "content": "music" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-compress-sync",
+        "name": "cli-compress-sync",
+        "direction": "localToRemoteSync",
+        "mode": "compress",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/dst" },
+        "compress": {
+          "outputPath": "${root}/zip",
+          "roots": [
+            { "relPath": "Docs", "selected": true, "encrypt": "none" },
+            { "relPath": "Pics", "selected": true, "encrypt": "none" },
+            { "relPath": "Music", "selected": true, "encrypt": "none" }
+          ],
+          "level": "fast"
+        }
+      }
+    },
+    { "op": "run", "id": "cli-compress-sync", "expect": { "status": "success" } },
+    {
+      "op": "dir.expect",
+      "path": "${root}/dst",
+      "files": ["Docs.zip", "Music.zip", "Pics.zip"],
+      "dirs": []
+    },
+
+    { "op": "log", "message": "取消 Pics 的勾选：其旧产物应被清理" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-compress-sync",
+        "name": "cli-compress-sync",
+        "direction": "localToRemoteSync",
+        "mode": "compress",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/dst" },
+        "compress": {
+          "outputPath": "${root}/zip",
+          "roots": [
+            { "relPath": "Docs", "selected": true, "encrypt": "none" },
+            { "relPath": "Pics", "selected": false, "encrypt": "none" },
+            { "relPath": "Music", "selected": true, "encrypt": "none" }
+          ],
+          "level": "fast"
+        }
+      }
+    },
+    { "op": "run", "id": "cli-compress-sync", "expect": { "status": "success" } },
+    {
+      "op": "dir.expect",
+      "path": "${root}/dst",
+      "files": ["Docs.zip", "Music.zip"],
+      "dirs": []
+    }
+  ]
+}

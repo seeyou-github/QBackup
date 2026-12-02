@@ -1,0 +1,63 @@
+{
+  "name": "03-direct-r2l-sync",
+  "root": "D:/Download/Test/cli/03-direct-r2l-sync",
+  "steps": [
+    { "op": "log", "message": "准备：远端（dst）有 2 个文件，本地（src）有 1 个多余文件" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src" },
+    { "op": "fs.write", "path": "${root}/src/stale.txt", "content": "stale" },
+    { "op": "fs.mkdir", "path": "${root}/dst/sub" },
+    { "op": "fs.write", "path": "${root}/dst/x.txt", "content": "xxx" },
+    { "op": "fs.write", "path": "${root}/dst/sub/y.txt", "content": "yyy" },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-r2l-sync",
+        "name": "cli-r2l-sync",
+        "direction": "remoteToLocalSync",
+        "mode": "direct",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/dst" }
+      }
+    },
+
+    { "op": "log", "message": "反向同步：下载 2 个，删除本地多余 1 个" },
+    { "op": "diff", "id": "cli-r2l-sync", "expect": { "added": 2, "deletes": 1 } },
+    {
+      "op": "run",
+      "id": "cli-r2l-sync",
+      "expect": { "status": "success", "doneFiles": 2, "deletedFiles": 1 }
+    },
+    {
+      "op": "dir.expect",
+      "path": "${root}/src",
+      "recursive": true,
+      "files": ["sub/y.txt", "x.txt"],
+      "dirs": ["sub"]
+    },
+    { "op": "fs.expect", "path": "${root}/src/x.txt", "content": "xxx" },
+    { "op": "fs.expect", "path": "${root}/src/stale.txt", "exists": false },
+
+    { "op": "log", "message": "无变化再跑：全部跳过" },
+    {
+      "op": "run",
+      "id": "cli-r2l-sync",
+      "expect": { "status": "success", "doneFiles": 0, "deletedFiles": 0 }
+    },
+
+    { "op": "log", "message": "远端改文件 + 删文件 + 新增" },
+    { "op": "fs.write", "path": "${root}/dst/x.txt", "content": "xxx-v2" },
+    { "op": "fs.delete", "path": "${root}/dst/sub/y.txt" },
+    { "op": "fs.write", "path": "${root}/dst/z.txt", "content": "zzz" },
+    {
+      "op": "run",
+      "id": "cli-r2l-sync",
+      "expect": { "status": "success", "doneFiles": 2, "deletedFiles": 1 }
+    },
+    { "op": "fs.expect", "path": "${root}/src/x.txt", "content": "xxx-v2" },
+    { "op": "fs.expect", "path": "${root}/src/z.txt", "content": "zzz" },
+    { "op": "fs.expect", "path": "${root}/src/sub/y.txt", "exists": false }
+  ]
+}
