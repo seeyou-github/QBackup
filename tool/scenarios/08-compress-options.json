@@ -8,6 +8,8 @@
     { "op": "fs.write", "path": "${root}/src/Big/text.txt", "bytes": 2000, "fill": "A" },
     { "op": "fs.write", "path": "${root}/src/Big/photo.jpg", "bytes": 512, "fill": "J" },
     { "op": "fs.write", "path": "${root}/src/Big/hot/h1.txt", "content": "hot-one" },
+    { "op": "fs.mkdir", "path": "${root}/src/Photo" },
+    { "op": "fs.write", "path": "${root}/src/Photo/p.jpg", "bytes": 2000, "fill": "J" },
     { "op": "fs.mkdir", "path": "${root}/src/Skip" },
     { "op": "fs.write", "path": "${root}/src/Skip/keep.txt", "content": "keep" },
     { "op": "fs.write", "path": "${root}/src/Skip/temp.tmp", "content": "tmp" },
@@ -16,6 +18,9 @@
     { "op": "fs.mkdir", "path": "${root}/zip-name" },
     { "op": "fs.mkdir", "path": "${root}/zip-enc" },
     { "op": "fs.mkdir", "path": "${root}/zip-skip" },
+    { "op": "fs.mkdir", "path": "${root}/zip-store-jpg" },
+    { "op": "fs.mkdir", "path": "${root}/zip-deflate-jpg" },
+    { "op": "fs.mkdir", "path": "${root}/zip-white" },
     { "op": "fs.mkdir", "path": "${root}/dst" },
 
     { "op": "log", "message": "级别 store：产物几乎等于原文件大小" },
@@ -151,6 +156,78 @@
     },
     { "op": "run", "id": "cli-opt-skip", "expect": { "status": "success" } },
     { "op": "zip.expect", "path": "${root}/zip-skip/Skip.zip", "files": ["Skip/keep.txt"] },
+
+    { "op": "log", "message": "directStore 开：已压缩类型直存，产物明显更大" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-opt-store-jpg",
+        "name": "cli-opt-store-jpg",
+        "direction": "localToRemoteSync",
+        "mode": "compress",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/dst" },
+        "compress": {
+          "outputPath": "${root}/zip-store-jpg",
+          "roots": [{ "relPath": "Photo", "selected": true, "encrypt": "none" }],
+          "level": "max",
+          "directStore": true
+        }
+      }
+    },
+    { "op": "run", "id": "cli-opt-store-jpg", "expect": { "status": "success" } },
+    { "op": "fs.expect", "path": "${root}/zip-store-jpg/Photo.zip", "minSize": 1900 },
+
+    { "op": "log", "message": "directStore 关：同样内容会被 deflate" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-opt-deflate-jpg",
+        "name": "cli-opt-deflate-jpg",
+        "direction": "localToRemoteSync",
+        "mode": "compress",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/dst" },
+        "compress": {
+          "outputPath": "${root}/zip-deflate-jpg",
+          "roots": [{ "relPath": "Photo", "selected": true, "encrypt": "none" }],
+          "level": "max",
+          "directStore": false
+        }
+      }
+    },
+    { "op": "run", "id": "cli-opt-deflate-jpg", "expect": { "status": "success" } },
+    { "op": "fs.expect", "path": "${root}/zip-deflate-jpg/Photo.zip", "maxSize": 1200 },
+
+    { "op": "log", "message": "includedChildren 白名单：只打包指定子项" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-opt-white",
+        "name": "cli-opt-white",
+        "direction": "localToRemoteSync",
+        "mode": "compress",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/dst" },
+        "compress": {
+          "outputPath": "${root}/zip-white",
+          "roots": [
+            {
+              "relPath": "Big",
+              "selected": true,
+              "encrypt": "none",
+              "includedChildren": ["text.txt"]
+            }
+          ],
+          "level": "fast"
+        }
+      }
+    },
+    { "op": "run", "id": "cli-opt-white", "expect": { "status": "success" } },
+    { "op": "zip.expect", "path": "${root}/zip-white/Big.zip", "files": ["Big/text.txt"] },
 
     { "op": "log", "message": "任务增删改查" },
     { "op": "task.expect", "id": "cli-opt-store", "exists": true },
