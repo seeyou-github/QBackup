@@ -1,8 +1,9 @@
 import '../../core/errors/app_error.dart';
+import '../../core/logging/app_logger.dart';
 import '../../domain/models/remote_entry.dart';
 import '../../domain/retry/retry_policy.dart';
 import '../../domain/rules/exclude_rule_engine.dart';
-import 'webdav_path.dart';
+import '../../domain/rules/path_utils.dart';
 
 class RemoteScanResult {
   const RemoteScanResult({required this.entries, this.excludedFiles = 0});
@@ -36,7 +37,7 @@ class RemoteScanner {
   }) async {
     final entries = <String, RemoteEntry>{};
     var excludedFiles = 0;
-    final prefix = WebDavPath.normalize(root);
+    final prefix = PathUtils.normalize(root);
     final queue = <String>[prefix];
 
     String relativeToRoot(String path) {
@@ -48,8 +49,8 @@ class RemoteScanner {
 
     void collect(List<RemoteEntry> children, String parent) {
       for (final child in children) {
-        final relPath = WebDavPath.normalize(
-          relativeToRoot(WebDavPath.normalize(child.path)),
+        final relPath = PathUtils.normalize(
+          relativeToRoot(PathUtils.normalize(child.path)),
         );
         if (relPath.isEmpty || relPath == parent) continue;
 
@@ -57,11 +58,11 @@ class RemoteScanner {
           final decision = excludes?.evaluate(relPath, isDir: true);
           if (decision != null && decision.excluded) {
             if (excludes!.canPruneDirectories) continue;
-            queue.add(WebDavPath.normalize(child.path));
+            queue.add(PathUtils.normalize(child.path));
             continue;
           }
           entries[relPath] = child;
-          queue.add(WebDavPath.normalize(child.path));
+          queue.add(PathUtils.normalize(child.path));
           continue;
         }
         if (excludes?.evaluate(relPath, isDir: false).excluded ?? false) {
@@ -82,12 +83,26 @@ class RemoteScanner {
       }
       await Future.wait([
         for (final dir in batch)
-          retry
-              .execute((_) => list(dir))
-              .then((children) => collect(children, dir)),
+          _listOrEmpty(dir).then((children) => collect(children, dir)),
       ]);
     }
 
     return RemoteScanResult(entries: entries, excludedFiles: excludedFiles);
+  }
+
+  /// 目录不存在按「空目录」处理。
+  ///
+  /// 首次同步时远端根目录往往还不存在（用户刚建任务、还没上传过任何东西），
+  /// 这时把 404 当成失败会让「第一次运行」直接报错——而它恰恰是最常见的场景。
+  Future<List<RemoteEntry>> _listOrEmpty(String dir) async {
+    try {
+      return await retry.execute((_) => list(dir));
+    } on AppError catch (error) {
+      if (error.code == 'webdav.notFound' || error.code == 'local.notFound') {
+        AppLogger.instance.debug('remote', 'list.missing', {'path': dir});
+        return const [];
+      }
+      rethrow;
+    }
   }
 }

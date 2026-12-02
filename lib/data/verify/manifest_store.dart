@@ -83,6 +83,9 @@ class ManifestStore {
         rethrow;
       }
       try {
+        // 后端返回成功却没落文件（本地目标缺文件、某些 WebDAV 网关返回空
+        // 200）时按「还没清单」处理，不能让它抛出去把整次运行打断。
+        if (!await file.exists()) return null;
         return VerifyManifest.decode(await file.readAsBytes());
       } on FormatException {
         return null;

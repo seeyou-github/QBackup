@@ -12,7 +12,8 @@ import '../data/archive/archive_verify.dart';
 import '../data/services/compress_run_coordinator.dart';
 import '../data/services/direct_run_service.dart';
 import '../data/services/target_resolver.dart';
-
+import '../data/verify/manifest.dart';
+import '../data/verify/manifest_store.dart';
 import '../data/webdav/remote_scanner.dart';
 import '../domain/models/run_record.dart';
 import '../domain/models/task.dart';
@@ -283,6 +284,19 @@ class ScenarioRunner {
       );
       detail['size'] = actual;
     }
+    // 压缩级别这类「只能比大小」的断言：store 与 max 的产物体积差一个量级。
+    if (step['minSize'] is int || step['maxSize'] is int) {
+      final actual = detail['size'] as int? ?? await file.length();
+      detail['size'] = actual;
+      if (step['minSize'] is int) {
+        final min = step['minSize'] as int;
+        _check(index, actual >= min, '$path 大小期望 ≥ $min，实际 $actual');
+      }
+      if (step['maxSize'] is int) {
+        final max = step['maxSize'] as int;
+        _check(index, actual <= max, '$path 大小期望 ≤ $max，实际 $actual');
+      }
+    }
     return detail;
   }
 
@@ -466,6 +480,13 @@ class ScenarioRunner {
       direction: task.direction,
       modifyWindow: task.modifyWindow,
       maxDelete: task.maxDelete,
+      lastUploaded: manifestBaseline(
+        await ManifestStore(
+          service: service,
+          remote: cfg,
+          remoteRoot: task.remote.path,
+        ).load(task.id),
+      ),
     );
     final detail = <String, Object?>{
       'added': plan.added,

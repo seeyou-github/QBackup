@@ -49,6 +49,8 @@ class DiffPlan {
 class DiffPlanner {
   const DiffPlanner();
 
+  /// [lastUploaded] 是上次成功传输时记录的源文件元数据（来自远端清单）。
+  /// 给出时以它为「目标端现状」的基准，理由见 [_changed]。
   DiffPlan plan({
     required Map<String, FsEntry> local,
     required Map<String, FsEntry> remote,
@@ -56,6 +58,7 @@ class DiffPlanner {
     Duration modifyWindow = const Duration(seconds: 1),
     int maxDelete = 500,
     bool Function(String path)? isExcluded,
+    Map<String, FsEntry> lastUploaded = const {},
   }) {
     final source = direction.isRemoteToLocal ? remote : local;
     final destination = direction.isRemoteToLocal ? local : remote;
@@ -85,7 +88,7 @@ class DiffPlanner {
         added++;
         continue;
       }
-      if (_changed(entry, existing, modifyWindow)) {
+      if (_changed(entry, existing, modifyWindow, lastUploaded[path])) {
         operations.add(TransferOp(type: uploadType, path: path, source: entry));
         statuses[path] = DiffFileStatus.modified;
         modified++;
@@ -122,11 +125,26 @@ class DiffPlanner {
     );
   }
 
-  bool _changed(FsEntry source, FsEntry destination, Duration window) {
-    if (source.size != destination.size) return true;
+  /// 判断目标端文件是否与源不一致。
+  ///
+  /// [known] 是上次成功传输时记下的源元数据（远端清单里的 size/mtime）。
+  /// 有它就用它当基准，而不是目标端条目的 mtime：WebDAV 上传后 mtime 由服务器
+  /// 写成「当前时间」，本地设备目标复制后 mtime 是复制时间，两者都与源 mtime
+  /// 不同，直接比较会**每次运行都判定全部文件已修改**，增量退化为全量重传。
+  ///
+  /// 没有清单（首次运行、换了设备、清单被删）时退回比较目标端条目：此时
+  /// 最坏结果是多传一轮，传完写出清单后即稳定。
+  bool _changed(
+    FsEntry source,
+    FsEntry destination,
+    Duration window,
+    FsEntry? known,
+  ) {
+    final reference = known ?? destination;
+    if (source.size != reference.size) return true;
     final sourceTime = source.modified;
-    final destinationTime = destination.modified;
-    if (sourceTime == null || destinationTime == null) return false;
-    return sourceTime.difference(destinationTime).abs() > window;
+    final referenceTime = reference.modified;
+    if (sourceTime == null || referenceTime == null) return false;
+    return sourceTime.difference(referenceTime).abs() > window;
   }
 }

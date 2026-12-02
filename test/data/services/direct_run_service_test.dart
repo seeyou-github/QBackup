@@ -43,6 +43,13 @@ class _TrackingService extends FakeRemoteService {
     return super.upload(cfg, localPath, remotePath);
   }
 
+  /// 只看业务文件的上传列表：清单（`.qbackup/manifest`）是运行的副产物，
+  /// 不该污染「到底传了哪些文件」的断言。
+  List<String> get payloads => [
+    for (final path in uploads)
+      if (!path.contains('/.qbackup/')) path,
+  ];
+
   @override
   Future<TransferHandle> download(
     RemoteConfig cfg,
@@ -223,7 +230,7 @@ void main() {
     expect(record.doneFiles, 2);
     expect(record.doneBytes, 8);
     expect(record.error, isNull);
-    expect(service.uploads.toSet(), {'backup/a.txt', 'backup/sub/b.txt'});
+    expect(service.payloads.toSet(), {'backup/a.txt', 'backup/sub/b.txt'});
 
     final checkpoint = record.checkpoint['completed'] as List;
     expect(checkpoint, containsAll(['a.txt', 'sub/b.txt']));
@@ -238,7 +245,7 @@ void main() {
 
     expect(record.status, RunStatus.success);
     expect(record.plannedFiles, 0);
-    expect(service.uploads, isEmpty);
+    expect(service.payloads, isEmpty);
     expect(await runs.listForTask('t1'), hasLength(1));
   });
 
@@ -253,7 +260,7 @@ void main() {
     expect(record.status, RunStatus.success);
     expect(record.deletedFiles, 1);
     expect(deletes, ['backup/old.txt']);
-    expect(service.uploads, ['backup/a.txt']);
+    expect(service.payloads, ['backup/a.txt']);
   });
 
   test('复制模式保留远端多余文件', () async {
@@ -320,7 +327,7 @@ void main() {
     final persisted = (await runs.find('run-cancel'))!;
     expect(persisted.status, RunStatus.cancelled);
     expect((persisted.checkpoint['completed'] as List), hasLength(1));
-    expect(service.uploads, hasLength(1));
+    expect(service.payloads, hasLength(1));
   });
 
   test('从 interrupted 记录恢复：跳过已完成文件', () async {
@@ -345,7 +352,7 @@ void main() {
     expect(record.status, RunStatus.success);
     expect(record.skippedFiles, 1);
     expect(record.doneFiles, 1);
-    expect(service.uploads, ['backup/b.txt']);
+    expect(service.payloads, ['backup/b.txt']);
   });
 
   test('auth 失败致命：记录 failed 并抛出', () async {

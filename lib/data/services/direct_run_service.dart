@@ -219,6 +219,17 @@ class DirectRunService {
       ).scan(task.remote.path, isCancelled: () => token.isCancelled);
       token.throwIfCancelled();
 
+      // 上次运行写下的清单：既是增量判断的基准（见 DiffPlanner._changed），
+      // 也在收尾时合并写回。只下载一个小文件，失败降级为「无历史」。
+      final manifestStore = ManifestStore(
+        service: service,
+        remote: cfg,
+        remoteRoot: task.remote.path,
+        move: move,
+      );
+      final previousManifest = await _loadManifest(manifestStore, task.id);
+      token.throwIfCancelled();
+
       machine.scanOk();
       record = record.copyWith(phase: RunPhase.plan);
       await runs.update(record);
@@ -230,6 +241,7 @@ class DirectRunService {
         direction: task.direction,
         modifyWindow: task.modifyWindow,
         maxDelete: task.maxDelete,
+        lastUploaded: manifestBaseline(previousManifest),
       );
       if (task.deleteGuardEnabled && plan.deleteLimitExceeded) {
         throw AppError(
@@ -354,6 +366,8 @@ class DirectRunService {
               if (op.type == TransferOpType.deleteRemote) op.path,
           },
           remoteEntries: remoteScan.entries,
+          store: manifestStore,
+          previous: previousManifest,
         );
         if (verifyError != null && record.error == null) {
           record = record.copyWith(error: verifyError);
@@ -445,8 +459,21 @@ class DirectRunService {
     required List<TransferOp> uploads,
     Set<String> removed = const {},
     required Map<String, RemoteEntry> remoteEntries,
+    required ManifestStore store,
+    required VerifyManifest? previous,
   }) async {
-    if (uploads.isEmpty) return null;
+    // 只有删除、没有上传时也要写清单：否则下次运行仍拿旧条目当基准，
+    // 把「源端已删」的路径当成未变。
+    if (uploads.isEmpty) {
+      if (removed.isEmpty) return null;
+      return _persistManifest(
+        store: store,
+        previous: previous,
+        task: task,
+        uploads: const [],
+        removed: removed,
+      );
+    }
 
     // 扫描发生在传输之前，直接拿它比 size/哈希会把「刚覆盖的文件」和旧条目
     // 比出假不一致。上传后按受影响目录重新列一次，成本是每目录一次 PROPFIND。
@@ -512,14 +539,29 @@ class DirectRunService {
       );
     }
 
-    // 清单只在有哈希可记时才有意义（size 策略下全是空哈希）。
-    if (task.checksum == ChecksumPolicy.size) return null;
+    return _persistManifest(
+      store: store,
+      previous: previous,
+      task: task,
+      uploads: uploads,
+      removed: removed,
+    );
+  }
 
+  /// 清单写入包装：清单只是派生元数据，写不进去不该把文件传输判失败，
+  /// 所以收成 [AppErrorSummary] 往上抛，由运行层记录。
+  Future<AppErrorSummary?> _persistManifest({
+    required ManifestStore store,
+    required VerifyManifest? previous,
+    required Task task,
+    required List<TransferOp> uploads,
+    Set<String> removed = const {},
+  }) async {
     try {
       await _writeManifest(
         task: task,
-        cfg: cfg,
-        remoteRoot: remoteRoot,
+        store: store,
+        previous: previous,
         uploads: uploads,
         removed: removed,
       );
@@ -528,8 +570,6 @@ class DirectRunService {
       if (error is AppError && error.category == AppErrorCategory.cancelled) {
         rethrow;
       }
-      // 清单写不进去只影响下次的增量判断，不该让文件传输被判失败，
-      // 所以这里收成 integrity.manifest 摘要往上抛，由运行层记录。
       AppLogger.instance.exception(
         'run',
         'manifest.writeFailed',
@@ -551,17 +591,25 @@ class DirectRunService {
   /// 清单写入（设计文档 §6.6）：先读回旧清单再合并，只覆盖本次真正写过的
   /// 路径。增量运行（只传了 1 个文件）因此不会把其余条目清空；旧清单损坏或
   /// 读取失败时退化为整份重写，绝不拿空清单覆盖远端。
+  ///
+  /// `size` 策略同样写清单：条目里没有哈希，但 size/mtime 正是下次增量判断
+  /// 的基准，缺了它每次运行都会全量重传。
   Future<void> _writeManifest({
     required Task task,
-    required RemoteConfig cfg,
-    required String remoteRoot,
+    required ManifestStore store,
+    required VerifyManifest? previous,
     required List<TransferOp> uploads,
     Set<String> removed = const {},
   }) async {
     final updates = <String, ManifestFile>{};
     for (final op in uploads) {
-      final localPath = _localPathFor(task.local.path, op.path);
-      final hash = await hashFile(localPath, task.checksum);
+      // size 策略不需要哈希，别白读一遍文件。
+      final hash = task.checksum == ChecksumPolicy.size
+          ? null
+          : await hashFile(
+              _localPathFor(task.local.path, op.path),
+              task.checksum,
+            );
       updates[op.path] = ManifestFile(
         size: op.source?.size ?? 0,
         mtime: op.source?.modified?.toUtc().toIso8601String(),
@@ -569,13 +617,6 @@ class DirectRunService {
         md5: task.checksum == ChecksumPolicy.md5 ? hash : null,
       );
     }
-    final store = ManifestStore(
-      service: service,
-      remote: cfg,
-      remoteRoot: remoteRoot,
-      move: move,
-    );
-    final previous = await _loadManifest(store, task.id);
     final base =
         previous ??
         VerifyManifest(taskId: task.id, generatedAt: _clock().toUtc());

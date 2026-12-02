@@ -1,0 +1,160 @@
+{
+  "name": "08-compress-options",
+  "root": "D:/Download/Test/cli/08-compress-options",
+  "steps": [
+    { "op": "log", "message": "压缩配置项全覆盖：级别 / 直存 / 命名后缀 / 高频拆分 / 加密 / 排除规则" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src/Big/hot" },
+    { "op": "fs.write", "path": "${root}/src/Big/text.txt", "bytes": 2000, "fill": "A" },
+    { "op": "fs.write", "path": "${root}/src/Big/photo.jpg", "bytes": 512, "fill": "J" },
+    { "op": "fs.write", "path": "${root}/src/Big/hot/h1.txt", "content": "hot-one" },
+    { "op": "fs.mkdir", "path": "${root}/src/Skip" },
+    { "op": "fs.write", "path": "${root}/src/Skip/keep.txt", "content": "keep" },
+    { "op": "fs.write", "path": "${root}/src/Skip/temp.tmp", "content": "tmp" },
+    { "op": "fs.mkdir", "path": "${root}/zip-store" },
+    { "op": "fs.mkdir", "path": "${root}/zip-max" },
+    { "op": "fs.mkdir", "path": "${root}/zip-name" },
+    { "op": "fs.mkdir", "path": "${root}/zip-enc" },
+    { "op": "fs.mkdir", "path": "${root}/zip-skip" },
+    { "op": "fs.mkdir", "path": "${root}/dst" },
+
+    { "op": "log", "message": "级别 store：产物几乎等于原文件大小" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-opt-store",
+        "name": "cli-opt-store",
+        "direction": "localToRemoteSync",
+        "mode": "compress",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/dst" },
+        "compress": {
+          "outputPath": "${root}/zip-store",
+          "roots": [{ "relPath": "Big", "selected": true, "encrypt": "none" }],
+          "level": "store"
+        }
+      }
+    },
+    { "op": "run", "id": "cli-opt-store", "expect": { "status": "success" } },
+    { "op": "fs.expect", "path": "${root}/zip-store/Big.zip", "minSize": 2400 },
+
+    { "op": "log", "message": "级别 max：同样内容应显著变小" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-opt-max",
+        "name": "cli-opt-max",
+        "direction": "localToRemoteSync",
+        "mode": "compress",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/dst" },
+        "compress": {
+          "outputPath": "${root}/zip-max",
+          "roots": [{ "relPath": "Big", "selected": true, "encrypt": "none" }],
+          "level": "max"
+        }
+      }
+    },
+    { "op": "run", "id": "cli-opt-max", "expect": { "status": "success" } },
+    { "op": "fs.expect", "path": "${root}/zip-max/Big.zip", "maxSize": 1200 },
+
+    { "op": "log", "message": "命名后缀 + 高频拆分：Big-n.zip 与 Big-hot.zip" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-opt-name",
+        "name": "cli-opt-name",
+        "direction": "localToRemoteSync",
+        "mode": "compress",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/dst" },
+        "compress": {
+          "outputPath": "${root}/zip-name",
+          "roots": [{ "relPath": "Big", "selected": true, "encrypt": "none" }],
+          "normalSuffix": "-n",
+          "encryptedSuffix": "-e",
+          "highFreq": { "paths": ["Big/hot"], "suffix": "-hot" },
+          "level": "fast"
+        }
+      }
+    },
+    { "op": "run", "id": "cli-opt-name", "expect": { "status": "success" } },
+    {
+      "op": "dir.expect",
+      "path": "${root}/zip-name",
+      "files": ["Big-hot.zip", "Big-n.zip"],
+      "dirs": []
+    },
+    { "op": "zip.expect", "path": "${root}/zip-name/Big-hot.zip", "files": ["Big/hot/h1.txt"] },
+    {
+      "op": "zip.expect",
+      "path": "${root}/zip-name/Big-n.zip",
+      "files": ["Big/photo.jpg", "Big/text.txt"]
+    },
+
+    { "op": "log", "message": "加密：缺口令应被拒，带口令才产出 -e 产物" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-opt-enc",
+        "name": "cli-opt-enc",
+        "direction": "localToRemoteSync",
+        "mode": "compress",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/dst" },
+        "compress": {
+          "outputPath": "${root}/zip-enc",
+          "roots": [{ "relPath": "Big", "selected": true, "encrypt": "all" }],
+          "encryptedSuffix": "-e",
+          "password": { "salt": "c2FsdA==", "hash": "aGFzaA==" },
+          "level": "fast"
+        }
+      }
+    },
+    { "op": "run", "id": "cli-opt-enc", "expectError": "compress.password.required" },
+    {
+      "op": "run",
+      "id": "cli-opt-enc",
+      "password": "cli-secret",
+      "expect": { "status": "success" }
+    },
+    { "op": "dir.expect", "path": "${root}/zip-enc", "files": ["Big-e.zip"], "dirs": [] },
+    {
+      "op": "zip.expect",
+      "path": "${root}/zip-enc/Big-e.zip",
+      "password": "cli-secret",
+      "files": ["Big/hot/h1.txt", "Big/photo.jpg", "Big/text.txt"]
+    },
+
+    { "op": "log", "message": "排除规则：*.tmp 不进产物" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-opt-skip",
+        "name": "cli-opt-skip",
+        "direction": "localToRemoteSync",
+        "mode": "compress",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/dst" },
+        "compress": {
+          "outputPath": "${root}/zip-skip",
+          "roots": [{ "relPath": "Skip", "selected": true, "encrypt": "none" }],
+          "exclude": { "files": ["*.tmp"] },
+          "level": "fast"
+        }
+      }
+    },
+    { "op": "run", "id": "cli-opt-skip", "expect": { "status": "success" } },
+    { "op": "zip.expect", "path": "${root}/zip-skip/Skip.zip", "files": ["Skip/keep.txt"] },
+
+    { "op": "log", "message": "任务增删改查" },
+    { "op": "task.expect", "id": "cli-opt-store", "exists": true },
+    { "op": "task.delete", "id": "cli-opt-store" },
+    { "op": "task.expect", "id": "cli-opt-store", "exists": false }
+  ]
+}

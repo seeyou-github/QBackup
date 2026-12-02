@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../../domain/models/fs_entry.dart';
 import '../../domain/models/task.dart';
 
 /// 单个文件的清单条目（设计文档 §6.6）：size/mtime 必填，哈希按策略可选。
@@ -38,6 +39,25 @@ class ManifestFile {
     sha256: json['sha256'] as String?,
     md5: json['md5'] as String?,
   );
+}
+
+/// 清单条目 → 增量判断基准（相对路径 → 上次传输时记下的 size/mtime）。
+///
+/// 差异预览与实际运行必须用同一份基准，否则会出现「预览说要传、执行却
+/// 全部跳过」这种自相矛盾。没有清单（首次运行、清单被删、换了设备）时
+/// 返回空表，由 [DiffPlanner] 退回比较目标端条目。
+Map<String, FsEntry> manifestBaseline(VerifyManifest? manifest) {
+  final files = manifest?.files;
+  if (files == null || files.isEmpty) return const {};
+  return {
+    for (final entry in files.entries)
+      entry.key: FsEntry(
+        path: entry.key,
+        isDirectory: false,
+        size: entry.value.size,
+        modified: DateTime.tryParse(entry.value.mtime ?? ''),
+      ),
+  };
 }
 
 /// 远端哈希清单：`<taskId>.manifest.json.gz`。

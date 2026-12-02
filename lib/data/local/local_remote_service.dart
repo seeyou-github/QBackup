@@ -135,6 +135,7 @@ class LocalRemoteService
     final done = () async {
       await target.parent.create(recursive: true);
       await File(localPath).copy(target.path);
+      await _copyTimestamp(File(localPath), target);
     }();
     return TransferHandle(
       remotePath: remotePath,
@@ -158,12 +159,29 @@ class LocalRemoteService
       final target = File(localPath);
       await target.parent.create(recursive: true);
       await source.copy(target.path);
+      await _copyTimestamp(source, target);
     }();
     return TransferHandle(
       remotePath: remotePath,
       localPath: localPath,
       done: done,
     );
+  }
+
+  /// 复制后把 mtime 对齐到源文件。
+  ///
+  /// 备份工具必须保留时间戳：`File.copy` 写出的是「当前时间」，目标端于是
+  /// 永远比源「新」，用户看到的修改时间全错，按 mtime 做的增量判断也会
+  /// 每次都判成已修改。设置失败（权限、只读盘）不阻断传输，只留日志。
+  static Future<void> _copyTimestamp(File source, File target) async {
+    try {
+      await target.setLastModified(await source.lastModified());
+    } on FileSystemException catch (error) {
+      AppLogger.instance.debug('local', 'mtime.failed', {
+        'path': target.path,
+        'error': error.message,
+      });
+    }
   }
 
   /// L3 抽样回读：本地目标直接按字节区间读文件，语义与 HTTP Range 一致。

@@ -34,7 +34,7 @@
       }
     },
 
-    { "op": "log", "message": "首次压缩：构建并上传 2 个产物" },
+    { "op": "log", "message": "首次压缩：构建并上传 2 个产物；远端无关文件绝不删除" },
     { "op": "run", "id": "cli-compress-sync", "expect": { "status": "success" } },
     {
       "op": "dir.expect",
@@ -45,7 +45,7 @@
     {
       "op": "dir.expect",
       "path": "${root}/dst",
-      "files": ["Docs.zip", "Pics.zip"],
+      "files": ["Docs.zip", "Pics.zip", "old-artifact.zip"],
       "dirs": []
     },
     {
@@ -107,11 +107,11 @@
     {
       "op": "dir.expect",
       "path": "${root}/dst",
-      "files": ["Docs.zip", "Music.zip", "Pics.zip"],
+      "files": ["Docs.zip", "Music.zip", "Pics.zip", "old-artifact.zip"],
       "dirs": []
     },
 
-    { "op": "log", "message": "取消 Pics 的勾选：其旧产物应被清理" },
+    { "op": "log", "message": "取消 Pics 的勾选：其旧产物应被清理，无关文件仍保留" },
     {
       "op": "task.save",
       "task": {
@@ -137,7 +137,7 @@
     {
       "op": "dir.expect",
       "path": "${root}/dst",
-      "files": ["Docs.zip", "Music.zip"],
+      "files": ["Docs.zip", "Music.zip", "old-artifact.zip"],
       "dirs": []
     }
   ]

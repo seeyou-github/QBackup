@@ -7,7 +7,7 @@
     { "op": "fs.write", "path": "${root}/src/a.txt", "content": "aaa" },
     { "op": "fs.mkdir", "path": "${root}/dst" },
 
-    { "op": "log", "message": "校验策略 size：不产生哈希清单" },
+    { "op": "log", "message": "校验策略 size：清单仍写出，但条目不带哈希（只记 size/mtime 供增量判断）" },
     {
       "op": "task.save",
       "task": {
@@ -25,8 +25,10 @@
     {
       "op": "fs.expect",
       "path": "${root}/dst/.qbackup/manifest/cli-opt-size.manifest.json.gz",
-      "exists": false
+      "exists": true
     },
+    { "op": "log", "message": "size 策略下再跑一次：靠清单里的 size/mtime 判为未变" },
+    { "op": "run", "id": "cli-opt-size", "expect": { "status": "success", "doneFiles": 0 } },
 
     { "op": "log", "message": "校验策略 sha256：写出清单" },
     {
