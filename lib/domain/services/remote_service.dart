@@ -44,6 +44,16 @@ abstract class RemoteRangeReader {
   );
 }
 
+/// 可选能力：强制中断在途传输（WebDAV 断开底层 HTTP 连接）。
+///
+/// 为什么需要它：取消令牌只在「每个文件之间」被检查，一个正在流的 10GB
+/// 文件可能几分钟都不返回——用户点了取消，界面显示已取消，后台却还在把
+/// 文件下完。这里给运行层一个「立刻断线」的把手，断掉后 `.partial` 保留，
+/// 下次运行照常续传。
+abstract class RemoteTransferAbort {
+  void abortTransfers();
+}
+
 /// 可选能力：支持服务端改名/移动（WebDAV 的 `MOVE`）。
 ///
 /// 备份包靠它实现「先写 `.part` 再 MOVE」的原子发布；缺失时退化为直接写。

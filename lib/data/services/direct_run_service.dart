@@ -72,7 +72,16 @@ class DirectRunService {
   final Map<String, CancellationToken> _tokens = {};
 
   /// 取消进行中的运行；未知 id 静默忽略。
-  void cancel(String runId) => _tokens[runId]?.cancel();
+  ///
+  /// 除了置令牌，还要**断掉在途连接**：令牌只在两个文件之间检查，一个正在
+  /// 流的大文件不会自己停，用户点了取消会看到进度条不动但磁盘还在涨。
+  void cancel(String runId) {
+    _tokens[runId]?.cancel();
+    final abort = service is RemoteTransferAbort
+        ? service as RemoteTransferAbort
+        : null;
+    abort?.abortTransfers();
+  }
 
   /// 从 interrupted 记录继续：已完成路径跳过，未完成部分重新扫描。
   Future<RunRecord> resume(

@@ -107,6 +107,14 @@ class TransferEngine {
         try {
           await retry.execute((attempt) async {
             attempts = attempt;
+            // 取消后会主动断开连接，在途传输以「网络错误」结束。这里必须
+            // 先看令牌，否则会被当成可重试的抖动，白等一轮重试还接着传。
+            if (isCancelled?.call() ?? false) {
+              throw const AppError(
+                AppErrorCategory.cancelled,
+                code: 'run.cancelled',
+              );
+            }
             await _transfer(op);
             return true;
           });

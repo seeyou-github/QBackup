@@ -20,7 +20,8 @@ class WebDavRemoteService
         RemoteService,
         RemoteFileRemover,
         RemoteFileMover,
-        RemoteRangeReader {
+        RemoteRangeReader,
+        RemoteTransferAbort {
   WebDavRemoteService(
     this._credentials, {
     this.allowInsecureHttp = false,
@@ -302,5 +303,20 @@ class WebDavRemoteService
     }
     _clients.clear();
     _signatures.clear();
+  }
+
+  /// 立刻断掉所有在途连接（取消运行用）。
+  ///
+  /// 只置取消位是不够的：`TransferEngine` 只在两个文件之间检查令牌，一个
+  /// 正在流的大文件会一直跑到结束——用户看到「已取消」，磁盘却还在涨。
+  /// 断开连接后传输以网络错误结束，`TransferEngine` 的重试入口看到令牌已
+  /// 取消会直接放弃，`.partial` 原样保留给下次续传。
+  @override
+  void abortTransfers() {
+    if (_clients.isEmpty) return;
+    AppLogger.instance.info('webdav', 'abort.transfers', {
+      'clients': _clients.length,
+    });
+    close();
   }
 }

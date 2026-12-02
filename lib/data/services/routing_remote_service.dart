@@ -15,7 +15,8 @@ class RoutingRemoteService
         RemoteService,
         RemoteFileRemover,
         RemoteFileMover,
-        RemoteRangeReader {
+        RemoteRangeReader,
+        RemoteTransferAbort {
   RoutingRemoteService({required this.webdav, required this.local});
 
   final RemoteService webdav;
@@ -91,5 +92,15 @@ class RoutingRemoteService
       throw UnsupportedError('Remote backend does not support move');
     }
     return mover.move(cfg, from, to);
+  }
+
+  /// 取消要立刻生效，所以不按 cfg 路由：直接把所有后端的在途连接都断掉。
+  /// 本机后端没有在途连接，忽略即可。
+  @override
+  void abortTransfers() {
+    final backend = webdav;
+    if (backend is RemoteTransferAbort) {
+      (backend as RemoteTransferAbort).abortTransfers();
+    }
   }
 }

@@ -48,7 +48,15 @@ class CompressRunCoordinator {
   final Map<String, CancellationToken> _tokens = {};
 
   /// 取消进行中的运行；未知 id 静默忽略。
-  void cancel(String runId) => _tokens[runId]?.cancel();
+  ///
+  /// 同时断掉在途连接：压缩产物上传可能是一个几百 MB 的流，只置令牌停不下来。
+  void cancel(String runId) {
+    _tokens[runId]?.cancel();
+    final abort = service is RemoteTransferAbort
+        ? service as RemoteTransferAbort
+        : null;
+    abort?.abortTransfers();
+  }
 
   Future<RunRecord> run(
     Task task, {
