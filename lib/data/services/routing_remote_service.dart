@@ -11,7 +11,11 @@ import '../local/local_remote_service.dart';
 /// WebDAV 也可能是本机文件夹，所以在注入点做一次路由，比在每处调用点判断类型
 /// 更不容易漏。
 class RoutingRemoteService
-    implements RemoteService, RemoteFileRemover, RemoteFileMover {
+    implements
+        RemoteService,
+        RemoteFileRemover,
+        RemoteFileMover,
+        RemoteRangeReader {
   RoutingRemoteService({required this.webdav, required this.local});
 
   final RemoteService webdav;
@@ -45,6 +49,23 @@ class RoutingRemoteService
     String remotePath,
     String localPath,
   ) => _for(cfg).download(cfg, remotePath, localPath);
+
+  @override
+  Future<List<int>> readRange(
+    RemoteConfig cfg,
+    String path,
+    int offset,
+    int length,
+  ) {
+    final backend = _for(cfg);
+    final reader = backend is RemoteRangeReader
+        ? backend as RemoteRangeReader
+        : null;
+    if (reader == null) {
+      throw UnsupportedError('Remote backend does not support range reads');
+    }
+    return reader.readRange(cfg, path, offset, length);
+  }
 
   @override
   Future<void> delete(RemoteConfig cfg, String path) {

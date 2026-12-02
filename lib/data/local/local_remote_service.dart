@@ -15,7 +15,11 @@ import '../../domain/services/remote_service.dart';
 /// 子路径；但任务里的 `remote.path` 本身就是绝对目标目录，所以这里同时接受
 /// 绝对路径——只要它没跑出根目录。
 class LocalRemoteService
-    implements RemoteService, RemoteFileRemover, RemoteFileMover {
+    implements
+        RemoteService,
+        RemoteFileRemover,
+        RemoteFileMover,
+        RemoteRangeReader {
   LocalRemoteService();
 
   String _root(RemoteConfig cfg) {
@@ -149,6 +153,24 @@ class LocalRemoteService
       localPath: localPath,
       done: done,
     );
+  }
+
+  /// L3 抽样回读：本地目标直接按字节区间读文件，语义与 HTTP Range 一致。
+  @override
+  Future<List<int>> readRange(
+    RemoteConfig cfg,
+    String path,
+    int offset,
+    int length,
+  ) async {
+    final file = File(_resolve(cfg, path));
+    final handle = await file.open();
+    try {
+      await handle.setPosition(offset);
+      return await handle.read(length);
+    } finally {
+      await handle.close();
+    }
   }
 
   @override

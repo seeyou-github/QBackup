@@ -15,7 +15,11 @@ import 'webdav_client.dart';
 import 'webdav_path.dart';
 
 class WebDavRemoteService
-    implements RemoteService, RemoteFileRemover, RemoteFileMover {
+    implements
+        RemoteService,
+        RemoteFileRemover,
+        RemoteFileMover,
+        RemoteRangeReader {
   WebDavRemoteService(
     this._credentials, {
     this.allowInsecureHttp = false,
@@ -105,6 +109,7 @@ class WebDavRemoteService
       (await _clientFor(cfg)).move(from, to);
 
   /// 抽样回读（设计文档 §6.6）：用于上传后的前缀哈希校验。
+  @override
   Future<List<int>> readRange(
     RemoteConfig cfg,
     String path,

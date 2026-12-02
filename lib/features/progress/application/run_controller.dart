@@ -11,6 +11,7 @@ import '../../../data/services/direct_run_service.dart';
 import '../../../domain/models/archive.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../domain/models/task.dart';
+import '../../../domain/services/remote_service.dart';
 import '../../../domain/planning/compress_planner.dart';
 import '../../../domain/run/compress_run.dart';
 import '../../../domain/run/progress.dart';
@@ -184,7 +185,10 @@ class RunController extends Notifier<RunViewState> {
       service: ref.read(remoteServiceProvider),
       remotes: ref.read(remoteRepositoryProvider),
       runs: ref.read(runRepositoryProvider),
-      delete: ref.read(webdavRemoteServiceProvider).delete,
+      delete: switch (ref.read(remoteServiceProvider)) {
+        final RemoteFileRemover remover => remover.delete,
+        _ => null,
+      },
     );
     _coordinator = coordinator;
     final runId =
@@ -271,17 +275,28 @@ class RunController extends Notifier<RunViewState> {
       state = state.copyWith(compressQueue: _queue.values.toList());
 
   DirectRunService _buildService() {
-    final webdav = ref.read(webdavRemoteServiceProvider);
+    final service = ref.read(remoteServiceProvider);
+    // 删除/移动走「按目标类型路由」的服务，不能绑死 WebDAV——本地设备目标
+    // 直接调 WebDAV 实现会抛 remote.notWebdav。
+    final remover = service is RemoteFileRemover
+        ? service as RemoteFileRemover
+        : null;
+    final mover = service is RemoteFileMover
+        ? service as RemoteFileMover
+        : null;
+    final rangeReader = service is RemoteRangeReader
+        ? service as RemoteRangeReader
+        : null;
     return DirectRunService(
-      service: ref.read(remoteServiceProvider),
+      service: service,
       remotes: ref.read(remoteRepositoryProvider),
       tasks: ref.read(taskRepositoryProvider),
       runs: ref.read(runRepositoryProvider),
-      delete: webdav.delete,
+      delete: remover?.delete,
       // 清单靠 MOVE 原子替换；不给 move 会退化成直接覆盖正式文件。
-      move: webdav.move,
-      // L3 抽样回读需要 Range 读取能力。
-      readRange: webdav.readRange,
+      move: mover?.move,
+      // L3 抽样回读需要 Range 读取能力；本地目标没有，退化成整文件回读。
+      readRange: rangeReader?.readRange,
       deviceId: AppInfo.deviceLabel,
       verifyMode: ref.verifyMode,
     );

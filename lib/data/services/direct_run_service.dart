@@ -23,7 +23,6 @@ import '../verify/manifest_store.dart';
 import '../verify/verify_service.dart';
 import '../webdav/remote_scanner.dart';
 import '../webdav/transfer_engine.dart';
-import '../webdav/webdav_remote_service.dart';
 
 /// 直连模式运行编排（设计文档 §6.1/§6.2）：状态机推进 + 扫描 → 差异 →
 /// 传输 → 校验 → 收尾，全程持久化 [RunRecord] 与 [RunCheckpoint]。
@@ -403,8 +402,8 @@ class DirectRunService {
 
     final read =
         readRange ??
-        (service is WebDavRemoteService
-            ? (service as WebDavRemoteService).readRange
+        (service is RemoteRangeReader
+            ? (service as RemoteRangeReader).readRange
             : null);
     final verifier = VerifyService(
       remote: cfg,

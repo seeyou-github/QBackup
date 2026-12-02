@@ -85,6 +85,14 @@ void main() {
     );
   });
 
+  test('reads a byte range for L3 verification', () async {
+    File('${root.path}${Platform.pathSeparator}a.bin')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync([9, 8, 7, 6]);
+
+    expect(await service.readRange(cfg, 'a.bin', 1, 2), [8, 7]);
+  });
+
   test('moves and deletes entries', () async {
     await service.mkdir(cfg, 'a');
     File('${root.path}${Platform.pathSeparator}a${Platform.pathSeparator}1.txt')

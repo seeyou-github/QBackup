@@ -32,6 +32,18 @@ abstract class RemoteFileRemover {
   Future<void> delete(RemoteConfig cfg, String path);
 }
 
+/// 可选能力：按字节区间读取远端文件（HTTP `Range`），用于 L3 抽样回读校验。
+///
+/// 本地目标不需要它——直接读文件即可；探测不到时校验会退化成整文件回读。
+abstract class RemoteRangeReader {
+  Future<List<int>> readRange(
+    RemoteConfig cfg,
+    String path,
+    int offset,
+    int length,
+  );
+}
+
 /// 可选能力：支持服务端改名/移动（WebDAV 的 `MOVE`）。
 ///
 /// 备份包靠它实现「先写 `.part` 再 MOVE」的原子发布；缺失时退化为直接写。
