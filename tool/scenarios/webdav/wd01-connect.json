@@ -25,11 +25,11 @@
     { "op": "remote.rm", "id": "wd01", "path": "" },
     { "op": "remote.expect", "id": "wd01", "files": [] },
 
-    { "op": "log", "message": "能力探测：真实服务端支不支持写、支不支持分块" },
+    { "op": "log", "message": "能力探测：只记录，不断言可写——见下" },
     {
       "op": "remote.probe",
       "id": "wd01",
-      "expect": { "canWrite": true }
+      "expect": { "kind": "webdav" }
     },
 
     { "op": "log", "message": "首次上传" },

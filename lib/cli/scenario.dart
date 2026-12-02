@@ -515,12 +515,13 @@ class ScenarioRunner {
         list: (path) => service.list(cfg, path),
         concurrency: 2,
       ).scan(target);
-      for (final entry in scan.entries.values) {
-        if (entry.isDirectory) {
-          dirs.add(entry.path);
+      // key 才是相对路径；RemoteEntry.path 是服务端给的完整路径。
+      for (final entry in scan.entries.entries) {
+        if (entry.value.isDirectory) {
+          dirs.add(entry.key);
         } else {
-          files.add(entry.path);
-          sizes[entry.path] = entry.size;
+          files.add(entry.key);
+          sizes[entry.key] = entry.value.size;
         }
       }
     } on AppError catch (error) {

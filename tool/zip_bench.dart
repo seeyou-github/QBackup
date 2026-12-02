@@ -25,10 +25,24 @@ import 'package:path/path.dart' as p;
 
 /// 已压缩类型直存清单（设计文档 §6.7）。
 const storedExtensions = <String>{
-  'jpg', 'jpeg', 'png', 'gif', 'webp',
-  'mp4', 'mov', 'mkv', 'mp3', 'flac',
-  'zip', '7z', 'rar', 'gz', 'apk',
-  'docx', 'xlsx', 'pptx',
+  'jpg',
+  'jpeg',
+  'png',
+  'gif',
+  'webp',
+  'mp4',
+  'mov',
+  'mkv',
+  'mp3',
+  'flac',
+  'zip',
+  '7z',
+  'rar',
+  'gz',
+  'apk',
+  'docx',
+  'xlsx',
+  'pptx',
 };
 
 /// 等级 → archive 的 deflate 取值（设计文档 §6.7 等级映射）。
@@ -197,9 +211,7 @@ Future<List<_Entry>> _prepareDataset(
     final file = File(p.join(root.path, 'photo', 'img_$i.jpg'));
     await file.parent.create(recursive: true);
     await _writeRandom(file, size, block);
-    entries.add(
-      _Entry(file, 'photo/img_$i.jpg', await file.length(), 'image'),
-    );
+    entries.add(_Entry(file, 'photo/img_$i.jpg', await file.length(), 'image'));
   }
 
   // 视频：3 个分片，内容不可压缩。
@@ -257,8 +269,18 @@ Future<void> _writeRandom(File file, int size, Uint8List block) async {
 Future<void> _writeText(File file, int size, int seed) async {
   final sink = file.openWrite();
   final words = [
-    'backup', 'upload', 'verify', 'manifest', 'checkpoint', 'retry',
-    'webdav', 'propfind', 'mkcol', 'checksum', 'sha256', 'throttle',
+    'backup',
+    'upload',
+    'verify',
+    'manifest',
+    'checkpoint',
+    'retry',
+    'webdav',
+    'propfind',
+    'mkcol',
+    'checksum',
+    'sha256',
+    'throttle',
   ];
   var written = 0;
   var line = seed * 100000;
@@ -361,14 +383,20 @@ String _markdown(
     ..writeln()
     ..writeln('## 环境')
     ..writeln()
-    ..writeln('- 运行平台：${Platform.operatingSystem} '
-        '${Platform.operatingSystemVersion}')
+    ..writeln(
+      '- 运行平台：${Platform.operatingSystem} '
+      '${Platform.operatingSystemVersion}',
+    )
     ..writeln('- Dart：${Platform.version.split(' ').first}')
     ..writeln('- archive：${_archiveVersion()}')
-    ..writeln('- 数据集：${(inputBytes / _mb).toStringAsFixed(0)}MB / '
-        '${entries.length} 个文件（文本 40%、图片 30%、视频 30%）')
-    ..writeln('- 编码路径：`ZipFileEncoder` + `ZipEncoder(streamed: true)`，'
-        '逐文件流式读写')
+    ..writeln(
+      '- 数据集：${(inputBytes / _mb).toStringAsFixed(0)}MB / '
+      '${entries.length} 个文件（文本 40%、图片 30%、视频 30%）',
+    )
+    ..writeln(
+      '- 编码路径：`ZipFileEncoder` + `ZipEncoder(streamed: true)`，'
+      '逐文件流式读写',
+    )
     ..writeln()
     ..writeln('## 结果')
     ..writeln()
@@ -387,9 +415,11 @@ String _markdown(
     ..writeln()
     ..writeln('## 结论')
     ..writeln()
-    ..writeln('- 门槛（normal ≥ 30MB/s）：'
-        '${normal.throughput >= 30 ? '**达标**' : '**未达标**'}'
-        '（实测 ${normal.throughput.toStringAsFixed(1)}MB/s）');
+    ..writeln(
+      '- 门槛（normal ≥ 30MB/s）：'
+      '${normal.throughput >= 30 ? '**达标**' : '**未达标**'}'
+      '（实测 ${normal.throughput.toStringAsFixed(1)}MB/s）',
+    );
   final optimized = results.where((r) => r.label == 'normal+直存');
   if (optimized.isNotEmpty) {
     buffer.writeln(
@@ -400,12 +430,16 @@ String _markdown(
     );
   }
   buffer
-    ..writeln('- 内存增量上限：'
-        '${results.map((r) => r.deltaMb).reduce(max).toStringAsFixed(1)}MB'
-        '（目标 ≤200MB；增量 = 压缩期间 RSS 峰值 − 作业开始前基线，'
-        '不含 Dart VM 自身基线）')
-    ..writeln('- 直存后缀清单（默认开启，可在压缩设置关闭）：'
-        '`${storedExtensions.join('/')}`')
+    ..writeln(
+      '- 内存增量上限：'
+      '${results.map((r) => r.deltaMb).reduce(max).toStringAsFixed(1)}MB'
+      '（目标 ≤200MB；增量 = 压缩期间 RSS 峰值 − 作业开始前基线，'
+      '不含 Dart VM 自身基线）',
+    )
+    ..writeln(
+      '- 直存后缀清单（默认开启，可在压缩设置关闭）：'
+      '`${storedExtensions.join('/')}`',
+    )
     ..writeln();
   return buffer.toString();
 }

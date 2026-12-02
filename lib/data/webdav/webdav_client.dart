@@ -343,6 +343,13 @@ class WebDavClient implements ChunkSink, RangeSource {
         server: server,
         rootXml: rootXml,
       );
+      // 能力判定（尤其 canWrite）完全依赖这两个头，出问题时必须能回看原文。
+      AppLogger.instance.debug('webdav', 'probe', {
+        'allow': allow,
+        'dav': dav,
+        'server': server,
+        'canWrite': capabilities.canWrite,
+      });
       _capabilities = capabilities;
       return capabilities;
     });
