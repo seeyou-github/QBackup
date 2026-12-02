@@ -637,6 +637,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
         await remover.delete(remote, path);
       }
     }, success: l10n.remoteDeleted(paths.length));
+    if (!mounted) return;
     ref.read(remoteBrowserProvider.notifier).clearSelection();
   }
 
@@ -686,6 +687,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
           ? l10n.remoteMoved(paths.length)
           : l10n.remoteCopied(paths.length),
     );
+    if (!mounted) return;
     ref.read(remoteBrowserProvider.notifier).clearSelection();
   }
 
