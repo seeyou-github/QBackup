@@ -443,7 +443,7 @@
       }
     }
   },
-  "remoteUpload": "上传文件",
+  "remoteUpload": "上传",
   "remoteUploadFiles": "上传文件（可多选）",
   "remoteUploadFolder": "上传文件夹",
   "remoteUploaded": "已上传 {count} 个文件",

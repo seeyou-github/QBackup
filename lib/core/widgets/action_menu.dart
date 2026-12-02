@@ -40,6 +40,16 @@ Future<T?> showActionMenu<T>(
   return _showPopup<T>(context, actions, globalPosition);
 }
 
+/// 在指定坐标弹出浮层菜单，不区分平台。
+///
+/// 远端页的行内菜单要求「桌面端在鼠标右侧、移动端在选中项下方」，两者都是
+/// 浮层而不是底部面板，所以这里绕开 [showActionMenu] 的平台分流。
+Future<T?> showActionPopup<T>(
+  BuildContext context, {
+  required List<MenuAction<T>> actions,
+  required Offset anchor,
+}) => _showPopup<T>(context, actions, anchor);
+
 Future<T?> _showPopup<T>(
   BuildContext context,
   List<MenuAction<T>> actions,

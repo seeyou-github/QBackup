@@ -14,7 +14,7 @@ import '../../../core/format/byte_format.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/widgets/action_menu.dart';
 import '../../../core/widgets/empty_state.dart';
-import '../../../core/widgets/hover_box_button.dart';
+import '../../../core/widgets/labeled_action_button.dart';
 import '../../../domain/models/remote.dart';
 import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/remote_entry.dart';
@@ -27,19 +27,44 @@ import '../application/remote_browser.dart';
 class RemotePage extends ConsumerWidget {
   const RemotePage({super.key});
 
+  /// 桌面端本页自带顶栏（外壳对 /remote 不再渲染标题栏），空态/错误态也得
+  /// 有标题，否则整页看起来「没有归属」。
+  Widget _withTitle(BuildContext context, AppLocalizations l10n, Widget body) {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Column(
+        children: [
+          if (isDesktopInteraction)
+            _remoteBar(
+              context,
+              children: [
+                Text(
+                  l10n.navRemote,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
+            ),
+          Expanded(child: body),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final remotesAsync = ref.watch(remotesProvider);
 
     return remotesAsync.when(
-      loading: () => const Scaffold(
-        backgroundColor: Colors.transparent,
-        body: Center(child: CircularProgressIndicator()),
+      loading: () => _withTitle(
+        context,
+        l10n,
+        const Center(child: CircularProgressIndicator()),
       ),
-      error: (error, _) => Scaffold(
-        backgroundColor: Colors.transparent,
-        body: EmptyState(
+      error: (error, _) => _withTitle(
+        context,
+        l10n,
+        EmptyState(
           icon: Icons.error_outline,
           title: l10n.loadFailed,
           body: switch (error) {
@@ -56,9 +81,10 @@ class RemotePage extends ConsumerWidget {
             if (remote.kind == RemoteKind.webdav) remote,
         ];
         if (remotes.isEmpty) {
-          return Scaffold(
-            backgroundColor: Colors.transparent,
-            body: EmptyState(
+          return _withTitle(
+            context,
+            l10n,
+            EmptyState(
               icon: Icons.cloud_outlined,
               title: l10n.remoteEmptyTitle,
               body: l10n.remoteEmptyBody,
@@ -71,6 +97,22 @@ class RemotePage extends ConsumerWidget {
       },
     );
   }
+}
+
+/// 远端页顶栏外框：56 高 + 底部分隔线，与外壳其它页面的标题栏同高。
+Widget _remoteBar(BuildContext context, {required List<Widget> children}) {
+  final theme = Theme.of(context);
+  return Container(
+    key: const Key('remote-top-bar'),
+    height: 56,
+    padding: const EdgeInsets.only(left: 16, right: 12),
+    decoration: BoxDecoration(
+      border: Border(
+        bottom: BorderSide(color: theme.colorScheme.outlineVariant, width: 1),
+      ),
+    ),
+    child: Row(children: children),
+  );
 }
 
 class _BrowserView extends ConsumerStatefulWidget {
@@ -189,8 +231,14 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
                         ),
                       ),
                     )
-                  : ListView.builder(
+                  : ListView.separated(
                       itemCount: sorted.length,
+                      separatorBuilder: (_, _) => Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: Theme.of(context).colorScheme.outlineVariant
+                            .withAlpha(90),
+                      ),
                       itemBuilder: (context, index) => _EntryRow(
                         entry: sorted[index],
                         selecting: browser.selecting,
@@ -227,74 +275,91 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   ) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 12, 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: Container(
-              height: 36,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest.withAlpha(140),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: theme.colorScheme.outlineVariant),
-              ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<String>(
-                  value: current.id,
-                  isExpanded: true,
-                  isDense: true,
-                  borderRadius: BorderRadius.circular(8),
-                  icon: const Icon(Icons.arrow_drop_down, size: 20),
-                  style: theme.textTheme.bodyMedium,
-                  items: [
-                    for (final remote in widget.remotes)
-                      DropdownMenuItem(
-                        value: remote.id,
-                        child: Text(
-                          remote.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (id) {
-                    if (id != null) {
-                      ref.read(remoteBrowserProvider.notifier).selectRemote(id);
-                    }
-                  },
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          HoverBoxButton(
-            key: const Key('remote-new-folder'),
-            tooltip: l10n.newFolder,
-            icon: Icons.create_new_folder_outlined,
-            onPressed: _busy
-                ? null
-                : () => _createFolder(current, location, entries),
-          ),
-          const SizedBox(width: 6),
-          Builder(
-            builder: (buttonContext) => HoverBoxButton(
-              key: const Key('remote-upload'),
-              tooltip: l10n.remoteUpload,
-              icon: Icons.upload_file_outlined,
-              onPressed: _busy ? null : () => _upload(current, buttonContext),
-            ),
-          ),
-          const SizedBox(width: 6),
-          HoverBoxButton(
-            key: const Key('remote-refresh'),
-            tooltip: l10n.refresh,
-            icon: Icons.refresh,
-            onPressed: () => _refresh(location),
-          ),
+    final desktop = isDesktopInteraction;
+    // 图标+文字三个按钮 + 设备下拉大约要 460 逻辑像素，窄屏放不下就退回纯图标。
+    final roomy = MediaQuery.sizeOf(context).width >= 520;
+    return _remoteBar(
+      context,
+      children: [
+        // 桌面端由本页自己画顶栏（外壳对 /remote 不再渲染标题栏），
+        // 标题与设备下拉、三个操作按钮同处一行，与设计稿一致。
+        if (desktop) ...[
+          Text(l10n.navRemote, style: theme.textTheme.titleMedium),
+          const SizedBox(width: 16),
         ],
-      ),
+        Expanded(
+          child: Container(
+            height: 32,
+            padding: const EdgeInsets.only(left: 10, right: 4),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHighest.withAlpha(150),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: theme.colorScheme.outlineVariant),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: current.id,
+                isExpanded: true,
+                isDense: true,
+                borderRadius: BorderRadius.circular(6),
+                icon: Icon(
+                  Icons.arrow_drop_down,
+                  size: 20,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                style: theme.textTheme.bodyMedium,
+                items: [
+                  for (final remote in widget.remotes)
+                    DropdownMenuItem(
+                      value: remote.id,
+                      child: Text(
+                        remote.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (id) {
+                  if (id != null) {
+                    ref.read(remoteBrowserProvider.notifier).selectRemote(id);
+                  }
+                },
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        LabeledActionButton(
+          key: const Key('remote-new-folder'),
+          icon: Icons.create_new_folder_outlined,
+          label: l10n.newFolder,
+          primary: true,
+          iconOnly: !roomy,
+          onPressed: _busy
+              ? null
+              : () => _createFolder(current, location, entries),
+        ),
+        const SizedBox(width: 6),
+        // Windows 的系统对话框没法同时选文件和文件夹，所以「上传」先给
+        // 两个入口，选完再各自弹对应的系统选择框。
+        Builder(
+          builder: (buttonContext) => LabeledActionButton(
+            key: const Key('remote-upload'),
+            icon: Icons.upload_file_outlined,
+            label: l10n.remoteUpload,
+            iconOnly: !roomy,
+            onPressed: _busy ? null : () => _upload(current, buttonContext),
+          ),
+        ),
+        const SizedBox(width: 6),
+        LabeledActionButton(
+          key: const Key('remote-refresh'),
+          icon: Icons.refresh,
+          label: l10n.refresh,
+          iconOnly: !roomy,
+          onPressed: () => _refresh(location),
+        ),
+      ],
     );
   }
 
@@ -916,33 +981,42 @@ class _CrumbButton extends StatelessWidget {
     final color = active
         ? theme.colorScheme.onSurface
         : theme.colorScheme.onSurfaceVariant;
-    return Material(
-      color: active
-          ? theme.colorScheme.surfaceContainerHighest
-          : Colors.transparent,
-      borderRadius: BorderRadius.circular(6),
-      child: InkWell(
+    return Container(
+      decoration: BoxDecoration(
+        color: active
+            ? theme.colorScheme.surfaceContainerHighest.withAlpha(120)
+            : Colors.transparent,
         borderRadius: BorderRadius.circular(6),
-        onTap: onTap,
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: icon == null ? 8 : 6,
-            vertical: 5,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null)
-                Icon(icon, size: 18, color: color)
-              else
-                Text(
-                  label,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontSize: 13,
-                    color: color,
+        border: active
+            ? Border.all(color: theme.colorScheme.outlineVariant)
+            : null,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(6),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: icon == null ? 8 : 6,
+              vertical: 4,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null)
+                  Icon(icon, size: 18, color: color)
+                else
+                  Text(
+                    label,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontSize: 13,
+                      color: color,
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -951,6 +1025,10 @@ class _CrumbButton extends StatelessWidget {
 }
 
 /// 文件/目录行：桌面端悬浮显示操作按钮，右键/长按弹出完整菜单。
+///
+/// 菜单弹出期间本行保持高亮（[menuOpen]），菜单收起即恢复——否则鼠标一移开，
+/// 用户就看不出这个菜单是在操作哪一项。菜单位置也由本行决定：桌面端贴鼠标
+/// 右侧，移动端贴本行下沿。
 class _EntryRow extends StatefulWidget {
   const _EntryRow({
     required this.entry,
@@ -982,21 +1060,47 @@ class _EntryRow extends StatefulWidget {
 
 class _EntryRowState extends State<_EntryRow> {
   bool _hovered = false;
+  bool _menuOpen = false;
+
+  /// [cursor] 为空表示长按（移动端）：菜单贴在本行下方；否则贴鼠标右侧。
+  Future<void> _openMenu({Offset? cursor}) async {
+    if (_menuOpen) return;
+    final box = context.findRenderObject() as RenderBox?;
+    final Offset anchor;
+    if (cursor != null) {
+      anchor = cursor + const Offset(6, -4);
+    } else if (box != null && box.hasSize) {
+      anchor = box.localToGlobal(Offset(0, box.size.height));
+    } else {
+      anchor = Offset.zero;
+    }
+    setState(() => _menuOpen = true);
+    final value = await showActionPopup<String>(
+      context,
+      actions: widget.menu,
+      anchor: anchor,
+    );
+    if (!mounted) return;
+    setState(() => _menuOpen = false);
+    if (value != null) widget.onMenuSelected(value);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final entry = widget.entry;
-    final background = widget.selected
+    final background = widget.selected || _menuOpen
         ? theme.colorScheme.primary.withAlpha(28)
         : _hovered
         ? theme.colorScheme.surfaceContainerHighest.withAlpha(120)
         : Colors.transparent;
 
-    return ContextMenuRegion(
-      actions: widget.menu,
-      onSelected: widget.onMenuSelected,
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: widget.onTap,
+      onSecondaryTapDown: (details) =>
+          _openMenu(cursor: details.globalPosition),
+      onLongPressStart: (_) => _openMenu(),
       child: MouseRegion(
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
@@ -1047,7 +1151,8 @@ class _EntryRowState extends State<_EntryRow> {
                 ),
               ),
               const SizedBox(width: 8),
-              if (_hovered && !widget.selecting)
+              // 悬浮（或菜单打开）时露出三个行内操作，其余时候右侧留白。
+              if ((_hovered || _menuOpen) && !widget.selecting)
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1068,12 +1173,6 @@ class _EntryRowState extends State<_EntryRow> {
                       destructive: true,
                     ),
                   ],
-                )
-              else if (entry.isDirectory)
-                Icon(
-                  Icons.chevron_right,
-                  size: 18,
-                  color: theme.colorScheme.onSurfaceVariant,
                 ),
             ],
           ),

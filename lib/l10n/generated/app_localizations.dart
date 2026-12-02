@@ -1427,7 +1427,7 @@ abstract class AppLocalizations {
   /// No description provided for @remoteUpload.
   ///
   /// In zh, this message translates to:
-  /// **'上传文件'**
+  /// **'上传'**
   String get remoteUpload;
 
   /// No description provided for @remoteUploadFiles.

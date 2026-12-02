@@ -735,7 +735,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get remoteUpload => '上传文件';
+  String get remoteUpload => '上传';
 
   @override
   String get remoteUploadFiles => '上传文件（可多选）';

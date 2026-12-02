@@ -114,6 +114,26 @@ void main() {
     );
   });
 
+  testWidgets('long press opens the row menu below the entry', (tester) async {
+    await _saveRemote(db, 'r1', 'NAS');
+    service.seed('r1', '', [
+      const RemoteEntry(path: 'Photos', isDirectory: true),
+      const RemoteEntry(path: 'a.txt', isDirectory: false),
+    ]);
+    await pumpPage(tester);
+
+    final rowBottom = tester.getBottomLeft(find.text('a.txt')).dy;
+    await tester.longPress(find.text('a.txt'));
+    await tester.pumpAndSettle();
+
+    // 移动端菜单是贴在条目下方的浮层，不是底部面板。
+    expect(find.text('下载'), findsOneWidget);
+    expect(find.text('复制到'), findsOneWidget);
+    expect(find.text('移动到'), findsOneWidget);
+    expect(find.text('多选'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('下载')).dy, greaterThan(rowBottom - 1));
+  });
+
   testWidgets('switches device and resets the path', (tester) async {
     await _saveRemote(db, 'r1', 'NAS');
     await _saveRemote(db, 'r2', 'Backup');

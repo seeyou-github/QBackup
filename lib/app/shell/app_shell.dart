@@ -32,6 +32,10 @@ class AppShell extends StatelessWidget {
   /// 由外壳渲染顶栏的根路径；其余路径都是二级页面，自带 AppBar。
   static const _rootPaths = {'/tasks', '/progress', '/remote', '/profile'};
 
+  /// 这些根页面自带顶栏（标题 + 页面级操作同处一行），外壳不再重复渲染。
+  /// 远端页需要把设备下拉与三个操作按钮和标题排在同一行，交给页面自己画。
+  static const _selfTopBarPaths = {'/remote'};
+
   bool get _isDesktop =>
       defaultTargetPlatform == TargetPlatform.windows ||
       defaultTargetPlatform == TargetPlatform.linux ||
@@ -125,7 +129,7 @@ class AppShell extends StatelessWidget {
           Expanded(
             child: Column(
               children: [
-                if (isRoot)
+                if (isRoot && !_selfTopBarPaths.contains(location))
                   _ShellTopBar(
                     title: labels[index],
                     // 远端页的「新建文件夹 / 上传 / 刷新」在页面自己的顶栏里，
