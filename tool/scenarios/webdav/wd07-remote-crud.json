@@ -1,0 +1,114 @@
+{
+  "name": "wd07-remote-crud",
+  "root": "D:/Download/Test/webdav/wd07",
+  "steps": [
+    { "op": "log", "message": "远端页增删改查：新建文件夹、上传、重命名、复制到、移动到、删除选中" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src/sub" },
+    { "op": "fs.write", "path": "${root}/src/a.txt", "content": "alpha" },
+    { "op": "fs.write", "path": "${root}/src/b.txt", "content": "bravo" },
+    { "op": "fs.write", "path": "${root}/src/sub/c.txt", "content": "charlie" },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd07",
+        "name": "wd07-remote-crud",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "checksum": "size",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd07" },
+        "concurrency": { "upload": 2, "download": 2 }
+      }
+    },
+    { "op": "remote.rm", "id": "wd07", "path": "" },
+
+    { "op": "log", "message": "新建文件夹：远端根下建一个空目录" },
+    { "op": "remote.mkdir", "id": "wd07", "path": "Docs" },
+    {
+      "op": "remote.expect",
+      "id": "wd07",
+      "files": [],
+      "dirs": ["Docs"]
+    },
+
+    { "op": "log", "message": "上传：多选文件逐个上传，嵌套路径自动建父目录" },
+    { "op": "remote.upload", "id": "wd07", "local": "${root}/src/a.txt", "remote": "a.txt" },
+    { "op": "remote.upload", "id": "wd07", "local": "${root}/src/b.txt", "remote": "b.txt" },
+    { "op": "remote.upload", "id": "wd07", "local": "${root}/src/sub/c.txt", "remote": "Docs/c.txt" },
+    { "op": "remote.upload", "id": "wd07", "local": "${root}/src/a.txt", "remote": "New/Deep/d.txt" },
+    {
+      "op": "remote.expect",
+      "id": "wd07",
+      "files": ["Docs/c.txt", "New/Deep/d.txt", "a.txt", "b.txt"],
+      "dirs": ["Docs", "New", "New/Deep"]
+    },
+
+    { "op": "log", "message": "重命名：MOVE 到同目录新名字" },
+    { "op": "remote.move", "id": "wd07", "from": "a.txt", "to": "a2.txt" },
+    {
+      "op": "remote.expect",
+      "id": "wd07",
+      "files": ["Docs/c.txt", "New/Deep/d.txt", "a2.txt", "b.txt"]
+    },
+
+    { "op": "log", "message": "下载：落到本地任意目录，内容必须逐字节一致" },
+    { "op": "remote.download", "id": "wd07", "remote": "a2.txt", "local": "${root}/dl/a2.txt" },
+    { "op": "fs.expect", "path": "${root}/dl/a2.txt", "content": "alpha" },
+
+    { "op": "log", "message": "复制到：单文件复制到子目录" },
+    { "op": "remote.copy", "id": "wd07", "from": "a2.txt", "to": "Docs/a2.txt" },
+    {
+      "op": "remote.expect",
+      "id": "wd07",
+      "path": "Docs",
+      "files": ["a2.txt", "c.txt"]
+    },
+
+    { "op": "log", "message": "复制到：整个目录递归复制" },
+    { "op": "remote.copy", "id": "wd07", "from": "Docs", "to": "DocsCopy" },
+    {
+      "op": "remote.expect",
+      "id": "wd07",
+      "path": "DocsCopy",
+      "files": ["a2.txt", "c.txt"]
+    },
+
+    { "op": "log", "message": "移动到：跨目录剪切" },
+    { "op": "remote.move", "id": "wd07", "from": "DocsCopy/a2.txt", "to": "b-moved.txt" },
+    {
+      "op": "remote.expect",
+      "id": "wd07",
+      "path": "DocsCopy",
+      "files": ["c.txt"]
+    },
+    {
+      "op": "remote.expect",
+      "id": "wd07",
+      "files": ["Docs/a2.txt", "Docs/c.txt", "New/Deep/d.txt", "b-moved.txt", "b.txt"]
+    },
+
+    { "op": "log", "message": "删除选中：一次删多个文件" },
+    { "op": "remote.delete", "id": "wd07", "paths": ["a2.txt", "b-moved.txt"] },
+    {
+      "op": "remote.expect",
+      "id": "wd07",
+      "files": ["Docs/a2.txt", "Docs/c.txt", "New/Deep/d.txt", "b.txt"],
+      "dirs": ["Docs", "DocsCopy", "New", "New/Deep"]
+    },
+
+    { "op": "log", "message": "删除选中：集合一次删掉（RFC 4918 要求递归）" },
+    { "op": "remote.delete", "id": "wd07", "paths": ["Docs", "DocsCopy"] },
+    {
+      "op": "remote.expect",
+      "id": "wd07",
+      "files": ["New/Deep/d.txt", "b.txt"],
+      "dirs": ["New", "New/Deep"]
+    },
+
+    { "op": "log", "message": "清场" },
+    { "op": "remote.rm", "id": "wd07", "path": "" },
+    { "op": "remote.expect", "id": "wd07", "files": [], "dirs": [] }
+  ]
+}

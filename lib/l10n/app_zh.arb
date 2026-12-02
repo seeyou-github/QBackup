@@ -31,7 +31,7 @@
   "ruleDuplicate": "规则已存在",
   "ruleSyntaxHint": "支持通配符 *、**、? 与花括号逗号组合；以 /.../ 表示正则",
   "webdavConfig": "WebDAV 配置",
-  "backupRestore": "还原",
+  "backupRestore": "备份还原",
   "exportLogs": "导出日志",
   "logSwitchTitle": "启用日志",
   "logSwitchOn": "已开启，写入 {path}",
@@ -443,6 +443,21 @@
       }
     }
   },
+  "remoteUpload": "上传文件",
+  "remoteUploadFiles": "上传文件（可多选）",
+  "remoteUploadFolder": "上传文件夹",
+  "remoteUploaded": "已上传 {count} 个文件",
+  "@remoteUploaded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteUploadEmpty": "没有选择文件",
+  "remoteDownloadPickDir": "选择下载位置",
+  "taskStop": "停止",
+  "taskStopping": "正在停止…",
   "remoteHome": "根目录",
   "remoteDownload": "下载",
   "remoteRename": "重命名",

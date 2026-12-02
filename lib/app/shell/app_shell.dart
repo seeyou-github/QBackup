@@ -128,27 +128,18 @@ class AppShell extends StatelessWidget {
                 if (isRoot)
                   _ShellTopBar(
                     title: labels[index],
-                    actions: switch (index) {
-                      // 0 = 任务、2 = 远端：右上角各有一个「新建」入口，
-                      // 都是带边框与悬浮效果的圆角方形按钮。
-                      0 => [
-                        HoverBoxButton(
-                          key: const Key('shell-add-task'),
-                          tooltip: l10n.newTask,
-                          icon: Icons.add,
-                          onPressed: () => context.push('/tasks/edit'),
-                        ),
-                      ],
-                      2 => [
-                        HoverBoxButton(
-                          key: const Key('shell-add-remote'),
-                          tooltip: l10n.addRemote,
-                          icon: Icons.add,
-                          onPressed: () => context.push('/remote/edit'),
-                        ),
-                      ],
-                      _ => const <Widget>[],
-                    },
+                    // 远端页的「新建文件夹 / 上传 / 刷新」在页面自己的顶栏里，
+                    // 外壳只保留任务页的「新建任务」。
+                    actions: index == 0
+                        ? [
+                            HoverBoxButton(
+                              key: const Key('shell-add-task'),
+                              tooltip: l10n.newTask,
+                              icon: Icons.add,
+                              onPressed: () => context.push('/tasks/edit'),
+                            ),
+                          ]
+                        : const <Widget>[],
                   ),
                 Expanded(child: navigationShell),
               ],
@@ -177,13 +168,6 @@ class AppShell extends StatelessWidget {
               tooltip: l10n.newTask,
               icon: Icons.add,
               onPressed: () => context.push('/tasks/edit'),
-            ),
-          if (index == 2)
-            HoverBoxButton(
-              key: const Key('shell-add-remote-mobile'),
-              tooltip: l10n.addRemote,
-              icon: Icons.add,
-              onPressed: () => context.push('/remote/edit'),
             ),
           const SizedBox(width: 12),
         ],

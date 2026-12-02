@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -13,6 +14,7 @@ import '../../../core/format/byte_format.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/widgets/action_menu.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/hover_box_button.dart';
 import '../../../domain/models/remote.dart';
 import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/remote_entry.dart';
@@ -162,7 +164,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _header(browser, current, location),
+          _header(browser, current, location, entries),
           _addressBar(l10n, browser, current, entries),
           const Divider(height: 1),
           Expanded(
@@ -221,6 +223,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     RemoteBrowserState browser,
     RemoteConfig current,
     RemoteLocation location,
+    List<RemoteEntry> entries,
   ) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
@@ -265,11 +268,29 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
               ),
             ),
           ),
-          const SizedBox(width: 4),
-          IconButton(
+          const SizedBox(width: 6),
+          HoverBoxButton(
+            key: const Key('remote-new-folder'),
+            tooltip: l10n.newFolder,
+            icon: Icons.create_new_folder_outlined,
+            onPressed: _busy
+                ? null
+                : () => _createFolder(current, location, entries),
+          ),
+          const SizedBox(width: 6),
+          Builder(
+            builder: (buttonContext) => HoverBoxButton(
+              key: const Key('remote-upload'),
+              tooltip: l10n.remoteUpload,
+              icon: Icons.upload_file_outlined,
+              onPressed: _busy ? null : () => _upload(current, buttonContext),
+            ),
+          ),
+          const SizedBox(width: 6),
+          HoverBoxButton(
+            key: const Key('remote-refresh'),
             tooltip: l10n.refresh,
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.refresh, size: 20),
+            icon: Icons.refresh,
             onPressed: () => _refresh(location),
           ),
         ],
@@ -319,25 +340,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
                 ],
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          OutlinedButton.icon(
-            key: const Key('remote-new-folder'),
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              minimumSize: const Size(0, 32),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              textStyle: const TextStyle(fontSize: 12),
-              side: BorderSide(color: theme.colorScheme.outlineVariant),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            onPressed: _busy
-                ? null
-                : () => _createFolder(current, _location(browser), entries),
-            icon: const Icon(Icons.create_new_folder_outlined, size: 16),
-            label: Text(l10n.newFolder),
           ),
         ],
       ),
@@ -741,16 +743,110 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     }
   }
 
+  /// 下载到用户**自己选**的目录：不再默默写进系统下载目录。
   Future<void> _download(RemoteConfig remote, RemoteEntry entry) async {
     final l10n = AppLocalizations.of(context)!;
-    final root =
-        await getDownloadsDirectory() ??
-        await getApplicationDocumentsDirectory();
-    final targetDir = p.join(root.path, 'QBackup');
+    final initial = await _defaultDownloadDir();
+    if (!mounted) return;
+    final picked = await getDirectoryPath(
+      initialDirectory: initial,
+      confirmButtonText: l10n.remoteDownloadPickDir,
+    );
+    if (picked == null || !mounted) return;
     await _mutate('download', () async {
-      await Directory(targetDir).create(recursive: true);
-      await _downloadEntry(remote, entry, targetDir);
-    }, success: l10n.remoteDownloaded(p.join(targetDir, entry.name)));
+      await Directory(picked).create(recursive: true);
+      await _downloadEntry(remote, entry, picked);
+    }, success: l10n.remoteDownloaded(p.join(picked, entry.name)));
+  }
+
+  Future<String?> _defaultDownloadDir() async {
+    try {
+      final dir = await getDownloadsDirectory();
+      if (dir != null) return dir.path;
+    } on Object {
+      // 部分平台没有「下载」目录，退回应用文档目录；再不行就不给初始值。
+    }
+    try {
+      return (await getApplicationDocumentsDirectory()).path;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// 上传：系统文件选择框（可多选）或整目录上传，保留目录结构。
+  Future<void> _upload(RemoteConfig remote, BuildContext anchor) async {
+    final l10n = AppLocalizations.of(context)!;
+    final box = anchor.findRenderObject() as RenderBox?;
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    final position = box == null || overlay == null
+        ? null
+        : box.localToGlobal(box.size.bottomLeft(Offset.zero));
+    final choice = await showActionMenu<String>(
+      context,
+      actions: [
+        MenuAction(
+          value: 'files',
+          label: l10n.remoteUploadFiles,
+          icon: Icons.insert_drive_file_outlined,
+        ),
+        MenuAction(
+          value: 'folder',
+          label: l10n.remoteUploadFolder,
+          icon: Icons.folder_outlined,
+        ),
+      ],
+      globalPosition: position,
+    );
+    if (choice == null || !mounted) return;
+
+    final targetDir = ref.read(remoteBrowserProvider).path;
+    final uploads = <({String local, String remote})>[];
+
+    if (choice == 'files') {
+      final picked = await openFiles();
+      if (picked.isEmpty) {
+        _toast(l10n.remoteUploadEmpty);
+        return;
+      }
+      for (final file in picked) {
+        uploads.add((
+          local: file.path,
+          remote: PathUtils.join(targetDir, p.basename(file.path)),
+        ));
+      }
+    } else {
+      final dir = await getDirectoryPath();
+      if (dir == null) return;
+      final base = p.basename(dir);
+      await for (final entity in Directory(
+        dir,
+      ).list(recursive: true, followLinks: false)) {
+        if (entity is! File) continue;
+        final rel = p.relative(entity.path, from: dir).replaceAll(r'\', '/');
+        uploads.add((
+          local: entity.path,
+          remote: PathUtils.join(targetDir, '$base/$rel'),
+        ));
+      }
+      if (uploads.isEmpty) {
+        _toast(l10n.remoteUploadEmpty);
+        return;
+      }
+    }
+
+    await _mutate('upload', () async {
+      final service = ref.read(remoteServiceProvider);
+      for (final item in uploads) {
+        final handle = await service.upload(remote, item.local, item.remote);
+        await handle.done;
+      }
+    }, success: l10n.remoteUploaded(uploads.length));
+  }
+
+  void _toast(String message) {
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _downloadEntry(

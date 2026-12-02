@@ -103,7 +103,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get webdavConfig => 'WebDAV 配置';
 
   @override
-  String get backupRestore => '还原';
+  String get backupRestore => '备份还原';
 
   @override
   String get exportLogs => '导出日志';
@@ -733,6 +733,32 @@ class AppLocalizationsZh extends AppLocalizations {
   String remoteRenamed(String name) {
     return '已重命名为 $name';
   }
+
+  @override
+  String get remoteUpload => '上传文件';
+
+  @override
+  String get remoteUploadFiles => '上传文件（可多选）';
+
+  @override
+  String get remoteUploadFolder => '上传文件夹';
+
+  @override
+  String remoteUploaded(int count) {
+    return '已上传 $count 个文件';
+  }
+
+  @override
+  String get remoteUploadEmpty => '没有选择文件';
+
+  @override
+  String get remoteDownloadPickDir => '选择下载位置';
+
+  @override
+  String get taskStop => '停止';
+
+  @override
+  String get taskStopping => '正在停止…';
 
   @override
   String get remoteHome => '根目录';

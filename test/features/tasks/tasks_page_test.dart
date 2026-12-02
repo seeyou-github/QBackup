@@ -151,9 +151,7 @@ void main() {
     expect(find.text('还没有任务'), findsOneWidget);
   });
 
-  testWidgets('interrupted run offers resume and can be abandoned', (
-    tester,
-  ) async {
+  testWidgets('interrupted run offers resume', (tester) async {
     final db = AppDatabase(executor: NativeDatabase.memory());
     final task = _task('a', name: '照片备份');
     await TaskRepository(db).insert(task);
@@ -175,18 +173,11 @@ void main() {
     expect(find.textContaining('已中断'), findsOneWidget);
     expect(find.text('继续'), findsOneWidget);
 
+    // 菜单里不再提供「放弃运行」：中断的运行要么继续，要么直接删任务。
     await tester.longPress(find.byKey(const Key('task-card-a')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('放弃运行'));
-    await tester.pumpAndSettle();
-    expect(find.text('将把该运行标记为已取消，已完成的文件保留。'), findsOneWidget);
-
-    await tester.tap(find.text('放弃运行').last);
-    await tester.pumpAndSettle();
-
-    expect((await runs.find('run-old'))!.status, RunStatus.cancelled);
-    expect(find.text('继续'), findsNothing);
-    expect(find.textContaining('已取消'), findsOneWidget);
+    expect(find.text('放弃运行'), findsNothing);
+    expect(find.text('编辑任务'), findsOneWidget);
   });
 
   testWidgets('shows load error and retries', (tester) async {

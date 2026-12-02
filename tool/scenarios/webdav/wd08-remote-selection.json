@@ -1,0 +1,83 @@
+{
+  "name": "wd08-remote-selection",
+  "root": "D:/Download/Test/webdav/wd08",
+  "steps": [
+    { "op": "log", "message": "多选状态机：全选 / 反选 / 取消全选 / 单选切换 / 进出多选" },
+
+    { "op": "log", "message": "全选：三个条目全部进选中集，但不进入多选模式" },
+    {
+      "op": "remote.selection",
+      "action": "selectAll",
+      "entries": ["a.txt", "b.txt", "Docs"],
+      "expect": ["Docs", "a.txt", "b.txt"],
+      "expectSelecting": false
+    },
+
+    { "op": "log", "message": "全选 → 取消其中一个 → 反选：只剩被取消的那个" },
+    {
+      "op": "remote.selection",
+      "actions": [
+        { "action": "selectAll", "entries": ["a.txt", "b.txt", "Docs"] },
+        { "action": "toggle", "toggle": "b.txt" },
+        { "action": "invert", "entries": ["a.txt", "b.txt", "Docs"] }
+      ],
+      "expect": ["b.txt"]
+    },
+
+    { "op": "log", "message": "空集反选 = 全选" },
+    {
+      "op": "remote.selection",
+      "actions": [
+        { "action": "invert", "entries": ["a.txt", "b.txt", "Docs"] }
+      ],
+      "expect": ["Docs", "a.txt", "b.txt"]
+    },
+
+    { "op": "log", "message": "取消全选：选中集清空，但仍留在多选模式" },
+    {
+      "op": "remote.selection",
+      "actions": [
+        { "action": "selecting", "value": true },
+        { "action": "selectAll", "entries": ["a.txt", "b.txt", "Docs"] },
+        { "action": "clear" }
+      ],
+      "expect": [],
+      "expectSelecting": true
+    },
+
+    { "op": "log", "message": "退出多选模式会顺手清空选中集" },
+    {
+      "op": "remote.selection",
+      "actions": [
+        { "action": "selecting", "value": true },
+        { "action": "selectAll", "entries": ["a.txt", "b.txt", "Docs"] },
+        { "action": "selecting", "value": false }
+      ],
+      "expect": [],
+      "expectSelecting": false
+    },
+
+    { "op": "log", "message": "切换目录同样会退出多选并清空" },
+    {
+      "op": "remote.selection",
+      "actions": [
+        { "action": "selecting", "value": true },
+        { "action": "selectAll", "entries": ["a.txt", "b.txt"] },
+        { "action": "enter", "path": "Docs" }
+      ],
+      "expect": [],
+      "expectSelecting": false,
+      "expectPath": "Docs"
+    },
+
+    { "op": "log", "message": "单选切换是幂等的：连点两次回到原状" },
+    {
+      "op": "remote.selection",
+      "actions": [
+        { "action": "toggle", "toggle": "a.txt" },
+        { "action": "toggle", "toggle": "a.txt" }
+      ],
+      "expect": []
+    }
+  ]
+}

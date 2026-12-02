@@ -125,30 +125,6 @@ class _TaskCard extends ConsumerWidget {
       ref.invalidate(tasksProvider);
     }
 
-    Future<void> abandon() async {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(l10n.abandonRunTitle),
-          content: Text(l10n.abandonRunBody),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text(l10n.abandonRun),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true || latest == null) {
-        return;
-      }
-      await ref.read(runControllerProvider.notifier).abandon(latest);
-    }
-
     final actions = <MenuAction<String>>[
       MenuAction(
         value: 'edit',
@@ -160,11 +136,12 @@ class _TaskCard extends ConsumerWidget {
         label: l10n.pinTask,
         icon: Icons.vertical_align_top,
       ),
-      if (interrupted)
+      if (runningThis)
         MenuAction(
-          value: 'abandon',
-          label: l10n.abandonRun,
+          value: 'stop',
+          label: l10n.taskStop,
           icon: Icons.stop_circle_outlined,
+          destructive: true,
         ),
       MenuAction(
         value: 'delete',
@@ -180,7 +157,7 @@ class _TaskCard extends ConsumerWidget {
       onSelected: (value) => switch (value) {
         'edit' => context.push('/tasks/edit', extra: task),
         'pin' => pin(),
-        'abandon' => abandon(),
+        'stop' => ref.read(runControllerProvider.notifier).cancel(),
         'delete' => delete(),
         _ => null,
       },
@@ -255,41 +232,55 @@ class _TaskCard extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  FilledButton(
-                    key: Key('task-run-${task.id}'),
-                    style: FilledButton.styleFrom(
-                      shape: const StadiumBorder(),
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      minimumSize: const Size(0, 34),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      textStyle: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                  if (runningThis)
+                    _RunningButton(
+                      key: Key('task-stop-${task.id}'),
+                      fraction: runState.progress?.fraction ?? 0,
+                      label: l10n.taskStop,
+                      onPressed: () {
+                        AppLogger.instance.info('ui', 'task.stop', {
+                          'taskId': task.id,
+                          'runId': runState.record?.id ?? '',
+                        });
+                        ref.read(runControllerProvider.notifier).cancel();
+                      },
+                    )
+                  else
+                    FilledButton(
+                      key: Key('task-run-${task.id}'),
+                      style: FilledButton.styleFrom(
+                        shape: const StadiumBorder(),
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        minimumSize: const Size(0, 34),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        textStyle: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
+                      onPressed: () {
+                        if (!_ensureIdle(context, l10n, ref, task)) return;
+                        if (interrupted) {
+                          AppLogger.instance.info('ui', 'task.resume', {
+                            'taskId': task.id,
+                            'runId': latest?.id ?? '',
+                          });
+                          ref
+                              .read(runControllerProvider.notifier)
+                              .resume(task, latest!);
+                        } else {
+                          AppLogger.instance.info('ui', 'task.run', {
+                            'taskId': task.id,
+                            'name': task.name,
+                            'mode': task.mode.name,
+                            'direction': task.direction.name,
+                          });
+                          ref.read(runControllerProvider.notifier).start(task);
+                        }
+                        context.go('/progress');
+                      },
+                      child: Text(interrupted ? l10n.resumeRun : l10n.runNow),
                     ),
-                    onPressed: () {
-                      if (!_ensureIdle(context, l10n, ref, task)) return;
-                      if (interrupted) {
-                        AppLogger.instance.info('ui', 'task.resume', {
-                          'taskId': task.id,
-                          'runId': latest?.id ?? '',
-                        });
-                        ref
-                            .read(runControllerProvider.notifier)
-                            .resume(task, latest!);
-                      } else {
-                        AppLogger.instance.info('ui', 'task.run', {
-                          'taskId': task.id,
-                          'name': task.name,
-                          'mode': task.mode.name,
-                          'direction': task.direction.name,
-                        });
-                        ref.read(runControllerProvider.notifier).start(task);
-                      }
-                      context.go('/progress');
-                    },
-                    child: Text(interrupted ? l10n.resumeRun : l10n.runNow),
-                  ),
                   const SizedBox(height: 2),
                   TextButton.icon(
                     style: TextButton.styleFrom(
@@ -314,6 +305,54 @@ class _TaskCard extends ConsumerWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 运行中的「执行」按钮：环形进度 + 停止。
+///
+/// 之前运行中仍然显示「执行」，点下去只弹一句「已有任务在运行」——按钮本身
+/// 就是死路。现在它变成任务自己的停止入口，环上的进度也顺带说明在跑什么。
+class _RunningButton extends StatelessWidget {
+  const _RunningButton({
+    super.key,
+    required this.fraction,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final double fraction;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return FilledButton.tonal(
+      style: FilledButton.styleFrom(
+        shape: const StadiumBorder(),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        minimumSize: const Size(0, 34),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      ),
+      onPressed: onPressed,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              value: fraction > 0 ? fraction.clamp(0.0, 1.0) : null,
+              color: theme.colorScheme.primary,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(label),
+        ],
       ),
     );
   }

@@ -30,6 +30,7 @@ import '../domain/scanning/local_scanner.dart';
 import '../domain/services/remote_service.dart';
 import '../domain/services/task_service.dart';
 import '../features/profile/application/verify_mode_controller.dart';
+import '../features/remote/application/remote_browser.dart';
 
 /// 单步执行结果。
 class StepResult {
@@ -181,6 +182,20 @@ class ScenarioRunner {
         return _remoteExpect(step);
       case 'remote.rm':
         return _remoteRemove(step);
+      case 'remote.mkdir':
+        return _remoteMkdir(step);
+      case 'remote.move':
+        return _remoteMove(step);
+      case 'remote.copy':
+        return _remoteCopy(step);
+      case 'remote.delete':
+        return _remoteDelete(step);
+      case 'remote.upload':
+        return _remoteUpload(step);
+      case 'remote.download':
+        return _remoteDownload(step);
+      case 'remote.selection':
+        return _remoteSelection(step);
       case 'log.mark':
         return _logMark(step);
       case 'log.expect':
@@ -622,6 +637,213 @@ class ScenarioRunner {
     }
     await remover.delete(cfg, path);
     return 'recursive';
+  }
+
+  /// 远端相对路径 → 绝对路径（相对任务的远端根）。
+  String _remoteTarget(Task task, Object? value) {
+    final root = PathUtils.normalize(task.remote.path);
+    final rel = PathUtils.normalize(value as String? ?? '');
+    if (rel.isEmpty) return root;
+    return PathUtils.normalize(p.posix.join(root, rel));
+  }
+
+  /// 新建远端目录（远端页的「新建文件夹」）。
+  Future<Map<String, Object?>> _remoteMkdir(Map<String, Object?> step) async {
+    final task = await _task(step);
+    final cfg = await _resolve(task);
+    final path = _remoteTarget(task, step['path']);
+    await container.read(remoteServiceProvider).mkdir(cfg, path);
+    return {'path': path};
+  }
+
+  /// 重命名 / 剪切粘贴：两者在协议层都是 MOVE。
+  Future<Map<String, Object?>> _remoteMove(Map<String, Object?> step) async {
+    final task = await _task(step);
+    final cfg = await _resolve(task);
+    final service = container.read(remoteServiceProvider);
+    final mover = service is RemoteFileMover
+        ? service as RemoteFileMover
+        : null;
+    if (mover == null) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: 'cli.remote.notMovable',
+        message: '当前目标端不支持移动',
+      );
+    }
+    final from = _remoteTarget(task, step['from']);
+    final to = _remoteTarget(task, step['to']);
+    await mover.move(cfg, from, to);
+    return {'from': from, 'to': to};
+  }
+
+  /// 复制 / 复制粘贴：服务端 COPY，集合整棵复制。
+  Future<Map<String, Object?>> _remoteCopy(Map<String, Object?> step) async {
+    final task = await _task(step);
+    final cfg = await _resolve(task);
+    final service = container.read(remoteServiceProvider);
+    final copier = service is RemoteFileCopier
+        ? service as RemoteFileCopier
+        : null;
+    if (copier == null) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: 'cli.remote.notCopyable',
+        message: '当前目标端不支持复制',
+      );
+    }
+    final from = _remoteTarget(task, step['from']);
+    final to = _remoteTarget(task, step['to']);
+    await copier.copy(cfg, from, to);
+    return {'from': from, 'to': to};
+  }
+
+  /// 批量删除（远端页的「删除」与「删除选中」）。`path` 与 `paths` 等价。
+  Future<Map<String, Object?>> _remoteDelete(Map<String, Object?> step) async {
+    final task = await _task(step);
+    final cfg = await _resolve(task);
+    final service = container.read(remoteServiceProvider);
+    final remover = service is RemoteFileRemover
+        ? service as RemoteFileRemover
+        : null;
+    if (remover == null) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: 'cli.remote.notRemovable',
+        message: '当前目标端不支持删除',
+      );
+    }
+    final raws = <Object?>[
+      if (step['path'] != null) step['path'],
+      ...?step['paths'] as List?,
+    ];
+    if (raws.isEmpty) {
+      throw AppError(
+        AppErrorCategory.internal,
+        code: 'cli.remote.empty',
+        message: 'remote.delete 需要 path 或 paths',
+      );
+    }
+    final deleted = <String>[];
+    for (final raw in raws) {
+      final path = _remoteTarget(task, raw);
+      // 集合删除各家服务端脾气不同（有的对不带尾斜杠的集合挑食），
+      // 复用 _removeTree 的「先直删、失败再递归」策略。
+      await _removeTree(service, remover, cfg, path);
+      deleted.add(path);
+    }
+    return {'deleted': deleted};
+  }
+
+  /// 上传本地文件到远端（远端页的「上传文件 / 上传文件夹」最终都走这里）。
+  Future<Map<String, Object?>> _remoteUpload(Map<String, Object?> step) async {
+    final task = await _task(step);
+    final cfg = await _resolve(task);
+    final local = _path(step['local']);
+    final remotePath = _remoteTarget(task, step['remote']);
+    final handle = await container
+        .read(remoteServiceProvider)
+        .upload(cfg, local, remotePath);
+    await handle.done;
+    return {'local': local, 'remote': remotePath};
+  }
+
+  /// 从远端下载到本地（远端页的「下载」，目标目录由用户选）。
+  Future<Map<String, Object?>> _remoteDownload(
+    Map<String, Object?> step,
+  ) async {
+    final task = await _task(step);
+    final cfg = await _resolve(task);
+    final remotePath = _remoteTarget(task, step['remote']);
+    final local = _path(step['local']);
+    await File(local).parent.create(recursive: true);
+    final handle = await container
+        .read(remoteServiceProvider)
+        .download(cfg, remotePath, local);
+    await handle.done;
+    return {'remote': remotePath, 'local': local};
+  }
+
+  /// 多选状态机：全选 / 反选 / 取消全选 / 单选切换 / 进出多选。
+  ///
+  /// 这些是纯 UI 状态，不碰网络；但「全选之后反选应该是空集」这类语义最容易
+  /// 写错，所以照样用真实控制器跑一遍。`actions` 支持一串连续动作，
+  /// 每条都可以带自己的 entries，最后统一断言选中集。
+  Future<Map<String, Object?>> _remoteSelection(
+    Map<String, Object?> step,
+  ) async {
+    final index = _results.length;
+    final controller = container.read(remoteBrowserProvider.notifier);
+    if (step['reset'] != false) {
+      controller.selectRemote(step['remote'] as String? ?? remoteId);
+      controller.enter(step['path'] as String? ?? '');
+    }
+
+    final sharedEntries = [
+      for (final value in (step['entries'] as List? ?? const [])) '$value',
+    ];
+    final actions = <Map<String, Object?>>[
+      if (step['action'] != null) step,
+      for (final value in (step['actions'] as List? ?? const []))
+        (value as Map).cast<String, Object?>(),
+    ];
+    for (final action in actions) {
+      final entries = action['entries'] is List
+          ? [for (final value in action['entries'] as List) '$value']
+          : sharedEntries;
+      switch (action['action']) {
+        case 'selectAll':
+          controller.selectAll(entries);
+        case 'invert':
+          controller.invertSelection(entries);
+        case 'clear':
+          controller.clearSelection();
+        case 'toggle':
+          controller.toggle(action['toggle'] as String? ?? '');
+        case 'selecting':
+          controller.setSelecting(action['value'] as bool? ?? true);
+        case 'enter':
+          controller.enter(action['path'] as String? ?? '');
+        default:
+          throw AppError(
+            AppErrorCategory.internal,
+            code: 'cli.remote.unknownSelection',
+            message: '未知的选择动作：${action['action']}',
+          );
+      }
+    }
+
+    final state = container.read(remoteBrowserProvider);
+    final selected = state.selection.toList()..sort();
+    final detail = <String, Object?>{
+      'selection': selected,
+      'selecting': state.selecting,
+      'path': state.path,
+    };
+    if (step['expect'] is List) {
+      final expected = [for (final value in step['expect'] as List) '$value']
+        ..sort();
+      _check(
+        index,
+        _sameList(expected, selected),
+        '选中集不符：期望 $expected，实际 $selected',
+      );
+    }
+    if (step['expectSelecting'] is bool) {
+      _check(
+        index,
+        state.selecting == step['expectSelecting'],
+        '多选模式期望 ${step['expectSelecting']}，实际 ${state.selecting}',
+      );
+    }
+    if (step['expectPath'] is String) {
+      _check(
+        index,
+        state.path == step['expectPath'],
+        '当前路径期望 ${step['expectPath']}，实际 ${state.path}',
+      );
+    }
+    return detail;
   }
 
   // ---------------------------------------------------------------- 日志

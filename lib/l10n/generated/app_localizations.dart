@@ -287,7 +287,7 @@ abstract class AppLocalizations {
   /// No description provided for @backupRestore.
   ///
   /// In zh, this message translates to:
-  /// **'还原'**
+  /// **'备份还原'**
   String get backupRestore;
 
   /// No description provided for @exportLogs.
@@ -1423,6 +1423,54 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已重命名为 {name}'**
   String remoteRenamed(String name);
+
+  /// No description provided for @remoteUpload.
+  ///
+  /// In zh, this message translates to:
+  /// **'上传文件'**
+  String get remoteUpload;
+
+  /// No description provided for @remoteUploadFiles.
+  ///
+  /// In zh, this message translates to:
+  /// **'上传文件（可多选）'**
+  String get remoteUploadFiles;
+
+  /// No description provided for @remoteUploadFolder.
+  ///
+  /// In zh, this message translates to:
+  /// **'上传文件夹'**
+  String get remoteUploadFolder;
+
+  /// No description provided for @remoteUploaded.
+  ///
+  /// In zh, this message translates to:
+  /// **'已上传 {count} 个文件'**
+  String remoteUploaded(int count);
+
+  /// No description provided for @remoteUploadEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有选择文件'**
+  String get remoteUploadEmpty;
+
+  /// No description provided for @remoteDownloadPickDir.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择下载位置'**
+  String get remoteDownloadPickDir;
+
+  /// No description provided for @taskStop.
+  ///
+  /// In zh, this message translates to:
+  /// **'停止'**
+  String get taskStop;
+
+  /// No description provided for @taskStopping.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在停止…'**
+  String get taskStopping;
 
   /// No description provided for @remoteHome.
   ///

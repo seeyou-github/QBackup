@@ -108,7 +108,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get webdavConfig => 'WebDAV configuration';
 
   @override
-  String get backupRestore => 'Restore';
+  String get backupRestore => 'Backup & restore';
 
   @override
   String get exportLogs => 'Export logs';
@@ -750,6 +750,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String remoteRenamed(String name) {
     return 'Renamed to $name';
   }
+
+  @override
+  String get remoteUpload => 'Upload';
+
+  @override
+  String get remoteUploadFiles => 'Upload files';
+
+  @override
+  String get remoteUploadFolder => 'Upload folder';
+
+  @override
+  String remoteUploaded(int count) {
+    return 'Uploaded $count file(s)';
+  }
+
+  @override
+  String get remoteUploadEmpty => 'No files selected';
+
+  @override
+  String get remoteDownloadPickDir => 'Choose download folder';
+
+  @override
+  String get taskStop => 'Stop';
+
+  @override
+  String get taskStopping => 'Stopping…';
 
   @override
   String get remoteHome => 'Root';

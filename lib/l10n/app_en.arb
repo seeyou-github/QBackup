@@ -31,7 +31,7 @@
   "ruleDuplicate": "Rule already exists",
   "ruleSyntaxHint": "Supports wildcards *, **, ? and brace alternatives; /.../ denotes a regex",
   "webdavConfig": "WebDAV configuration",
-  "backupRestore": "Restore",
+  "backupRestore": "Backup & restore",
   "exportLogs": "Export logs",
   "logSwitchTitle": "Enable logging",
   "logSwitchOn": "On — writing to {path}",
@@ -443,6 +443,21 @@
       }
     }
   },
+  "remoteUpload": "Upload",
+  "remoteUploadFiles": "Upload files",
+  "remoteUploadFolder": "Upload folder",
+  "remoteUploaded": "Uploaded {count} file(s)",
+  "@remoteUploaded": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteUploadEmpty": "No files selected",
+  "remoteDownloadPickDir": "Choose download folder",
+  "taskStop": "Stop",
+  "taskStopping": "Stopping…",
   "remoteHome": "Root",
   "remoteDownload": "Download",
   "remoteRename": "Rename",
