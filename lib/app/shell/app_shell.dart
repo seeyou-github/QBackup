@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/widgets/hover_box_button.dart';
 import '../../l10n/generated/app_localizations.dart';
 
 /// 应用外壳：桌面端左侧常驻导航栏 + 右侧面板自带顶栏；移动端底部导航 + AppBar。
@@ -68,7 +69,7 @@ class AppShell extends StatelessWidget {
       onPointerDown: (event) => _onPointerDown(context, event),
       child: _isDesktop
           ? _buildDesktop(context, l10n, labels, index)
-          : _buildMobile(l10n, labels, index),
+          : _buildMobile(context, l10n, labels, index),
     );
   }
 
@@ -127,16 +128,27 @@ class AppShell extends StatelessWidget {
                 if (isRoot)
                   _ShellTopBar(
                     title: labels[index],
-                    actions: index == 0
-                        ? [
-                            IconButton(
-                              key: const Key('shell-add-task'),
-                              tooltip: l10n.newTask,
-                              onPressed: () => context.push('/tasks/edit'),
-                              icon: const Icon(Icons.add),
-                            ),
-                          ]
-                        : const [],
+                    actions: switch (index) {
+                      // 0 = 任务、2 = 远端：右上角各有一个「新建」入口，
+                      // 都是带边框与悬浮效果的圆角方形按钮。
+                      0 => [
+                        HoverBoxButton(
+                          key: const Key('shell-add-task'),
+                          tooltip: l10n.newTask,
+                          icon: Icons.add,
+                          onPressed: () => context.push('/tasks/edit'),
+                        ),
+                      ],
+                      2 => [
+                        HoverBoxButton(
+                          key: const Key('shell-add-remote'),
+                          tooltip: l10n.addRemote,
+                          icon: Icons.add,
+                          onPressed: () => context.push('/remote/edit'),
+                        ),
+                      ],
+                      _ => const <Widget>[],
+                    },
                   ),
                 Expanded(child: navigationShell),
               ],
@@ -147,9 +159,35 @@ class AppShell extends StatelessWidget {
     );
   }
 
-  Widget _buildMobile(AppLocalizations l10n, List<String> labels, int index) {
+  Widget _buildMobile(
+    BuildContext context,
+    AppLocalizations l10n,
+    List<String> labels,
+    int index,
+  ) {
     return Scaffold(
-      appBar: AppBar(title: Text(labels[index])),
+      appBar: AppBar(
+        title: Text(labels[index]),
+        actions: [
+          // 移动端没有右侧面板顶栏，新建入口放在 AppBar 右侧，
+          // 与桌面端的圆角方形按钮保持一致。
+          if (index == 0)
+            HoverBoxButton(
+              key: const Key('shell-add-task-mobile'),
+              tooltip: l10n.newTask,
+              icon: Icons.add,
+              onPressed: () => context.push('/tasks/edit'),
+            ),
+          if (index == 2)
+            HoverBoxButton(
+              key: const Key('shell-add-remote-mobile'),
+              tooltip: l10n.addRemote,
+              icon: Icons.add,
+              onPressed: () => context.push('/remote/edit'),
+            ),
+          const SizedBox(width: 12),
+        ],
+      ),
       body: navigationShell,
       bottomNavigationBar: NavigationBar(
         height: 64,

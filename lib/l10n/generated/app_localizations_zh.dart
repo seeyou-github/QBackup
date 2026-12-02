@@ -281,6 +281,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get save => '保存';
 
   @override
+  String get close => '关闭';
+
+  @override
   String get cancel => '取消';
 
   @override
@@ -343,7 +346,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get remoteNameLabel => '名称';
 
   @override
-  String get remoteNameRequired => '请填写设备名称';
+  String get remoteNameRequired => '请输入名称';
 
   @override
   String get remoteUrlLabel => '服务器地址';
@@ -676,6 +679,182 @@ class AppLocalizationsZh extends AppLocalizations {
   String progressError(String code) {
     return '错误：$code';
   }
+
+  @override
+  String get runDetailTitle => '任务详情';
+
+  @override
+  String get runDetailFiles => '文件明细';
+
+  @override
+  String get runDetailEmpty => '本次运行没有文件变更';
+
+  @override
+  String get runDetailFailedReason => '失败原因';
+
+  @override
+  String get runDetailStartedAt => '开始';
+
+  @override
+  String get runDetailDuration => '耗时';
+
+  @override
+  String runDetailFilesCount(int count) {
+    return '$count 个文件';
+  }
+
+  @override
+  String get runActionAdd => '新增';
+
+  @override
+  String get runActionModify => '修改';
+
+  @override
+  String get runActionDelete => '删除';
+
+  @override
+  String get runItemPending => '待处理';
+
+  @override
+  String get runItemOk => '成功';
+
+  @override
+  String get runItemFailed => '失败';
+
+  @override
+  String get runItemSkipped => '已跳过';
+
+  @override
+  String remoteActionFailed(String code) {
+    return '操作失败：$code';
+  }
+
+  @override
+  String remoteRenamed(String name) {
+    return '已重命名为 $name';
+  }
+
+  @override
+  String get remoteHome => '根目录';
+
+  @override
+  String get remoteDownload => '下载';
+
+  @override
+  String get remoteRename => '重命名';
+
+  @override
+  String get remoteDelete => '删除';
+
+  @override
+  String get remoteMultiSelect => '多选';
+
+  @override
+  String get remoteCopy => '复制';
+
+  @override
+  String get remoteCut => '剪切';
+
+  @override
+  String get remotePaste => '粘贴';
+
+  @override
+  String get remoteCopyTo => '复制到';
+
+  @override
+  String get remoteMoveTo => '移动到';
+
+  @override
+  String get remoteSelectAll => '全选';
+
+  @override
+  String get remoteInvertSelection => '反选';
+
+  @override
+  String get remoteClearSelection => '取消全选';
+
+  @override
+  String get remoteDeleteSelected => '删除选中';
+
+  @override
+  String remoteSelectionCount(int count) {
+    return '已选 $count 项';
+  }
+
+  @override
+  String remoteCopied(int count) {
+    return '已复制 $count 项';
+  }
+
+  @override
+  String remoteMoved(int count) {
+    return '已移动 $count 项';
+  }
+
+  @override
+  String remoteDeleted(int count) {
+    return '已删除 $count 项';
+  }
+
+  @override
+  String remoteDownloaded(String path) {
+    return '已下载到 $path';
+  }
+
+  @override
+  String get remoteClipboardEmpty => '剪贴板为空';
+
+  @override
+  String get remoteRenameTitle => '重命名';
+
+  @override
+  String get remoteRenameLabel => '新名称';
+
+  @override
+  String get remoteRenameAction => '确定';
+
+  @override
+  String get remoteNameInvalid => '名称不能包含 / 或 ..';
+
+  @override
+  String get remoteNameExists => '同名文件或文件夹已存在';
+
+  @override
+  String remoteDownloadFailed(String code) {
+    return '下载失败：$code';
+  }
+
+  @override
+  String remoteRenameFailed(String code) {
+    return '重命名失败：$code';
+  }
+
+  @override
+  String remoteDeleteFailed(String code) {
+    return '删除失败：$code';
+  }
+
+  @override
+  String remotePasteFailed(String code) {
+    return '粘贴失败：$code';
+  }
+
+  @override
+  String get remoteActionUnsupported => '当前设备不支持该操作';
+
+  @override
+  String get remoteDeleteSelectedTitle => '删除选中项';
+
+  @override
+  String remoteDeleteSelectedBody(int count) {
+    return '将永久删除远端 $count 项，无法撤销。';
+  }
+
+  @override
+  String get remoteDownloadDirUnavailable => '找不到可写入的下载目录';
+
+  @override
+  String get remoteOperationRunning => '正在处理…';
 
   @override
   String taskRunningBadge(int percent) {

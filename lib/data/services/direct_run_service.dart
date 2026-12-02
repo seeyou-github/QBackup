@@ -2,6 +2,7 @@ import '../../core/errors/app_error.dart';
 import '../../core/logging/app_logger.dart';
 import '../../domain/models/remote.dart';
 import '../../domain/models/remote_entry.dart';
+import '../../domain/models/run_item.dart';
 import '../../domain/models/run_record.dart';
 import '../../domain/models/task.dart';
 import '../../domain/planning/diff_planner.dart';
@@ -189,6 +190,18 @@ class DirectRunService {
       );
     }
 
+    // 运行明细：任务详情要能回答「这次到底动了哪些文件」。
+    // 明细必须按产生顺序落库（先 pending 再 ok），否则覆盖顺序反了会
+    // 留下一条永远 pending 的记录，所以同样挂在 flushQueue 上串行执行。
+    final itemActions = <String, RunItemAction>{};
+    void recordItem(RunItem item) {
+      itemActions[item.relPath] = item.action;
+      flushQueue = flushQueue.then<void>(
+        (_) => runs.recordItem(id, item),
+        onError: (Object _) {},
+      );
+    }
+
     void report() => onProgress?.call(aggregator.snapshot());
 
     void phase(RunPhase next) {
@@ -291,6 +304,35 @@ class DirectRunService {
       await runs.update(record);
       phase(machine.phase);
 
+      // 先把计划里的每个文件登记成 pending，传输过程中再逐条改成 ok/failed。
+      // 删除项没有 op.source，大小与时间取「将被删掉的那个条目」。
+      ({int size, DateTime? modified})? destinationOf(String path) {
+        if (task.direction.isRemoteToLocal) {
+          final entry = local.entries[path];
+          if (entry == null) return null;
+          return (size: entry.size, modified: entry.modified);
+        }
+        final entry = remoteScan.entries[path];
+        if (entry == null) return null;
+        return (size: entry.size, modified: entry.modified);
+      }
+
+      for (final op in plan.operations) {
+        final entry = destinationOf(op.path);
+        recordItem(
+          RunItem(
+            relPath: op.path,
+            action: switch (plan.statuses[op.path]) {
+              DiffFileStatus.deleted => RunItemAction.delete,
+              DiffFileStatus.modified => RunItemAction.modify,
+              _ => RunItemAction.add,
+            },
+            size: op.source?.size ?? entry?.size ?? 0,
+            modified: op.source?.modified ?? entry?.modified,
+          ),
+        );
+      }
+
       if (plan.hasChanges) {
         aggregator.begin(
           phase: RunPhase.transfer,
@@ -314,6 +356,15 @@ class DirectRunService {
           onFileDone: (op) {
             final size = op.source?.size ?? 0;
             cp.complete(op.path);
+            recordItem(
+              RunItem(
+                relPath: op.path,
+                action: itemActions[op.path] ?? RunItemAction.add,
+                status: RunItemStatus.ok,
+                size: size,
+                modified: op.source?.modified,
+              ),
+            );
             record = record.copyWith(
               doneFiles: record.doneFiles + 1,
               doneBytes: record.doneBytes + size,
@@ -339,12 +390,32 @@ class DirectRunService {
               },
             );
             cp.fail(op.path, error.code);
+            recordItem(
+              RunItem(
+                relPath: op.path,
+                action: itemActions[op.path] ?? RunItemAction.add,
+                status: RunItemStatus.failed,
+                size: op.source?.size ?? 0,
+                modified: op.source?.modified,
+                errorCode: error.code ?? 'run.failed',
+              ),
+            );
             aggregator.fileFailed();
             onFile?.call(op.path, false);
             report();
             scheduleFlush();
           },
-          onDeleteDone: (_) {
+          onDeleteDone: (op) {
+            final entry = destinationOf(op.path);
+            recordItem(
+              RunItem(
+                relPath: op.path,
+                action: RunItemAction.delete,
+                status: RunItemStatus.ok,
+                size: entry?.size ?? 0,
+                modified: entry?.modified,
+              ),
+            );
             record = record.copyWith(deletedFiles: record.deletedFiles + 1);
             scheduleFlush();
           },

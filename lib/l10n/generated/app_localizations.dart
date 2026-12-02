@@ -626,6 +626,12 @@ abstract class AppLocalizations {
   /// **'保存'**
   String get save;
 
+  /// No description provided for @close.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get close;
+
   /// No description provided for @cancel.
   ///
   /// In zh, this message translates to:
@@ -749,7 +755,7 @@ abstract class AppLocalizations {
   /// No description provided for @remoteNameRequired.
   ///
   /// In zh, this message translates to:
-  /// **'请填写设备名称'**
+  /// **'请输入名称'**
   String get remoteNameRequired;
 
   /// No description provided for @remoteUrlLabel.
@@ -1321,6 +1327,306 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'错误：{code}'**
   String progressError(String code);
+
+  /// No description provided for @runDetailTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务详情'**
+  String get runDetailTitle;
+
+  /// No description provided for @runDetailFiles.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件明细'**
+  String get runDetailFiles;
+
+  /// No description provided for @runDetailEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'本次运行没有文件变更'**
+  String get runDetailEmpty;
+
+  /// No description provided for @runDetailFailedReason.
+  ///
+  /// In zh, this message translates to:
+  /// **'失败原因'**
+  String get runDetailFailedReason;
+
+  /// No description provided for @runDetailStartedAt.
+  ///
+  /// In zh, this message translates to:
+  /// **'开始'**
+  String get runDetailStartedAt;
+
+  /// No description provided for @runDetailDuration.
+  ///
+  /// In zh, this message translates to:
+  /// **'耗时'**
+  String get runDetailDuration;
+
+  /// No description provided for @runDetailFilesCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个文件'**
+  String runDetailFilesCount(int count);
+
+  /// No description provided for @runActionAdd.
+  ///
+  /// In zh, this message translates to:
+  /// **'新增'**
+  String get runActionAdd;
+
+  /// No description provided for @runActionModify.
+  ///
+  /// In zh, this message translates to:
+  /// **'修改'**
+  String get runActionModify;
+
+  /// No description provided for @runActionDelete.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除'**
+  String get runActionDelete;
+
+  /// No description provided for @runItemPending.
+  ///
+  /// In zh, this message translates to:
+  /// **'待处理'**
+  String get runItemPending;
+
+  /// No description provided for @runItemOk.
+  ///
+  /// In zh, this message translates to:
+  /// **'成功'**
+  String get runItemOk;
+
+  /// No description provided for @runItemFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'失败'**
+  String get runItemFailed;
+
+  /// No description provided for @runItemSkipped.
+  ///
+  /// In zh, this message translates to:
+  /// **'已跳过'**
+  String get runItemSkipped;
+
+  /// No description provided for @remoteActionFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'操作失败：{code}'**
+  String remoteActionFailed(String code);
+
+  /// No description provided for @remoteRenamed.
+  ///
+  /// In zh, this message translates to:
+  /// **'已重命名为 {name}'**
+  String remoteRenamed(String name);
+
+  /// No description provided for @remoteHome.
+  ///
+  /// In zh, this message translates to:
+  /// **'根目录'**
+  String get remoteHome;
+
+  /// No description provided for @remoteDownload.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载'**
+  String get remoteDownload;
+
+  /// No description provided for @remoteRename.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名'**
+  String get remoteRename;
+
+  /// No description provided for @remoteDelete.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除'**
+  String get remoteDelete;
+
+  /// No description provided for @remoteMultiSelect.
+  ///
+  /// In zh, this message translates to:
+  /// **'多选'**
+  String get remoteMultiSelect;
+
+  /// No description provided for @remoteCopy.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制'**
+  String get remoteCopy;
+
+  /// No description provided for @remoteCut.
+  ///
+  /// In zh, this message translates to:
+  /// **'剪切'**
+  String get remoteCut;
+
+  /// No description provided for @remotePaste.
+  ///
+  /// In zh, this message translates to:
+  /// **'粘贴'**
+  String get remotePaste;
+
+  /// No description provided for @remoteCopyTo.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制到'**
+  String get remoteCopyTo;
+
+  /// No description provided for @remoteMoveTo.
+  ///
+  /// In zh, this message translates to:
+  /// **'移动到'**
+  String get remoteMoveTo;
+
+  /// No description provided for @remoteSelectAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全选'**
+  String get remoteSelectAll;
+
+  /// No description provided for @remoteInvertSelection.
+  ///
+  /// In zh, this message translates to:
+  /// **'反选'**
+  String get remoteInvertSelection;
+
+  /// No description provided for @remoteClearSelection.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消全选'**
+  String get remoteClearSelection;
+
+  /// No description provided for @remoteDeleteSelected.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除选中'**
+  String get remoteDeleteSelected;
+
+  /// No description provided for @remoteSelectionCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'已选 {count} 项'**
+  String remoteSelectionCount(int count);
+
+  /// No description provided for @remoteCopied.
+  ///
+  /// In zh, this message translates to:
+  /// **'已复制 {count} 项'**
+  String remoteCopied(int count);
+
+  /// No description provided for @remoteMoved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已移动 {count} 项'**
+  String remoteMoved(int count);
+
+  /// No description provided for @remoteDeleted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已删除 {count} 项'**
+  String remoteDeleted(int count);
+
+  /// No description provided for @remoteDownloaded.
+  ///
+  /// In zh, this message translates to:
+  /// **'已下载到 {path}'**
+  String remoteDownloaded(String path);
+
+  /// No description provided for @remoteClipboardEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'剪贴板为空'**
+  String get remoteClipboardEmpty;
+
+  /// No description provided for @remoteRenameTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名'**
+  String get remoteRenameTitle;
+
+  /// No description provided for @remoteRenameLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'新名称'**
+  String get remoteRenameLabel;
+
+  /// No description provided for @remoteRenameAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'确定'**
+  String get remoteRenameAction;
+
+  /// No description provided for @remoteNameInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'名称不能包含 / 或 ..'**
+  String get remoteNameInvalid;
+
+  /// No description provided for @remoteNameExists.
+  ///
+  /// In zh, this message translates to:
+  /// **'同名文件或文件夹已存在'**
+  String get remoteNameExists;
+
+  /// No description provided for @remoteDownloadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载失败：{code}'**
+  String remoteDownloadFailed(String code);
+
+  /// No description provided for @remoteRenameFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名失败：{code}'**
+  String remoteRenameFailed(String code);
+
+  /// No description provided for @remoteDeleteFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除失败：{code}'**
+  String remoteDeleteFailed(String code);
+
+  /// No description provided for @remotePasteFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'粘贴失败：{code}'**
+  String remotePasteFailed(String code);
+
+  /// No description provided for @remoteActionUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前设备不支持该操作'**
+  String get remoteActionUnsupported;
+
+  /// No description provided for @remoteDeleteSelectedTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除选中项'**
+  String get remoteDeleteSelectedTitle;
+
+  /// No description provided for @remoteDeleteSelectedBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将永久删除远端 {count} 项，无法撤销。'**
+  String remoteDeleteSelectedBody(int count);
+
+  /// No description provided for @remoteDownloadDirUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'找不到可写入的下载目录'**
+  String get remoteDownloadDirUnavailable;
+
+  /// No description provided for @remoteOperationRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在处理…'**
+  String get remoteOperationRunning;
 
   /// No description provided for @taskRunningBadge.
   ///

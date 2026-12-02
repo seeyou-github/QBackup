@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' show OrderingTerm, Value;
 
+import '../../domain/models/run_item.dart';
 import '../../domain/models/run_record.dart';
 import '../../domain/run/run_store.dart';
 import '../db/app_database.dart';
@@ -74,12 +75,14 @@ class RunRepository implements RunStore {
             ),
           );
 
-  Future<void> recordItem({
+  /// 底层写入：同一 (runId, relPath, action) 覆盖，先记 pending 再记 ok 不会重复。
+  Future<void> upsertItem({
     required String runId,
     required String relPath,
     required String action,
     required String status,
     int bytes = 0,
+    int? mtime,
     int durationMs = 0,
     String? errorCode,
   }) => _db
@@ -91,10 +94,59 @@ class RunRepository implements RunStore {
           action: Value(action),
           status: Value(status),
           bytes: Value(bytes),
+          mtime: Value(mtime),
           durationMs: Value(durationMs),
           errorCode: Value(errorCode),
         ),
       );
+
+  /// 写入一条运行明细（任务详情用）。
+  Future<void> recordItem(String runId, RunItem item) => upsertItem(
+    runId: runId,
+    relPath: item.relPath,
+    action: item.action.name,
+    status: item.status.name,
+    bytes: item.size,
+    mtime: item.modified?.toUtc().millisecondsSinceEpoch,
+    durationMs: item.durationMs,
+    errorCode: item.errorCode,
+  );
+
+  /// 某次运行的文件明细，按路径排序（列表要稳定，不能随插入顺序抖动）。
+  Future<List<RunItem>> listItems(String runId) async {
+    final rows =
+        await (_db.select(_db.runItemRows)
+              ..where((row) => row.runId.equals(runId))
+              ..orderBy([(row) => OrderingTerm.asc(row.relPath)]))
+            .get();
+    return [
+      for (final row in rows)
+        RunItem(
+          relPath: row.relPath,
+          action: _actionOf(row.action),
+          status: _statusOf(row.status),
+          size: row.bytes,
+          modified: row.mtime == null
+              ? null
+              : DateTime.fromMillisecondsSinceEpoch(row.mtime!, isUtc: true),
+          errorCode: row.errorCode,
+          durationMs: row.durationMs,
+        ),
+    ];
+  }
+
+  static RunItemAction _actionOf(String value) => switch (value) {
+    'delete' => RunItemAction.delete,
+    'modify' => RunItemAction.modify,
+    _ => RunItemAction.add,
+  };
+
+  static RunItemStatus _statusOf(String value) => switch (value) {
+    'ok' => RunItemStatus.ok,
+    'failed' => RunItemStatus.failed,
+    'skipped' => RunItemStatus.skipped,
+    _ => RunItemStatus.pending,
+  };
 
   RunRowsCompanion _toCompanion(RunRecord record) => RunRowsCompanion(
     id: Value(record.id),

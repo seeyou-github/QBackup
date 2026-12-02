@@ -208,16 +208,62 @@ void main() {
 
     await pumpPage(tester, _FakeRunController(const RunViewState()));
 
-    expect(find.text('最近运行'), findsOneWidget);
     expect(find.text('照片备份'), findsOneWidget);
     expect(find.textContaining('3/3 个文件'), findsOneWidget);
+  });
+
+  testWidgets('tapping a recent run opens the detail sheet', (tester) async {
+    await TaskRepository(db).insert(_task());
+    final runs = RunRepository(db);
+    await runs.save(
+      RunRecord(
+        id: 'run-fail',
+        taskId: 't1',
+        status: RunStatus.partial,
+        phase: RunPhase.finalize,
+        startedAt: DateTime.utc(2026, 12, 1, 8),
+        finishedAt: DateTime.utc(2026, 12, 1, 8, 0, 30),
+        plannedFiles: 2,
+        doneFiles: 1,
+        doneBytes: 10,
+        error: const AppErrorSummary(
+          code: 'webdav.timeout',
+          message: '上传 a.txt 超时',
+        ),
+      ),
+    );
+    await runs.upsertItem(
+      runId: 'run-fail',
+      relPath: 'a.txt',
+      action: 'add',
+      status: 'failed',
+      bytes: 2048,
+      mtime: DateTime.utc(2026, 12, 1, 7).millisecondsSinceEpoch,
+      errorCode: 'webdav.timeout',
+    );
+    await runs.upsertItem(
+      runId: 'run-fail',
+      relPath: 'b.txt',
+      action: 'delete',
+      status: 'ok',
+    );
+
+    await pumpPage(tester, _FakeRunController(const RunViewState()));
+    await tester.tap(find.text('照片备份'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('文件明细'), findsOneWidget);
+    expect(find.text('失败原因'), findsOneWidget);
+    expect(find.textContaining('webdav.timeout'), findsWidgets);
+    expect(find.text('a.txt'), findsOneWidget);
+    expect(find.text('b.txt'), findsOneWidget);
+    expect(find.textContaining('2.0 KB'), findsOneWidget);
   });
 
   testWidgets('empty history renders no text at all', (tester) async {
     await pumpPage(tester, _FakeRunController(const RunViewState()));
 
-    // 没有进度时整页留白：连「最近运行」标题与占位文案都不出现
+    // 没有进度时整页留白：连占位文案都不出现
     expect(find.text('还没有运行记录'), findsNothing);
-    expect(find.text('最近运行'), findsNothing);
   });
 }

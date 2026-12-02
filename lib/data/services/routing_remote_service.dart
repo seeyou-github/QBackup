@@ -15,6 +15,7 @@ class RoutingRemoteService
         RemoteService,
         RemoteFileRemover,
         RemoteFileMover,
+        RemoteFileCopier,
         RemoteRangeReader,
         RemoteTransferAbort {
   RoutingRemoteService({required this.webdav, required this.local});
@@ -92,6 +93,18 @@ class RoutingRemoteService
       throw UnsupportedError('Remote backend does not support move');
     }
     return mover.move(cfg, from, to);
+  }
+
+  @override
+  Future<void> copy(RemoteConfig cfg, String from, String to) {
+    final backend = _for(cfg);
+    final copier = backend is RemoteFileCopier
+        ? backend as RemoteFileCopier
+        : null;
+    if (copier == null) {
+      throw UnsupportedError('Remote backend does not support copy');
+    }
+    return copier.copy(cfg, from, to);
   }
 
   /// 取消要立刻生效，所以不按 cfg 路由：直接把所有后端的在途连接都断掉。

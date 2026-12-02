@@ -20,6 +20,7 @@ class WebDavRemoteService
         RemoteService,
         RemoteFileRemover,
         RemoteFileMover,
+        RemoteFileCopier,
         RemoteRangeReader,
         RemoteTransferAbort {
   WebDavRemoteService(
@@ -109,6 +110,11 @@ class WebDavRemoteService
   @override
   Future<void> move(RemoteConfig cfg, String from, String to) async =>
       (await _clientFor(cfg)).move(from, to);
+
+  /// 远端页的「复制 / 粘贴」：服务端直接复制，不落本地。
+  @override
+  Future<void> copy(RemoteConfig cfg, String from, String to) async =>
+      (await _clientFor(cfg)).copy(from, to);
 
   /// 抽样回读（设计文档 §6.6）：用于上传后的前缀哈希校验。
   @override

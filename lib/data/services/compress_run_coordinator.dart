@@ -4,6 +4,7 @@ import 'dart:io';
 import '../../core/errors/app_error.dart';
 import '../../core/logging/app_logger.dart';
 import '../../domain/models/archive.dart';
+import '../../domain/models/run_item.dart';
 import '../../domain/models/run_record.dart';
 import '../../domain/models/task.dart';
 import '../../domain/run/cancellation.dart';
@@ -147,6 +148,32 @@ class CompressRunCoordinator {
       );
     }
 
+    /// 任务详情用：产物在「开始构建」时是否已存在，决定显示「新增」还是「修改」。
+    final artifactAction = <String, RunItemAction>{};
+    void recordArtifact(
+      String name,
+      String outputPath,
+      RunItemAction action, {
+      RunItemStatus status = RunItemStatus.pending,
+      String? errorCode,
+    }) {
+      artifactAction[name] = action;
+      flushQueue = flushQueue.then<void>(
+        (_) => runs.recordItem(
+          id,
+          RunItem(
+            relPath: name,
+            action: action,
+            status: status,
+            size: _fileSize(outputPath) ?? 0,
+            modified: _modifiedAt(outputPath),
+            errorCode: errorCode,
+          ),
+        ),
+        onError: (Object _) {},
+      );
+    }
+
     void report() {
       final phase = machine.phase;
       if (phase == RunPhase.compress) {
@@ -282,6 +309,14 @@ class CompressRunCoordinator {
           currentOutput = outputPath;
           currentOverall = 0;
           currentFilesDone = 0;
+          // 构建前先记一次「新增 / 修改」：构建本身失败时详情里也得有这一行。
+          recordArtifact(
+            name,
+            outputPath,
+            File(outputPath).existsSync()
+                ? RunItemAction.modify
+                : RunItemAction.add,
+          );
           onArtifactStart?.call(name, files, bytes);
           report();
         },
@@ -312,6 +347,14 @@ class CompressRunCoordinator {
         },
         onArtifact: (name, ok) {
           if (!ok) failedArtifacts++;
+          // 构建完成后再记一次：此时才拿得到产物的真实大小与时间。
+          recordArtifact(
+            name,
+            currentOutput,
+            artifactAction[name] ?? RunItemAction.add,
+            status: ok ? RunItemStatus.ok : RunItemStatus.failed,
+            errorCode: ok ? null : 'compress.artifactFailed',
+          );
           AppLogger.instance.info(
             'run',
             ok ? 'compress.artifact' : 'compress.artifactFailed',
@@ -339,6 +382,17 @@ class CompressRunCoordinator {
         },
         onArtifactDeleted: (name) {
           deletedCount++;
+          flushQueue = flushQueue.then<void>(
+            (_) => runs.recordItem(
+              id,
+              RunItem(
+                relPath: name,
+                action: RunItemAction.delete,
+                status: RunItemStatus.ok,
+              ),
+            ),
+            onError: (Object _) {},
+          );
           record = record.copyWith(deletedFiles: deletedCount);
           persist();
           onArtifactDeleted?.call(name);
@@ -445,6 +499,17 @@ class CompressRunCoordinator {
       final file = File(path);
       if (!file.existsSync()) return null;
       return file.lengthSync();
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  static DateTime? _modifiedAt(String path) {
+    if (path.isEmpty) return null;
+    try {
+      final file = File(path);
+      if (!file.existsSync()) return null;
+      return file.lastModifiedSync();
     } on FileSystemException {
       return null;
     }

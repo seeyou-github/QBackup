@@ -20,6 +20,7 @@ import '../data/webdav/webdav_remote_service.dart';
 import '../domain/backup/auto_backup_config.dart';
 import '../domain/backup/scheduler.dart';
 import '../domain/models/remote.dart';
+import '../domain/models/run_item.dart';
 import '../domain/models/run_record.dart';
 import '../domain/models/task.dart';
 import '../domain/rules/rule_codec.dart';
@@ -51,6 +52,13 @@ final runHistoryProvider = FutureProvider.autoDispose<List<RunRecord>>(
   (ref) => ref.watch(runRepositoryProvider).listRecent(),
   retry: noAutoRetry,
 );
+
+/// 某次运行的文件明细；任务详情弹窗用。
+final runItemsProvider = FutureProvider.autoDispose
+    .family<List<RunItem>, String>(
+      (ref, runId) => ref.watch(runRepositoryProvider).listItems(runId),
+      retry: noAutoRetry,
+    );
 
 final remoteRepositoryProvider = Provider<RemoteRepository>(
   (ref) => RemoteRepository(ref.watch(appDatabaseProvider)),

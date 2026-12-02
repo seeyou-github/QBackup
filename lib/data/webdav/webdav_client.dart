@@ -542,6 +542,23 @@ class WebDavClient implements ChunkSink, RangeSource {
     });
   }
 
+  /// 服务端复制（`COPY`）：集合会整棵复制，不经过本地。
+  Future<void> copy(String from, String to) async {
+    return _guard(() async {
+      final response = await _send(
+        'COPY',
+        _uri(from),
+        headers: {
+          'Destination': _uri(to).toString(),
+          'Overwrite': 'T',
+          // 目录默认是 Depth: infinity，显式写出来免得部分服务端按 0 处理。
+          'Depth': 'infinity',
+        },
+      );
+      await _ensure(response, from, {200, 201, 204});
+    });
+  }
+
   /// 分块 PUT：块名即偏移，服务端按字典序组装。
   @override
   Future<void> putChunk(

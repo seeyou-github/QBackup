@@ -109,7 +109,7 @@ void main() {
     await tester.pumpWidget(_app(service: service));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byType(PopupMenuButton<String>).at(1));
+    await tester.longPress(find.byKey(const Key('task-card-b')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('置顶'));
     await tester.pumpAndSettle();
@@ -130,7 +130,7 @@ void main() {
     await tester.pumpWidget(_app(service: service));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.longPress(find.byKey(const Key('task-card-a')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除任务').last);
     await tester.pumpAndSettle();
@@ -140,7 +140,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.deleted, isEmpty);
 
-    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.longPress(find.byKey(const Key('task-card-a')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除任务').last);
     await tester.pumpAndSettle();
@@ -175,7 +175,7 @@ void main() {
     expect(find.textContaining('已中断'), findsOneWidget);
     expect(find.text('继续'), findsOneWidget);
 
-    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.longPress(find.byKey(const Key('task-card-a')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('放弃运行'));
     await tester.pumpAndSettle();

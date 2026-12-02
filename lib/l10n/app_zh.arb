@@ -109,6 +109,7 @@
   "uploadConcurrencyLabel": "上传并发",
   "downloadConcurrencyLabel": "下载并发",
   "save": "保存",
+  "close": "关闭",
   "cancel": "取消",
   "detectChanges": "检测差异",
   "runNow": "执行",
@@ -405,6 +406,148 @@
       }
     }
   },
+  "runDetailTitle": "任务详情",
+  "runDetailFiles": "文件明细",
+  "runDetailEmpty": "本次运行没有文件变更",
+  "runDetailFailedReason": "失败原因",
+  "runDetailStartedAt": "开始",
+  "runDetailDuration": "耗时",
+  "runDetailFilesCount": "{count} 个文件",
+  "@runDetailFilesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "runActionAdd": "新增",
+  "runActionModify": "修改",
+  "runActionDelete": "删除",
+  "runItemPending": "待处理",
+  "runItemOk": "成功",
+  "runItemFailed": "失败",
+  "runItemSkipped": "已跳过",
+  "remoteActionFailed": "操作失败：{code}",
+  "@remoteActionFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteRenamed": "已重命名为 {name}",
+  "@remoteRenamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteHome": "根目录",
+  "remoteDownload": "下载",
+  "remoteRename": "重命名",
+  "remoteDelete": "删除",
+  "remoteMultiSelect": "多选",
+  "remoteCopy": "复制",
+  "remoteCut": "剪切",
+  "remotePaste": "粘贴",
+  "remoteCopyTo": "复制到",
+  "remoteMoveTo": "移动到",
+  "remoteSelectAll": "全选",
+  "remoteInvertSelection": "反选",
+  "remoteClearSelection": "取消全选",
+  "remoteDeleteSelected": "删除选中",
+  "remoteSelectionCount": "已选 {count} 项",
+  "@remoteSelectionCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteCopied": "已复制 {count} 项",
+  "@remoteCopied": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteMoved": "已移动 {count} 项",
+  "@remoteMoved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteDeleted": "已删除 {count} 项",
+  "@remoteDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteDownloaded": "已下载到 {path}",
+  "@remoteDownloaded": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteClipboardEmpty": "剪贴板为空",
+  "remoteRenameTitle": "重命名",
+  "remoteRenameLabel": "新名称",
+  "remoteRenameAction": "确定",
+  "remoteNameRequired": "请输入名称",
+  "remoteNameInvalid": "名称不能包含 / 或 ..",
+  "remoteNameExists": "同名文件或文件夹已存在",
+  "remoteDownloadFailed": "下载失败：{code}",
+  "@remoteDownloadFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteRenameFailed": "重命名失败：{code}",
+  "@remoteRenameFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteDeleteFailed": "删除失败：{code}",
+  "@remoteDeleteFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "remotePasteFailed": "粘贴失败：{code}",
+  "@remotePasteFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteActionUnsupported": "当前设备不支持该操作",
+  "remoteDeleteSelectedTitle": "删除选中项",
+  "remoteDeleteSelectedBody": "将永久删除远端 {count} 项，无法撤销。",
+  "@remoteDeleteSelectedBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteDownloadDirUnavailable": "找不到可写入的下载目录",
+  "remoteOperationRunning": "正在处理…",
   "taskRunningBadge": "运行中 · {percent}%",
   "@taskRunningBadge": {
     "placeholders": {

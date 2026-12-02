@@ -114,6 +114,9 @@ class RunItemRows extends Table {
   TextColumn get action => text()();
   TextColumn get status => text()();
   IntColumn get bytes => integer().withDefault(const Constant(0))();
+
+  /// 文件修改时间（epoch ms）；删除项记录被删文件原本的时间。
+  IntColumn get mtime => integer().nullable()();
   IntColumn get durationMs => integer().withDefault(const Constant(0))();
   TextColumn get errorCode => text().nullable()();
 

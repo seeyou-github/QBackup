@@ -102,13 +102,16 @@ void main() {
     ]);
     await pumpPage(tester);
 
-    expect(find.text('NAS'), findsNWidgets(2));
-    final tiles = tester.widgetList<ListTile>(find.byType(ListTile)).toList();
-    expect(tiles, hasLength(2));
-    expect((tiles.first.title! as Text).data, 'Photos');
-    expect((tiles.last.title! as Text).data, 'a.txt');
+    expect(find.text('NAS'), findsOneWidget);
+    expect(find.text('Photos'), findsOneWidget);
+    expect(find.text('a.txt'), findsOneWidget);
     expect(find.textContaining('2.0 KB'), findsOneWidget);
     expect(find.textContaining('2026-12-01 09:30'), findsOneWidget);
+    // 目录排在文件前面
+    expect(
+      tester.getTopLeft(find.text('Photos')).dy,
+      lessThan(tester.getTopLeft(find.text('a.txt')).dy),
+    );
   });
 
   testWidgets('switches device and resets the path', (tester) async {
@@ -169,11 +172,11 @@ void main() {
     expect(service.listCalls.last, (remoteId: 'r1', path: 'Photos/2026'));
     expect(find.text('x.jpg'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(TextButton, 'Photos'));
+    await tester.tap(find.text('Photos').first);
     await tester.pumpAndSettle();
     expect(find.text('2026'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(TextButton, 'NAS'));
+    await tester.tap(find.byIcon(Icons.home_outlined));
     await tester.pumpAndSettle();
     // Root and Photos listings are still cached.
     expect(service.listCalls, hasLength(3));
@@ -213,7 +216,7 @@ void main() {
     service.seed('r1', '', const []);
     await pumpPage(tester);
 
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.byKey(const Key('remote-new-folder')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '..');
     await tester.tap(find.text('创建'));
@@ -228,7 +231,7 @@ void main() {
     expect(find.text('文件夹已创建'), findsOneWidget);
     expect(find.text('New'), findsOneWidget);
 
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.byKey(const Key('remote-new-folder')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'New');
     await tester.tap(find.text('创建'));
@@ -252,7 +255,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.listCalls, hasLength(2));
 
-    await tester.tap(find.widgetWithText(TextButton, 'NAS'));
+    await tester.tap(find.byIcon(Icons.home_outlined));
     await tester.pumpAndSettle();
     expect(service.listCalls, hasLength(2));
 

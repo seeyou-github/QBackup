@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 import '../../core/errors/app_error.dart';
 import '../../core/logging/app_logger.dart';
 import '../../domain/models/remote.dart';
@@ -20,6 +22,7 @@ class LocalRemoteService
         RemoteService,
         RemoteFileRemover,
         RemoteFileMover,
+        RemoteFileCopier,
         RemoteRangeReader {
   LocalRemoteService();
 
@@ -231,6 +234,36 @@ class LocalRemoteService
     final dir = Directory(source);
     if (await dir.exists()) {
       await dir.rename(target);
+    }
+  }
+
+  @override
+  Future<void> copy(RemoteConfig cfg, String from, String to) async {
+    AppLogger.instance.debug('local', 'copy', {'from': from, 'to': to});
+    final source = _resolve(cfg, from);
+    final target = _resolve(cfg, to);
+    await Directory(target).parent.create(recursive: true);
+    final file = File(source);
+    if (await file.exists()) {
+      await file.copy(target);
+      return;
+    }
+    final dir = Directory(source);
+    if (await dir.exists()) {
+      await _copyTree(dir, Directory(target));
+    }
+  }
+
+  Future<void> _copyTree(Directory source, Directory target) async {
+    await target.create(recursive: true);
+    await for (final entity in source.list(followLinks: false)) {
+      final name = p.basename(entity.path);
+      final destination = p.join(target.path, name);
+      if (entity is Directory) {
+        await _copyTree(entity, Directory(destination));
+      } else if (entity is File) {
+        await entity.copy(destination);
+      }
     }
   }
 }

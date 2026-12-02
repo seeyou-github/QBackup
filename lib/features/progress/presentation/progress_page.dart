@@ -7,6 +7,7 @@ import '../../../core/format/byte_format.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../application/run_controller.dart';
+import 'run_detail_dialog.dart';
 import 'run_labels.dart';
 
 class ProgressPage extends ConsumerWidget {
@@ -14,8 +15,6 @@ class ProgressPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
     final state = ref.watch(runControllerProvider);
     final history = ref.watch(runHistoryProvider);
     final tasks = ref.watch(tasksProvider);
@@ -47,8 +46,6 @@ class ProgressPage extends ConsumerWidget {
             ),
           if (hasActive) const SizedBox(height: 24),
           if (records.isNotEmpty) ...[
-            Text(l10n.progressRecent, style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
             for (final record in records)
               _HistoryTile(record: record, taskName: taskNames[record.taskId]),
           ],
@@ -308,19 +305,28 @@ class _HistoryTile extends StatelessWidget {
     if (finishedAt != null) {
       parts.add(formatDuration(finishedAt.difference(record.startedAt)));
     }
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(Icons.history, color: _statusColor(theme, record.status)),
-      title: Text(
-        taskName ?? record.taskId,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Text(parts.join(' · ')),
-      trailing: Text(
-        DateFormat('MM-dd HH:mm').format(record.startedAt.toLocal()),
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
+    return InkWell(
+      onTap: () =>
+          RunDetailDialog.show(context, record: record, taskName: taskName),
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(
+          record.status == RunStatus.success
+              ? Icons.check_circle_outline
+              : Icons.history,
+          color: _statusColor(theme, record.status),
+        ),
+        title: Text(
+          taskName ?? record.taskId,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Text(parts.join(' · ')),
+        trailing: Text(
+          DateFormat('MM-dd HH:mm').format(record.startedAt.toLocal()),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
         ),
       ),
     );

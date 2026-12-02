@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/logging/app_logger.dart';
+import '../../../core/widgets/action_menu.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../domain/models/task.dart';
@@ -47,7 +48,7 @@ class TasksPage extends ConsumerWidget {
             );
           }
           return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
             itemCount: tasks.length,
             separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) =>
@@ -59,6 +60,10 @@ class TasksPage extends ConsumerWidget {
   }
 }
 
+/// 任务卡片：紧凑三行（标题 / 描述 / 标签），操作放在右侧。
+///
+/// 菜单入口不再是卡片上的「⋮」：桌面端右键、移动端长按。卡片因此能省掉
+/// 一整列的按钮宽度，信息密度更高。
 class _TaskCard extends ConsumerWidget {
   const _TaskCard({required this.task, required this.tasks});
 
@@ -144,138 +149,208 @@ class _TaskCard extends ConsumerWidget {
       await ref.read(runControllerProvider.notifier).abandon(latest);
     }
 
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    task.name,
-                    style: theme.textTheme.titleMedium,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: '',
-                  onSelected: (value) => switch (value) {
-                    'edit' => context.push('/tasks/edit', extra: task),
-                    'pin' => pin(),
-                    'abandon' => abandon(),
-                    'delete' => delete(),
-                    _ => null,
-                  },
-                  itemBuilder: (context) => [
-                    PopupMenuItem(value: 'edit', child: Text(l10n.editTask)),
-                    PopupMenuItem(value: 'pin', child: Text(l10n.pinTask)),
-                    if (interrupted)
-                      PopupMenuItem(
-                        value: 'abandon',
-                        child: Text(l10n.abandonRun),
+    final actions = <MenuAction<String>>[
+      MenuAction(
+        value: 'edit',
+        label: l10n.editTask,
+        icon: Icons.edit_outlined,
+      ),
+      MenuAction(
+        value: 'pin',
+        label: l10n.pinTask,
+        icon: Icons.vertical_align_top,
+      ),
+      if (interrupted)
+        MenuAction(
+          value: 'abandon',
+          label: l10n.abandonRun,
+          icon: Icons.stop_circle_outlined,
+        ),
+      MenuAction(
+        value: 'delete',
+        label: l10n.deleteTask,
+        icon: Icons.delete_outline,
+        destructive: true,
+      ),
+    ];
+
+    return ContextMenuRegion(
+      key: Key('task-card-${task.id}'),
+      actions: actions,
+      onSelected: (value) => switch (value) {
+        'edit' => context.push('/tasks/edit', extra: task),
+        'pin' => pin(),
+        'abandon' => abandon(),
+        'delete' => delete(),
+        _ => null,
+      },
+      child: Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      task.name,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
                       ),
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Text(l10n.deleteTask),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
+                    if (task.description.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        task.description,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        _Tag(
+                          icon: directionIcon(task.direction),
+                          label: directionLabel(l10n, task.direction),
+                        ),
+                        _Tag(label: modeLabel(l10n, task.mode)),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    if (runningThis)
+                      Text(
+                        l10n.taskRunningBadge(
+                          ((runState.progress?.fraction ?? 0) * 100).round(),
+                        ),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.primary,
+                        ),
+                      )
+                    else if (latest != null)
+                      Text(
+                        '${statusLabel(l10n, latest.status)} · '
+                        '${DateFormat('MM-dd HH:mm').format(latest.startedAt.toLocal())}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                   ],
                 ),
-              ],
-            ),
-            if (task.description.isNotEmpty) ...[
-              const SizedBox(height: 2),
-              Text(
-                task.description,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(width: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FilledButton(
+                    key: Key('task-run-${task.id}'),
+                    style: FilledButton.styleFrom(
+                      shape: const StadiumBorder(),
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      minimumSize: const Size(0, 34),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    onPressed: () {
+                      if (!_ensureIdle(context, l10n, ref, task)) return;
+                      if (interrupted) {
+                        AppLogger.instance.info('ui', 'task.resume', {
+                          'taskId': task.id,
+                          'runId': latest?.id ?? '',
+                        });
+                        ref
+                            .read(runControllerProvider.notifier)
+                            .resume(task, latest!);
+                      } else {
+                        AppLogger.instance.info('ui', 'task.run', {
+                          'taskId': task.id,
+                          'name': task.name,
+                          'mode': task.mode.name,
+                          'direction': task.direction.name,
+                        });
+                        ref.read(runControllerProvider.notifier).start(task);
+                      }
+                      context.go('/progress');
+                    },
+                    child: Text(interrupted ? l10n.resumeRun : l10n.runNow),
+                  ),
+                  const SizedBox(height: 2),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 30),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: const TextStyle(fontSize: 12),
+                      foregroundColor: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    onPressed: () {
+                      AppLogger.instance.info('ui', 'task.diff', {
+                        'taskId': task.id,
+                        'name': task.name,
+                      });
+                      context.push('/tasks/diff', extra: task);
+                    },
+                    icon: const Icon(Icons.compare_arrows, size: 16),
+                    label: Text(l10n.detectChanges),
+                  ),
+                ],
               ),
             ],
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                Chip(
-                  avatar: Icon(directionIcon(task.direction), size: 16),
-                  label: Text(directionLabel(l10n, task.direction)),
-                  visualDensity: VisualDensity.compact,
-                ),
-                Chip(
-                  label: Text(modeLabel(l10n, task.mode)),
-                  visualDensity: VisualDensity.compact,
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            if (runningThis)
-              Text(
-                l10n.taskRunningBadge(
-                  ((runState.progress?.fraction ?? 0) * 100).round(),
-                ),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.primary,
-                ),
-              )
-            else if (latest != null)
-              Text(
-                '${statusLabel(l10n, latest.status)} · '
-                '${DateFormat('MM-dd HH:mm').format(latest.startedAt.toLocal())}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            Row(
-              children: [
-                TextButton.icon(
-                  onPressed: () {
-                    AppLogger.instance.info('ui', 'task.diff', {
-                      'taskId': task.id,
-                      'name': task.name,
-                    });
-                    context.push('/tasks/diff', extra: task);
-                  },
-                  icon: const Icon(Icons.compare_arrows),
-                  label: Text(l10n.detectChanges),
-                ),
-                const Spacer(),
-                FilledButton.tonalIcon(
-                  onPressed: interrupted
-                      ? () {
-                          if (!_ensureIdle(context, l10n, ref, task)) return;
-                          AppLogger.instance.info('ui', 'task.resume', {
-                            'taskId': task.id,
-                            'runId': latest?.id ?? '',
-                          });
-                          ref
-                              .read(runControllerProvider.notifier)
-                              .resume(task, latest!);
-                          context.go('/progress');
-                        }
-                      : () {
-                          if (!_ensureIdle(context, l10n, ref, task)) return;
-                          AppLogger.instance.info('ui', 'task.run', {
-                            'taskId': task.id,
-                            'name': task.name,
-                            'mode': task.mode.name,
-                            'direction': task.direction.name,
-                          });
-                          ref.read(runControllerProvider.notifier).start(task);
-                          context.go('/progress');
-                        },
-                  icon: const Icon(Icons.play_arrow),
-                  label: Text(interrupted ? l10n.resumeRun : l10n.runNow),
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
+      ),
+    );
+  }
+}
+
+/// 卡片上的小标签：与描述文字同字号（12），带边框的圆角矩形。
+class _Tag extends StatelessWidget {
+  const _Tag({required this.label, this.icon});
+
+  final String label;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.onSurfaceVariant;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontSize: 12,
+              color: color,
+            ),
+          ),
+        ],
       ),
     );
   }

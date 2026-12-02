@@ -109,6 +109,7 @@
   "uploadConcurrencyLabel": "Upload",
   "downloadConcurrencyLabel": "Download",
   "save": "Save",
+  "close": "Close",
   "cancel": "Cancel",
   "detectChanges": "Compare",
   "runNow": "Run",
@@ -405,6 +406,148 @@
       }
     }
   },
+  "runDetailTitle": "Run details",
+  "runDetailFiles": "Files",
+  "runDetailEmpty": "This run changed no files",
+  "runDetailFailedReason": "Failure reason",
+  "runDetailStartedAt": "Started",
+  "runDetailDuration": "Duration",
+  "runDetailFilesCount": "{count} files",
+  "@runDetailFilesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "runActionAdd": "Added",
+  "runActionModify": "Modified",
+  "runActionDelete": "Deleted",
+  "runItemPending": "Pending",
+  "runItemOk": "Done",
+  "runItemFailed": "Failed",
+  "runItemSkipped": "Skipped",
+  "remoteActionFailed": "Action failed: {code}",
+  "@remoteActionFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteRenamed": "Renamed to {name}",
+  "@remoteRenamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteHome": "Root",
+  "remoteDownload": "Download",
+  "remoteRename": "Rename",
+  "remoteDelete": "Delete",
+  "remoteMultiSelect": "Select",
+  "remoteCopy": "Copy",
+  "remoteCut": "Cut",
+  "remotePaste": "Paste",
+  "remoteCopyTo": "Copy to",
+  "remoteMoveTo": "Move to",
+  "remoteSelectAll": "Select all",
+  "remoteInvertSelection": "Invert",
+  "remoteClearSelection": "Clear",
+  "remoteDeleteSelected": "Delete selected",
+  "remoteSelectionCount": "{count} selected",
+  "@remoteSelectionCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteCopied": "Copied {count} item(s)",
+  "@remoteCopied": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteMoved": "Moved {count} item(s)",
+  "@remoteMoved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteDeleted": "Deleted {count} item(s)",
+  "@remoteDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteDownloaded": "Downloaded to {path}",
+  "@remoteDownloaded": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteClipboardEmpty": "Clipboard is empty",
+  "remoteRenameTitle": "Rename",
+  "remoteRenameLabel": "New name",
+  "remoteRenameAction": "OK",
+  "remoteNameRequired": "Enter a name",
+  "remoteNameInvalid": "Name cannot contain / or ..",
+  "remoteNameExists": "A file or folder with that name already exists",
+  "remoteDownloadFailed": "Download failed: {code}",
+  "@remoteDownloadFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteRenameFailed": "Rename failed: {code}",
+  "@remoteRenameFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteDeleteFailed": "Delete failed: {code}",
+  "@remoteDeleteFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "remotePasteFailed": "Paste failed: {code}",
+  "@remotePasteFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteActionUnsupported": "This device does not support the action",
+  "remoteDeleteSelectedTitle": "Delete selected",
+  "remoteDeleteSelectedBody": "This permanently deletes {count} remote item(s).",
+  "@remoteDeleteSelectedBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteDownloadDirUnavailable": "No writable download directory",
+  "remoteOperationRunning": "Working…",
   "taskRunningBadge": "Running · {percent}%",
   "@taskRunningBadge": {
     "placeholders": {

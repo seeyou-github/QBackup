@@ -126,11 +126,11 @@ void main() {
 
   test('recordItem 写入 run_items', () async {
     await repo.save(record('run-1'));
-    await repo.recordItem(
+    await repo.upsertItem(
       runId: 'run-1',
       relPath: 'a.txt',
-      action: 'upload',
-      status: 'success',
+      action: 'add',
+      status: 'ok',
       bytes: 42,
     );
 

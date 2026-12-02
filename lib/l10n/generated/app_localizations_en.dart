@@ -290,6 +290,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get save => 'Save';
 
   @override
+  String get close => 'Close';
+
+  @override
   String get cancel => 'Cancel';
 
   @override
@@ -356,7 +359,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get remoteNameLabel => 'Name';
 
   @override
-  String get remoteNameRequired => 'Enter a device name';
+  String get remoteNameRequired => 'Enter a name';
 
   @override
   String get remoteUrlLabel => 'Server URL';
@@ -693,6 +696,184 @@ class AppLocalizationsEn extends AppLocalizations {
   String progressError(String code) {
     return 'Error: $code';
   }
+
+  @override
+  String get runDetailTitle => 'Run details';
+
+  @override
+  String get runDetailFiles => 'Files';
+
+  @override
+  String get runDetailEmpty => 'This run changed no files';
+
+  @override
+  String get runDetailFailedReason => 'Failure reason';
+
+  @override
+  String get runDetailStartedAt => 'Started';
+
+  @override
+  String get runDetailDuration => 'Duration';
+
+  @override
+  String runDetailFilesCount(int count) {
+    return '$count files';
+  }
+
+  @override
+  String get runActionAdd => 'Added';
+
+  @override
+  String get runActionModify => 'Modified';
+
+  @override
+  String get runActionDelete => 'Deleted';
+
+  @override
+  String get runItemPending => 'Pending';
+
+  @override
+  String get runItemOk => 'Done';
+
+  @override
+  String get runItemFailed => 'Failed';
+
+  @override
+  String get runItemSkipped => 'Skipped';
+
+  @override
+  String remoteActionFailed(String code) {
+    return 'Action failed: $code';
+  }
+
+  @override
+  String remoteRenamed(String name) {
+    return 'Renamed to $name';
+  }
+
+  @override
+  String get remoteHome => 'Root';
+
+  @override
+  String get remoteDownload => 'Download';
+
+  @override
+  String get remoteRename => 'Rename';
+
+  @override
+  String get remoteDelete => 'Delete';
+
+  @override
+  String get remoteMultiSelect => 'Select';
+
+  @override
+  String get remoteCopy => 'Copy';
+
+  @override
+  String get remoteCut => 'Cut';
+
+  @override
+  String get remotePaste => 'Paste';
+
+  @override
+  String get remoteCopyTo => 'Copy to';
+
+  @override
+  String get remoteMoveTo => 'Move to';
+
+  @override
+  String get remoteSelectAll => 'Select all';
+
+  @override
+  String get remoteInvertSelection => 'Invert';
+
+  @override
+  String get remoteClearSelection => 'Clear';
+
+  @override
+  String get remoteDeleteSelected => 'Delete selected';
+
+  @override
+  String remoteSelectionCount(int count) {
+    return '$count selected';
+  }
+
+  @override
+  String remoteCopied(int count) {
+    return 'Copied $count item(s)';
+  }
+
+  @override
+  String remoteMoved(int count) {
+    return 'Moved $count item(s)';
+  }
+
+  @override
+  String remoteDeleted(int count) {
+    return 'Deleted $count item(s)';
+  }
+
+  @override
+  String remoteDownloaded(String path) {
+    return 'Downloaded to $path';
+  }
+
+  @override
+  String get remoteClipboardEmpty => 'Clipboard is empty';
+
+  @override
+  String get remoteRenameTitle => 'Rename';
+
+  @override
+  String get remoteRenameLabel => 'New name';
+
+  @override
+  String get remoteRenameAction => 'OK';
+
+  @override
+  String get remoteNameInvalid => 'Name cannot contain / or ..';
+
+  @override
+  String get remoteNameExists =>
+      'A file or folder with that name already exists';
+
+  @override
+  String remoteDownloadFailed(String code) {
+    return 'Download failed: $code';
+  }
+
+  @override
+  String remoteRenameFailed(String code) {
+    return 'Rename failed: $code';
+  }
+
+  @override
+  String remoteDeleteFailed(String code) {
+    return 'Delete failed: $code';
+  }
+
+  @override
+  String remotePasteFailed(String code) {
+    return 'Paste failed: $code';
+  }
+
+  @override
+  String get remoteActionUnsupported =>
+      'This device does not support the action';
+
+  @override
+  String get remoteDeleteSelectedTitle => 'Delete selected';
+
+  @override
+  String remoteDeleteSelectedBody(int count) {
+    return 'This permanently deletes $count remote item(s).';
+  }
+
+  @override
+  String get remoteDownloadDirUnavailable => 'No writable download directory';
+
+  @override
+  String get remoteOperationRunning => 'Working…';
 
   @override
   String taskRunningBadge(int percent) {

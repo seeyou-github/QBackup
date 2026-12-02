@@ -3269,6 +3269,15 @@ class $RunItemRowsTable extends RunItemRows
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _mtimeMeta = const VerificationMeta('mtime');
+  @override
+  late final GeneratedColumn<int> mtime = GeneratedColumn<int>(
+    'mtime',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _durationMsMeta = const VerificationMeta(
     'durationMs',
   );
@@ -3299,6 +3308,7 @@ class $RunItemRowsTable extends RunItemRows
     action,
     status,
     bytes,
+    mtime,
     durationMs,
     errorCode,
   ];
@@ -3352,6 +3362,12 @@ class $RunItemRowsTable extends RunItemRows
         bytes.isAcceptableOrUnknown(data['bytes']!, _bytesMeta),
       );
     }
+    if (data.containsKey('mtime')) {
+      context.handle(
+        _mtimeMeta,
+        mtime.isAcceptableOrUnknown(data['mtime']!, _mtimeMeta),
+      );
+    }
     if (data.containsKey('duration_ms')) {
       context.handle(
         _durationMsMeta,
@@ -3393,6 +3409,10 @@ class $RunItemRowsTable extends RunItemRows
         DriftSqlType.int,
         data['${effectivePrefix}bytes'],
       )!,
+      mtime: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}mtime'],
+      ),
       durationMs: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}duration_ms'],
@@ -3416,6 +3436,9 @@ class RunItemRow extends DataClass implements Insertable<RunItemRow> {
   final String action;
   final String status;
   final int bytes;
+
+  /// 文件修改时间（epoch ms）；删除项记录被删文件原本的时间。
+  final int? mtime;
   final int durationMs;
   final String? errorCode;
   const RunItemRow({
@@ -3424,6 +3447,7 @@ class RunItemRow extends DataClass implements Insertable<RunItemRow> {
     required this.action,
     required this.status,
     required this.bytes,
+    this.mtime,
     required this.durationMs,
     this.errorCode,
   });
@@ -3435,6 +3459,9 @@ class RunItemRow extends DataClass implements Insertable<RunItemRow> {
     map['action'] = Variable<String>(action);
     map['status'] = Variable<String>(status);
     map['bytes'] = Variable<int>(bytes);
+    if (!nullToAbsent || mtime != null) {
+      map['mtime'] = Variable<int>(mtime);
+    }
     map['duration_ms'] = Variable<int>(durationMs);
     if (!nullToAbsent || errorCode != null) {
       map['error_code'] = Variable<String>(errorCode);
@@ -3449,6 +3476,9 @@ class RunItemRow extends DataClass implements Insertable<RunItemRow> {
       action: Value(action),
       status: Value(status),
       bytes: Value(bytes),
+      mtime: mtime == null && nullToAbsent
+          ? const Value.absent()
+          : Value(mtime),
       durationMs: Value(durationMs),
       errorCode: errorCode == null && nullToAbsent
           ? const Value.absent()
@@ -3467,6 +3497,7 @@ class RunItemRow extends DataClass implements Insertable<RunItemRow> {
       action: serializer.fromJson<String>(json['action']),
       status: serializer.fromJson<String>(json['status']),
       bytes: serializer.fromJson<int>(json['bytes']),
+      mtime: serializer.fromJson<int?>(json['mtime']),
       durationMs: serializer.fromJson<int>(json['durationMs']),
       errorCode: serializer.fromJson<String?>(json['errorCode']),
     );
@@ -3480,6 +3511,7 @@ class RunItemRow extends DataClass implements Insertable<RunItemRow> {
       'action': serializer.toJson<String>(action),
       'status': serializer.toJson<String>(status),
       'bytes': serializer.toJson<int>(bytes),
+      'mtime': serializer.toJson<int?>(mtime),
       'durationMs': serializer.toJson<int>(durationMs),
       'errorCode': serializer.toJson<String?>(errorCode),
     };
@@ -3491,6 +3523,7 @@ class RunItemRow extends DataClass implements Insertable<RunItemRow> {
     String? action,
     String? status,
     int? bytes,
+    Value<int?> mtime = const Value.absent(),
     int? durationMs,
     Value<String?> errorCode = const Value.absent(),
   }) => RunItemRow(
@@ -3499,6 +3532,7 @@ class RunItemRow extends DataClass implements Insertable<RunItemRow> {
     action: action ?? this.action,
     status: status ?? this.status,
     bytes: bytes ?? this.bytes,
+    mtime: mtime.present ? mtime.value : this.mtime,
     durationMs: durationMs ?? this.durationMs,
     errorCode: errorCode.present ? errorCode.value : this.errorCode,
   );
@@ -3509,6 +3543,7 @@ class RunItemRow extends DataClass implements Insertable<RunItemRow> {
       action: data.action.present ? data.action.value : this.action,
       status: data.status.present ? data.status.value : this.status,
       bytes: data.bytes.present ? data.bytes.value : this.bytes,
+      mtime: data.mtime.present ? data.mtime.value : this.mtime,
       durationMs: data.durationMs.present
           ? data.durationMs.value
           : this.durationMs,
@@ -3524,6 +3559,7 @@ class RunItemRow extends DataClass implements Insertable<RunItemRow> {
           ..write('action: $action, ')
           ..write('status: $status, ')
           ..write('bytes: $bytes, ')
+          ..write('mtime: $mtime, ')
           ..write('durationMs: $durationMs, ')
           ..write('errorCode: $errorCode')
           ..write(')'))
@@ -3531,8 +3567,16 @@ class RunItemRow extends DataClass implements Insertable<RunItemRow> {
   }
 
   @override
-  int get hashCode =>
-      Object.hash(runId, relPath, action, status, bytes, durationMs, errorCode);
+  int get hashCode => Object.hash(
+    runId,
+    relPath,
+    action,
+    status,
+    bytes,
+    mtime,
+    durationMs,
+    errorCode,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3542,6 +3586,7 @@ class RunItemRow extends DataClass implements Insertable<RunItemRow> {
           other.action == this.action &&
           other.status == this.status &&
           other.bytes == this.bytes &&
+          other.mtime == this.mtime &&
           other.durationMs == this.durationMs &&
           other.errorCode == this.errorCode);
 }
@@ -3552,6 +3597,7 @@ class RunItemRowsCompanion extends UpdateCompanion<RunItemRow> {
   final Value<String> action;
   final Value<String> status;
   final Value<int> bytes;
+  final Value<int?> mtime;
   final Value<int> durationMs;
   final Value<String?> errorCode;
   final Value<int> rowid;
@@ -3561,6 +3607,7 @@ class RunItemRowsCompanion extends UpdateCompanion<RunItemRow> {
     this.action = const Value.absent(),
     this.status = const Value.absent(),
     this.bytes = const Value.absent(),
+    this.mtime = const Value.absent(),
     this.durationMs = const Value.absent(),
     this.errorCode = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -3571,6 +3618,7 @@ class RunItemRowsCompanion extends UpdateCompanion<RunItemRow> {
     required String action,
     required String status,
     this.bytes = const Value.absent(),
+    this.mtime = const Value.absent(),
     this.durationMs = const Value.absent(),
     this.errorCode = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -3584,6 +3632,7 @@ class RunItemRowsCompanion extends UpdateCompanion<RunItemRow> {
     Expression<String>? action,
     Expression<String>? status,
     Expression<int>? bytes,
+    Expression<int>? mtime,
     Expression<int>? durationMs,
     Expression<String>? errorCode,
     Expression<int>? rowid,
@@ -3594,6 +3643,7 @@ class RunItemRowsCompanion extends UpdateCompanion<RunItemRow> {
       if (action != null) 'action': action,
       if (status != null) 'status': status,
       if (bytes != null) 'bytes': bytes,
+      if (mtime != null) 'mtime': mtime,
       if (durationMs != null) 'duration_ms': durationMs,
       if (errorCode != null) 'error_code': errorCode,
       if (rowid != null) 'rowid': rowid,
@@ -3606,6 +3656,7 @@ class RunItemRowsCompanion extends UpdateCompanion<RunItemRow> {
     Value<String>? action,
     Value<String>? status,
     Value<int>? bytes,
+    Value<int?>? mtime,
     Value<int>? durationMs,
     Value<String?>? errorCode,
     Value<int>? rowid,
@@ -3616,6 +3667,7 @@ class RunItemRowsCompanion extends UpdateCompanion<RunItemRow> {
       action: action ?? this.action,
       status: status ?? this.status,
       bytes: bytes ?? this.bytes,
+      mtime: mtime ?? this.mtime,
       durationMs: durationMs ?? this.durationMs,
       errorCode: errorCode ?? this.errorCode,
       rowid: rowid ?? this.rowid,
@@ -3640,6 +3692,9 @@ class RunItemRowsCompanion extends UpdateCompanion<RunItemRow> {
     if (bytes.present) {
       map['bytes'] = Variable<int>(bytes.value);
     }
+    if (mtime.present) {
+      map['mtime'] = Variable<int>(mtime.value);
+    }
     if (durationMs.present) {
       map['duration_ms'] = Variable<int>(durationMs.value);
     }
@@ -3660,6 +3715,7 @@ class RunItemRowsCompanion extends UpdateCompanion<RunItemRow> {
           ..write('action: $action, ')
           ..write('status: $status, ')
           ..write('bytes: $bytes, ')
+          ..write('mtime: $mtime, ')
           ..write('durationMs: $durationMs, ')
           ..write('errorCode: $errorCode, ')
           ..write('rowid: $rowid')
@@ -6386,6 +6442,7 @@ typedef $$RunItemRowsTableCreateCompanionBuilder =
       required String action,
       required String status,
       Value<int> bytes,
+      Value<int?> mtime,
       Value<int> durationMs,
       Value<String?> errorCode,
       Value<int> rowid,
@@ -6397,6 +6454,7 @@ typedef $$RunItemRowsTableUpdateCompanionBuilder =
       Value<String> action,
       Value<String> status,
       Value<int> bytes,
+      Value<int?> mtime,
       Value<int> durationMs,
       Value<String?> errorCode,
       Value<int> rowid,
@@ -6450,6 +6508,11 @@ class $$RunItemRowsTableFilterComposer
 
   ColumnFilters<int> get bytes => $composableBuilder(
     column: $table.bytes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get mtime => $composableBuilder(
+    column: $table.mtime,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6516,6 +6579,11 @@ class $$RunItemRowsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get mtime => $composableBuilder(
+    column: $table.mtime,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get durationMs => $composableBuilder(
     column: $table.durationMs,
     builder: (column) => ColumnOrderings(column),
@@ -6570,6 +6638,9 @@ class $$RunItemRowsTableAnnotationComposer
 
   GeneratedColumn<int> get bytes =>
       $composableBuilder(column: $table.bytes, builder: (column) => column);
+
+  GeneratedColumn<int> get mtime =>
+      $composableBuilder(column: $table.mtime, builder: (column) => column);
 
   GeneratedColumn<int> get durationMs => $composableBuilder(
     column: $table.durationMs,
@@ -6636,6 +6707,7 @@ class $$RunItemRowsTableTableManager
                 Value<String> action = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<int> bytes = const Value.absent(),
+                Value<int?> mtime = const Value.absent(),
                 Value<int> durationMs = const Value.absent(),
                 Value<String?> errorCode = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -6645,6 +6717,7 @@ class $$RunItemRowsTableTableManager
                 action: action,
                 status: status,
                 bytes: bytes,
+                mtime: mtime,
                 durationMs: durationMs,
                 errorCode: errorCode,
                 rowid: rowid,
@@ -6656,6 +6729,7 @@ class $$RunItemRowsTableTableManager
                 required String action,
                 required String status,
                 Value<int> bytes = const Value.absent(),
+                Value<int?> mtime = const Value.absent(),
                 Value<int> durationMs = const Value.absent(),
                 Value<String?> errorCode = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -6665,6 +6739,7 @@ class $$RunItemRowsTableTableManager
                 action: action,
                 status: status,
                 bytes: bytes,
+                mtime: mtime,
                 durationMs: durationMs,
                 errorCode: errorCode,
                 rowid: rowid,

@@ -61,6 +61,14 @@ abstract class RemoteFileMover {
   Future<void> move(RemoteConfig cfg, String from, String to);
 }
 
+/// 可选能力：支持服务端复制（WebDAV 的 `COPY`）。
+///
+/// 远端页的「复制 / 粘贴」走它，避免「下载到本地再传回去」这种把流量翻倍、
+/// 还可能因为本地磁盘不够而中途失败的实现。
+abstract class RemoteFileCopier {
+  Future<void> copy(RemoteConfig cfg, String from, String to);
+}
+
 /// 单个传输任务的句柄；[done] 完成即传输成功，失败经 [done] 抛出。
 class TransferHandle {
   TransferHandle({

@@ -26,7 +26,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase({QueryExecutor? executor}) : super(executor ?? _open());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -35,6 +35,13 @@ class AppDatabase extends _$AppDatabase {
       await customStatement(
         'CREATE INDEX idx_runs_task_started ON runs(task_id, started_at DESC)',
       );
+    },
+    onUpgrade: (m, from, to) async {
+      // v2：run_items 增加 mtime —— 任务详情要显示「文件修改时间」，
+      // 之前只存了字节数，事后无从还原。
+      if (from < 2) {
+        await m.addColumn(runItemRows, runItemRows.mtime);
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
