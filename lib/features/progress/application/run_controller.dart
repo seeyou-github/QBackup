@@ -217,19 +217,8 @@ class RunController extends Notifier<RunViewState> {
         onArtifactDeleted: _onArtifactDeleted,
       );
       state = state.copyWith(record: record, running: false);
-    } on AppError catch (error, stack) {
-      AppLogger.instance.exception('run', 'controller.failed', error, stack, {
-        'taskId': task.id,
-        'runId': runId,
-        'code': error.code ?? '',
-        'category': error.category.name,
-      });
-      final record = await ref.read(runRepositoryProvider).find(runId);
-      state = state.copyWith(
-        record: record,
-        running: false,
-        errorCode: error.code,
-      );
+    } on Object catch (error, stack) {
+      await _failRun(error, stack, task: task, runId: runId);
     } finally {
       _coordinator = null;
       _runId = null;
@@ -327,19 +316,11 @@ class RunController extends Notifier<RunViewState> {
     try {
       final record = await invoke();
       state = state.copyWith(record: record, running: false);
-    } on AppError catch (error, stack) {
-      AppLogger.instance.exception('run', 'controller.failed', error, stack, {
-        'taskId': task.id,
-        'runId': runId,
-        'code': error.code ?? '',
-        'category': error.category.name,
-      });
-      final record = await ref.read(runRepositoryProvider).find(runId);
-      state = state.copyWith(
-        record: record,
-        running: false,
-        errorCode: error.code,
-      );
+    } on Object catch (error, stack) {
+      // 只捕 AppError 是不够的：任何漏网的 IO/断言异常都会让 running 永远
+      // 停在 true，界面就卡在「传输」不动（进度条满格但永远不结束）。
+      // 所以这里兜住 Object，务必把状态机落回「已结束」。
+      await _failRun(error, stack, task: task, runId: runId);
     } finally {
       _service = null;
       _runId = null;
@@ -348,6 +329,45 @@ class RunController extends Notifier<RunViewState> {
       ref.invalidate(latestRunProvider(task.id));
       ref.invalidate(runHistoryProvider);
     }
+  }
+
+  /// 把一次运行失败收敛成界面状态：记录日志、回读 RunRecord、结束运行态。
+  Future<void> _failRun(
+    Object error,
+    StackTrace stack, {
+    required Task task,
+    required String runId,
+  }) async {
+    final appError = error is AppError
+        ? error
+        : AppError(
+            AppErrorCategory.internal,
+            code: 'run.failed',
+            message: error.toString(),
+          );
+    AppLogger.instance.exception('run', 'controller.failed', error, stack, {
+      'taskId': task.id,
+      'runId': runId,
+      'code': appError.code ?? '',
+      'category': appError.category.name,
+    });
+    RunRecord? record;
+    try {
+      record = await ref.read(runRepositoryProvider).find(runId);
+    } on Object catch (findError, findStack) {
+      AppLogger.instance.exception(
+        'run',
+        'controller.recordReadFailed',
+        findError,
+        findStack,
+        {'runId': runId},
+      );
+    }
+    state = state.copyWith(
+      record: record,
+      running: false,
+      errorCode: appError.code,
+    );
   }
 
   void _onProgress(RunProgress progress) {

@@ -78,6 +78,12 @@ void _installErrorHandlers() {
     previous?.call(details);
   };
   PlatformDispatcher.instance.onError = (error, stack) {
+    // stdout 句柄无效时的写入失败发生在 dart:io 内部，跟业务无关。
+    // 认出来就关掉控制台通道，别把它当成应用异常写进日志吓人。
+    if (AppLogger.isConsoleSinkFailure(error, stack)) {
+      log.disableConsole();
+      return true;
+    }
     log.exception('app', 'uncaught.async', error, stack);
     return true;
   };

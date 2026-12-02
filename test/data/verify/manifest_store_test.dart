@@ -44,6 +44,26 @@ class _StoreService extends FakeRemoteService {
   }
 }
 
+/// 模拟本地设备目标：清单文件不存在时按 dart:io 的方式报错。
+class _MissingFileService extends FakeRemoteService {
+  _MissingFileService({this.errorCode = 2});
+
+  final int errorCode;
+
+  @override
+  Future<TransferHandle> download(
+    RemoteConfig cfg,
+    String remotePath,
+    String localPath,
+  ) async {
+    final osError = OSError('系统找不到指定的文件。', errorCode);
+    if (errorCode == 2) {
+      throw PathNotFoundException(remotePath, osError);
+    }
+    throw FileSystemException('Cannot copy file to local', remotePath, osError);
+  }
+}
+
 const _remote = RemoteConfig(
   id: 'r1',
   name: 'NAS',
@@ -112,6 +132,29 @@ void main() {
     );
 
     expect(await store.load('missing'), isNull);
+  });
+
+  test('本地目标缺清单时抛 PathNotFoundException 也返回 null', () async {
+    // 本地设备目标走 File.copy，源不存在时抛的是 dart:io 的
+    // PathNotFoundException 而不是 AppError。首次运行必然命中这里，
+    // 以前会一路冒到运行层，把整次运行判失败、界面卡在「传输」。
+    final store = ManifestStore(
+      service: _MissingFileService(),
+      remote: _remote,
+      remoteRoot: 'backup',
+    );
+
+    expect(await store.load('t1'), isNull);
+  });
+
+  test('本地目标缺清单时抛 FileSystemException(errno 3) 也返回 null', () async {
+    final store = ManifestStore(
+      service: _MissingFileService(errorCode: 3),
+      remote: _remote,
+      remoteRoot: 'backup',
+    );
+
+    expect(await store.load('t1'), isNull);
   });
 
   test('清单内容损坏时返回 null 而不是空清单', () async {

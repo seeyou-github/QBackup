@@ -1,3 +1,4 @@
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -39,6 +40,14 @@ class AppLogger {
   Directory? _directory;
   File? _file;
   int _bytes = 0;
+
+  /// 控制台通道是否可用；null 表示还没探测过。
+  ///
+  /// Windows 上从资源管理器启动的 GUI 进程没有控制台，`stdout` 句柄无效，
+  /// 写入会在 stream consumer 里**异步**抛 `句柄无效 (errno 6)`——同步的
+  /// try/catch 根本拦不住，只会变成一条莫名其妙的 uncaught.async。所以先用
+  /// `GetStdHandle` 探一次，无效就永久关掉控制台通道，只写文件。
+  bool? _consoleOk;
 
   /// 开关是否打开。关闭时 [debug]/[info]/[warn]/[error] 全部变成空操作。
   bool get enabled => _enabled;
@@ -186,11 +195,31 @@ class AppLogger {
   }
 
   void _writeConsole(String line) {
+    final ok = _consoleOk ??= _stdoutAvailable();
+    if (!ok) return;
     try {
       stdout.write(line);
     } on Object {
-      // 没有控制台（GUI 启动）时忽略。
+      // 同步抛（句柄已关）就顺手关掉通道，别每条日志都试一次。
+      _consoleOk = false;
     }
+  }
+
+  /// 关闭控制台通道，只保留文件输出。
+  ///
+  /// 给全局错误处理用：万一 [stdout] 的异步失败还是漏出来了，说明探测
+  /// 判断错了，这里兜一次，避免后续每条日志都再炸一遍。
+  void disableConsole() => _consoleOk = false;
+
+  /// 这条异步异常是不是「控制台句柄无效」造成的。
+  ///
+  /// `stdout.write` 的失败发生在 dart:io 内部的 stream consumer 里，只能从
+  /// 全局错误处理看到；这类失败与业务无关，不该当成应用异常记进日志。
+  static bool isConsoleSinkFailure(Object error, StackTrace stack) {
+    if (error is! FileSystemException) return false;
+    if ((error.path ?? '').isNotEmpty) return false;
+    if (!error.message.contains('writeFrom failed')) return false;
+    return stack.toString().contains('_StdSink');
   }
 
   void _writeFile(String line, {required bool flush}) {
@@ -256,6 +285,27 @@ class AppLogger {
     if (await file.exists()) {
       await file.rename('${file.path}.1');
     }
+  }
+}
+
+/// 当前进程的标准输出句柄是否可用。
+///
+/// 只有 Windows 需要探测：从资源管理器启动的 GUI 进程没有控制台，
+/// `stdout` 句柄是 `INVALID_HANDLE_VALUE`/NULL，往里写会异步失败。
+/// 其他平台照常输出；探测本身出任何问题也按「可用」处理，宁可多写一行。
+bool _stdoutAvailable() {
+  if (!Platform.isWindows) return true;
+  try {
+    final kernel32 = DynamicLibrary.open('kernel32.dll');
+    final getStdHandle = kernel32
+        .lookupFunction<IntPtr Function(Uint32), int Function(int)>(
+          'GetStdHandle',
+        );
+    // STD_OUTPUT_HANDLE = (DWORD)-11
+    final handle = getStdHandle(0xFFFFFFF5);
+    return handle != 0 && handle != -1;
+  } on Object {
+    return true;
   }
 }
 

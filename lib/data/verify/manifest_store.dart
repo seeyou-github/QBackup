@@ -67,7 +67,19 @@ class ManifestStore {
       try {
         await (await service.download(remote, target, file.path)).done;
       } on AppError catch (error) {
-        if (error.code == 'webdav.notFound') return null;
+        // WebDAV 404 与本地目标缺文件都归到「还没清单」。
+        if (error.code == 'webdav.notFound' || error.code == 'local.notFound') {
+          return null;
+        }
+        rethrow;
+      } on PathNotFoundException {
+        // 本地设备目标走 File.copy，源文件不存在时抛的是这个而不是 AppError。
+        // 首次运行（远端还没有清单）就落在这里——不能让它把整次运行打断。
+        return null;
+      } on FileSystemException catch (error) {
+        // Windows 上个别场景抛的是 ERROR_PATH_NOT_FOUND(3) 而非 ENOENT。
+        final code = error.osError?.errorCode;
+        if (code == 2 || code == 3) return null;
         rethrow;
       }
       try {

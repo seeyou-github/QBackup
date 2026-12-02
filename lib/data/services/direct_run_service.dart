@@ -383,11 +383,19 @@ class DirectRunService {
         'runId': id,
         'taskId': task.id,
         'status': record.status.name,
+        'plannedFiles': record.plannedFiles,
         'doneFiles': record.doneFiles,
-        'failedFiles': record.doneFiles - record.skippedFiles,
+        // 之前写成 doneFiles - skippedFiles，跑成功也会显示 failedFiles=1，
+        // 完全误导；真正的失败数只能是「计划数 - 成功数」。
+        'failedFiles': (record.plannedFiles - record.doneFiles).clamp(
+          0,
+          record.plannedFiles,
+        ),
+        'skippedFiles': record.skippedFiles,
         'doneBytes': record.doneBytes,
         'deleted': record.deletedFiles,
         'ms': _clock().difference(record.startedAt).inMilliseconds,
+        'error': record.error?.code ?? '',
       });
       return record;
     } on Object catch (error, stack) {
@@ -515,10 +523,26 @@ class DirectRunService {
         uploads: uploads,
         removed: removed,
       );
-    } on AppError catch (error) {
+    } on Object catch (error, stack) {
+      // 取消必须原样上抛，不能降级成 integrity.manifest 继续收尾。
+      if (error is AppError && error.category == AppErrorCategory.cancelled) {
+        rethrow;
+      }
+      // 清单写不进去只影响下次的增量判断，不该让文件传输被判失败，
+      // 所以这里收成 integrity.manifest 摘要往上抛，由运行层记录。
+      AppLogger.instance.exception(
+        'run',
+        'manifest.writeFailed',
+        error,
+        stack,
+        {
+          'taskId': task.id,
+          'code': error is AppError ? (error.code ?? '') : '',
+        },
+      );
       return AppErrorSummary(
         code: 'integrity.manifest',
-        message: error.message ?? '',
+        message: error is AppError ? (error.message ?? '') : error.toString(),
       );
     }
     return null;
@@ -568,15 +592,23 @@ class DirectRunService {
 
   /// 读旧清单用于合并。清单只是派生元数据，读失败不该让整次运行失败——
   /// 返回 null 让上层整份重写（代价是丢掉本次没写过的条目的哈希）。
+  ///
+  /// 这里刻意兜到 `Object`：后端各异的 IO 异常（本地目标是 `FileSystemException`）
+  /// 一旦漏出去，运行会在 verify 阶段整体失败，界面上表现为「传输一直不结束」。
   Future<VerifyManifest?> _loadManifest(
     ManifestStore store,
     String taskId,
   ) async {
     try {
       return await store.load(taskId);
-    } on AppError {
-      return null;
-    } on FormatException {
+    } on Object catch (error, stack) {
+      // 取消必须原样上抛，否则用户点了取消还会被当成「清单读失败」继续跑。
+      if (error is AppError && error.category == AppErrorCategory.cancelled) {
+        rethrow;
+      }
+      AppLogger.instance.exception('run', 'manifest.loadFailed', error, stack, {
+        'taskId': taskId,
+      });
       return null;
     }
   }

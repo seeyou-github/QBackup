@@ -79,4 +79,33 @@ void main() {
       expect(await exported.readAsString(), contains('export_probe'));
     });
   });
+
+  group('控制台句柄失效识别', () {
+    test('认出 dart:io stdout 的异步写入失败', () {
+      // Windows 从资源管理器启动的 GUI 进程没有控制台，stdout 写入会在
+      // stream consumer 里异步抛「句柄无效」，跟业务无关，不该记成应用异常。
+      const error = FileSystemException(
+        'writeFrom failed',
+        '',
+        OSError('句柄无效。', 6),
+      );
+      final stack = StackTrace.fromString(
+        '#0 _RandomAccessFile.writeFromSync (dart:io/file_impl.dart:999)\n'
+        '#1 _StdConsumer.addStream.<anonymous closure> (dart:io/stdio.dart:328)',
+      );
+
+      expect(AppLogger.isConsoleSinkFailure(error, stack), isTrue);
+    });
+
+    test('带路径的业务 IO 异常不误判', () {
+      const error = FileSystemException(
+        'Cannot copy file',
+        'D:/Download/a.txt',
+      );
+      expect(
+        AppLogger.isConsoleSinkFailure(error, StackTrace.current),
+        isFalse,
+      );
+    });
+  });
 }

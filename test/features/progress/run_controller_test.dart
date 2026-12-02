@@ -24,12 +24,17 @@ class _TrackingService extends FakeRemoteService {
   final List<String> uploads = [];
   AppError? uploadError;
 
+  /// 非 AppError 的失败：验证控制器不会因为「异常类型不认识」而卡住。
+  Object? uploadFailure;
+
   @override
   Future<TransferHandle> upload(
     RemoteConfig cfg,
     String localPath,
     String remotePath,
   ) async {
+    final failure = uploadFailure;
+    if (failure != null) throw failure;
     final error = uploadError;
     if (error != null) throw error;
     uploads.add(remotePath);
@@ -236,6 +241,26 @@ void main() {
     expect(state.record!.status, RunStatus.cancelled);
     expect((await runs.find('run-old'))!.status, RunStatus.cancelled);
     expect(service.uploads, isEmpty);
+  });
+
+  test('非 AppError 的异常也会结束运行态，不会卡在传输中', () async {
+    // 回归：以前 _execute 只 `on AppError`，本地目标缺清单抛的
+    // PathNotFoundException 会一路冒到全局错误处理，running 永远为 true，
+    // 界面就停在「传输」不动（进度条满格、取消按钮还在）。
+    await write('a.txt', 'a');
+    final task = _task(dir.path);
+    await TaskRepository(db).insert(task);
+    service.uploadFailure = const FileSystemException(
+      'Cannot copy file',
+      'D:/Download/Test/a.txt',
+    );
+
+    await container.read(runControllerProvider.notifier).start(task);
+
+    final state = container.read(runControllerProvider);
+    expect(state.running, isFalse);
+    expect(state.errorCode, 'run.failed');
+    expect(state.record!.status, RunStatus.failed);
   });
 
   test('校验失败不产生运行（记录为 null）', () async {
