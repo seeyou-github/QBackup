@@ -1,4 +1,3 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,8 +11,6 @@ import '../../../domain/models/run_record.dart';
 import '../../../domain/models/task.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../progress/application/run_controller.dart';
-import '../../progress/presentation/run_labels.dart';
-import 'task_labels.dart';
 
 class TasksPage extends ConsumerWidget {
   const TasksPage({super.key});
@@ -52,7 +49,7 @@ class TasksPage extends ConsumerWidget {
             itemCount: tasks.length,
             separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) =>
-                _TaskCard(task: tasks[index], tasks: tasks),
+                _TaskCard(task: tasks[index], tasks: tasks, index: index),
           );
         },
       ),
@@ -60,72 +57,105 @@ class TasksPage extends ConsumerWidget {
   }
 }
 
-/// 任务卡片：紧凑三行（标题 / 描述 / 标签），操作放在右侧。
+/// 任务卡片：只有标题与描述两行，右侧是「执行」和竖排三点的更多菜单。
 ///
-/// 菜单入口不再是卡片上的「⋮」：桌面端右键、移动端长按。卡片因此能省掉
-/// 一整列的按钮宽度，信息密度更高。
-class _TaskCard extends ConsumerWidget {
-  const _TaskCard({required this.task, required this.tasks});
+/// 标签（方向/模式）与「状态 · 时间」都拿掉了：那些信息在任务详情与进度页
+/// 里更完整，列表上只留用户扫一眼就能分辨的标题。菜单入口也从「右键/长按
+/// 整张卡片」改成卡片右侧的显式按钮——长按在桌面端不好发现，右键更不直观。
+class _TaskCard extends ConsumerStatefulWidget {
+  const _TaskCard({
+    required this.task,
+    required this.tasks,
+    required this.index,
+  });
 
   final Task task;
   final List<Task> tasks;
 
+  /// 在当前列表里的位置，用来判断「置顶」是否还有意义。
+  final int index;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_TaskCard> createState() => _TaskCardState();
+}
+
+class _TaskCardState extends ConsumerState<_TaskCard> {
+  bool _hovered = false;
+
+  Task get task => widget.task;
+
+  Future<void> _pin() async {
+    final others = widget.tasks
+        .map((item) => item.id)
+        .where((id) => id != task.id)
+        .toList();
+    await ref.read(taskServiceProvider).reorder([task.id, ...others]);
+    ref.invalidate(tasksProvider);
+  }
+
+  Future<void> _delete() async {
     final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
-    final runState = ref.watch(runControllerProvider);
-    final latestAsync = ref.watch(latestRunProvider(task.id));
-    final latest = switch (latestAsync) {
-      AsyncData(:final value) => value,
-      _ => null,
-    };
-    final runningThis = runState.running && runState.task?.id == task.id;
-    final interrupted = !runningThis && latest?.status == RunStatus.interrupted;
-
-    Future<void> pin() async {
-      final others = tasks
-          .map((item) => item.id)
-          .where((id) => id != task.id)
-          .toList();
-      await ref.read(taskServiceProvider).reorder([task.id, ...others]);
-      ref.invalidate(tasksProvider);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.deleteTaskTitle),
+        content: Text(l10n.deleteTaskBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.delete),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      return;
     }
-
-    Future<void> delete() async {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(l10n.deleteTaskTitle),
-          content: Text(l10n.deleteTaskBody),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text(l10n.delete),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true) {
-        return;
+    try {
+      await ref.read(taskServiceProvider).delete(task.id);
+    } on AppError catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.saveFailed(error.code ?? ''))),
+        );
       }
-      try {
-        await ref.read(taskServiceProvider).delete(task.id);
-      } on AppError catch (error) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(l10n.saveFailed(error.code ?? ''))),
-          );
-        }
-      }
-      ref.invalidate(tasksProvider);
     }
+    ref.invalidate(tasksProvider);
+  }
 
+  void _onMenuSelected(String value) {
+    switch (value) {
+      case 'diff':
+        AppLogger.instance.info('ui', 'task.diff', {
+          'taskId': task.id,
+          'name': task.name,
+        });
+        context.push('/tasks/diff', extra: task);
+      case 'edit':
+        context.push('/tasks/edit', extra: task);
+      case 'pin':
+        _pin();
+      case 'delete':
+        _delete();
+    }
+  }
+
+  Future<void> _openMenu(BuildContext buttonContext) async {
+    final l10n = AppLocalizations.of(context)!;
+    final box = buttonContext.findRenderObject() as RenderBox?;
+    final anchor = box == null || !box.hasSize
+        ? null
+        : box.localToGlobal(Offset(box.size.width, box.size.height));
     final actions = <MenuAction<String>>[
+      MenuAction(
+        value: 'diff',
+        label: l10n.detectChanges,
+        icon: Icons.compare_arrows,
+      ),
       MenuAction(
         value: 'edit',
         label: l10n.editTask,
@@ -135,14 +165,9 @@ class _TaskCard extends ConsumerWidget {
         value: 'pin',
         label: l10n.pinTask,
         icon: Icons.vertical_align_top,
+        // 已经在第一条时置顶是空操作，直接置灰。
+        enabled: widget.index > 0,
       ),
-      if (runningThis)
-        MenuAction(
-          value: 'stop',
-          label: l10n.taskStop,
-          icon: Icons.stop_circle_outlined,
-          destructive: true,
-        ),
       MenuAction(
         value: 'delete',
         label: l10n.deleteTask,
@@ -150,24 +175,40 @@ class _TaskCard extends ConsumerWidget {
         destructive: true,
       ),
     ];
-
-    return ContextMenuRegion(
-      key: Key('task-card-${task.id}'),
+    final value = await showActionMenu<String>(
+      context,
       actions: actions,
-      onSelected: (value) => switch (value) {
-        'edit' => context.push('/tasks/edit', extra: task),
-        'pin' => pin(),
-        'stop' => ref.read(runControllerProvider.notifier).cancel(),
-        'delete' => delete(),
-        _ => null,
-      },
+      globalPosition: anchor,
+    );
+    if (value != null && mounted) _onMenuSelected(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final runState = ref.watch(runControllerProvider);
+    final latestAsync = ref.watch(latestRunProvider(task.id));
+    final latest = switch (latestAsync) {
+      AsyncData(:final value) => value,
+      _ => null,
+    };
+    final runningThis = runState.running && runState.task?.id == task.id;
+    final interrupted = !runningThis && latest?.status == RunStatus.interrupted;
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
       child: Card(
         margin: EdgeInsets.zero,
         clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+        child: AnimatedContainer(
+          key: Key('task-card-${task.id}'),
+          duration: const Duration(milliseconds: 120),
+          color: _hovered ? scheme.surfaceContainerHigh : Colors.transparent,
+          padding: const EdgeInsets.fromLTRB(16, 12, 6, 12),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Column(
@@ -184,123 +225,80 @@ class _TaskCard extends ConsumerWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     if (task.description.isNotEmpty) ...[
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 6),
                       Text(
                         task.description,
                         style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                          fontSize: 12,
+                          color: scheme.onSurfaceVariant,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        _Tag(
-                          icon: directionIcon(task.direction),
-                          label: directionLabel(l10n, task.direction),
-                        ),
-                        _Tag(label: modeLabel(l10n, task.mode)),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    if (runningThis)
-                      Text(
-                        l10n.taskRunningBadge(
-                          ((runState.progress?.fraction ?? 0) * 100).round(),
-                        ),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.primary,
-                        ),
-                      )
-                    else if (latest != null)
-                      Text(
-                        '${statusLabel(l10n, latest.status)} · '
-                        '${DateFormat('MM-dd HH:mm').format(latest.startedAt.toLocal())}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
                   ],
                 ),
               ),
               const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (runningThis)
-                    _RunningButton(
-                      key: Key('task-stop-${task.id}'),
-                      fraction: runState.progress?.fraction ?? 0,
-                      label: l10n.taskStop,
-                      onPressed: () {
-                        AppLogger.instance.info('ui', 'task.stop', {
-                          'taskId': task.id,
-                          'runId': runState.record?.id ?? '',
-                        });
-                        ref.read(runControllerProvider.notifier).cancel();
-                      },
-                    )
-                  else
-                    FilledButton(
-                      key: Key('task-run-${task.id}'),
-                      style: FilledButton.styleFrom(
-                        shape: const StadiumBorder(),
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        minimumSize: const Size(0, 34),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        textStyle: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      onPressed: () {
-                        if (!_ensureIdle(context, l10n, ref, task)) return;
-                        if (interrupted) {
-                          AppLogger.instance.info('ui', 'task.resume', {
-                            'taskId': task.id,
-                            'runId': latest?.id ?? '',
-                          });
-                          ref
-                              .read(runControllerProvider.notifier)
-                              .resume(task, latest!);
-                        } else {
-                          AppLogger.instance.info('ui', 'task.run', {
-                            'taskId': task.id,
-                            'name': task.name,
-                            'mode': task.mode.name,
-                            'direction': task.direction.name,
-                          });
-                          ref.read(runControllerProvider.notifier).start(task);
-                        }
-                        context.go('/progress');
-                      },
-                      child: Text(interrupted ? l10n.resumeRun : l10n.runNow),
+              if (runningThis)
+                _RunningButton(
+                  key: Key('task-stop-${task.id}'),
+                  fraction: runState.progress?.fraction ?? 0,
+                  label: l10n.taskStop,
+                  onPressed: () {
+                    AppLogger.instance.info('ui', 'task.stop', {
+                      'taskId': task.id,
+                      'runId': runState.record?.id ?? '',
+                    });
+                    ref.read(runControllerProvider.notifier).cancel();
+                  },
+                )
+              else
+                FilledButton(
+                  key: Key('task-run-${task.id}'),
+                  style: FilledButton.styleFrom(
+                    shape: const StadiumBorder(),
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    minimumSize: const Size(0, 34),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    textStyle: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
                     ),
-                  const SizedBox(height: 2),
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: const Size(0, 30),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      textStyle: const TextStyle(fontSize: 12),
-                      foregroundColor: theme.colorScheme.onSurfaceVariant,
-                    ),
-                    onPressed: () {
-                      AppLogger.instance.info('ui', 'task.diff', {
+                  ),
+                  onPressed: () {
+                    if (!_ensureIdle(context, l10n, ref, task)) return;
+                    if (interrupted) {
+                      AppLogger.instance.info('ui', 'task.resume', {
+                        'taskId': task.id,
+                        'runId': latest?.id ?? '',
+                      });
+                      ref
+                          .read(runControllerProvider.notifier)
+                          .resume(task, latest!);
+                    } else {
+                      AppLogger.instance.info('ui', 'task.run', {
                         'taskId': task.id,
                         'name': task.name,
+                        'mode': task.mode.name,
+                        'direction': task.direction.name,
                       });
-                      context.push('/tasks/diff', extra: task);
-                    },
-                    icon: const Icon(Icons.compare_arrows, size: 16),
-                    label: Text(l10n.detectChanges),
-                  ),
-                ],
+                      ref.read(runControllerProvider.notifier).start(task);
+                    }
+                    context.go('/progress');
+                  },
+                  child: Text(interrupted ? l10n.resumeRun : l10n.runNow),
+                ),
+              Builder(
+                builder: (buttonContext) => IconButton(
+                  key: Key('task-more-${task.id}'),
+                  tooltip: l10n.taskMore,
+                  icon: const Icon(Icons.more_vert),
+                  iconSize: 20,
+                  visualDensity: VisualDensity.compact,
+                  color: scheme.onSurfaceVariant,
+                  onPressed: () => _openMenu(buttonContext),
+                ),
               ),
             ],
           ),
@@ -352,43 +350,6 @@ class _RunningButton extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Text(label),
-        ],
-      ),
-    );
-  }
-}
-
-/// 卡片上的小标签：与描述文字同字号（12），带边框的圆角矩形。
-class _Tag extends StatelessWidget {
-  const _Tag({required this.label, this.icon});
-
-  final String label;
-  final IconData? icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final color = theme.colorScheme.onSurfaceVariant;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 14, color: color),
-            const SizedBox(width: 4),
-          ],
-          Text(
-            label,
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontSize: 12,
-              color: color,
-            ),
-          ),
         ],
       ),
     );

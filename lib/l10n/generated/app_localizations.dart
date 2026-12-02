@@ -1472,6 +1472,12 @@ abstract class AppLocalizations {
   /// **'正在停止…'**
   String get taskStopping;
 
+  /// No description provided for @taskMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'更多操作'**
+  String get taskMore;
+
   /// No description provided for @remoteHome.
   ///
   /// In zh, this message translates to:

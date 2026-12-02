@@ -761,6 +761,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get taskStopping => '正在停止…';
 
   @override
+  String get taskMore => '更多操作';
+
+  @override
   String get remoteHome => '根目录';
 
   @override

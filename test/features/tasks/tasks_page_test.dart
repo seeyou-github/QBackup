@@ -91,17 +91,38 @@ void main() {
     expect(find.text('新建任务'), findsWidgets);
   });
 
-  testWidgets('renders task card with name and chips', (tester) async {
+  testWidgets('renders task card with name, run button and more menu', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       _app(service: FakeTaskService([_task('a', name: '照片备份')])),
     );
     await tester.pumpAndSettle();
 
     expect(find.text('照片备份'), findsOneWidget);
-    expect(find.text('同步 本地→远端'), findsOneWidget);
-    expect(find.text('直接同步'), findsOneWidget);
-    expect(find.text('检测差异'), findsOneWidget);
     expect(find.text('执行'), findsOneWidget);
+    expect(find.byKey(const Key('task-more-a')), findsOneWidget);
+
+    // 方向/模式标签与「状态 · 时间」都已从列表项移除，只在详情与进度页展示。
+    expect(find.text('同步 本地→远端'), findsNothing);
+    expect(find.text('直接同步'), findsNothing);
+    // 「检测差异」也不再占一行按钮，改放进更多菜单里。
+    expect(find.text('检测差异'), findsNothing);
+  });
+
+  testWidgets('more menu lists diff, edit, pin and delete', (tester) async {
+    await tester.pumpWidget(_app(service: FakeTaskService([_task('a')])));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('task-more-a')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('检测差异'), findsOneWidget);
+    expect(find.text('编辑任务'), findsOneWidget);
+    expect(find.text('置顶'), findsOneWidget);
+    expect(find.text('删除任务'), findsOneWidget);
+    // 运行中才有的停止入口不再出现在菜单里，交给右侧按钮。
+    expect(find.text('停止'), findsNothing);
   });
 
   testWidgets('pin moves the task to the top', (tester) async {
@@ -109,7 +130,7 @@ void main() {
     await tester.pumpWidget(_app(service: service));
     await tester.pumpAndSettle();
 
-    await tester.longPress(find.byKey(const Key('task-card-b')));
+    await tester.tap(find.byKey(const Key('task-more-b')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('置顶'));
     await tester.pumpAndSettle();
@@ -123,6 +144,19 @@ void main() {
     );
   });
 
+  testWidgets('pin is disabled for the task already on top', (tester) async {
+    final service = FakeTaskService([_task('a'), _task('b')]);
+    await tester.pumpWidget(_app(service: service));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('task-more-a')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('置顶'));
+    await tester.pumpAndSettle();
+
+    expect(service.reorderCalls, isEmpty);
+  });
+
   testWidgets('delete asks for confirmation and removes the task', (
     tester,
   ) async {
@@ -130,7 +164,7 @@ void main() {
     await tester.pumpWidget(_app(service: service));
     await tester.pumpAndSettle();
 
-    await tester.longPress(find.byKey(const Key('task-card-a')));
+    await tester.tap(find.byKey(const Key('task-more-a')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除任务').last);
     await tester.pumpAndSettle();
@@ -140,7 +174,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.deleted, isEmpty);
 
-    await tester.longPress(find.byKey(const Key('task-card-a')));
+    await tester.tap(find.byKey(const Key('task-more-a')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除任务').last);
     await tester.pumpAndSettle();
@@ -170,11 +204,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('已中断'), findsOneWidget);
+    // 中断状态不再单独占一行文字，靠按钮文案「继续」表达。
     expect(find.text('继续'), findsOneWidget);
 
     // 菜单里不再提供「放弃运行」：中断的运行要么继续，要么直接删任务。
-    await tester.longPress(find.byKey(const Key('task-card-a')));
+    await tester.tap(find.byKey(const Key('task-more-a')));
     await tester.pumpAndSettle();
     expect(find.text('放弃运行'), findsNothing);
     expect(find.text('编辑任务'), findsOneWidget);

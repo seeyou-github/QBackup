@@ -778,6 +778,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get taskStopping => 'Stopping…';
 
   @override
+  String get taskMore => 'More actions';
+
+  @override
   String get remoteHome => 'Root';
 
   @override
