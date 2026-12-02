@@ -23,13 +23,24 @@ class RemoteScanner {
     required this.list,
     this.excludes,
     this.concurrency = 2,
+    this.reservedDirs = defaultReservedDirs,
     RetryPolicy? retry,
   }) : retry = retry ?? RetryPolicy(maxAttempts: 3);
+
+  /// 应用自己占用的顶层目录名，扫描时整体跳过（不递归、不计数）。
+  /// 与 `VerifyManifest.directory` 的顶层目录一致。
+  static const defaultReservedDirs = {'.qbackup'};
 
   final RemoteList list;
   final ExcludeRuleEngine? excludes;
   final int concurrency;
+  final Set<String> reservedDirs;
   final RetryPolicy retry;
+
+  bool isReserved(String relPath) {
+    final segments = PathUtils.segments(relPath);
+    return segments.isNotEmpty && reservedDirs.contains(segments.first);
+  }
 
   Future<RemoteScanResult> scan(
     String root, {
@@ -53,6 +64,10 @@ class RemoteScanner {
           relativeToRoot(PathUtils.normalize(child.path)),
         );
         if (relPath.isEmpty || relPath == parent) continue;
+        // `.qbackup/` 是应用自己写的元数据目录（清单、运行状态）。
+        // 它绝不能进入条目表：否则同步模式会把它当成「远端多余文件」删掉，
+        // 增量基准随之丢失，下次运行又退化成全量重传。
+        if (isReserved(relPath)) continue;
 
         if (child.isDirectory) {
           final decision = excludes?.evaluate(relPath, isDir: true);

@@ -262,6 +262,9 @@ class DirectRunService {
       AppLogger.instance.info('run', 'plan', {
         'runId': id,
         'taskId': task.id,
+        // 清单条目数=0 说明没有可用基准，本次会按目标端 mtime 判「已修改」，
+        // 表现为「全量重传」——排查增量异常时先看这个字段。
+        'baseline': previousManifest?.files.length ?? 0,
         'uploads': plan.operations
             .where((op) => op.type == TransferOpType.upload)
             .length,

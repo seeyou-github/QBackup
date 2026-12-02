@@ -56,6 +56,15 @@
       "id": "cli-l2r-sync",
       "expect": { "status": "success", "doneFiles": 0, "deletedFiles": 0 }
     },
+    {
+      "op": "log",
+      "message": "清单必须活下来：同步模式曾把 dst/.qbackup 当成多余文件删掉"
+    },
+    {
+      "op": "fs.expect",
+      "path": "${root}/dst/.qbackup/manifest/cli-l2r-sync.manifest.json.gz",
+      "exists": true
+    },
 
     { "op": "log", "message": "改源文件 + 删源文件 + 新增源文件" },
     { "op": "fs.write", "path": "${root}/src/a.txt", "content": "aaa-v2" },
@@ -79,6 +88,11 @@
       "id": "cli-l2r-sync",
       "expect": { "status": "success", "doneFiles": 0, "deletedFiles": 1 }
     },
-    { "op": "fs.expect", "path": "${root}/dst/intruder.txt", "exists": false }
+    { "op": "fs.expect", "path": "${root}/dst/intruder.txt", "exists": false },
+    {
+      "op": "fs.expect",
+      "path": "${root}/dst/.qbackup/manifest/cli-l2r-sync.manifest.json.gz",
+      "exists": true
+    }
   ]
 }
