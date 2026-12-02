@@ -138,9 +138,15 @@ class RemoteBrowserController extends Notifier<RemoteBrowserState> {
 
   void clearSelection() => state = state.copyWith(selection: const <String>{});
 
-  void copy(List<String> paths, {required bool cut}) => state = state.copyWith(
+  /// [remoteId] 由调用方给出：state.remoteId 可能还是 null（用户没动过下拉），
+  /// 而实际浏览的是第一个设备，粘贴时必须按真实设备判断。
+  void copy(
+    List<String> paths, {
+    required bool cut,
+    required String remoteId,
+  }) => state = state.copyWith(
     clipboard: RemoteClipboard(
-      remoteId: state.remoteId ?? '',
+      remoteId: remoteId,
       sourceDir: state.path,
       paths: paths,
       cut: cut,

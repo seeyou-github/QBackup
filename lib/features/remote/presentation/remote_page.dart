@@ -202,7 +202,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
                         onDownload: () => _download(current, sorted[index]),
                         onRename: () => _rename(current, sorted[index]),
                         onDelete: () => _delete(current, [sorted[index].path]),
-                        menu: _menuFor(l10n, browser),
+                        menu: _menuFor(l10n, browser, current),
                         onMenuSelected: (value) =>
                             _onMenu(value, browser, current, [sorted[index]]),
                       ),
@@ -446,10 +446,10 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   List<MenuAction<String>> _menuFor(
     AppLocalizations l10n,
     RemoteBrowserState browser,
+    RemoteConfig current,
   ) {
     final canPaste =
-        browser.clipboard != null &&
-        browser.clipboard!.remoteId == browser.remoteId;
+        browser.clipboard != null && browser.clipboard!.remoteId == current.id;
     if (isDesktopInteraction) {
       return [
         MenuAction(
@@ -543,9 +543,9 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
         controller.setSelecting(true);
         controller.toggle(entry.path);
       case 'copy':
-        controller.copy([entry.path], cut: false);
+        controller.copy([entry.path], cut: false, remoteId: current.id);
       case 'cut':
-        controller.copy([entry.path], cut: true);
+        controller.copy([entry.path], cut: true, remoteId: current.id);
       case 'paste':
         await _paste(current);
       case 'copyTo':
