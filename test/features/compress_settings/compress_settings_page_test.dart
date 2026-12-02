@@ -166,6 +166,9 @@ void main() {
     expect(find.text(name(100)), findsNothing);
     expect(find.byKey(const Key('more-Big')), findsOneWidget);
 
+    // 100 行远超视口，按钮在屏幕外，必须先滚进可视区再点，否则点击会落空。
+    await tester.ensureVisible(find.byKey(const Key('more-Big')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('more-Big')));
     await tester.pumpAndSettle();
 
