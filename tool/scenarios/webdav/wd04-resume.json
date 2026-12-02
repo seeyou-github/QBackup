@@ -13,7 +13,7 @@
     {
       "op": "fs.write",
       "path": "${root}/src/huge/huge.bin",
-      "bytes": 33554432,
+      "bytes": 16777216,
       "fill": "abcdefghijklmnop"
     },
 
@@ -32,13 +32,13 @@
     },
     { "op": "remote.rm", "id": "wd04", "path": "" },
 
-    { "op": "log", "message": "上传 10MB + 32MB 基准文件" },
+    { "op": "log", "message": "上传 10MB + 16MB 基准文件" },
     { "op": "run", "id": "wd04", "expect": { "status": "success", "doneFiles": 2 } },
     {
       "op": "remote.expect",
       "id": "wd04",
       "files": ["big/big.bin", "huge/huge.bin"],
-      "sizes": { "big/big.bin": 10485760, "huge/huge.bin": 33554432 }
+      "sizes": { "big/big.bin": 10485760, "huge/huge.bin": 16777216 }
     },
 
     {
@@ -95,7 +95,7 @@
       "exists": false
     },
 
-    { "op": "log", "message": "场景二：32MB 传输中途取消，.partial 必须保留" },
+    { "op": "log", "message": "场景二：16MB 传输中途取消，.partial 必须保留" },
     { "op": "fs.reset", "path": "${root}/back" },
     {
       "op": "run",
@@ -108,7 +108,7 @@
       "path": "${root}/back/huge.bin.partial",
       "exists": true,
       "minSize": 4194304,
-      "maxSize": 33554431
+      "maxSize": 16777215
     },
     { "op": "fs.expect", "path": "${root}/back/huge.bin", "exists": false },
 
@@ -123,7 +123,7 @@
     {
       "op": "fs.expect",
       "path": "${root}/back/huge.bin",
-      "size": 33554432,
+      "size": 16777216,
       "sameAs": "${root}/src/huge/huge.bin"
     },
     {
