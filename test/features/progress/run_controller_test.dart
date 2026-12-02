@@ -22,6 +22,14 @@ import '../../support/fake_remote_service.dart';
 
 class _TrackingService extends FakeRemoteService {
   final List<String> uploads = [];
+
+  /// 只保留业务文件的上传。运行收尾会把哈希清单写到
+  /// `.qbackup/manifest/`，那是派生元数据，不该混进「传了哪些文件」的断言。
+  List<String> get payloads => [
+    for (final path in uploads)
+      if (!path.contains('/.qbackup/')) path,
+  ];
+
   AppError? uploadError;
 
   /// 非 AppError 的失败：验证控制器不会因为「异常类型不认识」而卡住。
@@ -205,7 +213,7 @@ void main() {
     expect(state.record!.id, 'run-old');
     expect(state.record!.status, RunStatus.success);
     expect(state.record!.skippedFiles, 1);
-    expect(service.uploads, ['backup/b.txt']);
+    expect(service.payloads, ['backup/b.txt']);
     final phases = [
       for (final event in state.log)
         if (event.phase != null) event.phase,
