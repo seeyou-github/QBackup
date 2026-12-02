@@ -304,7 +304,8 @@ void main() {
 
     await pumpPage(tester, broken);
 
-    expect(find.text('compress.invalid'), findsOneWidget);
+    // 错误态展示 AppError.summary，即 `code · message`，所以用包含匹配。
+    expect(find.textContaining('compress.invalid'), findsOneWidget);
     expect(find.text('重试'), findsOneWidget);
   });
 }

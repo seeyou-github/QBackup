@@ -137,11 +137,13 @@ void main() {
   });
 
   testWidgets('展开大目录时按需加载，点「加载更多」再渲染下一批', (tester) async {
+    // 名字补零，保证字典序与数字序一致，否则「前 100 项」不是 f0..f99。
+    String name(int i) => 'f${i.toString().padLeft(3, '0')}.txt';
     final entries = <String, FsEntry>{
       'Big': const FsEntry(path: 'Big', isDirectory: true),
       for (var i = 0; i < 150; i++)
-        'Big/f$i.txt': FsEntry(
-          path: 'Big/f$i.txt',
+        'Big/${name(i)}': FsEntry(
+          path: 'Big/${name(i)}',
           isDirectory: false,
           size: 1,
         ),
@@ -153,21 +155,21 @@ void main() {
     );
 
     // 子项超过自动展开阈值，默认是收起的，一上来只建了根节点那一行。
-    expect(find.text('f0.txt'), findsNothing);
+    expect(find.text(name(0)), findsNothing);
 
     await tester.tap(find.byKey(const Key('expand-Big')));
     await tester.pumpAndSettle();
 
     // 只渲染第一页（100 项），其余走「加载更多」。
-    expect(find.text('f0.txt'), findsOneWidget);
-    expect(find.text('f99.txt'), findsOneWidget);
-    expect(find.text('f100.txt'), findsNothing);
+    expect(find.text(name(0)), findsOneWidget);
+    expect(find.text(name(99)), findsOneWidget);
+    expect(find.text(name(100)), findsNothing);
     expect(find.byKey(const Key('more-Big')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('more-Big')));
     await tester.pumpAndSettle();
 
-    expect(find.text('f149.txt'), findsOneWidget);
+    expect(find.text(name(149)), findsOneWidget);
     expect(find.byKey(const Key('more-Big')), findsNothing);
   });
 
