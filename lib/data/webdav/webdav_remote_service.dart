@@ -199,12 +199,33 @@ class WebDavRemoteService
     // 大文件走 Range 断点下载（.partial 续传）；小文件整文件重传更简单可靠。
     final size = await client.sizeOf(remotePath);
     if (size != null && size >= resumeThresholdBytes) {
-      final result = await const RangeDownloader().download(
-        source: client,
-        remotePath: remotePath,
-        localPath: localPath,
-        expectedSize: size,
-      );
+      final RangeDownloadResult result;
+      try {
+        result = await const RangeDownloader().download(
+          source: client,
+          remotePath: remotePath,
+          localPath: localPath,
+          expectedSize: size,
+        );
+      } on AppError {
+        rethrow;
+      } on Object catch (error, stack) {
+        // 响应流是在 `read()` 返回**之后**才消费的，所以断流不会经过客户端
+        // 的异常映射，会以裸 HttpException 逃出去：既绕过重试策略，又被上层
+        // 记成 internal。这里补上映射，`.partial` 已经由 RangeDownloader 保留。
+        AppLogger.instance.exception(
+          'webdav',
+          'download.streamFailed',
+          error,
+          stack,
+          {'path': remotePath, 'expected': size},
+        );
+        throw AppError(
+          AppErrorCategory.network,
+          code: 'webdav.download',
+          message: error.toString(),
+        );
+      }
       // 续传与全量重下的**最终字节完全一样**，只有这里能看出到底续没续上。
       // resumedFrom=0 说明服务端没接受 Range（回了 200），已退化成全量重下。
       AppLogger.instance.info('webdav', 'download.resume', {
