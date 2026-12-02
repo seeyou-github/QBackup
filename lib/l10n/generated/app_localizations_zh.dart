@@ -749,6 +749,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compressPasswordMissing => '未设置';
 
   @override
+  String get compressRootsRequired => '请至少选择一个要压缩的文件夹';
+
+  @override
   String get compressPasswordChange => '修改';
 
   @override

@@ -120,6 +120,22 @@ void main() {
     expect(find.text('压缩设置'), findsNothing);
   });
 
+  testWidgets('输出路径为空时保存给出人话提示', (tester) async {
+    await _pumpPage(
+      tester,
+      initial: const CompressConfig(outputPath: '', roots: []),
+    );
+
+    // 输出路径是必填项，进页面就能看到，不用翻到底。
+    expect(find.byKey(const Key('compress-output-path')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('compress-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('请填写压缩输出路径'), findsOneWidget);
+    expect(find.text('压缩设置'), findsOneWidget);
+  });
+
   testWidgets('展开大目录时按需加载，点「加载更多」再渲染下一批', (tester) async {
     final entries = <String, FsEntry>{
       'Big': const FsEntry(path: 'Big', isDirectory: true),

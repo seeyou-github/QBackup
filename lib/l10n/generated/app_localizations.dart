@@ -1460,6 +1460,12 @@ abstract class AppLocalizations {
   /// **'未设置'**
   String get compressPasswordMissing;
 
+  /// No description provided for @compressRootsRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请至少选择一个要压缩的文件夹'**
+  String get compressRootsRequired;
+
   /// No description provided for @compressPasswordChange.
   ///
   /// In zh, this message translates to:

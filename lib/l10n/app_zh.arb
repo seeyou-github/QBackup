@@ -435,6 +435,7 @@
     }
   },
   "compressPasswordMissing": "未设置",
+  "compressRootsRequired": "请至少选择一个要压缩的文件夹",
   "compressPasswordChange": "修改",
   "compressPasswordSetupTitle": "设置压缩密码",
   "compressPasswordField": "密码",

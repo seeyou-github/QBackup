@@ -766,6 +766,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compressPasswordMissing => 'Not set';
 
   @override
+  String get compressRootsRequired => 'Select at least one folder to compress';
+
+  @override
   String get compressPasswordChange => 'Change';
 
   @override

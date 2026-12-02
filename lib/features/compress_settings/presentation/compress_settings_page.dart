@@ -127,11 +127,8 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
     final l10n = AppLocalizations.of(context)!;
     final errors = controller.validate();
     if (errors.isNotEmpty) {
-      final message = errors.contains('compress.password.missing')
-          ? l10n.compressPasswordMissing
-          : errors.first;
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+          .showSnackBar(SnackBar(content: Text(_errorText(l10n, errors))));
       return;
     }
     Navigator.of(context).pop(controller.build());
@@ -186,9 +183,10 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           children: [
-            _levelSection(context, l10n, controller),
-            const SizedBox(height: 20),
+            // 输出路径是必填项，放最前面，免得用户翻到页面底部才发现没填。
             _outputSection(context, l10n, controller),
+            const SizedBox(height: 20),
+            _levelSection(context, l10n, controller),
             const SizedBox(height: 20),
             _suffixSection(context, l10n, controller),
             const SizedBox(height: 12),
@@ -254,6 +252,21 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
         ),
       ],
     );
+  }
+
+  /// 把校验错误码翻成人话；没映射过的原样显示，方便排查。
+  String _errorText(AppLocalizations l10n, List<String> errors) {
+    for (final code in errors) {
+      final text = switch (code) {
+        'compress.outputPath.empty' => l10n.compressOutputRequired,
+        'compress.password.missing' => l10n.compressPasswordMissing,
+        'compress.roots.empty' ||
+        'compress.roots.noneSelected' => l10n.compressRootsRequired,
+        _ => null,
+      };
+      if (text != null) return text;
+    }
+    return errors.first;
   }
 
   Widget _outputSection(

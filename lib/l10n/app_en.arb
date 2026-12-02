@@ -435,6 +435,7 @@
     }
   },
   "compressPasswordMissing": "Not set",
+  "compressRootsRequired": "Select at least one folder to compress",
   "compressPasswordChange": "Change",
   "compressPasswordSetupTitle": "Set compression password",
   "compressPasswordField": "Password",
