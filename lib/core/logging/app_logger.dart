@@ -219,7 +219,9 @@ class AppLogger {
     if (error is! FileSystemException) return false;
     if ((error.path ?? '').isNotEmpty) return false;
     if (!error.message.contains('writeFrom failed')) return false;
-    return stack.toString().contains('_StdSink');
+    // 栈里可能出现 _StdSink（同步写）或 _StdConsumer（异步消费）任一形态。
+    final text = stack.toString();
+    return text.contains('_StdSink') || text.contains('_StdConsumer');
   }
 
   void _writeFile(String line, {required bool flush}) {

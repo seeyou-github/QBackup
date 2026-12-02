@@ -91,7 +91,9 @@ void main() {
       );
       final stack = StackTrace.fromString(
         '#0 _RandomAccessFile.writeFromSync (dart:io/file_impl.dart:999)\n'
-        '#1 _StdConsumer.addStream.<anonymous closure> (dart:io/stdio.dart:328)',
+        '#1 _StdConsumer.addStream.<anonymous closure> (dart:io/stdio.dart:328)\n'
+        '#2 _IOSinkImpl.write (dart:io/io_sink.dart:293)\n'
+        '#3 _StdSink.write (dart:io/stdio.dart:440)',
       );
 
       expect(AppLogger.isConsoleSinkFailure(error, stack), isTrue);
