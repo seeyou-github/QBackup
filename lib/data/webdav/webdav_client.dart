@@ -357,8 +357,23 @@ class WebDavClient implements ChunkSink, RangeSource {
     });
   }
 
+  /// 建目录：父级缺失时先补齐，与本地后端 `create(recursive: true)` 行为一致。
+  /// 单层 MKCOL 在父级不存在时会 409，界面上的「新建文件夹」不会触发，
+  /// 但 CLI/恢复流程里常从零建整条路径，这里统一兜住。
   @override
-  Future<void> mkdir(String path) async {
+  Future<void> mkdir(String path) => ensureDirectory(path);
+
+  Future<void> ensureDirectory(String path) async {
+    var current = '';
+    for (final segment in WebDavPath.split(path)) {
+      current = current.isEmpty ? segment : '$current/$segment';
+      if (_ensuredDirectories.contains(current)) continue;
+      await _mkdirOne(current);
+      _ensuredDirectories.add(current);
+    }
+  }
+
+  Future<void> _mkdirOne(String path) async {
     return _guard(() async {
       final response = await _send('MKCOL', _uri(path, trailingSlash: true));
       if (response.statusCode == HttpStatus.methodNotAllowed) {
@@ -369,14 +384,17 @@ class WebDavClient implements ChunkSink, RangeSource {
     });
   }
 
-  Future<void> ensureDirectory(String path) async {
-    var current = '';
-    for (final segment in WebDavPath.split(path)) {
-      current = current.isEmpty ? segment : '$current/$segment';
-      if (_ensuredDirectories.contains(current)) continue;
-      await mkdir(current);
-      _ensuredDirectories.add(current);
+  /// 目录被删/移走后必须让「已建目录」缓存失效，否则后续 PUT 会跳过 MKCOL
+  /// 直接撞 409（父级已不存在）。
+  void _forgetDirectory(String path) {
+    if (path.isEmpty) {
+      _ensuredDirectories.clear();
+      return;
     }
+    final prefix = '$path/';
+    _ensuredDirectories.removeWhere(
+      (ensured) => ensured == path || ensured.startsWith(prefix),
+    );
   }
 
   Future<void> upload(
@@ -539,6 +557,9 @@ class WebDavClient implements ChunkSink, RangeSource {
         },
       );
       await _ensure(response, from, {200, 201, 204});
+      // 源没了、目标多了一棵新树，两边的缓存都不能再信。
+      _forgetDirectory(from);
+      _forgetDirectory(to);
     });
   }
 
@@ -588,9 +609,11 @@ class WebDavClient implements ChunkSink, RangeSource {
       final response = await _send('DELETE', _uri(path));
       if (response.statusCode == HttpStatus.notFound) {
         await response.drain<void>();
+        _forgetDirectory(path);
         return;
       }
       await _ensure(response, path, {200, 201, 204});
+      _forgetDirectory(path);
     });
   }
 

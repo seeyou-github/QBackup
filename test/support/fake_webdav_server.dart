@@ -75,6 +75,7 @@ class FakeWebDavServer {
     'PROPFIND',
     'MKCOL',
     'MOVE',
+    'COPY',
   };
 
   static Future<FakeWebDavServer> start({
@@ -187,6 +188,9 @@ class FakeWebDavServer {
           break;
         case 'MOVE':
           _move(request, response);
+          break;
+        case 'COPY':
+          _copy(request, response);
           break;
         case 'DELETE':
           _delete(request, response);
@@ -340,6 +344,38 @@ class FakeWebDavServer {
       }
     }
     response.statusCode = HttpStatus.created;
+  }
+
+  /// 服务端复制：文件直接复制一份；集合按 `Depth` 决定是否带子项。
+  void _copy(HttpRequest request, HttpResponse response) {
+    final from = _relativePath(request);
+    final destination = request.headers.value('Destination');
+    if (destination == null) {
+      response.statusCode = HttpStatus.notFound;
+      return;
+    }
+    final to = _relativeSegments(Uri.parse(destination).pathSegments);
+    if (from.isEmpty || to.isEmpty || !_parentExists(to)) {
+      response.statusCode = HttpStatus.conflict;
+      return;
+    }
+    final source = nodes[from];
+    if (source == null) {
+      response.statusCode = HttpStatus.notFound;
+      return;
+    }
+    final depth = request.headers.value('Depth') ?? 'infinity';
+    final existed = nodes.containsKey(to);
+    final copied = <String, FakeDavNode>{to: source};
+    if (source.isDirectory && depth != '0') {
+      final prefix = '$from/';
+      for (final entry in nodes.entries) {
+        if (!entry.key.startsWith(prefix)) continue;
+        copied['$to${entry.key.substring(from.length)}'] = entry.value;
+      }
+    }
+    nodes.addAll(copied);
+    response.statusCode = existed ? HttpStatus.noContent : HttpStatus.created;
   }
 
   void _assembleChunks(

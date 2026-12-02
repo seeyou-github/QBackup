@@ -86,7 +86,15 @@
     {
       "op": "remote.expect",
       "id": "wd07",
-      "files": ["Docs/a2.txt", "Docs/c.txt", "New/Deep/d.txt", "b-moved.txt", "b.txt"]
+      "files": [
+        "Docs/a2.txt",
+        "Docs/c.txt",
+        "DocsCopy/c.txt",
+        "New/Deep/d.txt",
+        "a2.txt",
+        "b-moved.txt",
+        "b.txt"
+      ]
     },
 
     { "op": "log", "message": "删除选中：一次删多个文件" },
@@ -94,7 +102,7 @@
     {
       "op": "remote.expect",
       "id": "wd07",
-      "files": ["Docs/a2.txt", "Docs/c.txt", "New/Deep/d.txt", "b.txt"],
+      "files": ["Docs/a2.txt", "Docs/c.txt", "DocsCopy/c.txt", "New/Deep/d.txt", "b.txt"],
       "dirs": ["Docs", "DocsCopy", "New", "New/Deep"]
     },
 
@@ -105,6 +113,25 @@
       "id": "wd07",
       "files": ["New/Deep/d.txt", "b.txt"],
       "dirs": ["New", "New/Deep"]
+    },
+
+    { "op": "log", "message": "多层新建 + 删掉重建：目录缓存必须失效，否则 PUT 会撞 409" },
+    { "op": "remote.mkdir", "id": "wd07", "path": "Cache/Dir" },
+    { "op": "remote.upload", "id": "wd07", "local": "${root}/src/a.txt", "remote": "Cache/Dir/x.txt" },
+    {
+      "op": "remote.expect",
+      "id": "wd07",
+      "path": "Cache/Dir",
+      "files": ["x.txt"]
+    },
+    { "op": "remote.delete", "id": "wd07", "paths": ["Cache"] },
+    { "op": "remote.mkdir", "id": "wd07", "path": "Cache/Dir" },
+    { "op": "remote.upload", "id": "wd07", "local": "${root}/src/b.txt", "remote": "Cache/Dir/y.txt" },
+    {
+      "op": "remote.expect",
+      "id": "wd07",
+      "path": "Cache/Dir",
+      "files": ["y.txt"]
     },
 
     { "op": "log", "message": "清场" },

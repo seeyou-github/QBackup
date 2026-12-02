@@ -122,6 +122,52 @@ void main() {
       await client.delete('MovedFolder');
     });
 
+    test('mkdir fills in missing parents instead of 409', () async {
+      // 单层 MKCOL 在父级不存在时会被服务端拒绝（409），
+      // 界面上的「新建文件夹」不会遇到，但 CLI/恢复流程会从零建整条路径。
+      await client.mkdir('A/B/C');
+
+      expect(server.isDirectory('A'), isTrue);
+      expect(server.isDirectory('A/B'), isTrue);
+      expect(server.isDirectory('A/B/C'), isTrue);
+
+      // 建完之后 PUT 到该目录下必须能落盘（父级缓存正确）。
+      await client.upload('A/B/C/x.txt', Stream.value([1, 2, 3]), length: 3);
+      expect(server.fileAt('A/B/C/x.txt'), [1, 2, 3]);
+    });
+
+    test('deleting a directory invalidates the ensured-parent cache', () async {
+      await client.mkdir('Cache/Dir');
+      await client.upload('Cache/Dir/a.txt', Stream.value([1]), length: 1);
+
+      // 删掉整棵 Cache：缓存里 Cache 与 Cache/Dir 都已失效。
+      await client.delete('Cache');
+      expect(server.exists('Cache'), isFalse);
+
+      // 重建同名目录后必须重新发 MKCOL，否则 PUT 会撞 409。
+      await client.mkdir('Cache/Dir');
+      await client.upload('Cache/Dir/b.txt', Stream.value([2]), length: 1);
+
+      expect(server.isDirectory('Cache/Dir'), isTrue);
+      expect(server.fileAt('Cache/Dir/b.txt'), [2]);
+      expect(server.fileAt('Cache/Dir/a.txt'), isNull);
+    });
+
+    test('copy duplicates a file and a whole collection', () async {
+      server.putFile('Docs/a.txt', [1, 2]);
+      server.putFile('Docs/sub/b.txt', [3]);
+
+      await client.copy('Docs/a.txt', 'Docs/a2.txt');
+      expect(server.fileAt('Docs/a2.txt'), [1, 2]);
+
+      // 集合整棵复制（Depth: infinity），源目录保持不变。
+      await client.copy('Docs', 'DocsCopy');
+      expect(server.isDirectory('DocsCopy'), isTrue);
+      expect(server.fileAt('DocsCopy/a.txt'), [1, 2]);
+      expect(server.fileAt('DocsCopy/sub/b.txt'), [3]);
+      expect(server.fileAt('Docs/a.txt'), [1, 2]);
+    });
+
     test('wrong credentials map to auth errors', () async {
       final unauthorized = WebDavClient(
         WebDavConfig(
