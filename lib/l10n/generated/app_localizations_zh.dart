@@ -235,8 +235,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compressScanningHint => '目录很大时需要一些时间，请稍候';
 
   @override
-  String compressTreeTruncated(int count) {
-    return '内容过多，仅显示前 $count 项';
+  String compressLoadMore(int count) {
+    return '加载更多（还有 $count 项）';
   }
 
   @override

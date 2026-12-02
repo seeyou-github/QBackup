@@ -542,11 +542,11 @@ abstract class AppLocalizations {
   /// **'目录很大时需要一些时间，请稍候'**
   String get compressScanningHint;
 
-  /// No description provided for @compressTreeTruncated.
+  /// No description provided for @compressLoadMore.
   ///
   /// In zh, this message translates to:
-  /// **'内容过多，仅显示前 {count} 项'**
-  String compressTreeTruncated(int count);
+  /// **'加载更多（还有 {count} 项）'**
+  String compressLoadMore(int count);
 
   /// No description provided for @compressOutputRequired.
   ///

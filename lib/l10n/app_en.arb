@@ -81,8 +81,8 @@
   "compressOutputHint": "Pick where the archives are written",
   "compressScanning": "Scanning the local folder…",
   "compressScanningHint": "Large folders take a while — hang tight",
-  "compressTreeTruncated": "Too much content; showing the first {count} items",
-  "@compressTreeTruncated": {
+  "compressLoadMore": "Load more ({count} left)",
+  "@compressLoadMore": {
     "placeholders": {
       "count": {
         "type": "int"

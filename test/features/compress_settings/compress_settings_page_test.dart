@@ -40,6 +40,7 @@ Future<CompressConfig?> _pumpPage(
   WidgetTester tester, {
   CompressConfig? initial,
   PathPicker? picker,
+  Map<String, FsEntry>? entries,
 }) async {
   tester.view.physicalSize = const Size(1100, 2000);
   tester.view.devicePixelRatio = 1;
@@ -62,7 +63,7 @@ Future<CompressConfig?> _pumpPage(
                       args: CompressSettingsArgs(
                         localPath: 'D:/Photos',
                         initial: initial,
-                        entries: _entries(),
+                        entries: entries ?? _entries(),
                         picker: picker ?? _FakePicker(null),
                       ),
                     ),
@@ -117,6 +118,41 @@ void main() {
 
     // 保存后页面关闭，结果通过 Navigator.pop 返回。
     expect(find.text('压缩设置'), findsNothing);
+  });
+
+  testWidgets('展开大目录时按需加载，点「加载更多」再渲染下一批', (tester) async {
+    final entries = <String, FsEntry>{
+      'Big': const FsEntry(path: 'Big', isDirectory: true),
+      for (var i = 0; i < 150; i++)
+        'Big/f$i.txt': FsEntry(
+          path: 'Big/f$i.txt',
+          isDirectory: false,
+          size: 1,
+        ),
+    };
+    await _pumpPage(
+      tester,
+      entries: entries,
+      initial: const CompressConfig(outputPath: 'D:/Backup', roots: []),
+    );
+
+    // 子项超过自动展开阈值，默认是收起的，一上来只建了根节点那一行。
+    expect(find.text('f0.txt'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('expand-Big')));
+    await tester.pumpAndSettle();
+
+    // 只渲染第一页（100 项），其余走「加载更多」。
+    expect(find.text('f0.txt'), findsOneWidget);
+    expect(find.text('f99.txt'), findsOneWidget);
+    expect(find.text('f100.txt'), findsNothing);
+    expect(find.byKey(const Key('more-Big')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('more-Big')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('f149.txt'), findsOneWidget);
+    expect(find.byKey(const Key('more-Big')), findsNothing);
   });
 
   testWidgets('点击输出路径弹选择器并写入', (tester) async {

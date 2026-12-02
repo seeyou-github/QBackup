@@ -81,8 +81,8 @@
   "compressOutputHint": "选择压缩产物的存放目录",
   "compressScanning": "正在扫描本地目录…",
   "compressScanningHint": "目录很大时需要一些时间，请稍候",
-  "compressTreeTruncated": "内容过多，仅显示前 {count} 项",
-  "@compressTreeTruncated": {
+  "compressLoadMore": "加载更多（还有 {count} 项）",
+  "@compressLoadMore": {
     "placeholders": {
       "count": {
         "type": "int"

@@ -243,8 +243,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compressScanningHint => 'Large folders take a while — hang tight';
 
   @override
-  String compressTreeTruncated(int count) {
-    return 'Too much content; showing the first $count items';
+  String compressLoadMore(int count) {
+    return 'Load more ($count left)';
   }
 
   @override

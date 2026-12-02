@@ -59,11 +59,14 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
   /// 一级目录子项不超过这个数才默认展开。
   static const _autoExpandLimit = 25;
 
-  /// 树最多渲染这么多行，再多就截断——否则超大目录会直接卡死界面。
-  static const _maxTreeRows = 400;
+  /// 展开一个目录时先渲染这么多子项，剩下的点「加载更多」再建。
+  static const _pageSize = 100;
 
   CompressSettingsController? _controller;
   final Set<String> _expanded = {};
+
+  /// 每个已展开目录当前渲染了多少个子项（按需加载，避免一次建几万个控件）。
+  final Map<String, int> _revealed = {};
   final TextEditingController _outputPath = TextEditingController();
   bool _loading = true;
   String? _error;
@@ -376,6 +379,7 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
               _expandAll(controller);
             } else {
               _expanded.clear();
+              _revealed.clear();
             }
           }),
           child: Text(l10n.compressCollapseAll),
@@ -414,23 +418,11 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
     }
     final rows = <Widget>[];
     for (final root in roots) {
-      if (rows.length >= _maxTreeRows) break;
       _appendNode(context, l10n, controller, root, 0, rows);
     }
-    final truncated = rows.length >= _maxTreeRows;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ...rows,
-        if (truncated)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(
-              l10n.compressTreeTruncated(_maxTreeRows),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-      ],
+      children: rows,
     );
   }
 
@@ -442,7 +434,6 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
     int depth,
     List<Widget> rows,
   ) {
-    if (rows.length >= _maxTreeRows) return;
     final state = controller.tree.stateOf(node.relPath);
     final excluded = !node.selectable;
     final isRoot = depth == 0;
@@ -459,13 +450,16 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
             children: [
               if (hasChildren)
                 IconButton(
+                  key: Key('expand-${node.relPath}'),
                   visualDensity: VisualDensity.compact,
                   iconSize: 18,
                   icon: Icon(
                     expanded ? Icons.expand_more : Icons.chevron_right,
                   ),
                   onPressed: () => setState(() {
-                    if (!_expanded.remove(node.relPath)) {
+                    if (_expanded.remove(node.relPath)) {
+                      _revealed.remove(node.relPath);
+                    } else {
                       _expanded.add(node.relPath);
                     }
                   }),
@@ -551,8 +545,31 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
     );
 
     if (!expanded) return;
-    for (final child in node.sortedChildren) {
+    final children = node.sortedChildren;
+    final revealed = _revealed[node.relPath] ?? _pageSize;
+    final visible = children.length > revealed
+        ? children.sublist(0, revealed)
+        : children;
+    for (final child in visible) {
       _appendNode(context, l10n, controller, child, depth + 1, rows);
+    }
+    // 目录太大时不一次全建出来，剩下的点「加载更多」再展开下一批。
+    if (children.length > visible.length) {
+      rows.add(
+        Padding(
+          padding: EdgeInsets.only(left: depth * 16.0 + 40),
+          child: TextButton.icon(
+            key: Key('more-${node.relPath}'),
+            icon: const Icon(Icons.expand_more, size: 18),
+            label: Text(
+              l10n.compressLoadMore(children.length - visible.length),
+            ),
+            onPressed: () => setState(() {
+              _revealed[node.relPath] = visible.length + _pageSize;
+            }),
+          ),
+        ),
+      );
     }
   }
 
