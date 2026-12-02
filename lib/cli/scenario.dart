@@ -661,16 +661,30 @@ class ScenarioRunner {
       allowMalformed: true,
     );
     final detail = <String, Object?>{'bytes': text.length};
+    final matched = <String, String>{};
 
     for (final needle in (step['contains'] as List? ?? const [])) {
       final value = '$needle';
-      _check(index, text.contains(value), '日志缺少片段：$value');
+      final hit = text.contains(value);
+      _check(index, hit, '日志缺少片段：$value');
+      if (hit) matched[value] = _lineWith(text, value);
     }
     for (final needle in (step['notContains'] as List? ?? const [])) {
       final value = '$needle';
       _check(index, !text.contains(value), '日志不应出现片段：$value');
     }
+    if (matched.isNotEmpty) detail['matched'] = matched;
     return detail;
+  }
+
+  /// 取出包含 [needle] 的第一行，写进报告——「续传到底从多少字节开始」这类
+  /// 信息只能从日志原文里看到，报告里直接带出来省得再翻日志。
+  static String _lineWith(String text, String needle) {
+    final at = text.indexOf(needle);
+    if (at < 0) return '';
+    final start = text.lastIndexOf('\n', at) + 1;
+    final end = text.indexOf('\n', at);
+    return text.substring(start, end < 0 ? text.length : end).trim();
   }
 
   // ---------------------------------------------------------------- 任务
@@ -937,7 +951,9 @@ class ScenarioRunner {
     final deadline = DateTime.now().add(const Duration(minutes: 15));
     return () async {
       while (!finished() && DateTime.now().isBefore(deadline)) {
-        await Future<void>.delayed(const Duration(milliseconds: 100));
+        // 20ms：万兆/光纤下 10MB 的落盘窗口只有几十毫秒，100ms 一次根本抓不住，
+        // 会一直等到传输完成才「取消」——那就不是中断了。
+        await Future<void>.delayed(const Duration(milliseconds: 10));
         if (finished()) return;
         var total = 0;
         try {

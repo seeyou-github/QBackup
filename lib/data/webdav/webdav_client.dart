@@ -182,6 +182,8 @@ class WebDavClient implements ChunkSink, RangeSource {
           'status': response.statusCode,
           'ms': watch.elapsedMilliseconds,
           'reqBytes': body?.length ?? 0,
+          if (request.headers.value(HttpHeaders.rangeHeader) != null)
+            'range': request.headers.value(HttpHeaders.rangeHeader) ?? '',
         });
         return response;
       }
@@ -469,12 +471,23 @@ class WebDavClient implements ChunkSink, RangeSource {
         'GET',
         _uri(path),
         headers: offset > 0
-            ? {HttpHeaders.rangeHeader: 'bytes=$offset-'}
+            ? {
+                HttpHeaders.rangeHeader: 'bytes=$offset-',
+                // 带了 Accept-Encoding 时很多服务器（Apache + mod_deflate）
+                // 会直接忽略 Range 回 200 全量，断点续传就永远退化成重下。
+                // Dart 的 HttpClient 默认会加 gzip，这里必须显式关掉。
+                HttpHeaders.acceptEncodingHeader: 'identity',
+              }
             : null,
       );
 
       if (response.statusCode == HttpStatus.partialContent) {
         final contentRange = _header(response, HttpHeaders.contentRangeHeader);
+        AppLogger.instance.debug('webdav', 'range.accepted', {
+          'path': path,
+          'offset': offset,
+          'contentRange': contentRange,
+        });
         return RangeStream(
           resumed: true,
           stream: response,
@@ -483,6 +496,14 @@ class WebDavClient implements ChunkSink, RangeSource {
       }
       if (response.statusCode != HttpStatus.ok) {
         await _throwFor(response, path);
+      }
+      if (offset > 0) {
+        // 服务端忽略 Range 是合法行为，但要留痕：否则「续传没生效」只能靠猜。
+        AppLogger.instance.warn('webdav', 'range.ignored', {
+          'path': path,
+          'offset': offset,
+          'status': response.statusCode,
+        });
       }
       final length = response.contentLength;
       return RangeStream(

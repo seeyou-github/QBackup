@@ -77,7 +77,7 @@ void main() {
       expect(caps.canWrite, isTrue);
     });
 
-    test('坚果云等无 DAV 扩展头时按最小能力集降级', () {
+    test('缺 MKCOL 仍算可写：Allow 是针对该资源的，不等于子目录只读', () {
       final caps = CapabilityProbe.parse(
         allow: 'OPTIONS, GET, PUT, DELETE, PROPFIND',
         dav: '1',
@@ -85,8 +85,31 @@ void main() {
       );
 
       expect(caps.nextcloudChunking, isFalse);
-      expect(caps.canWrite, isFalse, reason: '缺 MKCOL 不能算可写');
+      expect(caps.canWrite, isTrue);
       expect(caps.ocChecksum, isFalse);
+    });
+
+    test('TeraCloud 形态：根目录 Allow 无 PUT/MKCOL，但有 DELETE/MOVE', () {
+      // 实测 https://ogi.teracloud.jp/dav/ 的 OPTIONS 原文。
+      final caps = CapabilityProbe.parse(
+        allow:
+            'OPTIONS,GET,HEAD,POST,DELETE,TRACE,PROPFIND,PROPPATCH,'
+            'COPY,MOVE,LOCK,UNLOCK',
+        dav: '1,2, <http://apache.org/dav/propset/fs/1>',
+        server: 'Apache',
+      );
+
+      expect(caps.canWrite, isTrue, reason: '根目录的 Allow 不能否定子目录写权限');
+    });
+
+    test('只有读方法时判为只读', () {
+      final caps = CapabilityProbe.parse(
+        allow: 'OPTIONS, GET, HEAD, PROPFIND',
+        dav: '1',
+        server: 'nginx',
+      );
+
+      expect(caps.canWrite, isFalse);
     });
 
     test('OPTIONS 拿不到 Allow 时不判为只读', () {

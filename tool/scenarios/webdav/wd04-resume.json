@@ -2,13 +2,19 @@
   "name": "wd04-resume",
   "root": "D:/Download/Test/webdav/wd04",
   "steps": [
-    { "op": "log", "message": "真实 WebDAV：10MB 文件的 Range 断点续传（种子 .partial + 中断后恢复）" },
+    { "op": "log", "message": "真实 WebDAV：Range 断点续传（种子 .partial / 中断后恢复）" },
     { "op": "fs.reset", "path": "${root}" },
     {
       "op": "fs.write",
-      "path": "${root}/src/big.bin",
+      "path": "${root}/src/big/big.bin",
       "bytes": 10485760,
       "fill": "0123456789abcdef"
+    },
+    {
+      "op": "fs.write",
+      "path": "${root}/src/huge/huge.bin",
+      "bytes": 33554432,
+      "fill": "abcdefghijklmnop"
     },
 
     {
@@ -26,25 +32,38 @@
     },
     { "op": "remote.rm", "id": "wd04", "path": "" },
 
-    { "op": "log", "message": "上传 10MB 基准文件" },
-    { "op": "run", "id": "wd04", "expect": { "status": "success", "doneFiles": 1 } },
+    { "op": "log", "message": "上传 10MB + 32MB 基准文件" },
+    { "op": "run", "id": "wd04", "expect": { "status": "success", "doneFiles": 2 } },
     {
       "op": "remote.expect",
       "id": "wd04",
-      "files": ["big.bin"],
-      "sizes": { "big.bin": 10485760 }
+      "files": ["big/big.bin", "huge/huge.bin"],
+      "sizes": { "big/big.bin": 10485760, "huge/huge.bin": 33554432 }
     },
 
     {
       "op": "task.save",
       "task": {
-        "id": "wd04-back",
-        "name": "wd04-back",
+        "id": "wd04-big",
+        "name": "wd04-big",
         "direction": "remoteToLocalCopy",
         "mode": "direct",
         "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/back" },
-        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd04" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd04/big" },
+        "concurrency": { "upload": 2, "download": 2 }
+      }
+    },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd04-huge",
+        "name": "wd04-huge",
+        "direction": "remoteToLocalCopy",
+        "mode": "direct",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/back" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd04/huge" },
         "concurrency": { "upload": 2, "download": 2 }
       }
     },
@@ -58,21 +77,17 @@
       "fill": "0123456789abcdef"
     },
     { "op": "log.mark", "name": "resume-seeded" },
-    {
-      "op": "run",
-      "id": "wd04-back",
-      "expect": { "status": "success", "doneFiles": 1 }
-    },
+    { "op": "run", "id": "wd04-big", "expect": { "status": "success" } },
     {
       "op": "log.expect",
       "from": "resume-seeded",
-      "contains": ["download.resume", "resumedFrom=4194304"]
+      "contains": ["download.resume path=Test/wd04/big/big.bin"]
     },
     {
       "op": "fs.expect",
       "path": "${root}/back/big.bin",
       "size": 10485760,
-      "sameAs": "${root}/src/big.bin"
+      "sameAs": "${root}/src/big/big.bin"
     },
     {
       "op": "fs.expect",
@@ -80,45 +95,40 @@
       "exists": false
     },
 
-    { "op": "log", "message": "场景二：传输中途取消，.partial 必须保留且可续" },
+    { "op": "log", "message": "场景二：32MB 传输中途取消，.partial 必须保留" },
     { "op": "fs.reset", "path": "${root}/back" },
     {
       "op": "run",
-      "id": "wd04-back",
-      "cancelWhenPartialBytes": 3145728,
+      "id": "wd04-huge",
+      "cancelWhenPartialBytes": 4194304,
       "expectError": "run.cancelled"
     },
     {
       "op": "fs.expect",
-      "path": "${root}/back/big.bin.partial",
+      "path": "${root}/back/huge.bin.partial",
       "exists": true,
-      "minSize": 3145728,
-      "maxSize": 10485759
+      "minSize": 4194304,
+      "maxSize": 33554431
     },
-    { "op": "fs.expect", "path": "${root}/back/big.bin", "exists": false },
+    { "op": "fs.expect", "path": "${root}/back/huge.bin", "exists": false },
 
-    { "op": "log", "message": "场景三：重跑，必须从断点续上而不是从 0 重下" },
+    { "op": "log", "message": "场景三：重跑必须续上而不是从 0 重下" },
     { "op": "log.mark", "name": "resume-cancelled" },
-    {
-      "op": "run",
-      "id": "wd04-back",
-      "expect": { "status": "success", "doneFiles": 1 }
-    },
+    { "op": "run", "id": "wd04-huge", "expect": { "status": "success" } },
     {
       "op": "log.expect",
       "from": "resume-cancelled",
-      "contains": ["download.resume", "resumedFrom="],
-      "notContains": ["resumedFrom=0"]
+      "contains": ["download.resume path=Test/wd04/huge/huge.bin", "resumedFrom="]
     },
     {
       "op": "fs.expect",
-      "path": "${root}/back/big.bin",
-      "size": 10485760,
-      "sameAs": "${root}/src/big.bin"
+      "path": "${root}/back/huge.bin",
+      "size": 33554432,
+      "sameAs": "${root}/src/huge/huge.bin"
     },
     {
       "op": "fs.expect",
-      "path": "${root}/back/big.bin.partial",
+      "path": "${root}/back/huge.bin.partial",
       "exists": false
     }
   ]

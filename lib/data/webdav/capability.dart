@@ -45,12 +45,14 @@ class CapabilityProbe {
     return RemoteCapabilities(
       ocChecksum: ocChecksum,
       nextcloudChunking: davBasedChunking || serverBasedChunking,
-      // 只有在**拿到了** Allow 头时，缺 PUT/MKCOL 才算「只读」。
-      // TeraCloud 等会对 OPTIONS 回 405/403，此时 methods 为空——把「问不到」
-      // 当成「不能写」会让可写的服务器在界面上被标成只读。
-      canWrite: methods.isEmpty
-          ? true
-          : methods.contains('PUT') && methods.contains('MKCOL'),
+      // 只有「一个写方法都没有」才算只读。
+      //
+      // 早先要求 Allow 同时含 PUT 与 MKCOL，实测不成立：TeraCloud 根目录
+      // 回的是 `OPTIONS,GET,HEAD,POST,DELETE,TRACE,PROPFIND,PROPPATCH,
+      // COPY,MOVE,LOCK,UNLOCK` —— 没有 PUT/MKCOL，但子目录完全可写。
+      // Allow 是**针对该资源**的方法集，根目录只读不代表子目录只读；
+      // 拿它否定写权限会把可写服务器在界面上标成只读。
+      canWrite: methods.isEmpty || methods.any(_writeMethods.contains),
       davClasses: davClasses,
       server: server,
       nextcloudVersion: _versionOf(server),
@@ -65,6 +67,16 @@ class CapabilityProbe {
       .map((part) => part.trim())
       .where((part) => part.isNotEmpty)
       .toList();
+
+  /// 能证明「这个资源可写」的方法。LOCK/UNLOCK/POST 不算：它们不落数据。
+  static const _writeMethods = {
+    'PUT',
+    'MKCOL',
+    'DELETE',
+    'MOVE',
+    'COPY',
+    'PROPPATCH',
+  };
 
   static String? _versionOf(String server) {
     final match = _versionPattern.firstMatch(server);
