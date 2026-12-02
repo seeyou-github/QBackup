@@ -1,0 +1,126 @@
+{
+  "name": "wd05-remote-crud",
+  "root": "D:/Download/Test/webdav/wd05",
+  "steps": [
+    { "op": "log", "message": "真实 WebDAV：远端增删改查、同长度改写、删除保护" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src" },
+    { "op": "fs.write", "path": "${root}/src/keep.txt", "content": "keep" },
+    { "op": "fs.write", "path": "${root}/src/mod.txt", "content": "AAAA" },
+    { "op": "fs.write", "path": "${root}/src/del1.txt", "content": "d1" },
+    { "op": "fs.write", "path": "${root}/src/del2.txt", "content": "d2" },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd05",
+        "name": "wd05-crud",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd05" },
+        "concurrency": { "upload": 3, "download": 3 },
+        "maxDelete": 3
+      }
+    },
+    { "op": "remote.rm", "id": "wd05", "path": "" },
+
+    { "op": "log", "message": "新增：首次上传 4 个文件" },
+    { "op": "run", "id": "wd05", "expect": { "status": "success", "doneFiles": 4 } },
+    {
+      "op": "remote.expect",
+      "id": "wd05",
+      "files": ["del1.txt", "del2.txt", "keep.txt", "mod.txt"]
+    },
+
+    { "op": "log", "message": "修改：同长度改写（AAAA→BBBB），只能靠 mtime 识别" },
+    { "op": "fs.write", "path": "${root}/src/mod.txt", "content": "BBBB" },
+    { "op": "wait", "ms": 1200 },
+    { "op": "fs.delete", "path": "${root}/src/del1.txt" },
+    { "op": "fs.delete", "path": "${root}/src/del2.txt" },
+    {
+      "op": "run",
+      "id": "wd05",
+      "expect": { "status": "success", "doneFiles": 1, "deletedFiles": 2 }
+    },
+    { "op": "remote.expect", "id": "wd05", "files": ["keep.txt", "mod.txt"] },
+
+    { "op": "log", "message": "远端新增：从另一侧塞入一个远端独有文件" },
+    { "op": "fs.reset", "path": "${root}/extra" },
+    { "op": "fs.write", "path": "${root}/extra/intruder.txt", "content": "not mine" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd05-extra",
+        "name": "wd05-extra",
+        "direction": "localToRemoteCopy",
+        "mode": "direct",
+        "checksum": "size",
+        "local": { "kind": "path", "path": "${root}/extra" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd05" },
+        "concurrency": { "upload": 1, "download": 1 }
+      }
+    },
+    { "op": "run", "id": "wd05-extra", "expect": { "status": "success", "doneFiles": 1 } },
+    {
+      "op": "remote.expect",
+      "id": "wd05",
+      "files": ["intruder.txt", "keep.txt", "mod.txt"]
+    },
+
+    { "op": "log", "message": "同步模式：远端多余文件必须被清掉" },
+    { "op": "run", "id": "wd05", "expect": { "status": "success", "deletedFiles": 1 } },
+    { "op": "remote.expect", "id": "wd05", "files": ["keep.txt", "mod.txt"] },
+
+    { "op": "log", "message": "删除保护：远端多出 4 个文件，阈值 2 时应拒绝执行" },
+    { "op": "fs.reset", "path": "${root}/extra" },
+    { "op": "fs.write", "path": "${root}/extra/g1.txt", "content": "g1" },
+    { "op": "fs.write", "path": "${root}/extra/g2.txt", "content": "g2" },
+    { "op": "fs.write", "path": "${root}/extra/g3.txt", "content": "g3" },
+    { "op": "fs.write", "path": "${root}/extra/g4.txt", "content": "g4" },
+    { "op": "run", "id": "wd05-extra", "expect": { "status": "success", "doneFiles": 4 } },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd05",
+        "name": "wd05-crud",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd05" },
+        "concurrency": { "upload": 3, "download": 3 },
+        "maxDelete": 2
+      }
+    },
+    {
+      "op": "run",
+      "id": "wd05",
+      "expectError": "run.maxDelete"
+    },
+    {
+      "op": "remote.expect",
+      "id": "wd05",
+      "files": ["g1.txt", "g2.txt", "g3.txt", "g4.txt", "keep.txt", "mod.txt"]
+    },
+
+    { "op": "log", "message": "放宽阈值后应当清掉这 4 个多余文件" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd05",
+        "name": "wd05-crud",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd05" },
+        "concurrency": { "upload": 3, "download": 3 },
+        "maxDelete": 20
+      }
+    },
+    { "op": "run", "id": "wd05", "expect": { "status": "success", "deletedFiles": 4 } },
+    { "op": "remote.expect", "id": "wd05", "files": ["keep.txt", "mod.txt"] }
+  ]
+}

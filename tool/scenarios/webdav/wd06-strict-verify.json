@@ -1,0 +1,64 @@
+{
+  "name": "wd06-strict-verify",
+  "root": "D:/Download/Test/webdav/wd06",
+  "steps": [
+    { "op": "log", "message": "真实 WebDAV：严格校验（全量回读）必须真的走 Range 回读" },
+    { "op": "settings.set", "key": "verify.mode", "value": "strict" },
+    { "op": "fs.reset", "path": "${root}" },
+    {
+      "op": "fs.write",
+      "path": "${root}/src/1m.bin",
+      "bytes": 1048576,
+      "fill": "0123456789abcdef"
+    },
+    {
+      "op": "fs.write",
+      "path": "${root}/src/200k.bin",
+      "bytes": 204800,
+      "fill": "abcdefghijklmnop"
+    },
+    { "op": "fs.write", "path": "${root}/src/note.txt", "content": "strict verify" },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd06",
+        "name": "wd06-strict",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd06" },
+        "concurrency": { "upload": 3, "download": 3 }
+      }
+    },
+    { "op": "remote.rm", "id": "wd06", "path": "" },
+
+    { "op": "log.mark", "name": "strict" },
+    {
+      "op": "run",
+      "id": "wd06",
+      "expect": { "status": "success", "doneFiles": 3 }
+    },
+    {
+      "op": "log.expect",
+      "from": "strict",
+      "contains": ["verify mode=strict", "policy=sha256", "ok=true"]
+    },
+    {
+      "op": "remote.expect",
+      "id": "wd06",
+      "files": ["1m.bin", "200k.bin", "note.txt"],
+      "sizes": { "1m.bin": 1048576, "200k.bin": 204800, "note.txt": 13 }
+    },
+
+    { "op": "log", "message": "严格模式下再跑一次也应无动作" },
+    {
+      "op": "run",
+      "id": "wd06",
+      "expect": { "status": "success", "doneFiles": 0, "deletedFiles": 0 }
+    },
+
+    { "op": "settings.set", "key": "verify.mode", "value": "fast" }
+  ]
+}

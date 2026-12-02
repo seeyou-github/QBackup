@@ -45,7 +45,12 @@ class CapabilityProbe {
     return RemoteCapabilities(
       ocChecksum: ocChecksum,
       nextcloudChunking: davBasedChunking || serverBasedChunking,
-      canWrite: methods.contains('PUT') && methods.contains('MKCOL'),
+      // 只有在**拿到了** Allow 头时，缺 PUT/MKCOL 才算「只读」。
+      // TeraCloud 等会对 OPTIONS 回 405/403，此时 methods 为空——把「问不到」
+      // 当成「不能写」会让可写的服务器在界面上被标成只读。
+      canWrite: methods.isEmpty
+          ? true
+          : methods.contains('PUT') && methods.contains('MKCOL'),
       davClasses: davClasses,
       server: server,
       nextcloudVersion: _versionOf(server),

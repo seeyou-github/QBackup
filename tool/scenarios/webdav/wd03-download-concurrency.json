@@ -1,0 +1,84 @@
+{
+  "name": "wd03-download-concurrency",
+  "root": "D:/Download/Test/webdav/wd03",
+  "steps": [
+    { "op": "log", "message": "真实 WebDAV：并发下载、本地多余文件清理、覆盖同名旧文件" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src" },
+
+    { "op": "fs.write", "path": "${root}/src/n01.txt", "content": "n01" },
+    { "op": "fs.write", "path": "${root}/src/n02.txt", "content": "n02" },
+    { "op": "fs.write", "path": "${root}/src/n03.txt", "content": "n03" },
+    { "op": "fs.write", "path": "${root}/src/n04.txt", "content": "n04" },
+    { "op": "fs.write", "path": "${root}/src/n05.txt", "content": "n05" },
+    { "op": "fs.write", "path": "${root}/src/n06.txt", "content": "n06" },
+    { "op": "fs.write", "path": "${root}/src/n07.txt", "content": "n07" },
+    { "op": "fs.write", "path": "${root}/src/n08.txt", "content": "n08" },
+    { "op": "fs.write", "path": "${root}/src/n09.txt", "content": "n09" },
+    { "op": "fs.write", "path": "${root}/src/n10.txt", "content": "n10" },
+    {
+      "op": "fs.write",
+      "path": "${root}/src/sub/2m.bin",
+      "bytes": 2097152,
+      "fill": "0123456789abcdef"
+    },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd03",
+        "name": "wd03-upload",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd03" },
+        "concurrency": { "upload": 4, "download": 4 }
+      }
+    },
+    { "op": "remote.rm", "id": "wd03", "path": "" },
+    { "op": "run", "id": "wd03", "expect": { "status": "success", "doneFiles": 11 } },
+
+    { "op": "log", "message": "准备本地脏数据：同名旧文件 + 3 个多余文件" },
+    { "op": "fs.reset", "path": "${root}/back" },
+    { "op": "fs.mkdir", "path": "${root}/back/sub" },
+    { "op": "fs.write", "path": "${root}/back/n01.txt", "content": "STALE" },
+    { "op": "fs.write", "path": "${root}/back/junk1.txt", "content": "junk" },
+    { "op": "fs.write", "path": "${root}/back/junk2.txt", "content": "junk" },
+    { "op": "fs.write", "path": "${root}/back/sub/junk3.txt", "content": "junk" },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd03-back",
+        "name": "wd03-back",
+        "direction": "remoteToLocalSync",
+        "mode": "direct",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/back" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd03" },
+        "concurrency": { "upload": 8, "download": 8 },
+        "maxDelete": 10
+      }
+    },
+
+    { "op": "log", "message": "下载并发 8：11 个文件 + 删掉 3 个本地多余" },
+    {
+      "op": "run",
+      "id": "wd03-back",
+      "expect": {
+        "status": "success",
+        "doneFiles": 11,
+        "deletedFiles": 3
+      }
+    },
+    { "op": "dir.expect", "path": "${root}/back", "sameAs": "${root}/src" },
+
+    { "op": "log", "message": "再跑：本地已一致，不应有任何动作" },
+    {
+      "op": "run",
+      "id": "wd03-back",
+      "expect": { "status": "success", "doneFiles": 0, "deletedFiles": 0 }
+    }
+  ]
+}

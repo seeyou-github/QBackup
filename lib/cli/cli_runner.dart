@@ -10,6 +10,8 @@ import '../app/providers.dart';
 import '../core/errors/auto_retry.dart';
 import '../core/logging/app_logger.dart';
 import '../data/db/app_database.dart';
+import '../data/webdav/webdav_remote_service.dart';
+import '../domain/models/remote_capabilities.dart';
 import 'scenario.dart';
 
 /// 命令行模式：`qbackup.exe --cli <command> [--key value ...]`。
@@ -41,12 +43,33 @@ class CliRunner {
 
   static String _version() => '0.1.0';
 
+  /// 字节数参数；非法值直接按缺省处理，避免一个手误让整轮测试静默跑错阈值。
+  static int? _intOption(_Options options, String key) {
+    final raw = options.value(key);
+    if (raw == null) return null;
+    final parsed = int.tryParse(raw.trim());
+    if (parsed == null || parsed < 0) {
+      stderr.writeln('忽略非法 --$key：$raw');
+      return null;
+    }
+    return parsed;
+  }
+
   static void _printUsage() {
     stdout.writeln('''
 用法：
   qbackup.exe --cli selftest --cases <场景文件或目录> [--out <报告.json>]
                                 [--db <数据库路径>] [--only <名字子串>]
                                 [--stop-on-failure]
+                                [--remote <远端id>]
+                                [--chunk-threshold <字节>]
+                                [--resume-threshold <字节>]
+
+  --db               用哪份数据库。默认是独立的 cli 库，不碰用户真实任务；
+                     测真实 WebDAV 时指向真实库的副本，才能复用已配置的远端。
+  --remote           用例里 \${remote} 展开成它；远端 id 不该写死在用例里。
+  --chunk-threshold  覆盖分块上传阈值（默认 256MiB），小值便于验证回退路径。
+  --resume-threshold 覆盖 Range 断点下载阈值（默认 256MiB），小值便于测续传。
 
 场景文件是 JSON，按步骤驱动真实业务代码（见 tool/scenarios/）。
 ''');
@@ -66,7 +89,11 @@ class CliRunner {
       return 66;
     }
 
-    final container = await _bootstrap(options.value('db'));
+    final container = await _bootstrap(
+      options.value('db'),
+      chunkThreshold: _intOption(options, 'chunk-threshold'),
+      resumeThreshold: _intOption(options, 'resume-threshold'),
+    );
     final report = <String, Object?>{
       'startedAt': DateTime.now().toIso8601String(),
       'cases': <Object?>[],
@@ -158,6 +185,7 @@ class CliRunner {
       container: container,
       name: name,
       root: root,
+      remoteId: options.value('remote') ?? '',
       stopOnFailure: options.flag('stop-on-failure'),
     );
     await runner.run(steps);
@@ -189,7 +217,11 @@ class CliRunner {
 
   // ------------------------------------------------------------------ 启动
 
-  static Future<ProviderContainer> _bootstrap(String? dbPath) async {
+  static Future<ProviderContainer> _bootstrap(
+    String? dbPath, {
+    int? chunkThreshold,
+    int? resumeThreshold,
+  }) async {
     final path = dbPath ?? await _defaultDbPath();
     final file = File(path);
     await file.parent.create(recursive: true);
@@ -203,6 +235,18 @@ class CliRunner {
           ref.onDispose(database.close);
           return database;
         }),
+        // 阈值默认 256MiB，真实网络下不可能拿它测续传；这里按需调小。
+        if (chunkThreshold != null || resumeThreshold != null)
+          webdavRemoteServiceProvider.overrideWith((ref) {
+            final service = WebDavRemoteService(
+              ref.watch(credentialStoreProvider),
+              chunkThresholdBytes: chunkThreshold ?? defaultChunkThresholdBytes,
+              resumeThresholdBytes:
+                  resumeThreshold ?? defaultChunkThresholdBytes,
+            );
+            ref.onDispose(service.close);
+            return service;
+          }),
       ],
     );
     // 先读一次 provider，把 onDispose 注册上，容器销毁时才会关库。

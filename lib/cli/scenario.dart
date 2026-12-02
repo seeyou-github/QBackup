@@ -7,14 +7,18 @@ import 'package:path/path.dart' as p;
 import '../app/providers.dart';
 import '../core/app_info.dart';
 import '../core/errors/app_error.dart';
+import '../core/logging/app_logger.dart';
 import '../data/archive/archive_engine.dart';
 import '../data/archive/archive_verify.dart';
 import '../data/services/compress_run_coordinator.dart';
 import '../data/services/direct_run_service.dart';
 import '../data/services/target_resolver.dart';
+import '../data/verify/hash.dart';
 import '../data/verify/manifest.dart';
 import '../data/verify/manifest_store.dart';
 import '../data/webdav/remote_scanner.dart';
+import '../domain/models/remote.dart';
+import '../domain/models/remote_entry.dart';
 import '../domain/models/run_record.dart';
 import '../domain/models/task.dart';
 import '../domain/planning/compress_planner.dart';
@@ -66,12 +70,17 @@ class ScenarioRunner {
     required this.container,
     required this.name,
     required this.root,
+    this.remoteId = '',
     this.stopOnFailure = false,
   });
 
   final ProviderContainer container;
   final String name;
   final String root;
+
+  /// 用例里 `${remote}` 展开成它：真实 WebDAV 的远端 id 是用户在界面里建的，
+  /// 不该写死在用例文件里。
+  final String remoteId;
   final bool stopOnFailure;
 
   final List<StepResult> _results = [];
@@ -166,6 +175,22 @@ class ScenarioRunner {
         return _dirExpect(step);
       case 'zip.expect':
         return _zipExpect(step);
+      case 'remote.probe':
+        return _remoteProbe(step);
+      case 'remote.expect':
+        return _remoteExpect(step);
+      case 'remote.rm':
+        return _remoteRemove(step);
+      case 'log.mark':
+        return _logMark(step);
+      case 'log.expect':
+        return _logExpect(step);
+      case 'wait':
+        // 真实文件系统的时间戳粒度、服务端 mtime 精度都可能是秒级，
+        // 「改完立刻再跑」会撞在同一个窗口里，需要显式等一等。
+        final ms = step['ms'] as int? ?? 1000;
+        await Future<void>.delayed(Duration(milliseconds: ms));
+        return {'ms': ms};
       case 'task.save':
         return _taskSave(step);
       case 'task.delete':
@@ -284,6 +309,26 @@ class ScenarioRunner {
       );
       detail['size'] = actual;
     }
+    // 真实网络下「内容对不对」只能靠哈希：大小一样、字节不同的情况太常见
+    // （续传偏移算错、分块顺序错乱都会保持大小不变）。
+    if (step['sha256'] is String) {
+      final actual = await hashFile(path, ChecksumPolicy.sha256);
+      final expected = (step['sha256'] as String).toLowerCase();
+      _check(
+        index,
+        actual == expected,
+        '$path sha256 不符：期望 $expected，实际 $actual',
+      );
+      detail['sha256'] = actual;
+    }
+    // 不写死哈希：拿另一份文件（通常是源文件）当基准，字节一致才算通过。
+    if (step['sameAs'] is String) {
+      final other = _path(step['sameAs']);
+      final mine = await hashFile(path, ChecksumPolicy.sha256);
+      final theirs = await hashFile(other, ChecksumPolicy.sha256);
+      _check(index, mine == theirs, '$path 与 $other 内容不一致：$mine vs $theirs');
+      detail['sha256'] = mine;
+    }
     // 压缩级别这类「只能比大小」的断言：store 与 max 的产物体积差一个量级。
     if (step['minSize'] is int || step['maxSize'] is int) {
       final actual = detail['size'] as int? ?? await file.length();
@@ -331,6 +376,7 @@ class ScenarioRunner {
     }
     files.sort();
     dirs.sort();
+    final detail = <String, Object?>{};
 
     if (step['files'] is List) {
       final expected = (step['files'] as List).cast<String>().toList()..sort();
@@ -348,7 +394,44 @@ class ScenarioRunner {
         '${dir.path} 子目录列表不符：期望 $expected，实际 $dirs',
       );
     }
-    return {'path': dir.path, 'files': files, 'dirs': dirs};
+    // 整棵树比对：文件名集合 + 每个文件的内容哈希。同步的最终验收就是这个。
+    if (step['sameAs'] is String) {
+      final other = Directory(_path(step['sameAs']));
+      if (!await other.exists()) {
+        _check(index, false, '${other.path} 不存在，无法比对目录树');
+      } else {
+        final mine = await _treeHashes(dir);
+        final theirs = await _treeHashes(other);
+        final missing = theirs.keys.where((k) => !mine.containsKey(k)).toList()
+          ..sort();
+        final extra = mine.keys.where((k) => !theirs.containsKey(k)).toList()
+          ..sort();
+        final differing = [
+          for (final key in theirs.keys)
+            if (mine[key] != null && mine[key] != theirs[key]) key,
+        ]..sort();
+        _check(
+          index,
+          missing.isEmpty && extra.isEmpty && differing.isEmpty,
+          '${dir.path} 与 ${other.path} 不一致：'
+          '缺少 $missing，多出 $extra，内容不同 $differing',
+        );
+        detail['sameAs'] = other.path;
+      }
+    }
+    return {'path': dir.path, 'files': files, 'dirs': dirs, ...detail};
+  }
+
+  /// 相对路径 → sha256。跳过应用自己的 `.qbackup/` 与传输中间产物。
+  Future<Map<String, String>> _treeHashes(Directory dir) async {
+    final result = <String, String>{};
+    await for (final entity in dir.list(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      final rel = PathUtils.normalize(p.relative(entity.path, from: dir.path));
+      if (rel.startsWith('.qbackup/') || rel.endsWith('.partial')) continue;
+      result[rel] = await hashFile(entity.path, ChecksumPolicy.sha256);
+    }
+    return result;
   }
 
   static bool _sameList(List<String> a, List<String> b) {
@@ -389,6 +472,204 @@ class ScenarioRunner {
       );
     }
     return {'path': path, 'files': files, 'dirs': dirs};
+  }
+
+  // ---------------------------------------------------------------- 远端
+
+  /// 目标端能力探测：真实 WebDAV 的「能不能写、支不支持分块」只能问服务端。
+  Future<Map<String, Object?>> _remoteProbe(Map<String, Object?> step) async {
+    final task = await _task(step);
+    final cfg = await _resolve(task);
+    final caps = await container.read(remoteServiceProvider).capabilities(cfg);
+    final detail = <String, Object?>{
+      'kind': cfg.kind.name,
+      'server': caps.server,
+      'canWrite': caps.canWrite,
+      'nextcloudChunking': caps.nextcloudChunking,
+      'ocChecksum': caps.ocChecksum,
+      'davClasses': caps.davClasses.join(','),
+      'quotaAvailableBytes': caps.quotaAvailableBytes ?? -1,
+    };
+    _assertExpected(step['expect'], detail);
+    return detail;
+  }
+
+  /// 比对远端目录内容。路径相对任务的远端根，避免用例里写死完整地址。
+  Future<Map<String, Object?>> _remoteExpect(Map<String, Object?> step) async {
+    final task = await _task(step);
+    final cfg = await _resolve(task);
+    final service = container.read(remoteServiceProvider);
+    final index = _results.length;
+
+    final rel = (step['path'] as String? ?? '').trim();
+    final root = PathUtils.normalize(task.remote.path);
+    final target = rel.isEmpty
+        ? root
+        : PathUtils.normalize(p.posix.join(root, rel));
+
+    final files = <String>[];
+    final dirs = <String>[];
+    final sizes = <String, int>{};
+    try {
+      final scan = await RemoteScanner(
+        list: (path) => service.list(cfg, path),
+        concurrency: 2,
+      ).scan(target);
+      for (final entry in scan.entries.values) {
+        if (entry.isDirectory) {
+          dirs.add(entry.path);
+        } else {
+          files.add(entry.path);
+          sizes[entry.path] = entry.size;
+        }
+      }
+    } on AppError catch (error) {
+      // 远端目录不存在等价于「空的」：首次运行就是这个状态。
+      if (error.code != 'webdav.notFound' && error.code != 'local.notFound') {
+        rethrow;
+      }
+    }
+    files.sort();
+    dirs.sort();
+
+    if (step['files'] is List) {
+      final expected = (step['files'] as List).cast<String>().toList()..sort();
+      _check(
+        index,
+        _sameList(expected, files),
+        '$target 远端文件列表不符：期望 $expected，实际 $files',
+      );
+    }
+    if (step['dirs'] is List) {
+      final expected = (step['dirs'] as List).cast<String>().toList()..sort();
+      _check(
+        index,
+        _sameList(expected, dirs),
+        '$target 远端目录列表不符：期望 $expected，实际 $dirs',
+      );
+    }
+    if (step['sizes'] is Map) {
+      final expected = (step['sizes'] as Map).cast<String, Object?>();
+      for (final entry in expected.entries) {
+        final actual = sizes[entry.key];
+        _check(
+          index,
+          '$actual' == '${entry.value}',
+          '${entry.key} 远端大小期望 ${entry.value}，实际 $actual',
+        );
+      }
+    }
+    return {'path': target, 'files': files, 'dirs': dirs, 'sizes': sizes};
+  }
+
+  /// 删远端文件或目录，用于测试前清场。
+  ///
+  /// 优先一次 DELETE（RFC 4918 要求对集合递归删除）；个别服务端对不带尾斜杠
+  /// 的集合路径会挑食，所以失败后退化成「先列子项、逐个删、再删目录」。
+  Future<Map<String, Object?>> _remoteRemove(Map<String, Object?> step) async {
+    final task = await _task(step);
+    final cfg = await _resolve(task);
+    final service = container.read(remoteServiceProvider);
+    final rel = (step['path'] as String? ?? '').trim();
+    final root = PathUtils.normalize(task.remote.path);
+    final target = rel.isEmpty
+        ? root
+        : PathUtils.normalize(p.posix.join(root, rel));
+    final remover = service is RemoteFileRemover
+        ? service as RemoteFileRemover
+        : null;
+    if (remover == null) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: 'cli.remote.notRemovable',
+        message: '当前目标端不支持删除',
+      );
+    }
+    final mode = await _removeTree(service, remover, cfg, target);
+    return {'path': target, 'mode': mode};
+  }
+
+  Future<String> _removeTree(
+    RemoteService service,
+    RemoteFileRemover remover,
+    RemoteConfig cfg,
+    String path,
+  ) async {
+    try {
+      await remover.delete(cfg, path);
+      return 'direct';
+    } on AppError catch (error) {
+      if (error.category == AppErrorCategory.auth) rethrow;
+    }
+    final List<RemoteEntry> children;
+    try {
+      children = await service.list(cfg, path);
+    } on AppError catch (error) {
+      if (error.code == 'webdav.notFound' || error.code == 'local.notFound') {
+        return 'missing';
+      }
+      rethrow;
+    }
+    for (final child in children) {
+      final childPath = PathUtils.normalize(child.path);
+      if (childPath == path) continue;
+      if (child.isDirectory) {
+        await _removeTree(service, remover, cfg, childPath);
+      } else {
+        await remover.delete(cfg, childPath);
+      }
+    }
+    await remover.delete(cfg, path);
+    return 'recursive';
+  }
+
+  // ---------------------------------------------------------------- 日志
+
+  final Map<String, int> _logMarks = {};
+
+  /// 记一个字节偏移，之后 [log.expect] 只看这个点之后写入的内容。
+  Future<Map<String, Object?>> _logMark(Map<String, Object?> step) async {
+    final name = step['name'] as String? ?? 'default';
+    final path = AppLogger.instance.logFilePath;
+    final offset = path == null
+        ? 0
+        : File(path).existsSync()
+        ? await File(path).length()
+        : 0;
+    _logMarks[name] = offset;
+    return {'name': name, 'offset': offset};
+  }
+
+  /// 断言日志里出现（或不出现）某些片段。
+  ///
+  /// 真实网络下「断点续传到底续上没有」没法从文件内容反推——续传和全量重下
+  /// 的最终字节完全一样。日志里的 `resumedFrom=` 是唯一能直接观察到的证据。
+  Future<Map<String, Object?>> _logExpect(Map<String, Object?> step) async {
+    final index = _results.length;
+    final path = AppLogger.instance.logFilePath;
+    if (path == null || !File(path).existsSync()) {
+      _check(index, false, '日志文件不可用（未初始化？）');
+      return {'available': false};
+    }
+    final from = _logMarks[step['from'] as String? ?? ''] ?? 0;
+    final file = File(path);
+    final bytes = await file.readAsBytes();
+    // 标记是字节偏移，必须按字节切——日志里有中文，按字符下标切会错位。
+    final text = utf8.decode(
+      from >= bytes.length ? const <int>[] : bytes.sublist(from),
+      allowMalformed: true,
+    );
+    final detail = <String, Object?>{'bytes': text.length};
+
+    for (final needle in (step['contains'] as List? ?? const [])) {
+      final value = '$needle';
+      _check(index, text.contains(value), '日志缺少片段：$value');
+    }
+    for (final needle in (step['notContains'] as List? ?? const [])) {
+      final value = '$needle';
+      _check(index, !text.contains(value), '日志不应出现片段：$value');
+    }
+    return detail;
   }
 
   // ---------------------------------------------------------------- 任务
@@ -529,6 +810,8 @@ class ScenarioRunner {
     final verifyMode = parseVerifyMode(raw);
 
     RunRecord record;
+    var finished = false;
+    Future<void>? watcher;
     try {
       if (task.mode == TransferMode.compress) {
         final store = await container.read(
@@ -545,6 +828,12 @@ class ScenarioRunner {
           remotes: remotes,
           runs: runs,
           delete: remover?.delete,
+        );
+        watcher = _watchPartial(
+          step,
+          task,
+          () => coordinator.cancel(runId),
+          () => finished,
         );
         record = await coordinator.run(
           task,
@@ -563,6 +852,12 @@ class ScenarioRunner {
           deviceId: AppInfo.deviceLabel,
           verifyMode: verifyMode,
         );
+        watcher = _watchPartial(
+          step,
+          task,
+          () => direct.cancel(runId),
+          () => finished,
+        );
         record = await direct.run(task, runId: runId);
       }
     } on Object catch (error) {
@@ -579,6 +874,9 @@ class ScenarioRunner {
         return {'expectedError': expectError, 'actualError': code};
       }
       rethrow;
+    } finally {
+      finished = true;
+      await watcher;
     }
 
     final expectError = step['expectError'] as String?;
@@ -621,6 +919,53 @@ class ScenarioRunner {
     }
   }
 
+  /// 按「已经落了这么多字节」触发取消，而不是按时间。
+  ///
+  /// 真实网络速度不可控：写死 1 秒可能在快网下文件已经下完、在慢网下还没开始，
+  /// 两头都会让「中断」这个前提失效。盯着 `.partial` 的实际字节数，无论网速
+  /// 多少都能稳定停在传输中途。
+  Future<void>? _watchPartial(
+    Map<String, Object?> step,
+    Task task,
+    void Function() cancel,
+    bool Function() finished,
+  ) {
+    final threshold = step['cancelWhenPartialBytes'];
+    if (threshold is! int || threshold <= 0) return null;
+    final root = Directory(task.local.path);
+    final deadline = DateTime.now().add(const Duration(minutes: 15));
+    return () async {
+      while (!finished() && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        if (finished()) return;
+        var total = 0;
+        try {
+          if (await root.exists()) {
+            await for (final entity in root.list(
+              recursive: true,
+              followLinks: false,
+            )) {
+              if (entity is File && entity.path.endsWith('.partial')) {
+                total += await entity.length();
+              }
+            }
+          }
+        } on FileSystemException {
+          // 传输中文件可能刚被改名/删除，扫不到就当还没写够。
+          continue;
+        }
+        if (total >= threshold) {
+          AppLogger.instance.info('cli', 'cancel.partial', {
+            'bytes': total,
+            'threshold': threshold,
+          });
+          cancel();
+          return;
+        }
+      }
+    }();
+  }
+
   Future<Task> _task(Map<String, Object?> step) async {
     final id = step['id'] as String? ?? '';
     final task = await container.read(taskRepositoryProvider).findById(id);
@@ -634,7 +979,7 @@ class ScenarioRunner {
     return task;
   }
 
-  Future<dynamic> _resolve(Task task) async {
+  Future<RemoteConfig> _resolve(Task task) async {
     final resolved = await resolveTargetConfig(
       container.read(remoteRepositoryProvider),
       task.remote,
@@ -654,7 +999,10 @@ class ScenarioRunner {
   /// 递归替换字符串里的 `${root}` / `${case}`，避免 JSON 里重复写绝对路径。
   Object? _subst(Object? value) {
     if (value is String) {
-      return value.replaceAll(r'${root}', root).replaceAll(r'${case}', name);
+      return value
+          .replaceAll(r'${root}', root)
+          .replaceAll(r'${case}', name)
+          .replaceAll(r'${remote}', remoteId);
     }
     if (value is List) return value.map(_subst).toList();
     if (value is Map) {

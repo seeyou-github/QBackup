@@ -1,0 +1,120 @@
+{
+  "name": "wd02-upload-concurrency",
+  "root": "D:/Download/Test/webdav/wd02",
+  "steps": [
+    { "op": "log", "message": "真实 WebDAV：多文件并发上传、幂等重跑、回读比对" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src" },
+
+    { "op": "fs.write", "path": "${root}/src/a.txt", "content": "a" },
+    { "op": "fs.write", "path": "${root}/src/b.txt", "content": "bb" },
+    { "op": "fs.write", "path": "${root}/src/c.txt", "content": "ccc" },
+    { "op": "fs.write", "path": "${root}/src/d.txt", "content": "dddd" },
+    { "op": "fs.write", "path": "${root}/src/e.txt", "content": "eeeee" },
+    { "op": "fs.write", "path": "${root}/src/f.txt", "content": "ffffff" },
+    { "op": "fs.write", "path": "${root}/src/g.txt", "content": "ggggggg" },
+    { "op": "fs.write", "path": "${root}/src/h.txt", "content": "hhhhhhhh" },
+    { "op": "fs.write", "path": "${root}/src/zero.txt", "content": "" },
+    { "op": "fs.write", "path": "${root}/src/deep/x/y/z.txt", "content": "deep" },
+    {
+      "op": "fs.write",
+      "path": "${root}/src/data/50k.bin",
+      "bytes": 51200,
+      "fill": "0123456789abcdef"
+    },
+    {
+      "op": "fs.write",
+      "path": "${root}/src/data/200k.bin",
+      "bytes": 204800,
+      "fill": "0123456789abcdef"
+    },
+    {
+      "op": "fs.write",
+      "path": "${root}/src/data/500k.bin",
+      "bytes": 512000,
+      "fill": "0123456789abcdef"
+    },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd02",
+        "name": "wd02-upload",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd02" },
+        "concurrency": { "upload": 4, "download": 4 }
+      }
+    },
+    { "op": "remote.rm", "id": "wd02", "path": "" },
+
+    { "op": "log", "message": "并发 4 上传 13 个文件（含 0 字节、深层目录、500KB）" },
+    {
+      "op": "run",
+      "id": "wd02",
+      "expect": { "status": "success", "doneFiles": 13, "plannedFiles": 13 }
+    },
+    {
+      "op": "remote.expect",
+      "id": "wd02",
+      "files": [
+        "a.txt",
+        "b.txt",
+        "c.txt",
+        "d.txt",
+        "e.txt",
+        "f.txt",
+        "g.txt",
+        "h.txt",
+        "zero.txt",
+        "deep/x/y/z.txt",
+        "data/50k.bin",
+        "data/200k.bin",
+        "data/500k.bin"
+      ],
+      "dirs": ["data", "deep", "deep/x", "deep/x/y"],
+      "sizes": {
+        "a.txt": 1,
+        "h.txt": 8,
+        "zero.txt": 0,
+        "deep/x/y/z.txt": 4,
+        "data/50k.bin": 51200,
+        "data/200k.bin": 204800,
+        "data/500k.bin": 512000
+      }
+    },
+
+    { "op": "log", "message": "再跑一次必须完全无动作：证明清单基准在真实服务端成立" },
+    { "op": "log.mark", "name": "again" },
+    {
+      "op": "run",
+      "id": "wd02",
+      "expect": { "status": "success", "doneFiles": 0, "deletedFiles": 0 }
+    },
+    { "op": "log.expect", "from": "again", "contains": ["uploads=0"] },
+
+    { "op": "log", "message": "反向并发下载回来，逐字节比对" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd02-back",
+        "name": "wd02-back",
+        "direction": "remoteToLocalCopy",
+        "mode": "direct",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/back" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd02" },
+        "concurrency": { "upload": 4, "download": 4 }
+      }
+    },
+    { "op": "fs.reset", "path": "${root}/back" },
+    {
+      "op": "run",
+      "id": "wd02-back",
+      "expect": { "status": "success", "doneFiles": 13 }
+    },
+    { "op": "dir.expect", "path": "${root}/back", "sameAs": "${root}/src" }
+  ]
+}

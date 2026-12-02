@@ -511,6 +511,14 @@ class DirectRunService {
     ];
 
     var report = await verifier.verify(targetsOf(uploads));
+    // 校验强度只在设置里，跑完看不出来到底做了多深；这里记一条，
+    // 真实网络下「严格模式到底有没有全量回读」才有据可查。
+    AppLogger.instance.info('run', 'verify', {
+      'mode': verifyMode.name,
+      'policy': task.checksum.name,
+      'files': uploads.length,
+      'ok': report.ok,
+    });
     if (!report.ok) {
       final bad = {for (final mismatch in report.mismatches) mismatch.path};
       final retried = [

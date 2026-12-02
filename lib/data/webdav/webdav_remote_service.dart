@@ -3,6 +3,7 @@ import 'dart:math';
 
 import '../../core/app_info.dart';
 import '../../core/errors/app_error.dart';
+import '../../core/logging/app_logger.dart';
 import '../../domain/models/remote.dart';
 import '../../domain/models/remote_capabilities.dart';
 import '../../domain/models/remote_config.dart';
@@ -141,6 +142,11 @@ class WebDavRemoteService
       if (capabilities
           .copyWith(chunkThresholdBytes: chunkThresholdBytes)
           .shouldChunk(length)) {
+        AppLogger.instance.debug('webdav', 'chunk.upload', {
+          'path': remotePath,
+          'size': length,
+          'chunk': chunkSizeBytes,
+        });
         try {
           await client.ensureDirectory(WebDavPath.dirname(remotePath));
           await WebDavChunkUploader(
@@ -159,7 +165,19 @@ class WebDavRemoteService
             rethrow;
           }
           // 分块失败（服务端不支持/目录冲突/组装失败）回退整文件流式 PUT。
+          AppLogger.instance.warn('webdav', 'chunk.fallback', {
+            'path': remotePath,
+            'code': error.code ?? '',
+          });
         }
+      } else if (length >= chunkThresholdBytes) {
+        // 达到阈值却没走分块：服务端不是 Nextcloud/ownCloud。留一条日志，
+        // 否则「上传了但没分块」在外部完全看不出来。
+        AppLogger.instance.debug('webdav', 'chunk.unsupported', {
+          'path': remotePath,
+          'size': length,
+          'server': capabilities.server,
+        });
       }
     }
     await client.upload(remotePath, file.openRead(), length: length);
@@ -180,14 +198,27 @@ class WebDavRemoteService
     // 大文件走 Range 断点下载（.partial 续传）；小文件整文件重传更简单可靠。
     final size = await client.sizeOf(remotePath);
     if (size != null && size >= resumeThresholdBytes) {
-      await const RangeDownloader().download(
+      final result = await const RangeDownloader().download(
         source: client,
         remotePath: remotePath,
         localPath: localPath,
         expectedSize: size,
       );
+      // 续传与全量重下的**最终字节完全一样**，只有这里能看出到底续没续上。
+      // resumedFrom=0 说明服务端没接受 Range（回了 200），已退化成全量重下。
+      AppLogger.instance.info('webdav', 'download.resume', {
+        'path': remotePath,
+        'resumedFrom': result.resumedFrom,
+        'bytes': result.bytes,
+        'total': result.totalBytes ?? -1,
+      });
       return;
     }
+    AppLogger.instance.debug('webdav', 'download.plain', {
+      'path': remotePath,
+      'size': size ?? -1,
+      'threshold': resumeThresholdBytes,
+    });
 
     final target = File(localPath);
     final partial = File('$localPath.partial');

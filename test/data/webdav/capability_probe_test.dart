@@ -89,6 +89,14 @@ void main() {
       expect(caps.ocChecksum, isFalse);
     });
 
+    test('OPTIONS 拿不到 Allow 时不判为只读', () {
+      // TeraCloud 对 OPTIONS 回 405，探测拿不到任何方法；此时「问不到」
+      // 不能被当成「不能写」，否则可写的服务器在界面上被标成只读。
+      final caps = CapabilityProbe.parse(server: 'Apache', dav: '1, 2');
+
+      expect(caps.canWrite, isTrue);
+    });
+
     test('配额为 -3（不限/未知）时归一成 null', () {
       const xml =
           '<d:multistatus xmlns:d="DAV:" '

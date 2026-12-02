@@ -1,0 +1,125 @@
+{
+  "name": "wd04-resume",
+  "root": "D:/Download/Test/webdav/wd04",
+  "steps": [
+    { "op": "log", "message": "真实 WebDAV：10MB 文件的 Range 断点续传（种子 .partial + 中断后恢复）" },
+    { "op": "fs.reset", "path": "${root}" },
+    {
+      "op": "fs.write",
+      "path": "${root}/src/big.bin",
+      "bytes": 10485760,
+      "fill": "0123456789abcdef"
+    },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd04",
+        "name": "wd04-upload",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd04" },
+        "concurrency": { "upload": 2, "download": 2 }
+      }
+    },
+    { "op": "remote.rm", "id": "wd04", "path": "" },
+
+    { "op": "log", "message": "上传 10MB 基准文件" },
+    { "op": "run", "id": "wd04", "expect": { "status": "success", "doneFiles": 1 } },
+    {
+      "op": "remote.expect",
+      "id": "wd04",
+      "files": ["big.bin"],
+      "sizes": { "big.bin": 10485760 }
+    },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd04-back",
+        "name": "wd04-back",
+        "direction": "remoteToLocalCopy",
+        "mode": "direct",
+        "checksum": "sha256",
+        "local": { "kind": "path", "path": "${root}/back" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd04" },
+        "concurrency": { "upload": 2, "download": 2 }
+      }
+    },
+
+    { "op": "log", "message": "场景一：本地已有 4MB 的 .partial，应从 4194304 处续传" },
+    { "op": "fs.reset", "path": "${root}/back" },
+    {
+      "op": "fs.write",
+      "path": "${root}/back/big.bin.partial",
+      "bytes": 4194304,
+      "fill": "0123456789abcdef"
+    },
+    { "op": "log.mark", "name": "resume-seeded" },
+    {
+      "op": "run",
+      "id": "wd04-back",
+      "expect": { "status": "success", "doneFiles": 1 }
+    },
+    {
+      "op": "log.expect",
+      "from": "resume-seeded",
+      "contains": ["download.resume", "resumedFrom=4194304"]
+    },
+    {
+      "op": "fs.expect",
+      "path": "${root}/back/big.bin",
+      "size": 10485760,
+      "sameAs": "${root}/src/big.bin"
+    },
+    {
+      "op": "fs.expect",
+      "path": "${root}/back/big.bin.partial",
+      "exists": false
+    },
+
+    { "op": "log", "message": "场景二：传输中途取消，.partial 必须保留且可续" },
+    { "op": "fs.reset", "path": "${root}/back" },
+    {
+      "op": "run",
+      "id": "wd04-back",
+      "cancelWhenPartialBytes": 3145728,
+      "expectError": "run.cancelled"
+    },
+    {
+      "op": "fs.expect",
+      "path": "${root}/back/big.bin.partial",
+      "exists": true,
+      "minSize": 3145728,
+      "maxSize": 10485759
+    },
+    { "op": "fs.expect", "path": "${root}/back/big.bin", "exists": false },
+
+    { "op": "log", "message": "场景三：重跑，必须从断点续上而不是从 0 重下" },
+    { "op": "log.mark", "name": "resume-cancelled" },
+    {
+      "op": "run",
+      "id": "wd04-back",
+      "expect": { "status": "success", "doneFiles": 1 }
+    },
+    {
+      "op": "log.expect",
+      "from": "resume-cancelled",
+      "contains": ["download.resume", "resumedFrom="],
+      "notContains": ["resumedFrom=0"]
+    },
+    {
+      "op": "fs.expect",
+      "path": "${root}/back/big.bin",
+      "size": 10485760,
+      "sameAs": "${root}/src/big.bin"
+    },
+    {
+      "op": "fs.expect",
+      "path": "${root}/back/big.bin.partial",
+      "exists": false
+    }
+  ]
+}
