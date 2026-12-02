@@ -755,7 +755,7 @@ abstract class AppLocalizations {
   /// No description provided for @remoteNameRequired.
   ///
   /// In zh, this message translates to:
-  /// **'请输入名称'**
+  /// **'请填写设备名称'**
   String get remoteNameRequired;
 
   /// No description provided for @remoteUrlLabel.
@@ -1609,6 +1609,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'确定'**
   String get remoteRenameAction;
+
+  /// No description provided for @remoteRenameRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入名称'**
+  String get remoteRenameRequired;
 
   /// No description provided for @remoteNameInvalid.
   ///

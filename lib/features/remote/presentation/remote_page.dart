@@ -1162,7 +1162,7 @@ class _RenameDialogState extends State<_RenameDialog> {
     final name = _controller.text.trim();
     final l10n = widget.l10n;
     if (name.isEmpty) {
-      setState(() => _error = l10n.remoteNameRequired);
+      setState(() => _error = l10n.remoteRenameRequired);
       return;
     }
     if (name.contains('/') ||

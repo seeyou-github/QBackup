@@ -516,7 +516,7 @@
   "remoteRenameTitle": "重命名",
   "remoteRenameLabel": "新名称",
   "remoteRenameAction": "确定",
-  "remoteNameRequired": "请输入名称",
+  "remoteRenameRequired": "请输入名称",
   "remoteNameInvalid": "名称不能包含 / 或 ..",
   "remoteNameExists": "同名文件或文件夹已存在",
   "remoteDownloadFailed": "下载失败：{code}",

@@ -346,7 +346,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get remoteNameLabel => '名称';
 
   @override
-  String get remoteNameRequired => '请输入名称';
+  String get remoteNameRequired => '请填写设备名称';
 
   @override
   String get remoteUrlLabel => '服务器地址';
@@ -838,6 +838,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get remoteRenameAction => '确定';
+
+  @override
+  String get remoteRenameRequired => '请输入名称';
 
   @override
   String get remoteNameInvalid => '名称不能包含 / 或 ..';

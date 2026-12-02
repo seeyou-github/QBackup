@@ -516,7 +516,7 @@
   "remoteRenameTitle": "Rename",
   "remoteRenameLabel": "New name",
   "remoteRenameAction": "OK",
-  "remoteNameRequired": "Enter a name",
+  "remoteRenameRequired": "Enter a name",
   "remoteNameInvalid": "Name cannot contain / or ..",
   "remoteNameExists": "A file or folder with that name already exists",
   "remoteDownloadFailed": "Download failed: {code}",

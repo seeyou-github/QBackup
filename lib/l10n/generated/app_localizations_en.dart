@@ -359,7 +359,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get remoteNameLabel => 'Name';
 
   @override
-  String get remoteNameRequired => 'Enter a name';
+  String get remoteNameRequired => 'Enter a device name';
 
   @override
   String get remoteUrlLabel => 'Server URL';
@@ -855,6 +855,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get remoteRenameAction => 'OK';
+
+  @override
+  String get remoteRenameRequired => 'Enter a name';
 
   @override
   String get remoteNameInvalid => 'Name cannot contain / or ..';
