@@ -605,7 +605,7 @@
       }
     }
   },
-  "compressPasswordMissing": "未设置",
+  "compressPasswordMissing": "请先设置压缩密码",
   "compressRootsRequired": "请至少选择一个要压缩的文件夹",
   "compressPasswordChange": "修改",
   "compressPasswordSetupTitle": "设置压缩密码",
@@ -696,5 +696,10 @@
   "settingsTitle": "设置",
   "settingsDataTitle": "数据",
   "aboutVersion": "版本",
-  "openSourceLicenses": "开源许可"
+  "openSourceLicenses": "开源许可",
+  "compressPasswordPlainHint": "仅保存密码的 sha-256，明文不会落盘",
+  "compressPasswordHashHint": "当前显示的是密码的 sha-256，可直接修改这串摘要",
+  "compressPasswordInvalidHash": "sha-256 需要 64 位十六进制字符",
+  "ruleAdd": "新增规则",
+  "ruleListEmpty": "暂无规则，点右上角 + 新增"
 }

@@ -7,8 +7,8 @@ import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/localization_delegates.dart';
 
-PasswordSpec _spec(String password, {String? hint}) => ZipPasswordService()
-    .create(password, hint: hint, memoryKib: 64, iterations: 1);
+PasswordSpec _spec(String password, {String? hint}) =>
+    ZipPasswordService().create(password, hint: hint);
 
 Future<String?> _openDialog(WidgetTester tester, ZipPasswordGate gate) async {
   String? result;

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/domain/models/compress_config.dart';
+import 'package:qbackup/domain/security/zip_password.dart';
 import 'package:qbackup/domain/models/fs_entry.dart';
 import 'package:qbackup/domain/planning/selection_tree.dart';
 import 'package:qbackup/domain/rules/rule_codec.dart';
@@ -179,6 +180,84 @@ void main() {
       expect(controller.selectedFileCount, before - 1);
       expect(controller.tree.isSelected('Camera/2024/a.jpg'), isTrue);
       expect(controller.tree.isSelected('Camera/notes.txt'), isFalse);
+      controller.dispose();
+    });
+
+    test('新建任务：密码明文只用于算 sha-256', () {
+      final controller = _controller(
+        initial: const CompressConfig(outputPath: 'D:/Backup', roots: []),
+      );
+      expect(controller.passwordAsHash, isFalse);
+
+      controller.setPasswordText('hunter2');
+      controller.setPasswordHint('常用短语');
+
+      final spec = controller.build().password!;
+      expect(spec.algo, 'sha256');
+      expect(spec.hash, ZipPasswordService.sha256Hex('hunter2'));
+      expect(spec.hash, isNot(contains('hunter2')));
+      expect(spec.hint, '常用短语');
+      // 清空即取消密码。
+      controller.setPasswordText('');
+      expect(controller.build().password, isNull);
+      controller.dispose();
+    });
+
+    test('编辑任务：回填 sha-256 且允许直接改写摘要', () {
+      final oldHash = List.filled(64, 'b').join();
+      final newHash = List.filled(64, 'c').join();
+      final controller = _controller(
+        initial: CompressConfig(
+          outputPath: 'D:/Backup',
+          roots: const [],
+          password: PasswordSpec.sha256(hash: oldHash, hint: '旧提示'),
+        ),
+      );
+      expect(controller.passwordAsHash, isTrue);
+      expect(controller.passwordHint, '旧提示');
+      expect(controller.passwordText, oldHash);
+
+      controller.setPasswordText(newHash);
+
+      final spec = controller.build().password!;
+      expect(spec.hash, newHash);
+      // 摘要被原样保存，不会被再哈希一次。
+      expect(spec.hash, isNot(ZipPasswordService.sha256Hex(newHash)));
+      controller.dispose();
+    });
+
+    test('sha-256 写错格式时保存被拦截', () {
+      final controller = _controller(
+        initial: CompressConfig(
+          outputPath: 'D:/Backup',
+          roots: const [],
+          password: PasswordSpec.sha256(hash: List.filled(64, 'b').join()),
+        ),
+      );
+      controller.setPasswordText('not-a-hash');
+      expect(controller.validate(), contains('compress.password.invalidHash'));
+      controller.dispose();
+    });
+
+    test('任务级排除支持新增、改名与删除', () {
+      final controller = _controller(
+        initial: const CompressConfig(outputPath: 'D:/Backup', roots: []),
+      );
+
+      controller.addExcludeRule(dirs: true, rule: '*test*');
+      expect(controller.exclude.dirs, ['*test*']);
+
+      controller.addExcludeRule(dirs: false, rule: '*.log');
+      expect(controller.exclude.files, ['*.log']);
+
+      controller.updateExcludeRule(dirs: true, index: 0, rule: '*tmp*');
+      expect(controller.exclude.dirs, ['*tmp*']);
+      // 另一组不受影响。
+      expect(controller.exclude.files, ['*.log']);
+
+      controller.removeExcludeRule(dirs: true, index: 0);
+      expect(controller.exclude.dirs, isEmpty);
+      expect(controller.exclude.files, ['*.log']);
       controller.dispose();
     });
   });

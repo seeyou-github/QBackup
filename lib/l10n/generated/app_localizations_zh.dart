@@ -974,7 +974,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get compressPasswordMissing => '未设置';
+  String get compressPasswordMissing => '请先设置压缩密码';
 
   @override
   String get compressRootsRequired => '请至少选择一个要压缩的文件夹';
@@ -1135,4 +1135,19 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get openSourceLicenses => '开源许可';
+
+  @override
+  String get compressPasswordPlainHint => '仅保存密码的 sha-256，明文不会落盘';
+
+  @override
+  String get compressPasswordHashHint => '当前显示的是密码的 sha-256，可直接修改这串摘要';
+
+  @override
+  String get compressPasswordInvalidHash => 'sha-256 需要 64 位十六进制字符';
+
+  @override
+  String get ruleAdd => '新增规则';
+
+  @override
+  String get ruleListEmpty => '暂无规则，点右上角 + 新增';
 }

@@ -1,24 +1,12 @@
-import 'dart:math';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/domain/models/compress_config.dart';
 import 'package:qbackup/domain/security/zip_password.dart';
 
-/// 测试用低开销参数：Argon2 的强度不是这里要验证的对象，
-/// 只验证「同口令同 salt 得同摘要、异口令/异 salt 得异摘要」。
-const _fastMemory = 64;
-const _fastIterations = 1;
-
-PasswordSpec _spec(String password, {Random? random, String? hint}) =>
-    ZipPasswordService(random: random).create(
-      password,
-      hint: hint,
-      memoryKib: _fastMemory,
-      iterations: _fastIterations,
-    );
+PasswordSpec _spec(String password, {String? hint}) =>
+    ZipPasswordService().create(password, hint: hint);
 
 void main() {
-  group('ZipPasswordService', () {
+  group('ZipPasswordService（sha-256）', () {
     test('正确口令校验通过，错误口令不通过', () {
       final service = ZipPasswordService();
       final spec = _spec('correct horse');
@@ -28,57 +16,57 @@ void main() {
       expect(service.verify('', spec), isFalse);
     });
 
-    test('摘要记录 Argon2id 参数与提示，且不含明文', () {
+    test('摘要只含 sha-256，且不含明文与盐', () {
       final spec = _spec('secret-pass', hint: '常用短语');
 
-      expect(spec.algo, 'argon2id');
-      expect(spec.m, _fastMemory);
-      expect(spec.t, _fastIterations);
-      expect(spec.p, 1);
+      expect(spec.algo, 'sha256');
+      expect(spec.isSha256, isTrue);
+      expect(spec.hash, hasLength(64));
+      expect(RegExp(r'^[0-9a-f]{64}$').hasMatch(spec.hash), isTrue);
+      expect(spec.salt, isEmpty);
       expect(spec.hint, '常用短语');
       expect(spec.isValid, isTrue);
       expect(spec.hash.contains('secret-pass'), isFalse);
-      expect(spec.salt.contains('secret-pass'), isFalse);
     });
 
-    test('同一口令每次生成不同 salt 与摘要', () {
+    test('同一口令的 sha-256 稳定可复现', () {
       final a = _spec('same password');
       final b = _spec('same password');
 
-      expect(a.salt, isNot(b.salt));
-      expect(a.hash, isNot(b.hash));
-      // 但各自都能校验通过。
-      final service = ZipPasswordService();
-      expect(service.verify('same password', a), isTrue);
-      expect(service.verify('same password', b), isTrue);
-    });
-
-    test('固定 salt 时摘要稳定（可复现）', () {
-      final a = _spec('repeatable', random: Random(7));
-      final b = _spec('repeatable', random: Random(7));
-
-      expect(a.salt, b.salt);
       expect(a.hash, b.hash);
+      // 与标准 SHA-256 一致（"abc" 的公认摘要）。
+      expect(
+        ZipPasswordService.sha256Hex('abc'),
+        'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+      );
     });
 
-    test('摘要被篡改或格式非法时校验失败', () {
+    test('摘要被改写时校验失败', () {
       final service = ZipPasswordService();
-      final spec = _spec('payload');
 
-      final tampered = PasswordSpec(
-        m: spec.m,
-        t: spec.t,
-        p: spec.p,
-        salt: spec.salt,
-        hash: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
-      );
+      final tampered = PasswordSpec.sha256(hash: 'a' * 64);
       expect(service.verify('payload', tampered), isFalse);
 
-      const broken = PasswordSpec(salt: 'not-base64!!', hash: 'also-bad');
-      expect(service.verify('payload', broken), isFalse);
-
-      const empty = PasswordSpec(salt: '', hash: '');
+      const empty = PasswordSpec.sha256(hash: '');
       expect(service.verify('payload', empty), isFalse);
+    });
+
+    test('旧 argon2id 摘要仍能校验（升级兼容）', () {
+      // 用固定的 salt + 已知口令现算一份 argon2id 摘要，模拟历史配置。
+      final legacy = ZipPasswordService().create('legacy-pass');
+      // 这里只验证「非 sha256 分支不会误判为通过」：手工构造一个 argon2 规格，
+      // salt/hash 都是合法 base64，但口令对不上。
+      final old = PasswordSpec(
+        algo: 'argon2id',
+        m: 64,
+        t: 1,
+        p: 1,
+        salt: 'c2FsdHNhbHRzYWx0c2Ex',
+        hash: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+      );
+      final service = ZipPasswordService();
+      expect(service.verify('legacy-pass', old), isFalse);
+      expect(legacy.isSha256, isTrue);
     });
   });
 

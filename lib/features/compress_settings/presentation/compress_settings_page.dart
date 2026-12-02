@@ -3,6 +3,7 @@ import 'dart:isolate';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/logging/app_logger.dart';
+import '../../../core/widgets/hover_box_button.dart';
 import '../../../domain/models/compress_config.dart';
 import '../../../domain/models/fs_entry.dart';
 import '../../../domain/planning/selection_tree.dart';
@@ -11,7 +12,6 @@ import '../../../domain/scanning/local_scanner.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../common/path_picker.dart';
 import '../application/compress_settings_controller.dart';
-import 'password_setup_dialog.dart';
 
 /// 进入压缩设置页所需的参数。
 class CompressSettingsArgs {
@@ -57,9 +57,6 @@ class CompressSettingsPage extends StatefulWidget {
 }
 
 class _CompressSettingsPageState extends State<CompressSettingsPage> {
-  /// 一级目录子项不超过这个数才默认展开。
-  static const _autoExpandLimit = 25;
-
   /// 展开一个目录时先渲染这么多子项，剩下的点「加载更多」再建。
   static const _pageSize = 100;
 
@@ -69,6 +66,8 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
   /// 每个已展开目录当前渲染了多少个子项（按需加载，避免一次建几万个控件）。
   final Map<String, int> _revealed = {};
   final TextEditingController _outputPath = TextEditingController();
+  final TextEditingController _passwordField = TextEditingController();
+  final TextEditingController _passwordHintField = TextEditingController();
   bool _loading = true;
   String? _error;
 
@@ -82,6 +81,8 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
   void dispose() {
     _controller?.dispose();
     _outputPath.dispose();
+    _passwordField.dispose();
+    _passwordHintField.dispose();
     super.dispose();
   }
 
@@ -126,14 +127,11 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
       initial: args.initial,
       globalExcludes: args.globalExcludes,
     );
-    // 只默认展开「子项不多」的一级目录：给一个几万文件的目录默认全展开，
-    // 光建控件就能把界面卡死。
-    for (final root in controller.roots) {
-      if (root.children.length <= _autoExpandLimit) {
-        _expanded.add(root.relPath);
-      }
-    }
+    // 目录树默认全部折叠，只露出一级子目录：几万文件的目录全展开会直接卡死，
+    // 而且默认展开也让人看不出「压缩单元」到底是一级目录。
     _outputPath.text = controller.outputPath;
+    _passwordField.text = controller.passwordText;
+    _passwordHintField.text = controller.passwordHint;
     AppLogger.instance.info('ui', 'compress.tree.built', {
       'root': args.localPath,
       'roots': controller.roots.length,
@@ -335,6 +333,7 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
       final text = switch (code) {
         'compress.outputPath.empty' => l10n.compressOutputRequired,
         'compress.password.missing' => l10n.compressPasswordMissing,
+        'compress.password.invalidHash' => l10n.compressPasswordInvalidHash,
         'compress.roots.empty' ||
         'compress.roots.noneSelected' => l10n.compressRootsRequired,
         _ => null,
@@ -718,88 +717,222 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
     );
   }
 
+  /// 密码：两个内联输入框，不再弹框。
+  ///
+  /// 新建任务时输入明文，保存的只有它的 sha-256；已有摘要的任务（编辑场景）
+  /// 直接把 sha-256 摆在框里，用户可以直接改写这串摘要。
   Widget _passwordSection(
     BuildContext context,
     AppLocalizations l10n,
     CompressSettingsController controller,
   ) {
-    final password = controller.password;
-    final subtitle = password == null
-        ? l10n.compressPasswordMissing
-        : (password.hint == null || password.hint!.isEmpty)
-        ? l10n.compressPasswordSet
-        : l10n.compressPasswordSetWithHint(password.hint!);
-
-    return ListTile(
-      key: const Key('compress-password'),
-      contentPadding: EdgeInsets.zero,
-      leading: const Icon(Icons.lock_outline),
-      title: Text(l10n.compressPasswordTitle),
-      subtitle: Text(subtitle),
-      trailing: TextButton(
-        onPressed: () async {
-          final spec = await PasswordSetupDialog.show(
-            context,
-            initial: controller.password,
-          );
-          if (spec != null) controller.setPassword(spec);
-        },
-        child: Text(l10n.compressPasswordChange),
-      ),
+    final theme = Theme.of(context);
+    final asHash = controller.passwordAsHash;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(
+              Icons.lock_outline,
+              size: 18,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 8),
+            Text(l10n.compressPasswordTitle, style: theme.textTheme.titleSmall),
+          ],
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: const Key('compress-password-input'),
+          controller: _passwordField,
+          style: asHash
+              ? const TextStyle(fontFamily: 'monospace', fontSize: 12)
+              : null,
+          decoration: InputDecoration(
+            labelText: l10n.compressPasswordField,
+            helperText: asHash
+                ? l10n.compressPasswordHashHint
+                : l10n.compressPasswordPlainHint,
+            helperMaxLines: 2,
+          ),
+          onChanged: controller.setPasswordText,
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          key: const Key('compress-password-hint'),
+          controller: _passwordHintField,
+          decoration: InputDecoration(
+            labelText: l10n.compressPasswordHintLabel,
+          ),
+          onChanged: controller.setPasswordHint,
+        ),
+      ],
     );
   }
 
+  /// 任务级排除：两组规则列表，长按某条可改可删，右上角「+」直接新增。
   Widget _excludeSection(
     BuildContext context,
     AppLocalizations l10n,
     CompressSettingsController controller,
   ) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
           l10n.compressTaskExcludes,
           style: Theme.of(context).textTheme.titleSmall,
         ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.folder_off_outlined),
-          title: Text(l10n.excludesDirsTitle),
-          subtitle: Text('${controller.exclude.dirs.length}'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _editRules(context, l10n, controller, dirs: true),
+        const SizedBox(height: 10),
+        _ruleList(
+          context,
+          l10n,
+          controller,
+          dirs: true,
+          title: l10n.excludesDirsTitle,
+          rules: controller.exclude.dirs,
         ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.insert_drive_file_outlined),
-          title: Text(l10n.excludesFilesTitle),
-          subtitle: Text('${controller.exclude.files.length}'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _editRules(context, l10n, controller, dirs: false),
+        const SizedBox(height: 14),
+        _ruleList(
+          context,
+          l10n,
+          controller,
+          dirs: false,
+          title: l10n.excludesFilesTitle,
+          rules: controller.exclude.files,
         ),
       ],
     );
   }
 
-  Future<void> _editRules(
+  Widget _ruleList(
     BuildContext context,
     AppLocalizations l10n,
     CompressSettingsController controller, {
     required bool dirs,
+    required String title,
+    required List<String> rules,
+  }) {
+    final theme = Theme.of(context);
+    final scope = dirs ? 'dirs' : 'files';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(
+              dirs
+                  ? Icons.folder_off_outlined
+                  : Icons.insert_drive_file_outlined,
+              size: 18,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 8),
+            Expanded(child: Text(title, style: theme.textTheme.titleSmall)),
+            HoverBoxButton(
+              key: Key('rule-add-$scope'),
+              icon: Icons.add,
+              tooltip: l10n.ruleAdd,
+              size: 26,
+              iconSize: 16,
+              radius: 6,
+              onPressed: () => _addRule(l10n, controller, dirs: dirs),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Container(
+          height: 118,
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerHighest.withAlpha(60),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: rules.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  child: Text(
+                    l10n.ruleListEmpty,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  itemCount: rules.length,
+                  itemBuilder: (context, index) => InkWell(
+                    key: Key('rule-$scope-$index'),
+                    onLongPress: () => _editRule(
+                      l10n,
+                      controller,
+                      dirs: dirs,
+                      index: index,
+                      current: rules[index],
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      child: Text(
+                        rules[index],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _addRule(
+    AppLocalizations l10n,
+    CompressSettingsController controller, {
+    required bool dirs,
   }) async {
-    final current = dirs ? controller.exclude.dirs : controller.exclude.files;
-    final updated = await showDialog<List<String>>(
+    final result = await showDialog<_RuleEdit>(
       context: context,
-      builder: (_) => _RuleListDialog(
+      builder: (_) => _RuleDialog(
         title: dirs ? l10n.excludesDirsTitle : l10n.excludesFilesTitle,
-        rules: current,
       ),
     );
-    if (updated == null) return;
-    controller.setTaskExcludes(
-      dirs
-          ? ExcludeRuleSet(dirs: updated, files: controller.exclude.files)
-          : ExcludeRuleSet(dirs: controller.exclude.dirs, files: updated),
+    final rule = result?.rule;
+    if (rule == null) return;
+    controller.addExcludeRule(dirs: dirs, rule: rule);
+  }
+
+  Future<void> _editRule(
+    AppLocalizations l10n,
+    CompressSettingsController controller, {
+    required bool dirs,
+    required int index,
+    required String current,
+  }) async {
+    final result = await showDialog<_RuleEdit>(
+      context: context,
+      builder: (_) => _RuleDialog(
+        title: dirs ? l10n.excludesDirsTitle : l10n.excludesFilesTitle,
+        initial: current,
+        allowDelete: true,
+      ),
+    );
+    if (result == null) return;
+    controller.updateExcludeRule(
+      dirs: dirs,
+      index: index,
+      rule: result.rule ?? '',
     );
   }
 
@@ -844,20 +977,36 @@ class _MoreRow extends _TreeRow {
   final int visible;
 }
 
-/// 任务级排除规则的简易列表编辑器。
-class _RuleListDialog extends StatefulWidget {
-  const _RuleListDialog({required this.title, required this.rules});
+/// 规则弹框的返回值：[rule] 为 null 表示删除这条规则。
+class _RuleEdit {
+  const _RuleEdit(this.rule);
 
-  final String title;
-  final List<String> rules;
-
-  @override
-  State<_RuleListDialog> createState() => _RuleListDialogState();
+  final String? rule;
 }
 
-class _RuleListDialogState extends State<_RuleListDialog> {
-  late final List<String> _rules = List<String>.of(widget.rules);
-  final _controller = TextEditingController();
+/// 单条排除规则的编辑框：新增与「长按修改」共用。
+///
+/// 新增时点「保存」直接把这条规则写回列表（不再走「列表 + 二次确认」那一套），
+/// 修改时额外提供「删除」。
+class _RuleDialog extends StatefulWidget {
+  const _RuleDialog({
+    required this.title,
+    this.initial,
+    this.allowDelete = false,
+  });
+
+  final String title;
+  final String? initial;
+  final bool allowDelete;
+
+  @override
+  State<_RuleDialog> createState() => _RuleDialogState();
+}
+
+class _RuleDialogState extends State<_RuleDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial ?? '',
+  );
 
   @override
   void dispose() {
@@ -865,14 +1014,10 @@ class _RuleListDialogState extends State<_RuleListDialog> {
     super.dispose();
   }
 
-  void _add() {
+  void _submit() {
     final value = _controller.text.trim();
     if (value.isEmpty) return;
-    if (_rules.contains(value)) return;
-    setState(() {
-      _rules.add(value);
-      _controller.clear();
-    });
+    Navigator.of(context).pop(_RuleEdit(value));
   }
 
   @override
@@ -882,56 +1027,35 @@ class _RuleListDialogState extends State<_RuleListDialog> {
       title: Text(widget.title),
       content: SizedBox(
         width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    key: const Key('rule-input'),
-                    controller: _controller,
-                    decoration: InputDecoration(
-                      labelText: l10n.ruleLabel,
-                      helperText: l10n.ruleSyntaxHint,
-                    ),
-                    onSubmitted: (_) => _add(),
-                  ),
-                ),
-                IconButton(
-                  key: const Key('rule-add'),
-                  onPressed: _add,
-                  icon: const Icon(Icons.add),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final rule in _rules)
-                    ListTile(
-                      dense: true,
-                      title: Text(rule),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () => setState(() => _rules.remove(rule)),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
+        child: TextField(
+          key: const Key('rule-input'),
+          controller: _controller,
+          autofocus: true,
+          decoration: InputDecoration(
+            labelText: l10n.ruleLabel,
+            helperText: l10n.ruleSyntaxHint,
+            helperMaxLines: 2,
+          ),
+          onSubmitted: (_) => _submit(),
         ),
       ),
       actions: [
+        if (widget.allowDelete)
+          TextButton(
+            key: const Key('rule-delete'),
+            onPressed: () => Navigator.of(context).pop(const _RuleEdit(null)),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.error,
+            ),
+            child: Text(l10n.delete),
+          ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(l10n.cancel),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(_rules),
+          key: const Key('rule-save'),
+          onPressed: _submit,
           child: Text(l10n.save),
         ),
       ],

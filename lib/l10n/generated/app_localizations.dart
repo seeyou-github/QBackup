@@ -1853,7 +1853,7 @@ abstract class AppLocalizations {
   /// No description provided for @compressPasswordMissing.
   ///
   /// In zh, this message translates to:
-  /// **'未设置'**
+  /// **'请先设置压缩密码'**
   String get compressPasswordMissing;
 
   /// No description provided for @compressRootsRequired.
@@ -2155,6 +2155,36 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'开源许可'**
   String get openSourceLicenses;
+
+  /// No description provided for @compressPasswordPlainHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅保存密码的 sha-256，明文不会落盘'**
+  String get compressPasswordPlainHint;
+
+  /// No description provided for @compressPasswordHashHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前显示的是密码的 sha-256，可直接修改这串摘要'**
+  String get compressPasswordHashHint;
+
+  /// No description provided for @compressPasswordInvalidHash.
+  ///
+  /// In zh, this message translates to:
+  /// **'sha-256 需要 64 位十六进制字符'**
+  String get compressPasswordInvalidHash;
+
+  /// No description provided for @ruleAdd.
+  ///
+  /// In zh, this message translates to:
+  /// **'新增规则'**
+  String get ruleAdd;
+
+  /// No description provided for @ruleListEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无规则，点右上角 + 新增'**
+  String get ruleListEmpty;
 }
 
 class _AppLocalizationsDelegate

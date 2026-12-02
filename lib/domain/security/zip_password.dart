@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:pointycastle/export.dart';
 
 import '../models/compress_config.dart';
@@ -9,14 +9,13 @@ import '../models/compress_config.dart';
 /// 口令校验结果。
 enum PasswordCheck { accepted, wrongPassword, locked }
 
-/// Argon2id 口令派生（设计文档 §9.5）。
+/// 口令摘要与校验。
 ///
-/// 只保存 `hash + salt + 提示`；明文口令仅存在于内存中的本次调用栈里，
-/// 既不落盘也不做任何缓存。参数默认 m=64MiB、t=3、p=1、salt 16B。
+/// 新版只保存 SHA-256（设计上要求「仅保存密码的 sha-256」）：明文口令只在
+/// 内存里过一遍摘要，既不落盘也不缓存。旧配置的 `argon2id + salt` 仍然按
+/// `algo` 分流校验，避免升级后老任务打不开。
 class ZipPasswordService {
-  ZipPasswordService({Random? random}) : _random = random ?? Random.secure();
-
-  final Random _random;
+  ZipPasswordService();
 
   /// 内存成本，单位 KiB（Argon2 的 memory 参数按 1KiB 块计）。
   static const defaultMemoryKib = 65536;
@@ -30,37 +29,21 @@ class ZipPasswordService {
   static const saltBytes = 16;
   static const keyBytes = 32;
 
-  /// 生成口令摘要，可直接存入 [CompressConfig.password]。
-  PasswordSpec create(
-    String password, {
-    String? hint,
-    int memoryKib = defaultMemoryKib,
-    int iterations = defaultIterations,
-    int lanes = defaultLanes,
-  }) {
-    final salt = Uint8List.fromList(
-      List<int>.generate(saltBytes, (_) => _random.nextInt(256)),
-    );
-    final digest = _derive(
-      password: password,
-      salt: salt,
-      memoryKib: memoryKib,
-      iterations: iterations,
-      lanes: lanes,
-    );
-    return PasswordSpec(
-      algo: 'argon2id',
-      m: memoryKib,
-      t: iterations,
-      p: lanes,
-      salt: base64Encode(salt),
-      hash: base64Encode(digest),
-      hint: hint,
-    );
-  }
+  /// 口令的 SHA-256 摘要（64 位小写 hex）。
+  static String sha256Hex(String password) =>
+      crypto.sha256.convert(utf8.encode(password)).toString();
 
-  /// 校验口令；参数取自 [spec]，因此改动默认参数不会让旧摘要失效。
+  /// 生成口令摘要，可直接存入 [CompressConfig.password]。
+  PasswordSpec create(String password, {String? hint}) =>
+      PasswordSpec.sha256(hash: sha256Hex(password), hint: hint);
+
+  /// 校验口令；按 [spec] 自己的 algo 选算法，改默认值不会让旧摘要失效。
   bool verify(String password, PasswordSpec spec) {
+    if (spec.isSha256) {
+      final expected = spec.hash.trim().toLowerCase();
+      final actual = sha256Hex(password);
+      return _constantTimeEquals(utf8.encode(actual), utf8.encode(expected));
+    }
     final Uint8List salt;
     final Uint8List expected;
     try {
@@ -105,7 +88,7 @@ class ZipPasswordService {
   }
 
   /// 定长比较，避免按字节短路泄露匹配长度。
-  bool _constantTimeEquals(Uint8List a, Uint8List b) {
+  bool _constantTimeEquals(List<int> a, List<int> b) {
     if (a.length != b.length) return false;
     var diff = 0;
     for (var i = 0; i < a.length; i++) {

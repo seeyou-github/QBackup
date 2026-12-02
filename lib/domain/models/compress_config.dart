@@ -58,16 +58,29 @@ class HighFreqSpec {
   };
 }
 
+/// 压缩口令摘要。
+///
+/// 新版只存口令的 SHA-256（`algo = sha256`，`hash` 为 64 位小写 hex，`salt` 留空），
+/// 明文口令既不落盘也不缓存。旧配置可能是 `argon2id + salt`，[ZipPasswordService]
+/// 仍按 `algo` 分流校验，不会让已存在的任务失效。
 class PasswordSpec {
   const PasswordSpec({
-    this.algo = 'argon2id',
+    this.algo = 'sha256',
     this.m = 65536,
     this.t = 3,
     this.p = 1,
-    required this.salt,
+    this.salt = '',
     required this.hash,
     this.hint,
   });
+
+  /// SHA-256 摘要：`hash` 就是口令的 hex 摘要。
+  const PasswordSpec.sha256({required this.hash, this.hint})
+    : algo = 'sha256',
+      m = 65536,
+      t = 3,
+      p = 1,
+      salt = '';
 
   final String algo;
   final int m;
@@ -77,10 +90,13 @@ class PasswordSpec {
   final String hash;
   final String? hint;
 
-  bool get isValid => salt.isNotEmpty && hash.isNotEmpty;
+  /// 只有 argon2id 才需要盐；sha256 摘要自带校验位。
+  bool get isValid => hash.isNotEmpty && (algo == 'sha256' || salt.isNotEmpty);
+
+  bool get isSha256 => algo == 'sha256';
 
   factory PasswordSpec.fromJson(Map<String, dynamic> json) => PasswordSpec(
-    algo: json['algo'] as String? ?? 'argon2id',
+    algo: json['algo'] as String? ?? 'sha256',
     m: json['m'] as int? ?? 65536,
     t: json['t'] as int? ?? 3,
     p: json['p'] as int? ?? 1,

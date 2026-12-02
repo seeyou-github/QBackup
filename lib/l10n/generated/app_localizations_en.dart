@@ -994,7 +994,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get compressPasswordMissing => 'Not set';
+  String get compressPasswordMissing => 'Set a compress password first';
 
   @override
   String get compressRootsRequired => 'Select at least one folder to compress';
@@ -1159,4 +1159,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get openSourceLicenses => 'Open source licenses';
+
+  @override
+  String get compressPasswordPlainHint =>
+      'Only the password\'s SHA-256 is stored; the plaintext never touches disk';
+
+  @override
+  String get compressPasswordHashHint =>
+      'This is the password\'s SHA-256 — you can edit the digest directly';
+
+  @override
+  String get compressPasswordInvalidHash => 'SHA-256 must be 64 hex characters';
+
+  @override
+  String get ruleAdd => 'Add rule';
+
+  @override
+  String get ruleListEmpty => 'No rules yet — use + in the top right';
 }

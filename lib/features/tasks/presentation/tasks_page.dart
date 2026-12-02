@@ -9,7 +9,9 @@ import '../../../core/widgets/action_menu.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../domain/models/task.dart';
+import '../../../domain/security/zip_password.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../compress_settings/presentation/password_prompt_dialog.dart';
 import '../../progress/application/run_controller.dart';
 
 class TasksPage extends ConsumerWidget {
@@ -195,7 +197,55 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
       _ => null,
     };
     final runningThis = runState.running && runState.task?.id == task.id;
-    final interrupted = !runningThis && latest?.status == RunStatus.interrupted;
+    // 压缩运行没有续跑能力（续跑走的是直连服务），别给「继续」按钮。
+    final interrupted =
+        !runningThis &&
+        latest?.status == RunStatus.interrupted &&
+        task.mode == TransferMode.direct;
+
+    /// 执行/继续：加密任务先过口令门禁。
+    ///
+    /// 口令明文只在本次调用栈里活着，校验通过后直接交给 RunController 去加密，
+    /// 既不落盘也不进任何缓存；用户取消就当没点过。
+    Future<void> run() async {
+      if (!_ensureIdle(context, l10n, ref, task)) return;
+      String? password;
+      final compress = task.compress;
+      if (task.mode == TransferMode.compress &&
+          compress != null &&
+          compress.hasEncryption) {
+        final spec = compress.password;
+        if (spec != null && spec.isValid) {
+          password = await PasswordPromptDialog.show(
+            context,
+            ZipPasswordGate(spec: spec),
+          );
+          if (password == null || !mounted) return;
+        }
+      }
+      if (!mounted) return;
+      if (interrupted) {
+        AppLogger.instance.info('ui', 'task.resume', {
+          'taskId': task.id,
+          'runId': latest?.id ?? '',
+        });
+        ref.read(runControllerProvider.notifier).resume(task, latest!);
+      } else {
+        AppLogger.instance.info('ui', 'task.run', {
+          'taskId': task.id,
+          'name': task.name,
+          'mode': task.mode.name,
+          'direction': task.direction.name,
+          'encrypted': password != null,
+        });
+        ref
+            .read(runControllerProvider.notifier)
+            .start(task, password: password);
+      }
+      if (!mounted) return;
+      // 这里必须用 State.context：闭包里捕获的 build context 已经跨过 await。
+      this.context.go('/progress');
+    }
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -266,27 +316,7 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  onPressed: () {
-                    if (!_ensureIdle(context, l10n, ref, task)) return;
-                    if (interrupted) {
-                      AppLogger.instance.info('ui', 'task.resume', {
-                        'taskId': task.id,
-                        'runId': latest?.id ?? '',
-                      });
-                      ref
-                          .read(runControllerProvider.notifier)
-                          .resume(task, latest!);
-                    } else {
-                      AppLogger.instance.info('ui', 'task.run', {
-                        'taskId': task.id,
-                        'name': task.name,
-                        'mode': task.mode.name,
-                        'direction': task.direction.name,
-                      });
-                      ref.read(runControllerProvider.notifier).start(task);
-                    }
-                    context.go('/progress');
-                  },
+                  onPressed: run,
                   child: Text(interrupted ? l10n.resumeRun : l10n.runNow),
                 ),
               Builder(

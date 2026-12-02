@@ -6,6 +6,7 @@ import '../../../domain/planning/selection_tree.dart';
 import '../../../domain/rules/exclude_rule_engine.dart';
 import '../../../domain/rules/path_utils.dart';
 import '../../../domain/rules/rule_codec.dart';
+import '../../../domain/security/zip_password.dart';
 
 /// 压缩设置页的状态与编辑逻辑（设计文档 §9.5）。
 ///
@@ -26,6 +27,13 @@ class CompressSettingsController extends ChangeNotifier {
        _directStore = initial?.directStore ?? true,
        _password = initial?.password,
        _exclude = initial?.exclude ?? const ExcludeRuleSet() {
+    // 已有摘要的任务（编辑场景）直接显示并允许修改 sha-256；新建任务则输入明文。
+    final password = initial?.password;
+    if (password != null) {
+      _passwordAsHash = true;
+      _passwordText = password.hash;
+      _passwordHint = password.hint ?? '';
+    }
     _tree = _buildTree();
     _applyInitial(initial);
   }
@@ -45,6 +53,11 @@ class CompressSettingsController extends ChangeNotifier {
   bool _directStore;
   PasswordSpec? _password;
   ExcludeRuleSet _exclude;
+
+  /// 密码输入框的原文；[passwordAsHash] 决定它是明文还是 sha-256。
+  String _passwordText = '';
+  String _passwordHint = '';
+  bool _passwordAsHash = false;
 
   final Map<String, ZipEncryptScope> _scopes = {};
   final Set<String> _highFreq = {};
@@ -179,6 +192,79 @@ class CompressSettingsController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 界面上「密码」输入框里的原文。
+  ///
+  /// [passwordAsHash] 为真时它是用户直接编辑的 sha-256（编辑已有密码的任务），
+  /// 否则是新建任务时输入的明文口令——明文只在这里过一遍摘要，不会被保存。
+  String get passwordText => _passwordText;
+
+  String get passwordHint => _passwordHint;
+
+  /// 是否把输入框里的内容当作 sha-256 摘要（而非明文）。
+  bool get passwordAsHash => _passwordAsHash;
+
+  void setPasswordText(String value) {
+    _passwordText = value;
+    _syncPassword();
+  }
+
+  void setPasswordHint(String value) {
+    _passwordHint = value;
+    _syncPassword();
+  }
+
+  void _syncPassword() {
+    final text = _passwordText.trim();
+    if (text.isEmpty) {
+      _password = null;
+    } else {
+      _password = _passwordAsHash
+          ? PasswordSpec.sha256(
+              hash: text.toLowerCase(),
+              hint: _passwordHint.trim().isEmpty ? null : _passwordHint.trim(),
+            )
+          : ZipPasswordService().create(
+              _passwordText,
+              hint: _passwordHint.trim().isEmpty ? null : _passwordHint.trim(),
+            );
+    }
+    notifyListeners();
+  }
+
+  /// 任务级排除：新增一条规则。
+  void addExcludeRule({required bool dirs, required String rule}) {
+    final value = rule.trim();
+    if (value.isEmpty) return;
+    _applyExclude(
+      dirs ? [..._exclude.dirs, value] : _exclude.dirs,
+      dirs ? _exclude.files : [..._exclude.files, value],
+    );
+  }
+
+  /// 任务级排除：改写第 [index] 条规则（`rule` 为空表示删除）。
+  void updateExcludeRule({
+    required bool dirs,
+    required int index,
+    required String rule,
+  }) {
+    final list = [...(dirs ? _exclude.dirs : _exclude.files)];
+    if (index < 0 || index >= list.length) return;
+    final value = rule.trim();
+    if (value.isEmpty) {
+      list.removeAt(index);
+    } else {
+      list[index] = value;
+    }
+    _applyExclude(dirs ? list : _exclude.dirs, dirs ? _exclude.files : list);
+  }
+
+  void removeExcludeRule({required bool dirs, required int index}) =>
+      updateExcludeRule(dirs: dirs, index: index, rule: '');
+
+  void _applyExclude(List<String> dirs, List<String> files) {
+    setTaskExcludes(ExcludeRuleSet(dirs: dirs, files: files));
+  }
+
   void setTaskExcludes(ExcludeRuleSet value) {
     if (identical(value, _exclude)) return;
     _exclude = value;
@@ -229,8 +315,16 @@ class CompressSettingsController extends ChangeNotifier {
     if (selectedRootCount == 0) {
       errors.add('compress.roots.noneSelected');
     }
+    // 直接编辑摘要的场景：写错长度/字符集会让运行期永远校验不过，提前拦下。
+    final text = _passwordText.trim();
+    if (_passwordAsHash && text.isNotEmpty && !_isSha256Hex(text)) {
+      errors.add('compress.password.invalidHash');
+    }
     return errors;
   }
+
+  static bool _isSha256Hex(String value) =>
+      RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(value);
 
   void setOutputPath(String value) {
     _outputPath = value;

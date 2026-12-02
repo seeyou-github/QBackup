@@ -83,7 +83,7 @@ Future<CompressConfig?> _pumpPage(
 }
 
 void main() {
-  testWidgets('展示一级子文件夹与三态复选框', (tester) async {
+  testWidgets('默认折叠：只露出一级子文件夹与三态复选框', (tester) async {
     await _pumpPage(
       tester,
       initial: const CompressConfig(outputPath: 'D:/Backup', roots: []),
@@ -92,13 +92,18 @@ void main() {
     expect(find.text('压缩设置'), findsOneWidget);
     expect(find.text('Camera'), findsOneWidget);
     expect(find.text('Docs'), findsOneWidget);
-    // 默认展开一级目录，能看到子目录。
-    expect(find.text('2024'), findsOneWidget);
+    // 默认折叠，二级子目录不出现。
+    expect(find.text('2024'), findsNothing);
 
     final cameraCheck = tester.widget<Checkbox>(
       find.byKey(const Key('check-Camera')),
     );
     expect(cameraCheck.value, isTrue);
+
+    // 手动展开后才看得到子目录。
+    await tester.tap(find.byKey(const Key('expand-Camera')));
+    await tester.pumpAndSettle();
+    expect(find.text('2024'), findsOneWidget);
   });
 
   testWidgets('取消勾选根后保存，配置中该根 selected=false', (tester) async {
@@ -225,11 +230,16 @@ void main() {
     expect(find.widgetWithText(InputChip, 'Camera'), findsOneWidget);
   });
 
-  testWidgets('折叠按钮收起目录', (tester) async {
+  testWidgets('折叠按钮先展开再收起目录', (tester) async {
     await _pumpPage(
       tester,
       initial: const CompressConfig(outputPath: 'D:/Backup', roots: []),
     );
+    expect(find.text('2024'), findsNothing);
+
+    // 默认全折叠，第一次点等于「展开全部」。
+    await tester.tap(find.byKey(const Key('compress-collapse')));
+    await tester.pumpAndSettle();
     expect(find.text('2024'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('compress-collapse')));
@@ -256,6 +266,87 @@ void main() {
 
     // 页面仍在，并提示未设置密码。
     expect(find.text('压缩设置'), findsOneWidget);
-    expect(find.text('未设置'), findsWidgets);
+    expect(find.text('请先设置压缩密码'), findsOneWidget);
+  });
+
+  testWidgets('新建任务：密码框是明文输入，不是弹框', (tester) async {
+    await _pumpPage(
+      tester,
+      initial: const CompressConfig(outputPath: 'D:/Backup', roots: []),
+    );
+    await tester.ensureVisible(
+      find.byKey(const Key('compress-password-input')),
+    );
+    await tester.pumpAndSettle();
+
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('compress-password-input')),
+    );
+    expect(field.obscureText, isFalse);
+    expect(field.controller!.text, isEmpty);
+    expect(find.text('仅保存密码的 sha-256，明文不会落盘'), findsOneWidget);
+    expect(find.byKey(const Key('compress-password-hint')), findsOneWidget);
+  });
+
+  testWidgets('编辑任务：密码框回填 sha-256 与提示，可直接改摘要', (tester) async {
+    final hash = List.filled(64, 'a').join();
+    await _pumpPage(
+      tester,
+      initial: CompressConfig(
+        outputPath: 'D:/Backup',
+        roots: const [],
+        password: PasswordSpec.sha256(hash: hash, hint: '常用短语'),
+      ),
+    );
+    await tester.ensureVisible(
+      find.byKey(const Key('compress-password-input')),
+    );
+    await tester.pumpAndSettle();
+
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('compress-password-input')),
+    );
+    expect(field.controller!.text, hash);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('compress-password-hint')))
+          .controller!
+          .text,
+      '常用短语',
+    );
+  });
+
+  testWidgets('任务级排除：新增、长按改名、长按删除', (tester) async {
+    await _pumpPage(
+      tester,
+      initial: const CompressConfig(outputPath: 'D:/Backup', roots: []),
+    );
+    await tester.ensureVisible(find.byKey(const Key('rule-add-dirs')));
+    await tester.pumpAndSettle();
+
+    // 新增：弹框里输入规则，点保存直接落到列表。
+    await tester.tap(find.byKey(const Key('rule-add-dirs')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('rule-input')), '*test*');
+    await tester.tap(find.byKey(const Key('rule-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('*test*'), findsOneWidget);
+
+    // 长按 → 改名。
+    await tester.longPress(find.byKey(const Key('rule-dirs-0')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('rule-input')), '*tmp*');
+    await tester.tap(find.byKey(const Key('rule-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('*tmp*'), findsOneWidget);
+    expect(find.text('*test*'), findsNothing);
+
+    // 长按 → 删除。
+    await tester.longPress(find.byKey(const Key('rule-dirs-0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('rule-delete')));
+    await tester.pumpAndSettle();
+    expect(find.text('*tmp*'), findsNothing);
+    expect(find.text('暂无规则，点右上角 + 新增'), findsWidgets);
   });
 }

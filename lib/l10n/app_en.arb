@@ -605,7 +605,7 @@
       }
     }
   },
-  "compressPasswordMissing": "Not set",
+  "compressPasswordMissing": "Set a compress password first",
   "compressRootsRequired": "Select at least one folder to compress",
   "compressPasswordChange": "Change",
   "compressPasswordSetupTitle": "Set compression password",
@@ -669,5 +669,10 @@
   "settingsTitle": "Settings",
   "settingsDataTitle": "Data",
   "aboutVersion": "Version",
-  "openSourceLicenses": "Open source licenses"
+  "openSourceLicenses": "Open source licenses",
+  "compressPasswordPlainHint": "Only the password's SHA-256 is stored; the plaintext never touches disk",
+  "compressPasswordHashHint": "This is the password's SHA-256 — you can edit the digest directly",
+  "compressPasswordInvalidHash": "SHA-256 must be 64 hex characters",
+  "ruleAdd": "Add rule",
+  "ruleListEmpty": "No rules yet — use + in the top right"
 }
