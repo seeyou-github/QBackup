@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import '../../core/errors/app_error.dart';
+import '../../core/logging/app_logger.dart';
 import '../../domain/models/archive.dart';
 import '../../domain/models/run_record.dart';
 import '../../domain/models/task.dart';
@@ -218,6 +219,14 @@ class CompressRunCoordinator {
       machine.start();
       await runs.save(record);
       onPhase?.call(RunPhase.preflight);
+      AppLogger.instance.info('run', 'compress.start', {
+        'runId': id,
+        'taskId': task.id,
+        'roots': config.roots.where((root) => root.selected).length,
+        'output': config.outputPath,
+        'level': config.level.name,
+        'encrypted': config.hasEncryption,
+      });
       token.throwIfCancelled();
 
       final result = await compress.run(
@@ -233,6 +242,11 @@ class CompressRunCoordinator {
           advance(phase);
           record = record.copyWith(phase: machine.phase);
           persist();
+          AppLogger.instance.info('run', 'phase', {
+            'runId': id,
+            'taskId': task.id,
+            'phase': machine.phase.name,
+          });
           onPhase?.call(machine.phase);
           report();
         },
@@ -244,6 +258,14 @@ class CompressRunCoordinator {
             skippedFiles: value.skipped,
           );
           persist();
+          AppLogger.instance.info('run', 'compress.plan', {
+            'runId': id,
+            'taskId': task.id,
+            'artifacts': value.artifacts,
+            'files': value.files,
+            'inputBytes': value.inputBytes,
+            'skipped': value.skipped,
+          });
           report();
         },
         onArtifactStart: (name, files, bytes, outputPath) {
@@ -282,6 +304,17 @@ class CompressRunCoordinator {
         },
         onArtifact: (name, ok) {
           if (!ok) failedArtifacts++;
+          AppLogger.instance.info(
+            'run',
+            ok ? 'compress.artifact' : 'compress.artifactFailed',
+            {
+              'runId': id,
+              'taskId': task.id,
+              'name': name,
+              'files': currentFiles,
+              'bytes': currentBytes,
+            },
+          );
           record = record.copyWith(
             doneFiles: artifactDoneFiles,
             doneBytes: uploadedBytes,
@@ -334,6 +367,18 @@ class CompressRunCoordinator {
       await flushQueue;
       await runs.update(record);
       onPhase?.call(RunPhase.finalize);
+      AppLogger.instance.info('run', 'compress.finished', {
+        'runId': id,
+        'taskId': task.id,
+        'status': record.status.name,
+        'artifacts': summary.artifacts,
+        'failedArtifacts': failedArtifacts,
+        'uploaded': uploadedCount,
+        'uploadedBytes': uploadedBytes,
+        'deleted': deletedCount,
+        'error': record.error?.code ?? '',
+        'ms': _clock().difference(record.startedAt).inMilliseconds,
+      });
       onRunProgress?.call(
         RunProgress(
           phase: RunPhase.finalize,
@@ -349,7 +394,7 @@ class CompressRunCoordinator {
         ),
       );
       return record;
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
       final appError = error is AppError
           ? error
           : AppError(
@@ -357,6 +402,12 @@ class CompressRunCoordinator {
               code: 'run.failed',
               message: error.toString(),
             );
+      AppLogger.instance.exception('run', 'compress.failed', error, stack, {
+        'runId': id,
+        'taskId': task.id,
+        'phase': machine.phase.name,
+        'code': appError.code ?? '',
+      });
       if (appError.category == AppErrorCategory.cancelled) {
         machine.cancel();
       } else {

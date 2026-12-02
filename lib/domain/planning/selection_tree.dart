@@ -25,17 +25,27 @@ class SelectionNode {
 
   final Map<String, SelectionNode> children = {};
 
+  /// 排序结果缓存。
+  ///
+  /// 界面每帧都会对每个展开的节点取一次子节点列表，几万个子目录时
+  /// 「每次重新 sort」本身就是卡顿来源之一。树建好后子节点不再变化，
+  /// 所以缓存一次即可（[addChild] 会清掉缓存）。
+  List<SelectionNode>? _sorted;
+
   bool get selectable => excludedReason == null;
 
-  /// 子节点按名称排序，保证界面与计划稳定。
-  List<SelectionNode> get sortedChildren {
-    final list = children.values.toList()
-      ..sort((a, b) {
-        if (a.isDirectory != b.isDirectory) return a.isDirectory ? -1 : 1;
-        return a.name.compareTo(b.name);
-      });
-    return list;
+  void addChild(SelectionNode node) {
+    children[node.name] = node;
+    _sorted = null;
   }
+
+  /// 子节点按名称排序，保证界面与计划稳定。
+  List<SelectionNode> get sortedChildren =>
+      _sorted ??= (children.values.toList()
+        ..sort((a, b) {
+          if (a.isDirectory != b.isDirectory) return a.isDirectory ? -1 : 1;
+          return a.name.compareTo(b.name);
+        }));
 }
 
 /// 三态选择树（§9.5）：勾选目录即勾选其下全部内容，排除节点不可选。
@@ -87,7 +97,7 @@ class SelectionTree {
           blocked = true;
           excludedDirs[relDir] = reason;
         }
-        current.children[segments[i]] = node;
+        current.addChild(node);
         current = node;
         if (blocked) break;
       }
@@ -103,7 +113,7 @@ class SelectionTree {
         isDirectory: false,
         excludedReason: reason,
       );
-      current.children[segments.last] = fileNode;
+      current.addChild(fileNode);
       if (reason == null) files[path] = entry;
     }
 
@@ -151,20 +161,49 @@ class SelectionTree {
   }
 
   /// 三态：目录按其下可选文件的勾选比例计算。
+  ///
+  /// 早期实现是「每次调用都遍历全部文件」，界面每渲染一行就调一次——
+  /// 几万个文件时一帧要算上千万次字符串比较，界面直接假死（用户看到的
+  /// ANR）。现在改为一次聚合出「每个目录的文件总数 / 已选数」，之后
+  /// 查询是 O(1)，勾选变化时整份重算一次即可。
   SelectionState stateOf(String relPath) {
     final path = PathUtils.normalize(relPath);
     if (isExcluded(path)) return SelectionState.none;
-    final descendants = _filesUnder(path);
-    if (descendants.isEmpty) {
+    _ensureCounts();
+    final total = _totalByDir![path] ?? 0;
+    // 文件节点或空目录：没有可统计的后代，直接看自身状态。
+    if (total == 0) {
       return isSelected(path) ? SelectionState.all : SelectionState.none;
     }
-    var selected = 0;
-    for (final file in descendants) {
-      if (isSelected(file)) selected++;
-    }
+    final selected = _selectedByDir![path] ?? 0;
     if (selected == 0) return SelectionState.none;
-    if (selected == descendants.length) return SelectionState.all;
+    if (selected == total) return SelectionState.all;
     return SelectionState.partial;
+  }
+
+  /// 目录 → 可选文件总数；建树后不再变化。
+  Map<String, int>? _totalByDir;
+
+  /// 目录 → 已选文件数；勾选变化时置空重算。
+  Map<String, int>? _selectedByDir;
+
+  void _ensureCounts() {
+    if (_selectedByDir != null) return;
+    final total = <String, int>{};
+    final selected = <String, int>{};
+    for (final path in _files.keys) {
+      final picked = isSelected(path);
+      var cursor = path;
+      while (true) {
+        total[cursor] = (total[cursor] ?? 0) + 1;
+        if (picked) selected[cursor] = (selected[cursor] ?? 0) + 1;
+        if (cursor.isEmpty) break;
+        final index = cursor.lastIndexOf('/');
+        cursor = index < 0 ? '' : cursor.substring(0, index);
+      }
+    }
+    _totalByDir = total;
+    _selectedByDir = selected;
   }
 
   /// 勾选/取消：设置显式状态并清空后代覆盖，使后代重新继承。
@@ -176,6 +215,7 @@ class SelectionTree {
     _explicit.removeWhere(
       (key, _) => prefix.isEmpty ? key.isNotEmpty : key.startsWith(prefix),
     );
+    _selectedByDir = null;
   }
 
   void toggle(String relPath) => setSelected(relPath, !isSelected(relPath));
@@ -184,12 +224,14 @@ class SelectionTree {
     _explicit
       ..clear()
       ..[''] = true;
+    _selectedByDir = null;
   }
 
   void clearSelection() {
     _explicit
       ..clear()
       ..[''] = false;
+    _selectedByDir = null;
   }
 
   /// 最终参与压缩的文件集合（相对 local.path）。

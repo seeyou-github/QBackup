@@ -160,16 +160,32 @@ void main() {
     await tester.tap(find.byKey(const Key('expand-Big')));
     await tester.pumpAndSettle();
 
-    // 只渲染第一页（100 项），其余走「加载更多」。
+    // 只渲染第一页（100 项），其余走「加载更多」。列表是虚拟化的，
+    // 屏幕外的行不会建控件，所以要滚下去才看得到按钮。
     expect(find.text(name(0)), findsOneWidget);
+    // 100 行 ≈ 4800px，远超 2000px 的测试视口：屏幕外的行不应存在，
+    // 这正是「几万行一次性建控件导致 ANR」的回归防线。
+    expect(find.byKey(Key('node-Big/${name(99)}')), findsNothing);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('more-Big')),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    // 第 100 项之后就是「加载更多」，说明第一页正好卡在 100。
     expect(find.text(name(99)), findsOneWidget);
     expect(find.text(name(100)), findsNothing);
     expect(find.byKey(const Key('more-Big')), findsOneWidget);
 
-    // 100 行远超视口，按钮在屏幕外，必须先滚进可视区再点，否则点击会落空。
-    await tester.ensureVisible(find.byKey(const Key('more-Big')));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('more-Big')));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text(name(149)),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
 
     expect(find.text(name(149)), findsOneWidget);

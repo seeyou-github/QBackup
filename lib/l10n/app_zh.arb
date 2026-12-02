@@ -112,6 +112,7 @@
   "cancel": "取消",
   "detectChanges": "检测差异",
   "runNow": "执行",
+  "taskAlreadyRunning": "已有任务正在运行，请等待完成或先取消",
   "resumeRun": "继续",
   "abandonRun": "放弃运行",
   "abandonRunTitle": "放弃中断的运行？",

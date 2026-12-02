@@ -299,6 +299,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get runNow => 'Run';
 
   @override
+  String get taskAlreadyRunning =>
+      'A task is already running. Wait for it to finish or cancel it first.';
+
+  @override
   String get resumeRun => 'Resume';
 
   @override

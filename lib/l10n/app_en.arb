@@ -112,6 +112,7 @@
   "cancel": "Cancel",
   "detectChanges": "Compare",
   "runNow": "Run",
+  "taskAlreadyRunning": "A task is already running. Wait for it to finish or cancel it first.",
   "resumeRun": "Resume",
   "abandonRun": "Abandon run",
   "abandonRunTitle": "Abandon interrupted run?",

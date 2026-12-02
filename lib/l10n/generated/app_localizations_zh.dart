@@ -290,6 +290,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get runNow => '执行';
 
   @override
+  String get taskAlreadyRunning => '已有任务正在运行，请等待完成或先取消';
+
+  @override
   String get resumeRun => '继续';
 
   @override

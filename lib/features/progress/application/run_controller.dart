@@ -122,7 +122,17 @@ class RunController extends Notifier<RunViewState> {
   RunViewState build() => const RunViewState();
 
   Future<void> start(Task task, {String? password}) async {
-    if (state.running) return;
+    if (state.running) {
+      // 静默 return 会让用户以为「点了执行但什么都没发生」——任务列表没记录、
+      // 目标目录没产物，却查不到任何线索。至少要在日志里说清楚是被哪次运行挡住了。
+      AppLogger.instance.warn('run', 'start.skipped', {
+        'taskId': task.id,
+        'name': task.name,
+        'runningTaskId': state.task?.id ?? '',
+        'phase': state.progress?.phase.name ?? '',
+      });
+      return;
+    }
     if (task.mode == TransferMode.compress) {
       await _startCompress(task, password);
       return;
@@ -175,36 +185,45 @@ class RunController extends Notifier<RunViewState> {
 
   /// 压缩模式：协调器负责状态机与 RunRecord，控制器只做事件转译。
   Future<void> _startCompress(Task task, String? password) async {
-    final store = await ref.read(compressSnapshotStoreProvider.future);
-    final coordinator = CompressRunCoordinator(
-      compress: CompressRunService(
-        engine: DartArchiveEngine(),
-        store: store,
-        scanner: const LocalScanner(),
-        planner: const CompressPlanner(),
-      ),
-      service: ref.read(remoteServiceProvider),
-      remotes: ref.read(remoteRepositoryProvider),
-      runs: ref.read(runRepositoryProvider),
-      delete: switch (ref.read(remoteServiceProvider)) {
-        final RemoteFileRemover remover => remover.delete,
-        _ => null,
-      },
-    );
-    _coordinator = coordinator;
     final runId =
         'run-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
-    _runId = runId;
+    // 先把运行态立起来：后面的 store 初始化、协调器构建都可能抛异常或很慢，
+    // 不先置位的话界面会停在上一屏，看起来像「点了没反应」。
     _queue.clear();
     _lastPhase = RunPhase.preflight;
+    _runId = runId;
     state = RunViewState(
       task: task,
       running: true,
       log: const [RunLogEvent.phase(RunPhase.preflight)],
     );
-    _foreground.onCancel(cancel);
-    await _foreground.start(taskName: task.name);
+    AppLogger.instance.info('run', 'compress.start', {
+      'taskId': task.id,
+      'runId': runId,
+      'output': task.compress?.outputPath ?? '',
+      'local': task.local.path,
+      'remote': task.remote.path,
+    });
     try {
+      final store = await ref.read(compressSnapshotStoreProvider.future);
+      final coordinator = CompressRunCoordinator(
+        compress: CompressRunService(
+          engine: DartArchiveEngine(),
+          store: store,
+          scanner: const LocalScanner(),
+          planner: const CompressPlanner(),
+        ),
+        service: ref.read(remoteServiceProvider),
+        remotes: ref.read(remoteRepositoryProvider),
+        runs: ref.read(runRepositoryProvider),
+        delete: switch (ref.read(remoteServiceProvider)) {
+          final RemoteFileRemover remover => remover.delete,
+          _ => null,
+        },
+      );
+      _coordinator = coordinator;
+      _foreground.onCancel(cancel);
+      await _foreground.start(taskName: task.name);
       final record = await coordinator.run(
         task,
         password: password,

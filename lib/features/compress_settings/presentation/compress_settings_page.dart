@@ -87,11 +87,24 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
 
   Future<void> _prepare() async {
     final args = widget.args;
+    final watch = Stopwatch()..start();
     var entries = args.entries;
     if (entries == null) {
+      // 超大目录（几万个文件）扫描可能要几十秒，日志里必须有起止与耗时，
+      // 否则用户只会看到「页面一直转圈」，没法判断是扫描慢还是卡死了。
+      AppLogger.instance.info('ui', 'compress.scan.start', {
+        'root': args.localPath,
+      });
       try {
         entries = await _scanInBackground(args.localPath);
-      } catch (error) {
+      } catch (error, stack) {
+        AppLogger.instance.exception(
+          'ui',
+          'compress.scan.failed',
+          error,
+          stack,
+          {'root': args.localPath, 'ms': watch.elapsedMilliseconds},
+        );
         if (!mounted) return;
         setState(() {
           _loading = false;
@@ -99,6 +112,11 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
         });
         return;
       }
+      AppLogger.instance.info('ui', 'compress.scan.done', {
+        'root': args.localPath,
+        'entries': entries.length,
+        'ms': watch.elapsedMilliseconds,
+      });
     }
     if (!mounted) return;
 
@@ -116,6 +134,13 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
       }
     }
     _outputPath.text = controller.outputPath;
+    AppLogger.instance.info('ui', 'compress.tree.built', {
+      'root': args.localPath,
+      'roots': controller.roots.length,
+      'files': controller.tree.selectableFileCount,
+      'expanded': _expanded.length,
+      'ms': watch.elapsedMilliseconds,
+    });
     setState(() {
       _controller = controller;
       _loading = false;
@@ -192,33 +217,71 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-          children: [
-            // 输出路径是必填项，放最前面，免得用户翻到页面底部才发现没填。
-            _outputSection(context, l10n, controller),
-            const SizedBox(height: 20),
-            _levelSection(context, l10n, controller),
-            const SizedBox(height: 20),
-            _suffixSection(context, l10n, controller),
-            const SizedBox(height: 12),
-            SwitchListTile(
-              key: const Key('compress-direct-store'),
-              contentPadding: EdgeInsets.zero,
-              value: controller.directStore,
-              onChanged: controller.setDirectStore,
-              title: Text(l10n.compressDirectStore),
-              subtitle: Text(l10n.compressHighFreqHint),
+        // 树按「当前可见行」扁平化后交给 SliverList：只有真正出现在屏幕上的
+        // 行才会建控件。以前是把整棵树塞进一个 Column 当 ListView 的单个子项，
+        // 几万行一次性建出来，既卡死界面，也让滚动条算不出正确比例
+        // （滑块只剩几像素，一拖就跳到底）。
+        final rows = _visibleRows(controller);
+        return CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // 输出路径是必填项，放最前面，免得用户翻到页面底部才发现没填。
+                    _outputSection(context, l10n, controller),
+                    const SizedBox(height: 20),
+                    _levelSection(context, l10n, controller),
+                    const SizedBox(height: 20),
+                    _suffixSection(context, l10n, controller),
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                      key: const Key('compress-direct-store'),
+                      contentPadding: EdgeInsets.zero,
+                      value: controller.directStore,
+                      onChanged: controller.setDirectStore,
+                      title: Text(l10n.compressDirectStore),
+                      subtitle: Text(l10n.compressHighFreqHint),
+                    ),
+                    const Divider(height: 32),
+                    _treeHeader(context, l10n, controller),
+                  ],
+                ),
+              ),
             ),
-            const Divider(height: 32),
-            _treeHeader(context, l10n, controller),
-            _treeView(context, l10n, controller),
-            const Divider(height: 32),
-            _highFreqSection(context, l10n, controller),
-            const Divider(height: 32),
-            _passwordSection(context, l10n, controller),
-            const Divider(height: 32),
-            _excludeSection(context, l10n, controller),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: rows.isEmpty
+                  ? SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Text(l10n.compressNoRoots),
+                      ),
+                    )
+                  : SliverList.builder(
+                      itemCount: rows.length,
+                      itemBuilder: (context, index) =>
+                          _buildRow(context, l10n, controller, rows[index]),
+                    ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Divider(height: 32),
+                    _highFreqSection(context, l10n, controller),
+                    const Divider(height: 32),
+                    _passwordSection(context, l10n, controller),
+                    const Divider(height: 32),
+                    _excludeSection(context, l10n, controller),
+                  ],
+                ),
+              ),
+            ),
           ],
         );
       },
@@ -402,7 +465,13 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
           onPressed: () => setState(() {
             if (_expanded.isEmpty) {
               _expandAll(controller);
+              AppLogger.instance.info('ui', 'compress.expandAll', {
+                'expanded': _expanded.length,
+              });
             } else {
+              AppLogger.instance.info('ui', 'compress.collapseAll', {
+                'expanded': _expanded.length,
+              });
               _expanded.clear();
               _revealed.clear();
             }
@@ -429,173 +498,189 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
     }
   }
 
-  Widget _treeView(
-    BuildContext context,
-    AppLocalizations l10n,
-    CompressSettingsController controller,
-  ) {
-    final roots = controller.roots;
-    if (roots.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Text(l10n.compressNoRoots),
-      );
+  /// 当前可见的树行：只把「已展开且已加载」的节点摊平，未展开的分支不产生行。
+  List<_TreeRow> _visibleRows(CompressSettingsController controller) {
+    final rows = <_TreeRow>[];
+    for (final root in controller.roots) {
+      _flatten(root, 0, true, rows);
     }
-    final rows = <Widget>[];
-    for (final root in roots) {
-      _appendNode(context, l10n, controller, root, 0, rows);
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: rows,
-    );
+    return rows;
   }
 
-  void _appendNode(
+  void _flatten(
+    SelectionNode node,
+    int depth,
+    bool isRoot,
+    List<_TreeRow> out,
+  ) {
+    out.add(_NodeRow(node: node, depth: depth, isRoot: isRoot));
+    if (!_expanded.contains(node.relPath)) return;
+    final children = node.sortedChildren;
+    if (children.isEmpty) return;
+    final revealed = _revealed[node.relPath] ?? _pageSize;
+    final count = children.length > revealed ? revealed : children.length;
+    for (var i = 0; i < count; i++) {
+      _flatten(children[i], depth + 1, false, out);
+    }
+    // 目录太大时不一次全建出来，剩下的点「加载更多」再展开下一批。
+    if (children.length > count) {
+      out.add(
+        _MoreRow(
+          parentPath: node.relPath,
+          depth: depth,
+          remaining: children.length - count,
+          visible: count,
+        ),
+      );
+    }
+  }
+
+  Widget _buildRow(
     BuildContext context,
     AppLocalizations l10n,
     CompressSettingsController controller,
-    SelectionNode node,
-    int depth,
-    List<Widget> rows,
-  ) {
-    final state = controller.tree.stateOf(node.relPath);
-    final excluded = !node.selectable;
-    final isRoot = depth == 0;
-    final expanded = _expanded.contains(node.relPath);
-    final hasChildren = node.children.isNotEmpty;
+    _TreeRow row,
+  ) => switch (row) {
+    _NodeRow() => _buildNodeRow(context, l10n, controller, row),
+    _MoreRow() => _buildMoreRow(l10n, row),
+  };
 
-    rows.add(
-      InkWell(
-        key: Key('node-${node.relPath}'),
-        onTap: excluded ? null : () => controller.toggle(node.relPath),
-        child: Padding(
-          padding: EdgeInsets.only(left: depth * 16.0, top: 2, bottom: 2),
-          child: Row(
-            children: [
-              if (hasChildren)
-                IconButton(
-                  key: Key('expand-${node.relPath}'),
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 18,
-                  icon: Icon(
-                    expanded ? Icons.expand_more : Icons.chevron_right,
-                  ),
-                  onPressed: () => setState(() {
-                    if (_expanded.remove(node.relPath)) {
-                      _revealed.remove(node.relPath);
-                    } else {
-                      _expanded.add(node.relPath);
-                    }
-                  }),
-                )
-              else
-                const SizedBox(width: 40),
-              Checkbox(
-                key: Key('check-${node.relPath}'),
-                tristate: true,
-                value: switch (state) {
-                  SelectionState.all => true,
-                  SelectionState.partial => null,
-                  SelectionState.none => false,
-                },
-                onChanged: excluded
-                    ? null
-                    : (_) => controller.toggle(node.relPath),
-              ),
-              Icon(
-                node.isDirectory ? Icons.folder : Icons.description,
-                size: 18,
-                color: excluded
-                    ? Theme.of(context).disabledColor
-                    : Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  node.name,
-                  overflow: TextOverflow.ellipsis,
-                  style: excluded
-                      ? TextStyle(color: Theme.of(context).disabledColor)
-                      : null,
-                ),
-              ),
-              if (excluded)
-                Tooltip(
-                  message: l10n.compressExcludedHint,
-                  child: Icon(
-                    Icons.block,
-                    size: 16,
-                    color: Theme.of(context).disabledColor,
-                  ),
-                ),
-              if (isRoot)
-                DropdownButton<ZipEncryptScope>(
-                  key: Key('scope-${node.relPath}'),
-                  value: controller.scopeOf(node.relPath),
-                  underline: const SizedBox.shrink(),
-                  style: Theme.of(context).textTheme.bodySmall,
-                  items: [
-                    for (final scope in ZipEncryptScope.values)
-                      DropdownMenuItem(
-                        value: scope,
-                        child: Text(_scopeLabel(l10n, scope)),
-                      ),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) {
-                      controller.setScope(node.relPath, value);
-                    }
-                  },
-                ),
-              IconButton(
-                key: Key('star-${node.relPath}'),
-                visualDensity: VisualDensity.compact,
-                tooltip: l10n.compressHighFreqToggle,
-                icon: Icon(
-                  controller.isHighFrequency(node.relPath)
-                      ? Icons.star
-                      : Icons.star_border,
-                  size: 18,
-                  color: controller.isHighFrequency(node.relPath)
-                      ? Colors.amber
-                      : null,
-                ),
-                onPressed: () => controller.toggleHighFrequency(node.relPath),
-              ),
-            ],
-          ),
+  Widget _buildMoreRow(AppLocalizations l10n, _MoreRow row) {
+    return Padding(
+      padding: EdgeInsets.only(left: row.depth * 16.0 + 40),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          key: Key('more-${row.parentPath}'),
+          icon: const Icon(Icons.expand_more, size: 18),
+          label: Text(l10n.compressLoadMore(row.remaining)),
+          onPressed: () => setState(() {
+            _revealed[row.parentPath] = row.visible + _pageSize;
+          }),
         ),
       ),
     );
+  }
 
-    if (!expanded) return;
-    final children = node.sortedChildren;
-    final revealed = _revealed[node.relPath] ?? _pageSize;
-    final visible = children.length > revealed
-        ? children.sublist(0, revealed)
-        : children;
-    for (final child in visible) {
-      _appendNode(context, l10n, controller, child, depth + 1, rows);
-    }
-    // 目录太大时不一次全建出来，剩下的点「加载更多」再展开下一批。
-    if (children.length > visible.length) {
-      rows.add(
-        Padding(
-          padding: EdgeInsets.only(left: depth * 16.0 + 40),
-          child: TextButton.icon(
-            key: Key('more-${node.relPath}'),
-            icon: const Icon(Icons.expand_more, size: 18),
-            label: Text(
-              l10n.compressLoadMore(children.length - visible.length),
+  Widget _buildNodeRow(
+    BuildContext context,
+    AppLocalizations l10n,
+    CompressSettingsController controller,
+    _NodeRow row,
+  ) {
+    final node = row.node;
+    final depth = row.depth;
+    final state = controller.tree.stateOf(node.relPath);
+    final excluded = !node.selectable;
+    final expanded = _expanded.contains(node.relPath);
+    final hasChildren = node.children.isNotEmpty;
+
+    return InkWell(
+      key: Key('node-${node.relPath}'),
+      onTap: excluded ? null : () => controller.toggle(node.relPath),
+      child: Padding(
+        padding: EdgeInsets.only(left: depth * 16.0, top: 2, bottom: 2),
+        child: Row(
+          children: [
+            if (hasChildren)
+              IconButton(
+                key: Key('expand-${node.relPath}'),
+                visualDensity: VisualDensity.compact,
+                iconSize: 18,
+                icon: Icon(expanded ? Icons.expand_more : Icons.chevron_right),
+                onPressed: () => setState(() {
+                  if (_expanded.remove(node.relPath)) {
+                    _revealed.remove(node.relPath);
+                    AppLogger.instance.debug('ui', 'compress.collapse', {
+                      'path': node.relPath,
+                    });
+                  } else {
+                    _expanded.add(node.relPath);
+                    AppLogger.instance.debug('ui', 'compress.expand', {
+                      'path': node.relPath,
+                      'children': node.children.length,
+                    });
+                  }
+                }),
+              )
+            else
+              const SizedBox(width: 40),
+            Checkbox(
+              key: Key('check-${node.relPath}'),
+              tristate: true,
+              value: switch (state) {
+                SelectionState.all => true,
+                SelectionState.partial => null,
+                SelectionState.none => false,
+              },
+              onChanged: excluded
+                  ? null
+                  : (_) => controller.toggle(node.relPath),
             ),
-            onPressed: () => setState(() {
-              _revealed[node.relPath] = visible.length + _pageSize;
-            }),
-          ),
+            Icon(
+              node.isDirectory ? Icons.folder : Icons.description,
+              size: 18,
+              color: excluded
+                  ? Theme.of(context).disabledColor
+                  : Theme.of(context).colorScheme.primary,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                node.name,
+                overflow: TextOverflow.ellipsis,
+                style: excluded
+                    ? TextStyle(color: Theme.of(context).disabledColor)
+                    : null,
+              ),
+            ),
+            if (excluded)
+              Tooltip(
+                message: l10n.compressExcludedHint,
+                child: Icon(
+                  Icons.block,
+                  size: 16,
+                  color: Theme.of(context).disabledColor,
+                ),
+              ),
+            if (row.isRoot)
+              DropdownButton<ZipEncryptScope>(
+                key: Key('scope-${node.relPath}'),
+                value: controller.scopeOf(node.relPath),
+                underline: const SizedBox.shrink(),
+                style: Theme.of(context).textTheme.bodySmall,
+                items: [
+                  for (final scope in ZipEncryptScope.values)
+                    DropdownMenuItem(
+                      value: scope,
+                      child: Text(_scopeLabel(l10n, scope)),
+                    ),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    controller.setScope(node.relPath, value);
+                  }
+                },
+              ),
+            IconButton(
+              key: Key('star-${node.relPath}'),
+              visualDensity: VisualDensity.compact,
+              tooltip: l10n.compressHighFreqToggle,
+              icon: Icon(
+                controller.isHighFrequency(node.relPath)
+                    ? Icons.star
+                    : Icons.star_border,
+                size: 18,
+                color: controller.isHighFrequency(node.relPath)
+                    ? Colors.amber
+                    : null,
+              ),
+              onPressed: () => controller.toggleHighFrequency(node.relPath),
+            ),
+          ],
         ),
-      );
-    }
+      ),
+    );
   }
 
   Widget _highFreqSection(
@@ -725,6 +810,38 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
         ZipEncryptScope.highFreq => l10n.compressEncryptHighFreq,
         ZipEncryptScope.all => l10n.compressEncryptAll,
       };
+}
+
+/// 树里的一行：普通节点，或某个目录的「加载更多」。
+sealed class _TreeRow {
+  const _TreeRow(this.depth);
+
+  final int depth;
+}
+
+class _NodeRow extends _TreeRow {
+  const _NodeRow({required this.node, required int depth, required this.isRoot})
+    : super(depth);
+
+  final SelectionNode node;
+  final bool isRoot;
+}
+
+class _MoreRow extends _TreeRow {
+  const _MoreRow({
+    required this.parentPath,
+    required int depth,
+    required this.remaining,
+    required this.visible,
+  }) : super(depth);
+
+  final String parentPath;
+
+  /// 还有多少子项没渲染。
+  final int remaining;
+
+  /// 当前已渲染的子项数，点击后在此基础上再加一页。
+  final int visible;
 }
 
 /// 任务级排除规则的简易列表编辑器。

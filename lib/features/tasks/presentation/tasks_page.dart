@@ -248,6 +248,7 @@ class _TaskCard extends ConsumerWidget {
                 FilledButton.tonalIcon(
                   onPressed: interrupted
                       ? () {
+                          if (!_ensureIdle(context, l10n, ref, task)) return;
                           AppLogger.instance.info('ui', 'task.resume', {
                             'taskId': task.id,
                             'runId': latest?.id ?? '',
@@ -258,6 +259,7 @@ class _TaskCard extends ConsumerWidget {
                           context.go('/progress');
                         }
                       : () {
+                          if (!_ensureIdle(context, l10n, ref, task)) return;
                           AppLogger.instance.info('ui', 'task.run', {
                             'taskId': task.id,
                             'name': task.name,
@@ -277,4 +279,28 @@ class _TaskCard extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// 已有任务在运行时，再点「执行」不能静默丢弃。
+///
+/// 之前 `RunController.start` 在 `state.running` 为真时直接 return，界面上
+/// 什么都没发生：任务列表没记录、目标目录没产物、日志里也查不到线索。
+/// 现在至少弹个提示，并在日志里记下被谁挡住了。
+bool _ensureIdle(
+  BuildContext context,
+  AppLocalizations l10n,
+  WidgetRef ref,
+  Task task,
+) {
+  final state = ref.read(runControllerProvider);
+  if (!state.running) return true;
+  AppLogger.instance.warn('ui', 'task.run.blocked', {
+    'taskId': task.id,
+    'name': task.name,
+    'runningTaskId': state.task?.id ?? '',
+    'phase': state.progress?.phase.name ?? '',
+  });
+  ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(l10n.taskAlreadyRunning)));
+  return false;
 }

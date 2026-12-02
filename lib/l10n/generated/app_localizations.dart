@@ -644,6 +644,12 @@ abstract class AppLocalizations {
   /// **'执行'**
   String get runNow;
 
+  /// No description provided for @taskAlreadyRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'已有任务正在运行，请等待完成或先取消'**
+  String get taskAlreadyRunning;
+
   /// No description provided for @resumeRun.
   ///
   /// In zh, this message translates to:
