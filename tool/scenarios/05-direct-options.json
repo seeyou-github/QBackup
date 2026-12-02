@@ -6,6 +6,7 @@
     { "op": "fs.mkdir", "path": "${root}/src" },
     { "op": "fs.write", "path": "${root}/src/a.txt", "content": "aaa" },
     { "op": "fs.mkdir", "path": "${root}/dst" },
+    { "op": "fs.mkdir", "path": "${root}/dst-sha" },
 
     { "op": "log", "message": "校验策略 size：清单仍写出，但条目不带哈希（只记 size/mtime 供增量判断）" },
     {
@@ -30,7 +31,7 @@
     { "op": "log", "message": "size 策略下再跑一次：靠清单里的 size/mtime 判为未变" },
     { "op": "run", "id": "cli-opt-size", "expect": { "status": "success", "doneFiles": 0 } },
 
-    { "op": "log", "message": "校验策略 sha256：写出清单" },
+    { "op": "log", "message": "校验策略 sha256：首次上传并写出清单" },
     {
       "op": "task.save",
       "task": {
@@ -40,13 +41,13 @@
         "mode": "direct",
         "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/src" },
-        "remote": { "kind": "local", "path": "${root}/dst" }
+        "remote": { "kind": "local", "path": "${root}/dst-sha" }
       }
     },
-    { "op": "run", "id": "cli-opt-sha", "expect": { "status": "success" } },
+    { "op": "run", "id": "cli-opt-sha", "expect": { "status": "success", "doneFiles": 1 } },
     {
       "op": "fs.expect",
-      "path": "${root}/dst/.qbackup/manifest/cli-opt-sha.manifest.json.gz",
+      "path": "${root}/dst-sha/.qbackup/manifest/cli-opt-sha.manifest.json.gz",
       "exists": true
     },
 

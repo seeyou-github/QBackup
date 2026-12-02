@@ -178,6 +178,10 @@ class TransferEngine {
           _localPath(op.path),
         );
         await handle.done;
+        // 下载后把本地 mtime 对齐到远端条目。否则本地文件的 mtime 永远是
+        // 「刚写完的时间」，反向增量判定会认为源（远端）比本地旧/新不一致，
+        // 每轮都重新下载一遍。
+        await _restoreModified(op);
       case TransferOpType.deleteRemote:
         final deleteFn = delete;
         if (deleteFn == null) {
@@ -199,6 +203,18 @@ class TransferEngine {
             message: error.toString(),
           );
         }
+    }
+  }
+
+  /// 把本地文件的 mtime 对齐到远端条目（反向同步的增量基准）。
+  /// 设置失败不阻断传输：最坏结果是下一轮多下载一次。
+  Future<void> _restoreModified(TransferOp op) async {
+    final modified = op.source?.modified;
+    if (modified == null) return;
+    try {
+      await File(_localPath(op.path)).setLastModified(modified);
+    } on FileSystemException {
+      // 只读盘、权限不足等场景忽略。
     }
   }
 
