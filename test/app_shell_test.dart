@@ -9,7 +9,11 @@ import 'package:qbackup/app/app.dart';
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/app/router.dart';
 import 'package:qbackup/data/db/app_database.dart';
+import 'package:qbackup/domain/models/compress_config.dart';
 import 'package:qbackup/domain/models/remote.dart';
+import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/sync_direction.dart';
+import 'package:qbackup/domain/models/task.dart';
 
 import 'support/fakes.dart';
 
@@ -110,5 +114,77 @@ void main() {
 
     // 回到任务根页面：外壳顶栏重新出现
     expect(find.byKey(const Key('shell-top-bar')), findsOneWidget);
+  });
+
+  testWidgets('分类栏有「压缩」与「同步」两项，压缩页可新建压缩任务', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final container = _container(db);
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(_app(container));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Compress'), findsWidgets);
+    expect(find.text('Sync'), findsWidgets);
+    // 同步根页面的顶栏仍是「新建任务」
+    expect(find.byKey(const Key('shell-add-task')), findsOneWidget);
+
+    await tester.tap(find.text('Compress').last);
+    await tester.pumpAndSettle();
+
+    // 压缩分类：空态 + 顶栏的「新建压缩任务」
+    expect(find.text('No compress tasks yet'), findsOneWidget);
+    expect(find.byKey(const Key('shell-add-compress')), findsOneWidget);
+    expect(find.byKey(const Key('shell-add-task')), findsNothing);
+  });
+
+  testWidgets('同步分类不列压缩任务', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        taskServiceProvider.overrideWithValue(
+          FakeTaskService([
+            Task(
+              id: 'c1',
+              name: '压缩任务',
+              direction: SyncDirection.localToRemoteCopy,
+              mode: TransferMode.compress,
+              checksum: ChecksumPolicy.md5,
+              local: const LocalRoot.path('/data/src'),
+              compress: const CompressConfig(
+                outputPath: '/data/out',
+                roots: [RootSelection(relPath: 'Docs')],
+              ),
+              remote: const LocalTarget(path: '/data/out'),
+              createdAt: DateTime.utc(2026, 1, 1),
+              updatedAt: DateTime.utc(2026, 1, 1),
+            ),
+          ]),
+        ),
+        remotesProvider.overrideWith((ref) async => const <RemoteConfig>[]),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(_app(container));
+    await tester.pumpAndSettle();
+
+    expect(find.text('压缩任务'), findsNothing);
+    expect(find.text('No tasks yet'), findsOneWidget);
+
+    await tester.tap(find.text('Compress').last);
+    await tester.pumpAndSettle();
+    expect(find.text('压缩任务'), findsOneWidget);
   });
 }

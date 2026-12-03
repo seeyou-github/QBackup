@@ -1,0 +1,210 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qbackup/data/archive/archive_engine.dart';
+import 'package:qbackup/data/local/compress_task_snapshot_store.dart';
+import 'package:qbackup/data/services/local_compress_run_service.dart';
+import 'package:qbackup/data/verify/hash.dart';
+import 'package:qbackup/domain/models/compress_config.dart';
+import 'package:qbackup/domain/models/compress_task_snapshot.dart';
+import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/sync_direction.dart';
+import 'package:qbackup/domain/models/task.dart';
+import 'package:qbackup/domain/planning/compress_task_planner.dart';
+import 'package:qbackup/domain/rules/rule_codec.dart';
+import 'package:qbackup/domain/scanning/local_scanner.dart';
+import 'package:qbackup/features/compress_tasks/application/compress_task_detail_controller.dart';
+
+void main() {
+  late Directory root;
+  late CompressTaskSnapshotStore store;
+  late Task task;
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('qbackup-detail');
+    for (final name in ['Docs', 'Pics', 'New']) {
+      await Directory('${root.path}/src/$name').create(recursive: true);
+    }
+    await Directory('${root.path}/out').create(recursive: true);
+    await File('${root.path}/src/Docs/a.txt').writeAsString('doc-a');
+    await File('${root.path}/src/Pics/p.txt').writeAsString('pic');
+    await File('${root.path}/src/New/n.txt').writeAsString('new');
+    // Docs 的包还在但大小对不上快照；Pics 的包被删；Gone 的目录没了。
+    await File('${root.path}/out/Docs.zip').writeAsString('x');
+    await File('${root.path}/out/Gone.zip').writeAsString('x');
+
+    store = CompressTaskSnapshotStore('${root.path}/state');
+    await store.save(
+      't1',
+      const CompressTaskSnapshot(
+        files: {
+          'Docs/a.txt': SnapshotFile(size: 0, checksum: 'old'),
+          'Pics/p.txt': SnapshotFile(size: 3, checksum: 'old'),
+          'Gone/g.txt': SnapshotFile(size: 3, checksum: 'old'),
+        },
+        archives: {
+          'Docs.zip': SnapshotArchive(
+            name: 'Docs.zip',
+            rootRelPath: 'Docs',
+            size: 1,
+            checksum: 'old',
+          ),
+          'Pics.zip': SnapshotArchive(
+            name: 'Pics.zip',
+            rootRelPath: 'Pics',
+            size: 3,
+            checksum: 'old',
+          ),
+          'Gone.zip': SnapshotArchive(
+            name: 'Gone.zip',
+            rootRelPath: 'Gone',
+            size: 1,
+            checksum: 'old',
+          ),
+        },
+      ),
+    );
+
+    task = Task(
+      id: 't1',
+      name: '压缩任务',
+      direction: SyncDirection.localToRemoteCopy,
+      mode: TransferMode.compress,
+      checksum: ChecksumPolicy.md5,
+      local: LocalRoot.path('${root.path}/src'),
+      compress: CompressConfig(
+        outputPath: '${root.path}/out',
+        roots: const [
+          RootSelection(relPath: 'Docs'),
+          RootSelection(relPath: 'Pics'),
+        ],
+      ),
+      remote: LocalTarget(path: '${root.path}/out'),
+      createdAt: DateTime.utc(2026, 1, 1),
+      updatedAt: DateTime.utc(2026, 1, 1),
+    );
+  });
+
+  tearDown(() async {
+    try {
+      if (await root.exists()) await root.delete(recursive: true);
+    } on FileSystemException {
+      // Windows 上偶尔还有句柄没释放，留着临时目录不影响结论。
+    }
+  });
+
+  CompressTaskDetailController controller() => CompressTaskDetailController(
+    task: task,
+    snapshotStore: store,
+    runService: LocalCompressRunService(
+      engine: DartArchiveEngine(useIsolate: false),
+      store: store,
+    ),
+    globalExcludes: const ExcludeRuleSet(),
+    scan: (path) async => (await const LocalScanner().scan(path)).entries,
+    hasher: hashFile,
+  );
+
+  test('打开页面即比对：四种状态与对应动作', () async {
+    final detail = controller();
+    await detail.load();
+
+    expect(detail.plan, isNotNull);
+    expect(detail.loading, isFalse);
+    final rows = {
+      for (final row in detail.plan!.rows) row.rootRelPath: row,
+    };
+    expect(rows['Docs']!.status, CompressRowStatus.modified);
+    expect(rows['Docs']!.action, CompressRowAction.compress);
+    expect(rows['Pics']!.status, CompressRowStatus.archiveMissing);
+    expect(rows['Pics']!.action, CompressRowAction.recompress);
+    expect(rows['New']!.status, CompressRowStatus.added);
+    expect(rows['Gone']!.status, CompressRowStatus.folderDeleted);
+    expect(rows['Gone']!.action, CompressRowAction.deleteArchive);
+    expect(detail.plan!.compressCount, 3);
+    expect(detail.plan!.deleteCount, 1);
+    detail.dispose();
+  });
+
+  test('执行后压缩包按状态生成/删除，快照与表格同步归零', () async {
+    final detail = controller();
+    await detail.load();
+
+    final outcome = await detail.run();
+
+    expect(outcome, isNotNull);
+    expect(outcome!.ok, isTrue);
+    expect(outcome.writtenCount, 3);
+    expect(outcome.deletedCount, 1);
+    expect(File('${root.path}/out/Docs.zip').existsSync(), isTrue);
+    expect(File('${root.path}/out/Pics.zip').existsSync(), isTrue);
+    expect(File('${root.path}/out/New.zip').existsSync(), isTrue);
+    expect(File('${root.path}/out/Gone.zip').existsSync(), isFalse);
+
+    final snapshot = await store.load('t1');
+    expect(
+      snapshot!.archives.keys,
+      containsAll(['Docs.zip', 'Pics.zip', 'New.zip']),
+    );
+    expect(snapshot.archives.containsKey('Gone.zip'), isFalse);
+    expect(snapshot.files.keys, isNot(contains('Gone/g.txt')));
+
+    // 执行完自动重扫：表里不应再有待处理项。
+    expect(detail.plan!.hasWork, isFalse);
+    expect(detail.completed, 4);
+    detail.dispose();
+  });
+
+  test('只执行单行时其它行保持原状', () async {
+    final detail = controller();
+    await detail.load();
+    final pics = detail.plan!.rows.firstWhere(
+      (row) => row.rootRelPath == 'Pics',
+    );
+
+    await detail.run(only: pics);
+
+    expect(File('${root.path}/out/Pics.zip').existsSync(), isTrue);
+    expect(File('${root.path}/out/New.zip').existsSync(), isFalse);
+    expect(File('${root.path}/out/Gone.zip').existsSync(), isTrue);
+    expect(
+      detail.plan!.rows.firstWhere((row) => row.rootRelPath == 'New').status,
+      CompressRowStatus.added,
+    );
+    detail.dispose();
+  });
+
+  test('加密任务执行时必须带口令', () async {
+    final config = task.compress!;
+    task = task.copyWith(
+      compress: CompressConfig(
+        outputPath: config.outputPath,
+        roots: const [
+          RootSelection(relPath: 'Docs', encrypt: ZipEncryptScope.all),
+        ],
+        password: const PasswordSpec(hash: 'x'),
+      ),
+    );
+    final detail = CompressTaskDetailController(
+      task: task,
+      snapshotStore: store,
+      runService: LocalCompressRunService(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: store,
+      ),
+      scan: (path) async => (await const LocalScanner().scan(path)).entries,
+      hasher: hashFile,
+    );
+    await detail.load();
+
+    final without = await detail.run();
+    expect(without, isNull);
+    expect(detail.errorCode, 'compress.password.required');
+
+    final withPassword = await detail.run(password: 'secret');
+    expect(withPassword, isNotNull);
+    expect(withPassword!.ok, isTrue);
+    expect(File('${root.path}/out/Docs_enc.zip').existsSync(), isTrue);
+    detail.dispose();
+  });
+}

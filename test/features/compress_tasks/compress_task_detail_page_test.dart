@@ -1,0 +1,205 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:qbackup/data/archive/archive_engine.dart';
+import 'package:qbackup/data/local/compress_task_snapshot_store.dart';
+import 'package:qbackup/data/services/local_compress_run_service.dart';
+import 'package:qbackup/domain/models/compress_config.dart';
+import 'package:qbackup/domain/models/compress_task_snapshot.dart';
+import 'package:qbackup/domain/models/fs_entry.dart';
+import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/sync_direction.dart';
+import 'package:qbackup/domain/models/task.dart';
+import 'package:qbackup/domain/planning/compress_task_planner.dart';
+import 'package:qbackup/domain/rules/rule_codec.dart';
+import 'package:qbackup/features/compress_tasks/application/compress_task_detail_controller.dart';
+import 'package:qbackup/features/compress_tasks/presentation/compress_task_detail_page.dart';
+import 'package:qbackup/l10n/generated/app_localizations.dart';
+
+import '../../support/localization_delegates.dart';
+
+/// 内存快照：widget 测试的 fake async 里不适合做文件读写。
+class _MemoryStore extends CompressTaskSnapshotStore {
+  _MemoryStore(this.snapshot) : super('');
+
+  CompressTaskSnapshot? snapshot;
+
+  @override
+  Future<CompressTaskSnapshot?> load(String taskId) async => snapshot;
+
+  @override
+  Future<void> save(String taskId, CompressTaskSnapshot value) async {
+    snapshot = value;
+  }
+}
+
+Task _task({ZipEncryptScope scope = ZipEncryptScope.none}) => Task(
+  id: 't1',
+  name: '压缩任务',
+  direction: SyncDirection.localToRemoteCopy,
+  mode: TransferMode.compress,
+  checksum: ChecksumPolicy.md5,
+  local: const LocalRoot.path('/data/src'),
+  compress: CompressConfig(
+    outputPath: '/data/out',
+    roots: [RootSelection(relPath: 'Docs', encrypt: scope)],
+  ),
+  remote: const LocalTarget(path: '/data/out'),
+  createdAt: DateTime.utc(2026, 1, 1),
+  updatedAt: DateTime.utc(2026, 1, 1),
+);
+
+Map<String, FsEntry> _entries({int docSize = 5}) {
+  final when = DateTime.utc(2026, 1, 1);
+  FsEntry file(String path, int size) =>
+      FsEntry(path: path, isDirectory: false, size: size, modified: when);
+  return {
+    for (final dir in ['Docs', 'Pics', 'New', 'Gone'])
+      dir: FsEntry(path: dir, isDirectory: true),
+    'Docs/a.txt': file('Docs/a.txt', docSize),
+    'Pics/p.txt': file('Pics/p.txt', 3),
+    'New/n.txt': file('New/n.txt', 3),
+  };
+}
+
+CompressTaskSnapshot _snapshot() => const CompressTaskSnapshot(
+  files: {
+    'Docs/a.txt': SnapshotFile(size: 1, modified: null, checksum: 'old'),
+    'Pics/p.txt': SnapshotFile(size: 3, modified: null, checksum: 'old'),
+    'Gone/g.txt': SnapshotFile(size: 3, modified: null, checksum: 'old'),
+  },
+  archives: {
+    'Docs.zip': SnapshotArchive(
+      name: 'Docs.zip',
+      rootRelPath: 'Docs',
+      size: 1,
+      checksum: '',
+    ),
+    'Pics.zip': SnapshotArchive(
+      name: 'Pics.zip',
+      rootRelPath: 'Pics',
+      size: 3,
+      checksum: 'old',
+    ),
+    'Gone.zip': SnapshotArchive(
+      name: 'Gone.zip',
+      rootRelPath: 'Gone',
+      size: 1,
+      checksum: 'old',
+    ),
+  },
+);
+
+CompressTaskDetailController _controller({
+  CompressTaskSnapshot? snapshot,
+  Map<String, ArchiveStat> archives = const {
+    'Docs.zip': ArchiveStat(size: 1),
+    'Gone.zip': ArchiveStat(size: 1),
+  },
+  Task? task,
+}) => CompressTaskDetailController(
+  task: task ?? _task(),
+  snapshotStore: _MemoryStore(snapshot),
+  // 页面测试不触发执行，引擎不会被真正用上。
+  runService: LocalCompressRunService(
+    engine: DartArchiveEngine(useIsolate: false),
+    store: _MemoryStore(null),
+  ),
+  globalExcludes: const ExcludeRuleSet(),
+  scan: (_) async => _entries(),
+  archiveStats: (_, _) async => archives,
+  hasher: (_, _) async => 'hash',
+);
+
+void main() {
+  Future<void> pump(
+    WidgetTester tester,
+    CompressTaskDetailController controller,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: CompressTaskDetailPage(
+          task: _task(),
+          controller: controller,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('表格按快照标出状态、压缩包与操作', (tester) async {
+    final controller = _controller(snapshot: _snapshot());
+    await controller.load();
+    await pump(tester, controller);
+
+    expect(find.text('已变更'), findsOneWidget); // Docs：文件大小变了
+    expect(find.text('压缩包被删'), findsOneWidget); // Pics：包不在
+    expect(find.text('新增'), findsOneWidget); // New：没有快照
+    expect(find.text('文件夹删除'), findsOneWidget); // Gone：目录没了
+
+    expect(find.text('重新压缩'), findsOneWidget);
+    expect(find.text('删除压缩包'), findsOneWidget);
+    expect(find.text('待压缩 3 · 待删除 1'), findsOneWidget);
+    expect(find.byKey(const Key('compress-detail-open-source')), findsOneWidget);
+    expect(
+      find.byKey(const Key('compress-detail-open-archive')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('compress-detail-redetect')), findsOneWidget);
+    controller.dispose();
+  });
+
+  testWidgets('展开一行只看变动文件', (tester) async {
+    final controller = _controller(snapshot: _snapshot());
+    await controller.load();
+    await pump(tester, controller);
+
+    await tester.tap(find.byKey(const Key('compress-row-toggle-Docs')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('变动文件 1 个'), findsOneWidget);
+    expect(find.text('Docs/a.txt'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('compress-row-toggle-Docs')));
+    await tester.pumpAndSettle();
+    expect(find.text('Docs/a.txt'), findsNothing);
+    controller.dispose();
+  });
+
+  testWidgets('首次压缩会说明还没有历史快照', (tester) async {
+    final controller = _controller(
+      archives: const {},
+    );
+    await controller.load();
+    await pump(tester, controller);
+
+    expect(find.textContaining('首次压缩'), findsOneWidget);
+    expect(find.text('新增'), findsNWidgets(3));
+    controller.dispose();
+  });
+
+  testWidgets('没有可压缩的文件夹时给出空态', (tester) async {
+    final controller = CompressTaskDetailController(
+      task: _task(),
+      snapshotStore: _MemoryStore(null),
+      runService: LocalCompressRunService(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: _MemoryStore(null),
+      ),
+      scan: (_) async => const {},
+      archiveStats: (_, _) async => const {},
+      hasher: (_, _) async => 'h',
+    );
+    await controller.load();
+    await pump(tester, controller);
+
+    expect(find.text('这个任务还没有可压缩的文件夹'), findsOneWidget);
+    controller.dispose();
+  });
+}

@@ -1,0 +1,201 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:qbackup/app/providers.dart';
+import 'package:qbackup/domain/models/compress_config.dart';
+import 'package:qbackup/domain/models/fs_entry.dart';
+import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/sync_direction.dart';
+import 'package:qbackup/domain/models/task.dart';
+import 'package:qbackup/domain/rules/rule_codec.dart';
+import 'package:qbackup/features/common/path_picker.dart';
+import 'package:qbackup/features/compress_tasks/presentation/compress_task_editor_page.dart';
+import 'package:qbackup/l10n/generated/app_localizations.dart';
+
+import '../../support/fakes.dart';
+import '../../support/localization_delegates.dart';
+
+class _FakePicker implements PathPicker {
+  _FakePicker(this.results);
+
+  final List<String?> results;
+  int _calls = 0;
+
+  @override
+  Future<String?> pickLocalDirectory({
+    String? initial,
+    String? confirmButtonText,
+  }) async {
+    final index = _calls < results.length ? _calls : results.length - 1;
+    _calls++;
+    return results[index];
+  }
+
+  @override
+  Future<String?> pickRemoteDirectory(
+    BuildContext context, {
+    required dynamic remote,
+    String? initial,
+  }) async => null;
+}
+
+Map<String, FsEntry> _entries() {
+  final when = DateTime.utc(2026, 1, 1);
+  FsEntry file(String path, int size) =>
+      FsEntry(path: path, isDirectory: false, size: size, modified: when);
+  return {
+    for (final dir in ['Docs', 'Docs/Hot', 'Pics', 'cache'])
+      dir: FsEntry(path: dir, isDirectory: true),
+    'Docs/a.txt': file('Docs/a.txt', 3),
+    'Docs/Hot/h.txt': file('Docs/Hot/h.txt', 3),
+    'Pics/p.txt': file('Pics/p.txt', 3),
+    'cache/x.bin': file('cache/x.bin', 9),
+  };
+}
+
+Future<FakeTaskService> _pump(
+  WidgetTester tester, {
+  Task? initial,
+  PathPicker? picker,
+  ExcludeRuleSet global = const ExcludeRuleSet(),
+}) async {
+  final service = FakeTaskService();
+  tester.view.physicalSize = const Size(1000, 2400);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final router = GoRouter(
+    initialLocation: '/',
+    routes: [
+      GoRoute(path: '/', builder: (_, _) => const Scaffold(body: Text('home'))),
+      GoRoute(
+        path: '/edit',
+        builder: (_, _) => CompressTaskEditorPage(
+          initial: initial,
+          entries: _entries(),
+          globalExcludes: global,
+        ),
+      ),
+    ],
+  );
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        taskServiceProvider.overrideWithValue(service),
+        pathPickerProvider.overrideWithValue(
+          picker ?? _FakePicker(const ['/data/src', '/data/out']),
+        ),
+      ],
+      child: MaterialApp.router(
+        routerConfig: router,
+        locale: const Locale('zh'),
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  router.push('/edit');
+  await tester.pumpAndSettle();
+  return service;
+}
+
+void main() {
+  testWidgets('树默认全选、没有全选框，一级目录直接给加密下拉', (tester) async {
+    final initial = Task(
+      id: 't1',
+      name: '压缩',
+      direction: SyncDirection.localToRemoteCopy,
+      mode: TransferMode.compress,
+      checksum: ChecksumPolicy.md5,
+      local: const LocalRoot.path('/data/src'),
+      compress: const CompressConfig(outputPath: '/data/out', roots: []),
+      remote: const LocalTarget(path: '/data/out'),
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    await _pump(tester, initial: initial);
+
+    expect(find.text('选择压缩内容'), findsOneWidget);
+    // 3.2：不再有「全选」。
+    expect(find.text('全选'), findsNothing);
+    // 3.3：没有多选框。
+    expect(find.byType(Checkbox), findsNothing);
+    // 一级子文件夹右侧是加密下拉。
+    expect(find.byKey(const Key('compress-scope-Docs')), findsOneWidget);
+    expect(find.text('不加密'), findsWidgets);
+    expect(find.byKey(const Key('compress-expand-Docs')), findsOneWidget);
+  });
+
+  testWidgets('星标标记高频后一级目录出现「高频」标签', (tester) async {
+    final initial = Task(
+      id: 't1',
+      name: '压缩',
+      direction: SyncDirection.localToRemoteCopy,
+      mode: TransferMode.compress,
+      checksum: ChecksumPolicy.md5,
+      local: const LocalRoot.path('/data/src'),
+      compress: const CompressConfig(outputPath: '/data/out', roots: []),
+      remote: const LocalTarget(path: '/data/out'),
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    await _pump(tester, initial: initial);
+    expect(find.text('高频'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('compress-expand-Docs')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('compress-star-Docs/Hot')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('高频'), findsOneWidget);
+  });
+
+  testWidgets('命中最外层排除规则的目录变灰并带「排除」标签', (tester) async {
+    final initial = Task(
+      id: 't1',
+      name: '压缩',
+      direction: SyncDirection.localToRemoteCopy,
+      mode: TransferMode.compress,
+      checksum: ChecksumPolicy.md5,
+      local: const LocalRoot.path('/data/src'),
+      compress: const CompressConfig(
+        outputPath: '/data/out',
+        roots: [],
+        exclude: ExcludeRuleSet(dirs: ['cache']),
+      ),
+      remote: const LocalTarget(path: '/data/out'),
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    await _pump(tester, initial: initial);
+
+    expect(find.text('排除'), findsOneWidget);
+  });
+
+  testWidgets('保存后得到压缩任务：mode=compress、默认 MD5、根目录来自文件树', (tester) async {
+    final service = await _pump(tester);
+
+    await tester.enterText(find.byKey(const Key('compress-task-name')), '目录压缩');
+    await tester.tap(find.byKey(const Key('compress-task-source')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('compress-task-output')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('compress-task-save')));
+    await tester.pumpAndSettle();
+
+    expect(service.created, hasLength(1));
+    final task = service.created.single;
+    expect(task.name, '目录压缩');
+    expect(task.mode, TransferMode.compress);
+    expect(task.checksum, ChecksumPolicy.md5);
+    expect(task.local.path, '/data/src');
+    expect(task.compress!.outputPath, '/data/out');
+    expect(
+      task.compress!.roots.map((root) => root.relPath),
+      ['Docs', 'Pics', 'cache'],
+    );
+    expect(task.compress!.roots.every((root) => root.selected), isTrue);
+  });
+}

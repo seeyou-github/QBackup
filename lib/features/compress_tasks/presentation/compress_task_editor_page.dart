@@ -1,0 +1,841 @@
+import 'dart:isolate';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../app/providers.dart';
+import '../../../core/errors/app_error.dart';
+import '../../../core/logging/app_logger.dart';
+import '../../../core/widgets/rule_list_section.dart';
+import '../../../domain/models/compress_config.dart';
+import '../../../domain/models/fs_entry.dart';
+import '../../../domain/models/remote_config.dart';
+import '../../../domain/models/sync_direction.dart';
+import '../../../domain/models/task.dart';
+import '../../../domain/planning/selection_tree.dart';
+import '../../../domain/rules/rule_codec.dart';
+import '../../../domain/scanning/local_scanner.dart';
+import '../../../l10n/generated/app_localizations.dart';
+import '../../common/path_picker.dart';
+import '../application/compress_task_editor_controller.dart';
+
+/// 在后台 isolate 扫描源目录：几万个文件的目录在主 isolate 上扫会假死。
+Future<Map<String, FsEntry>> _scanInBackground(String root) =>
+    Isolate.run(() async {
+      final result = await const LocalScanner().scan(root);
+      return result.entries;
+    });
+
+/// 新建 / 编辑压缩任务（只压缩，不同步）。
+///
+/// 与老「压缩设置」的区别：文件树没有勾选框，所有文件默认参与压缩，
+/// 想排掉什么只能写排除规则；树的右侧是一级子文件夹的加密范围与高频星标。
+class CompressTaskEditorPage extends ConsumerStatefulWidget {
+  const CompressTaskEditorPage({
+    super.key,
+    this.initial,
+    this.entries,
+    this.globalExcludes,
+  });
+
+  final Task? initial;
+
+  /// 已扫描的条目；测试注入，正常进入页面时自己扫。
+  final Map<String, FsEntry>? entries;
+
+  final ExcludeRuleSet? globalExcludes;
+
+  @override
+  ConsumerState<CompressTaskEditorPage> createState() =>
+      _CompressTaskEditorPageState();
+}
+
+class _CompressTaskEditorPageState
+    extends ConsumerState<CompressTaskEditorPage> {
+  static const _pageSize = 100;
+
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _name;
+  late final TextEditingController _description;
+  late final TextEditingController _sourcePath;
+  late final TextEditingController _outputPath;
+  late final TextEditingController _passwordField;
+  late final TextEditingController _passwordHintField;
+
+  CompressTaskEditorController? _controller;
+  final Set<String> _expanded = {};
+  final Map<String, int> _revealed = {};
+  bool _scanning = false;
+  bool _saving = false;
+  String? _scanError;
+  CompressConfig? _draft;
+
+  Task? get _initial => widget.initial;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = _initial;
+    _name = TextEditingController(text: initial?.name ?? '');
+    _description = TextEditingController(text: initial?.description ?? '');
+    _sourcePath = TextEditingController(text: initial?.local.path ?? '');
+    _outputPath = TextEditingController(text: initial?.compress?.outputPath ?? '');
+    _passwordField = TextEditingController();
+    _passwordHintField = TextEditingController();
+    _draft = initial?.compress;
+    if (_sourcePath.text.trim().isNotEmpty) {
+      _scanSource(_sourcePath.text.trim(), keepDraft: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _description.dispose();
+    _sourcePath.dispose();
+    _outputPath.dispose();
+    _passwordField.dispose();
+    _passwordHintField.dispose();
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _scanSource(String path, {bool keepDraft = false}) async {
+    setState(() {
+      _scanning = true;
+      _scanError = null;
+    });
+    final watch = Stopwatch()..start();
+    try {
+      final entries = widget.entries ?? await _scanInBackground(path);
+      // 全局排除规则只读引用：被它命中的节点在树上要置灰并标「排除」。
+      final globalExcludes =
+          widget.globalExcludes ?? await ref.read(globalExcludesProvider.future);
+      if (!mounted) return;
+      final draft = keepDraft || _controller == null ? _draft : _controller!.build();
+      final controller = CompressTaskEditorController(
+        sourcePath: path,
+        entries: entries,
+        initial: draft,
+        globalExcludes: globalExcludes,
+        checksum: _initial?.checksum ?? ChecksumPolicy.md5,
+      );
+      // 树的展开状态在页面里，星标/加密范围/排除规则的变化在控制器里；
+      // 不订阅通知就会出现「点了星标但不显示高频」这种假死。
+      controller.addListener(_rebuild);
+      _passwordField.text = controller.passwordText;
+      _passwordHintField.text = controller.passwordHint;
+      setState(() {
+        _controller?.dispose();
+        _controller = controller;
+        _draft = draft;
+        _expanded.clear();
+        _revealed.clear();
+        _scanning = false;
+        _outputPath.text = controller.outputPath;
+      });
+      AppLogger.instance.info('ui', 'compressTask.scan', {
+        'source': path,
+        'entries': entries.length,
+        'roots': controller.rootCount,
+        'ms': watch.elapsedMilliseconds,
+      });
+    } on Object catch (error, stack) {
+      AppLogger.instance.exception('ui', 'compressTask.scanFailed', error, stack, {
+        'source': path,
+      });
+      if (!mounted) return;
+      setState(() {
+        _scanning = false;
+        _scanError = '$error';
+      });
+    }
+  }
+
+  void _rebuild() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _pickSource() async {
+    final l10n = AppLocalizations.of(context)!;
+    try {
+      final picked = await ref
+          .read(pathPickerProvider)
+          .pickLocalDirectory(
+            initial: _sourcePath.text.trim().isEmpty
+                ? null
+                : _sourcePath.text.trim(),
+          );
+      if (picked == null || !mounted) return;
+      setState(() {
+        // 换源目录后旧配置里的根都不再适用，只保留密码与排除规则。
+        _draft = _draft == null
+            ? null
+            : CompressConfig(
+                outputPath: _draft!.outputPath,
+                roots: const [],
+                highFreq: _draft!.highFreq,
+                normalSuffix: _draft!.normalSuffix,
+                encryptedSuffix: _draft!.encryptedSuffix,
+                level: _draft!.level,
+                password: _draft!.password,
+                exclude: _draft!.exclude,
+                directStore: _draft!.directStore,
+              );
+        _sourcePath.text = picked;
+      });
+      await _scanSource(picked);
+    } on PathPickerUnavailable {
+      if (mounted) _notify(l10n.pathPickerUnavailable);
+    }
+  }
+
+  Future<void> _pickOutput() async {
+    final l10n = AppLocalizations.of(context)!;
+    try {
+      final picked = await ref
+          .read(pathPickerProvider)
+          .pickLocalDirectory(
+            initial: _outputPath.text.trim().isEmpty
+                ? null
+                : _outputPath.text.trim(),
+          );
+      if (picked == null || !mounted) return;
+      setState(() {
+        _outputPath.text = picked;
+        _controller?.setOutputPath(picked);
+      });
+    } on PathPickerUnavailable {
+      if (mounted) _notify(l10n.pathPickerUnavailable);
+    }
+  }
+
+  void _notify(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  String _errorText(AppLocalizations l10n, List<String> errors) {
+    for (final code in errors) {
+      final text = switch (code) {
+        'compress.outputPath.empty' => l10n.compressOutputRequired,
+        'compress.roots.empty' => l10n.compressRootsRequired,
+        'compress.password.missing' => l10n.compressPasswordMissing,
+        'compress.password.invalidHash' => l10n.compressPasswordInvalidHash,
+        'task.local.empty' => l10n.localPathRequired,
+        'task.compress.outputOverlapsLocal' => l10n.compressOutputOverlaps,
+        _ => null,
+      };
+      if (text != null) return text;
+    }
+    return errors.first;
+  }
+
+  Future<void> _save() async {
+    final l10n = AppLocalizations.of(context)!;
+    final controller = _controller;
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_sourcePath.text.trim().isEmpty) {
+      _notify(l10n.localPathRequired);
+      return;
+    }
+    if (controller == null) {
+      _notify(l10n.compressChooseSourceFirst);
+      return;
+    }
+    controller.setOutputPath(_outputPath.text.trim());
+    final errors = controller.validate();
+    if (errors.isNotEmpty) {
+      AppLogger.instance.warn('ui', 'compressTask.saveInvalid', {
+        'errors': errors.join('; '),
+      });
+      _notify(_errorText(l10n, errors));
+      return;
+    }
+
+    final config = controller.build();
+    setState(() => _saving = true);
+    try {
+      final now = DateTime.now();
+      final task = Task(
+        id: _initial?.id ?? '',
+        name: _name.text.trim(),
+        description: _description.text.trim(),
+        direction: SyncDirection.localToRemoteCopy,
+        mode: TransferMode.compress,
+        checksum: controller.checksum,
+        local: LocalRoot.path(_sourcePath.text.trim()),
+        compress: config,
+        // 压缩任务没有远端目标；这里只把产物目录记在 remote 里保持模型完整，
+        // 运行链路完全走 CompressConfig.outputPath。
+        remote: LocalTarget(path: config.outputPath),
+        concurrency: _initial?.concurrency ?? const Concurrency(),
+        deleteGuardEnabled: _initial?.deleteGuardEnabled ?? true,
+        maxDelete: _initial?.maxDelete ?? 500,
+        modifyWindow: _initial?.modifyWindow ?? const Duration(seconds: 1),
+        sortOrder: _initial?.sortOrder ?? 0,
+        createdAt: _initial?.createdAt ?? now,
+        updatedAt: now,
+      );
+      final service = ref.read(taskServiceProvider);
+      if (_initial == null) {
+        await service.create(task);
+      } else {
+        await service.update(task);
+      }
+      ref.invalidate(compressTasksProvider);
+      if (mounted) context.pop();
+    } on AppError catch (error, stack) {
+      AppLogger.instance.exception(
+        'ui',
+        'compressTask.saveFailed',
+        error,
+        stack,
+        {'code': error.code ?? '', 'name': _name.text},
+      );
+      if (mounted) _notify(l10n.saveFailed(error.code ?? ''));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final controller = _controller;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          _initial == null ? l10n.newCompressTask : l10n.editCompressTask,
+        ),
+        actions: [
+          TextButton(
+            key: const Key('compress-task-save'),
+            onPressed: _saving ? null : _save,
+            child: Text(l10n.save),
+          ),
+        ],
+      ),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            TextFormField(
+              key: const Key('compress-task-name'),
+              controller: _name,
+              decoration: InputDecoration(labelText: l10n.nameLabel),
+              validator: (value) {
+                final text = value?.trim() ?? '';
+                if (text.isEmpty) return l10n.nameRequired;
+                if (text.runes.length > 40) return l10n.nameTooLong;
+                return null;
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              key: const Key('compress-task-description'),
+              controller: _description,
+              decoration: InputDecoration(labelText: l10n.descriptionLabel),
+              maxLines: 2,
+            ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<ChecksumPolicy>(
+              key: const Key('compress-task-checksum'),
+              initialValue: controller?.checksum ?? _initialChecksum,
+              decoration: InputDecoration(labelText: l10n.checksumLabel),
+              items: [
+                for (final policy in _checksumOptions)
+                  DropdownMenuItem(
+                    value: policy,
+                    child: Text(_checksumLabel(l10n, policy)),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value != null) controller?.setChecksum(value);
+              },
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              key: const Key('compress-task-source'),
+              controller: _sourcePath,
+              readOnly: true,
+              onTap: _pickSource,
+              decoration: InputDecoration(
+                labelText: l10n.compressSourceFolderLabel,
+                suffixIcon: const Icon(Icons.folder_open),
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              key: const Key('compress-task-output'),
+              controller: _outputPath,
+              readOnly: true,
+              onTap: _pickOutput,
+              decoration: InputDecoration(
+                labelText: l10n.compressArchiveFolderLabel,
+                suffixIcon: const Icon(Icons.folder_open),
+              ),
+            ),
+            const SizedBox(height: 20),
+            _treeHeader(l10n, controller),
+            if (_scanning)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_scanError != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Text(
+                  _scanError!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              )
+            else if (controller == null || controller.roots.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.compressTaskNoRootsTitle,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      l10n.compressTaskNoRootsBody,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              )
+            else ...[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  l10n.compressSelectContentHint,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              for (final row in _visibleRows(controller))
+                _buildRow(context, l10n, controller, row),
+            ],
+            const SizedBox(height: 24),
+            _passwordSection(l10n, controller),
+            const SizedBox(height: 20),
+            _excludeSection(l10n, controller),
+            const SizedBox(height: 32),
+          ],
+        ),
+      ),
+    );
+  }
+
+  ChecksumPolicy get _initialChecksum {
+    final checksum = _initial?.checksum;
+    if (checksum == null || checksum == ChecksumPolicy.size) {
+      return ChecksumPolicy.md5;
+    }
+    return checksum;
+  }
+
+  static const _checksumOptions = [
+    ChecksumPolicy.md5,
+    ChecksumPolicy.sha1,
+    ChecksumPolicy.sha256,
+  ];
+
+  static String _checksumLabel(AppLocalizations l10n, ChecksumPolicy policy) =>
+      switch (policy) {
+        ChecksumPolicy.md5 => l10n.checksumMd5,
+        ChecksumPolicy.sha1 => l10n.checksumSha1,
+        ChecksumPolicy.sha256 => l10n.checksumSha256,
+        ChecksumPolicy.size => l10n.checksumSize,
+      };
+
+  /// 标题行：左侧「选择压缩内容」，右侧折叠按钮（不再有全选）。
+  Widget _treeHeader(
+    AppLocalizations l10n,
+    CompressTaskEditorController? controller,
+  ) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            l10n.compressSelectContent,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+        ),
+        TextButton(
+          key: const Key('compress-task-collapse'),
+          onPressed: controller == null
+              ? null
+              : () => setState(() {
+                  if (_expanded.isEmpty) {
+                    for (final root in controller.roots) {
+                      _expandAll(root);
+                    }
+                  } else {
+                    _expanded.clear();
+                    _revealed.clear();
+                  }
+                }),
+          child: Text(l10n.compressCollapseAll),
+        ),
+      ],
+    );
+  }
+
+  void _expandAll(SelectionNode node) {
+    for (final child in node.children.values) {
+      if (!child.isDirectory) continue;
+      _expanded.add(child.relPath);
+      _expandAll(child);
+    }
+  }
+
+  List<_TreeRow> _visibleRows(CompressTaskEditorController controller) {
+    final rows = <_TreeRow>[];
+    for (final root in controller.roots) {
+      _flatten(root, 0, true, rows);
+    }
+    return rows;
+  }
+
+  void _flatten(
+    SelectionNode node,
+    int depth,
+    bool isRoot,
+    List<_TreeRow> out,
+  ) {
+    out.add(_NodeRow(node: node, depth: depth, isRoot: isRoot));
+    if (!_expanded.contains(node.relPath)) return;
+    final children = node.sortedChildren;
+    if (children.isEmpty) return;
+    final revealed = _revealed[node.relPath] ?? _pageSize;
+    final count = children.length > revealed ? revealed : children.length;
+    for (var i = 0; i < count; i++) {
+      _flatten(children[i], depth + 1, false, out);
+    }
+    if (children.length > count) {
+      out.add(
+        _MoreRow(
+          parentPath: node.relPath,
+          depth: depth,
+          remaining: children.length - count,
+          visible: count,
+        ),
+      );
+    }
+  }
+
+  Widget _buildMoreRow(AppLocalizations l10n, _MoreRow row) {
+    return Padding(
+      padding: EdgeInsets.only(left: row.depth * 16.0 + 40),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          icon: const Icon(Icons.expand_more, size: 18),
+          label: Text(l10n.compressLoadMore(row.remaining)),
+          onPressed: () => setState(() {
+            _revealed[row.parentPath] = row.visible + _pageSize;
+          }),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRow(
+    BuildContext context,
+    AppLocalizations l10n,
+    CompressTaskEditorController controller,
+    _TreeRow row,
+  ) {
+    if (row is _MoreRow) {
+      return _buildMoreRow(l10n, row);
+    }
+    final nodeRow = row as _NodeRow;
+    final node = nodeRow.node;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final excluded = !node.selectable;
+    final expanded = _expanded.contains(node.relPath);
+    final hasChildren = node.children.isNotEmpty;
+    final dim = theme.disabledColor;
+
+    return Container(
+      key: Key('compress-node-${node.relPath}'),
+      margin: const EdgeInsets.symmetric(vertical: 1),
+      padding: EdgeInsets.only(left: nodeRow.depth * 16.0),
+      decoration: excluded
+          ? BoxDecoration(
+              border: Border.all(color: scheme.outlineVariant),
+              borderRadius: BorderRadius.circular(6),
+              color: scheme.surfaceContainerHighest.withAlpha(40),
+            )
+          : null,
+      child: Row(
+        children: [
+          if (hasChildren)
+            IconButton(
+              key: Key('compress-expand-${node.relPath}'),
+              visualDensity: VisualDensity.compact,
+              iconSize: 18,
+              icon: Icon(expanded ? Icons.expand_more : Icons.chevron_right),
+              onPressed: () => setState(() {
+                if (!_expanded.remove(node.relPath)) {
+                  _expanded.add(node.relPath);
+                }
+                _revealed.remove(node.relPath);
+              }),
+            )
+          else
+            const SizedBox(width: 40),
+          Icon(
+            node.isDirectory ? Icons.folder : Icons.description,
+            size: 18,
+            color: excluded ? dim : scheme.primary,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              node.name,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: excluded ? dim : null),
+            ),
+          ),
+          if (nodeRow.isRoot && controller.rootHasHighFrequency(node.relPath))
+            _Tag(label: l10n.compressHotTag, color: Colors.green.shade600),
+          if (excluded)
+            _Tag(label: l10n.compressExcludedTag, color: scheme.outline),
+          if (nodeRow.isRoot)
+            DropdownButton<ZipEncryptScope>(
+              key: Key('compress-scope-${node.relPath}'),
+              value: controller.scopeOf(node.relPath),
+              underline: const SizedBox.shrink(),
+              style: theme.textTheme.bodySmall,
+              items: [
+                for (final scope in ZipEncryptScope.values)
+                  DropdownMenuItem(
+                    value: scope,
+                    child: Text(_scopeLabel(l10n, scope)),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value != null) controller.setScope(node.relPath, value);
+              },
+            )
+          else
+            IconButton(
+              key: Key('compress-star-${node.relPath}'),
+              visualDensity: VisualDensity.compact,
+              tooltip: l10n.compressHotTag,
+              icon: Icon(
+                controller.isHighFrequency(node.relPath)
+                    ? Icons.star
+                    : Icons.star_border,
+                size: 18,
+                color: controller.isHighFrequency(node.relPath)
+                    ? Colors.amber
+                    : null,
+              ),
+              onPressed: () => controller.toggleHighFrequency(node.relPath),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _passwordSection(
+    AppLocalizations l10n,
+    CompressTaskEditorController? controller,
+  ) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(
+              Icons.lock_outline,
+              size: 18,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 8),
+            Text(l10n.compressPasswordTitle, style: theme.textTheme.titleSmall),
+          ],
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          key: const Key('compress-task-password'),
+          controller: _passwordField,
+          style: controller?.passwordAsHash ?? false
+              ? const TextStyle(fontFamily: 'monospace', fontSize: 12)
+              : null,
+          decoration: InputDecoration(
+            labelText: l10n.compressPasswordField,
+            helperText: controller?.passwordAsHash ?? false
+                ? l10n.compressPasswordHashHint
+                : l10n.compressPasswordPlainHint,
+            helperMaxLines: 2,
+          ),
+          onChanged: (value) => controller?.setPasswordText(value),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          key: const Key('compress-task-password-hint'),
+          controller: _passwordHintField,
+          decoration: InputDecoration(
+            labelText: l10n.compressPasswordHintLabel,
+          ),
+          onChanged: (value) => controller?.setPasswordHint(value),
+        ),
+      ],
+    );
+  }
+
+  Widget _excludeSection(
+    AppLocalizations l10n,
+    CompressTaskEditorController? controller,
+  ) {
+    final exclude = controller?.exclude ?? const ExcludeRuleSet();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(l10n.compressTaskExcludes, style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 10),
+        RuleListSection(
+          title: l10n.excludesDirsTitle,
+          icon: Icons.folder_off_outlined,
+          rules: exclude.dirs,
+          scope: 'compress-dirs',
+          onAdd: () => _addRule(controller, dirs: true),
+          onEdit: (index) => _editRule(
+            controller,
+            dirs: true,
+            index: index,
+            current: exclude.dirs[index],
+          ),
+        ),
+        const SizedBox(height: 14),
+        RuleListSection(
+          title: l10n.excludesFilesTitle,
+          icon: Icons.insert_drive_file_outlined,
+          rules: exclude.files,
+          scope: 'compress-files',
+          onAdd: () => _addRule(controller, dirs: false),
+          onEdit: (index) => _editRule(
+            controller,
+            dirs: false,
+            index: index,
+            current: exclude.files[index],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _addRule(
+    CompressTaskEditorController? controller, {
+    required bool dirs,
+  }) async {
+    final l10n = AppLocalizations.of(context)!;
+    final result = await showDialog<RuleEdit>(
+      context: context,
+      builder: (_) => RuleEditDialog(
+        title: dirs ? l10n.excludesDirsTitle : l10n.excludesFilesTitle,
+      ),
+    );
+    final rule = result?.rule;
+    if (rule == null || controller == null) return;
+    controller.addExcludeRule(dirs: dirs, rule: rule);
+  }
+
+  Future<void> _editRule(
+    CompressTaskEditorController? controller, {
+    required bool dirs,
+    required int index,
+    required String current,
+  }) async {
+    final l10n = AppLocalizations.of(context)!;
+    final result = await showDialog<RuleEdit>(
+      context: context,
+      builder: (_) => RuleEditDialog(
+        title: dirs ? l10n.excludesDirsTitle : l10n.excludesFilesTitle,
+        initial: current,
+        allowDelete: true,
+      ),
+    );
+    if (result == null || controller == null) return;
+    controller.updateExcludeRule(
+      dirs: dirs,
+      index: index,
+      rule: result.rule ?? '',
+    );
+  }
+
+  static String _scopeLabel(AppLocalizations l10n, ZipEncryptScope scope) =>
+      switch (scope) {
+        ZipEncryptScope.none => l10n.compressScopeNone,
+        ZipEncryptScope.highFreq => l10n.compressScopeHighFreq,
+        ZipEncryptScope.normal => l10n.compressScopeNormal,
+        ZipEncryptScope.all => l10n.compressScopeAll,
+      };
+}
+
+sealed class _TreeRow {
+  const _TreeRow(this.depth);
+
+  final int depth;
+}
+
+class _NodeRow extends _TreeRow {
+  const _NodeRow({
+    required this.node,
+    required int depth,
+    required this.isRoot,
+  }) : super(depth);
+
+  final SelectionNode node;
+  final bool isRoot;
+}
+
+class _MoreRow extends _TreeRow {
+  const _MoreRow({
+    required this.parentPath,
+    required int depth,
+    required this.remaining,
+    required this.visible,
+  }) : super(depth);
+
+  final String parentPath;
+  final int remaining;
+  final int visible;
+}
+
+/// 树里的小标签：高频 / 排除。
+class _Tag extends StatelessWidget {
+  const _Tag({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(left: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        border: Border.all(color: color.withAlpha(120)),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color),
+      ),
+    );
+  }
+}

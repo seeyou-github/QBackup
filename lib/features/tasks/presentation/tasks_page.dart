@@ -21,7 +21,8 @@ class TasksPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
-    final tasksAsync = ref.watch(tasksProvider);
+    // 压缩任务在「压缩」分类里，这里只列同步任务。
+    final tasksAsync = ref.watch(syncTasksProvider);
 
     return Scaffold(
       backgroundColor: Colors.transparent,

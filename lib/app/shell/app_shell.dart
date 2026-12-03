@@ -8,14 +8,17 @@ import '../../l10n/generated/app_localizations.dart';
 
 /// 应用外壳：桌面端左侧常驻导航栏 + 右侧面板自带顶栏；移动端底部导航 + AppBar。
 ///
-/// 顶栏归属（重要）：根页面（任务/进度/远端/我的）的标题由外壳渲染在右侧面板顶部，
-/// 二级页面则保留自己的 [AppBar]（自带返回箭头）。二者互斥，不会出现双顶栏。
+/// 顶栏归属（重要）：根页面（压缩/同步/进度/远端/我的）的标题由外壳渲染在右侧
+/// 面板顶部，二级页面则保留自己的 [AppBar]（自带返回箭头）。二者互斥，
+/// 不会出现双顶栏。
 class AppShell extends StatelessWidget {
   const AppShell({super.key, required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
 
+  /// 分支顺序：压缩、同步、进度、远端、我的。
   static const _icons = [
+    Icons.folder_zip_outlined,
     Icons.checklist_outlined,
     Icons.swap_vert,
     Icons.cloud_outlined,
@@ -23,14 +26,25 @@ class AppShell extends StatelessWidget {
   ];
 
   static const _selectedIcons = [
+    Icons.folder_zip,
     Icons.checklist,
     Icons.swap_vert,
     Icons.cloud,
     Icons.person,
   ];
 
+  /// 移动端把「压缩」放到「同步」右边：底部导航空间横向排列，
+  /// 用户先看到的应该是最常用的同步。
+  static const _mobileOrder = [1, 0, 2, 3, 4];
+
   /// 由外壳渲染顶栏的根路径；其余路径都是二级页面，自带 AppBar。
-  static const _rootPaths = {'/tasks', '/progress', '/remote', '/profile'};
+  static const _rootPaths = {
+    '/compress',
+    '/tasks',
+    '/progress',
+    '/remote',
+    '/profile',
+  };
 
   /// 这些根页面自带顶栏（标题 + 页面级操作同处一行），外壳不再重复渲染。
   /// 远端页需要把设备下拉与三个操作按钮和标题排在同一行，交给页面自己画。
@@ -56,11 +70,36 @@ class AppShell extends StatelessWidget {
   }
 
   List<String> _labels(AppLocalizations l10n) => [
+    l10n.navCompress,
     l10n.navTasks,
     l10n.navProgress,
     l10n.navRemote,
     l10n.navProfile,
   ];
+
+  /// 每个分类的「新建」入口与文案：压缩建压缩任务，同步建同步任务。
+  Widget? _addButton(
+    BuildContext context,
+    AppLocalizations l10n,
+    int branch, {
+    required bool mobile,
+  }) {
+    return switch (branch) {
+      0 => HoverBoxButton(
+        key: Key(mobile ? 'shell-add-compress-mobile' : 'shell-add-compress'),
+        tooltip: l10n.newCompressTask,
+        icon: Icons.add,
+        onPressed: () => context.push('/compress/edit'),
+      ),
+      1 => HoverBoxButton(
+        key: Key(mobile ? 'shell-add-task-mobile' : 'shell-add-task'),
+        tooltip: l10n.newTask,
+        icon: Icons.add,
+        onPressed: () => context.push('/tasks/edit'),
+      ),
+      _ => null,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -88,6 +127,7 @@ class AppShell extends StatelessWidget {
     // 由页面自己的 AppBar 提供标题与返回箭头，外壳不再重复画一条顶栏。
     final location = GoRouter.of(context).state.uri.path;
     final isRoot = _rootPaths.contains(location);
+    final addButton = _addButton(context, l10n, index, mobile: false);
 
     return Scaffold(
       body: Row(
@@ -133,17 +173,8 @@ class AppShell extends StatelessWidget {
                   _ShellTopBar(
                     title: labels[index],
                     // 远端页的「新建文件夹 / 上传 / 刷新」在页面自己的顶栏里，
-                    // 外壳只保留任务页的「新建任务」。
-                    actions: index == 0
-                        ? [
-                            HoverBoxButton(
-                              key: const Key('shell-add-task'),
-                              tooltip: l10n.newTask,
-                              icon: Icons.add,
-                              onPressed: () => context.push('/tasks/edit'),
-                            ),
-                          ]
-                        : const <Widget>[],
+                    // 外壳只保留当前分类的「新建」。
+                    actions: [?addButton],
                   ),
                 Expanded(child: navigationShell),
               ],
@@ -160,34 +191,30 @@ class AppShell extends StatelessWidget {
     List<String> labels,
     int index,
   ) {
+    final position = _mobileOrder.indexOf(index);
+    final addButton = _addButton(context, l10n, index, mobile: true);
     return Scaffold(
       appBar: AppBar(
         title: Text(labels[index]),
         actions: [
           // 移动端没有右侧面板顶栏，新建入口放在 AppBar 右侧，
           // 与桌面端的圆角方形按钮保持一致。
-          if (index == 0)
-            HoverBoxButton(
-              key: const Key('shell-add-task-mobile'),
-              tooltip: l10n.newTask,
-              icon: Icons.add,
-              onPressed: () => context.push('/tasks/edit'),
-            ),
+          ?addButton,
           const SizedBox(width: 12),
         ],
       ),
       body: navigationShell,
       bottomNavigationBar: NavigationBar(
         height: 64,
-        selectedIndex: index,
-        onDestinationSelected: _select,
+        selectedIndex: position < 0 ? 0 : position,
+        onDestinationSelected: (i) => _select(_mobileOrder[i]),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         destinations: [
-          for (var i = 0; i < labels.length; i++)
+          for (final branch in _mobileOrder)
             NavigationDestination(
-              icon: Icon(_icons[i], size: 22),
-              selectedIcon: Icon(_selectedIcons[i], size: 22),
-              label: labels[i],
+              icon: Icon(_icons[branch], size: 22),
+              selectedIcon: Icon(_selectedIcons[branch], size: 22),
+              label: labels[branch],
             ),
         ],
       ),
@@ -195,7 +222,7 @@ class AppShell extends StatelessWidget {
   }
 }
 
-/// 右侧面板顶栏：左侧页面标题，右侧页面级操作（目前只有「新建任务」）。
+/// 右侧面板顶栏：左侧页面标题，右侧页面级操作（新建压缩任务 / 新建任务）。
 class _ShellTopBar extends StatelessWidget {
   const _ShellTopBar({required this.title, this.actions = const []});
 

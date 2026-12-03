@@ -4,6 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import '../domain/models/remote.dart';
 import '../domain/models/task.dart';
 import '../features/compress_settings/presentation/compress_settings_page.dart';
+import '../features/compress_tasks/presentation/compress_task_detail_page.dart';
+import '../features/compress_tasks/presentation/compress_task_editor_page.dart';
+import '../features/compress_tasks/presentation/compress_tasks_page.dart';
 import '../features/diff/presentation/diff_page.dart';
 import '../features/profile/backup_restore/presentation/backup_restore_page.dart';
 import '../features/profile/global_excludes/presentation/global_excludes_page.dart';
@@ -31,6 +34,31 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state, navigationShell) =>
           AppShell(navigationShell: navigationShell),
       branches: [
+        // 「压缩」排在「同步」前面（移动端显示在右侧，见 AppShell 的导航顺序）。
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/compress',
+              builder: (context, state) => const CompressTasksPage(),
+              routes: [
+                GoRoute(
+                  path: 'edit',
+                  builder: (context, state) => CompressTaskEditorPage(
+                    initial: state.extra is Task ? state.extra as Task : null,
+                  ),
+                ),
+                GoRoute(
+                  path: 'detail',
+                  builder: (context, state) {
+                    final task = state.extra;
+                    if (task is! Task) return const CompressTasksPage();
+                    return CompressTaskDetailPage(task: task);
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
         StatefulShellBranch(
           routes: [
             GoRoute(

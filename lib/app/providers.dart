@@ -5,8 +5,10 @@ import 'package:path_provider/path_provider.dart';
 import '../core/errors/auto_retry.dart';
 import '../data/backup/auto_backup_state_store.dart';
 import '../data/backup/backup_service.dart';
+import '../data/archive/archive_engine.dart';
 import '../data/backup/local_bundle_store.dart';
 import '../data/db/app_database.dart';
+import '../data/local/compress_task_snapshot_store.dart';
 import '../data/local/local_remote_service.dart';
 import '../data/repos/exclude_repository.dart';
 import '../data/repos/remote_health.dart';
@@ -15,7 +17,9 @@ import '../data/repos/run_repository.dart';
 import '../data/repos/settings_repository.dart';
 import '../data/repos/task_repository.dart';
 import '../data/secure/credential_store.dart';
+import '../data/services/local_compress_run_service.dart';
 import '../data/services/routing_remote_service.dart';
+import '../data/verify/hash.dart';
 import '../data/webdav/webdav_remote_service.dart';
 import '../domain/backup/auto_backup_config.dart';
 import '../domain/backup/scheduler.dart';
@@ -27,6 +31,7 @@ import '../domain/rules/rule_codec.dart';
 import '../domain/run/compress_run.dart';
 import '../domain/services/remote_service.dart';
 import '../domain/services/task_service.dart';
+import '../features/compress_tasks/application/compress_task_detail_controller.dart';
 import '../features/profile/backup_restore/application/auto_backup_config_controller.dart';
 
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
@@ -76,6 +81,21 @@ final tasksProvider = FutureProvider<List<Task>>(
   (ref) => ref.watch(taskServiceProvider).list(),
   retry: noAutoRetry,
 );
+
+/// 同步分类：只列直连任务。
+///
+/// 「压缩」已经单独成类（[compressTasksProvider]），同一张表里的压缩任务
+/// 不该再出现在同步列表里——两者的执行方式、详情页完全不同。
+final syncTasksProvider = FutureProvider<List<Task>>((ref) async {
+  final tasks = await ref.watch(tasksProvider.future);
+  return tasks.where((task) => !task.isCompress).toList();
+}, retry: noAutoRetry);
+
+/// 压缩分类：只列压缩任务（含老版本里「压缩模式」的同步任务）。
+final compressTasksProvider = FutureProvider<List<Task>>((ref) async {
+  final tasks = await ref.watch(tasksProvider.future);
+  return tasks.where((task) => task.isCompress).toList();
+}, retry: noAutoRetry);
 
 final remotesProvider = FutureProvider<List<RemoteConfig>>(
   (ref) => ref.watch(remoteRepositoryProvider).list(),
@@ -132,6 +152,32 @@ final compressSnapshotStoreProvider = FutureProvider<CompressSnapshotStore>((
   final support = await getApplicationSupportDirectory();
   return FileCompressSnapshotStore(p.join(support.path, 'compress'));
 }, retry: noAutoRetry);
+
+/// 压缩任务快照：`<taskId>.ctask.json`，记录源文件与压缩包两边的校验值。
+final compressTaskSnapshotStoreProvider =
+    FutureProvider<CompressTaskSnapshotStore>((ref) async {
+      final support = await getApplicationSupportDirectory();
+      return CompressTaskSnapshotStore(p.join(support.path, 'compress', 'tasks'));
+    }, retry: noAutoRetry);
+
+/// 压缩任务执行器：只压缩/删包，不上传。
+final localCompressRunServiceProvider =
+    FutureProvider<LocalCompressRunService>((ref) async {
+      final store = await ref.watch(compressTaskSnapshotStoreProvider.future);
+      return LocalCompressRunService(
+        engine: DartArchiveEngine(),
+        store: store,
+      );
+    }, retry: noAutoRetry);
+
+/// 源目录扫描：默认后台 isolate，测试可替换成同步实现。
+final compressScanProvider = Provider<CompressScan>((ref) => scanInIsolate);
+
+/// 文件校验：测试可替换成固定摘要，避免真读大文件。
+final compressHasherProvider =
+    Provider<Future<String> Function(String path, ChecksumPolicy policy)>(
+      (ref) => hashFile,
+    );
 
 /// 应用配置的备份/还原（设计文档 §6.10）。
 final backupServiceProvider = Provider<BackupService>(
