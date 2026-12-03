@@ -198,8 +198,23 @@ class TransferEngine {
             code: 'run.deleteUnsupported',
           );
         }
+        // WebDAV 的 DELETE 打在 collection 上就是递归删除，目录同样走这条。
         await deleteFn(remote, _remotePath(op.path));
       case TransferOpType.deleteLocal:
+        if (op.isDir) {
+          final dir = Directory(_localPath(op.path));
+          if (!await dir.exists()) return;
+          try {
+            await dir.delete(recursive: true);
+          } on FileSystemException catch (error) {
+            throw AppError(
+              AppErrorCategory.disk,
+              code: 'io.local',
+              message: error.toString(),
+            );
+          }
+          return;
+        }
         final file = File(_localPath(op.path));
         if (!await file.exists()) return;
         try {

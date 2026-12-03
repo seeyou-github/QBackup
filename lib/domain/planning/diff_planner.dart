@@ -7,11 +7,19 @@ enum TransferOpType { upload, download, deleteRemote, deleteLocal }
 enum DiffFileStatus { added, modified, deleted, extraKept, unchanged }
 
 class TransferOp {
-  const TransferOp({required this.type, required this.path, this.source});
+  const TransferOp({
+    required this.type,
+    required this.path,
+    this.source,
+    this.isDir = false,
+  });
 
   final TransferOpType type;
   final String path;
   final FsEntry? source;
+
+  /// 删除的是目录（整棵子树一起删）；上传/下载永远针对文件。
+  final bool isDir;
 
   bool get isDelete =>
       type == TransferOpType.deleteRemote || type == TransferOpType.deleteLocal;
@@ -113,6 +121,29 @@ class DiffPlanner {
       }
     }
 
+    // 整目录被删掉时，只删里面的文件会留下一个空壳目录（远端尤其明显：
+    // 源端 Test-src 整个没了，目标端 Test-src/ 还在）。这里把「子树里没有一个
+    // 文件需要保留」的目录补成一条删除操作，并且把它下面的逐文件删除去掉，
+    // 因为删目录本身就是递归的。
+    if (direction.deletesExtras) {
+      final dirDeletes = _directoryDeletes(
+        source: source,
+        destination: destination,
+        deleteType: deleteType,
+        isExcluded: isExcluded,
+      );
+      if (dirDeletes.isNotEmpty) {
+        final prefixes = [for (final op in dirDeletes) '${op.path}/'];
+        operations.removeWhere(
+          (op) =>
+              op.isDelete &&
+              !op.isDir &&
+              prefixes.any((prefix) => op.path.startsWith(prefix)),
+        );
+        operations.addAll(dirDeletes);
+      }
+    }
+
     final deleteCount = operations.where((op) => op.isDelete).length;
     return DiffPlan(
       operations: operations,
@@ -123,6 +154,59 @@ class DiffPlanner {
       deleteLimitExceeded: deleteCount > maxDelete,
       statuses: statuses,
     );
+  }
+
+  /// 找出可以整目录删除的目录（目标端有、源端没有，且子树里没有要保留的文件）。
+  ///
+  /// 只保留「最上层」的那个：删父目录本身就把整棵子树带走了，再给子目录发
+  /// 一条删除只会换来一个 404。
+  List<TransferOp> _directoryDeletes({
+    required Map<String, FsEntry> source,
+    required Map<String, FsEntry> destination,
+    required TransferOpType deleteType,
+    bool Function(String path)? isExcluded,
+  }) {
+    // 源端所有路径（含文件）的前缀集合：目录只要有任意后代还在源端就不能删。
+    final sourcePaths = source.keys.toList();
+    final candidates = <String>[];
+    for (final path in destination.keys) {
+      if (!destination[path]!.isDirectory) continue;
+      if (source.containsKey(path)) continue;
+      if (isExcluded?.call(path) ?? false) continue;
+      final prefix = '$path/';
+      if (sourcePaths.any((candidate) => candidate.startsWith(prefix))) {
+        continue;
+      }
+      // 目标端这个目录下还有文件被保留（例如被排除规则挡住），整个目录都不能删。
+      final keepsSomething = destination.keys.any(
+        (candidate) =>
+            candidate.startsWith(prefix) &&
+            !destination[candidate]!.isDirectory &&
+            (source.containsKey(candidate) ||
+                (isExcluded?.call(candidate) ?? false)),
+      );
+      if (keepsSomething) continue;
+      candidates.add(path);
+    }
+    if (candidates.isEmpty) return const [];
+
+    final set = candidates.toSet();
+    final topmost = [
+      for (final path in candidates)
+        if (!_parentsOf(path).any(set.contains)) path,
+    ]..sort();
+    return [
+      for (final path in topmost)
+        TransferOp(type: deleteType, path: path, isDir: true),
+    ];
+  }
+
+  static Iterable<String> _parentsOf(String path) sync* {
+    var index = path.lastIndexOf('/');
+    while (index > 0) {
+      yield path.substring(0, index);
+      index = path.lastIndexOf('/', index - 1);
+    }
   }
 
   /// 判断目标端文件是否与源不一致。

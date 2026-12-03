@@ -287,4 +287,64 @@ void main() {
       ]);
     });
   });
+
+  test('整目录被删时产生一条目录删除，不再逐文件删除', () {
+    // 本地 Test-src 整个删掉了（连同里面的 a.txt）。
+    final plan = planner.plan(
+      local: const {},
+      remote: {
+        'Test-src': _dir('Test-src'),
+        'Test-src/a.txt': _file('Test-src/a.txt', size: 10, modified: t0),
+        'Test-src/sub': _dir('Test-src/sub'),
+        'Test-src/sub/b.txt': _file('Test-src/sub/b.txt', modified: t0),
+      },
+      direction: SyncDirection.localToRemoteSync,
+    );
+
+    // 只保留最上层的那条：删 Test-src 已经连子目录一起带走。
+    expect(plan.operations.map((op) => '${op.type.name}:${op.path}'), [
+      'deleteRemote:Test-src',
+    ]);
+    expect(plan.operations.single.isDir, isTrue);
+  });
+
+  test('目录里还有保留文件时不删目录', () {
+    final plan = planner.plan(
+      local: const {},
+      remote: {
+        'keep': _dir('keep'),
+        'keep/keep.log': _file('keep/keep.log', modified: t0),
+        'keep/gone.txt': _file('keep/gone.txt', modified: t0),
+      },
+      direction: SyncDirection.localToRemoteSync,
+      isExcluded: (path) => path.endsWith('.log'),
+    );
+
+    expect(plan.operations.map((op) => '${op.type.name}:${op.path}'), [
+      'deleteRemote:keep/gone.txt',
+    ]);
+  });
+
+  test('复制模式不删目录', () {
+    final plan = planner.plan(
+      local: const {},
+      remote: {'old': _dir('old'), 'old/a.txt': _file('old/a.txt')},
+      direction: SyncDirection.localToRemoteCopy,
+    );
+
+    expect(plan.operations, isEmpty);
+  });
+
+  test('远端到本地的同步同样删本地目录', () {
+    final plan = planner.plan(
+      local: {'gone': _dir('gone'), 'gone/a.txt': _file('gone/a.txt')},
+      remote: const {},
+      direction: SyncDirection.remoteToLocalSync,
+    );
+
+    expect(plan.operations.map((op) => '${op.type.name}:${op.path}'), [
+      'deleteLocal:gone',
+    ]);
+    expect(plan.operations.single.isDir, isTrue);
+  });
 }

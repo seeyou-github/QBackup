@@ -236,6 +236,52 @@ void main() {
     expect(await file.exists(), isFalse);
   });
 
+  test('deleteLocal 目录时整棵子树一起删', () async {
+    final dir = await Directory.systemTemp.createTemp('engine_rmdir');
+    addTearDown(() => dir.delete(recursive: true));
+    final nested = Directory('${dir.path}/Test-src/sub');
+    await nested.create(recursive: true);
+    await File('${nested.path}/a.txt').writeAsString('x');
+
+    final result =
+        await TransferEngine(
+          service: EngineService(),
+          remote: cfg,
+          localRoot: dir.path,
+          remoteRoot: '',
+          retry: RetryPolicy(sleep: (_) async {}),
+        ).run(
+          planOf([
+            TransferOp(
+              type: TransferOpType.deleteLocal,
+              path: 'Test-src',
+              isDir: true,
+            ),
+          ]),
+        );
+
+    expect(result.deleted, 1);
+    expect(await Directory('${dir.path}/Test-src').exists(), isFalse);
+  });
+
+  test('deleteRemote 目录同样交给删除回调（WebDAV 递归删）', () async {
+    final deleted = <String>[];
+    await engine(
+      EngineService(),
+      delete: (cfg, path) async => deleted.add(path),
+    ).run(
+      planOf([
+        TransferOp(
+          type: TransferOpType.deleteRemote,
+          path: 'Test-src',
+          isDir: true,
+        ),
+      ]),
+    );
+
+    expect(deleted, ['backup/Test-src']);
+  });
+
   test('下载使用远端根与本地根的拼接', () async {
     final service = EngineService();
     await engine(service).run(
