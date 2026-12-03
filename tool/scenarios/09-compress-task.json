@@ -1,0 +1,176 @@
+{
+  "name": "09-compress-task",
+  "root": "D:/Download/Test/cli/09-compress-task",
+  "steps": [
+    { "op": "log", "message": "准备：两个一级目录 Docs / Pics，输出目录 out" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src/Docs" },
+    { "op": "fs.write", "path": "${root}/src/Docs/d1.txt", "content": "doc-one" },
+    { "op": "fs.write", "path": "${root}/src/Docs/d2.txt", "content": "doc-two" },
+    { "op": "fs.mkdir", "path": "${root}/src/Pics" },
+    { "op": "fs.write", "path": "${root}/src/Pics/p1.txt", "content": "pic-one" },
+    { "op": "fs.mkdir", "path": "${root}/out" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-compress-task",
+        "name": "cli-compress-task",
+        "direction": "localToRemoteCopy",
+        "mode": "compress",
+        "checksum": "md5",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/out" },
+        "compress": {
+          "outputPath": "${root}/out",
+          "roots": [
+            { "relPath": "Docs", "selected": true, "encrypt": "none" },
+            { "relPath": "Pics", "selected": true, "encrypt": "none" }
+          ],
+          "level": "fast"
+        }
+      }
+    },
+
+    { "op": "log", "message": "首次检测：两个根都是「新增」，动作为压缩" },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-task",
+      "expect": {
+        "compress": 2,
+        "delete": 0,
+        "hasWork": true,
+        "rows": [
+          { "root": "Docs", "status": "added", "action": "compress" },
+          { "root": "Pics", "status": "added", "action": "compress" }
+        ]
+      }
+    },
+
+    { "op": "log", "message": "执行：每个根一个 zip，快照落盘" },
+    {
+      "op": "compress.run",
+      "id": "cli-compress-task",
+      "expect": { "ok": true, "written": 2, "deleted": 0, "failed": 0 }
+    },
+    {
+      "op": "dir.expect",
+      "path": "${root}/out",
+      "files": ["Docs.zip", "Pics.zip"],
+      "dirs": []
+    },
+    { "op": "zip.expect", "path": "${root}/out/Docs.zip", "files": ["Docs/d1.txt", "Docs/d2.txt"] },
+    { "op": "zip.expect", "path": "${root}/out/Pics.zip", "files": ["Pics/p1.txt"] },
+
+    { "op": "log", "message": "无变化再检测：全部「无变化」，没有待处理项" },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-task",
+      "expect": {
+        "compress": 0,
+        "delete": 0,
+        "hasWork": false,
+        "rows": [
+          { "root": "Docs", "status": "unchanged", "action": "none" },
+          { "root": "Pics", "status": "unchanged", "action": "none" }
+        ]
+      }
+    },
+    {
+      "op": "compress.run",
+      "id": "cli-compress-task",
+      "expect": { "ok": true, "written": 0, "deleted": 0 }
+    },
+
+    { "op": "log", "message": "改 Docs 里一个文件：只有 Docs 变成「已变更」" },
+    { "op": "fs.write", "path": "${root}/src/Docs/d1.txt", "content": "doc-one-v2-longer" },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-task",
+      "expect": {
+        "compress": 1,
+        "delete": 0,
+        "rows": [
+          { "root": "Docs", "status": "modified", "action": "compress", "changes": 1 },
+          { "root": "Pics", "status": "unchanged", "action": "none" }
+        ]
+      }
+    },
+    {
+      "op": "compress.run",
+      "id": "cli-compress-task",
+      "expect": { "ok": true, "written": 1, "deleted": 0 }
+    },
+    { "op": "zip.expect", "path": "${root}/out/Docs.zip", "files": ["Docs/d1.txt", "Docs/d2.txt"] },
+
+    { "op": "log", "message": "新增一级目录：自动纳入压缩范围" },
+    { "op": "fs.mkdir", "path": "${root}/src/New" },
+    { "op": "fs.write", "path": "${root}/src/New/n1.txt", "content": "new" },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-task",
+      "expect": {
+        "compress": 1,
+        "rows": [{ "root": "New", "status": "added", "action": "compress" }]
+      }
+    },
+    {
+      "op": "compress.run",
+      "id": "cli-compress-task",
+      "expect": { "ok": true, "written": 1, "deleted": 0 }
+    },
+    {
+      "op": "dir.expect",
+      "path": "${root}/out",
+      "files": ["Docs.zip", "New.zip", "Pics.zip"],
+      "dirs": []
+    },
+
+    { "op": "log", "message": "整个一级目录被删：压缩包一起删掉" },
+    { "op": "fs.delete", "path": "${root}/src/Pics" },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-task",
+      "expect": {
+        "compress": 0,
+        "delete": 1,
+        "rows": [{ "root": "Pics", "status": "folderDeleted", "action": "deleteArchive" }]
+      }
+    },
+    {
+      "op": "compress.run",
+      "id": "cli-compress-task",
+      "expect": { "ok": true, "written": 0, "deleted": 1 }
+    },
+    {
+      "op": "dir.expect",
+      "path": "${root}/out",
+      "files": ["Docs.zip", "New.zip"],
+      "dirs": []
+    },
+
+    { "op": "log", "message": "压缩包被手动删掉：重新压缩补齐" },
+    { "op": "fs.delete", "path": "${root}/out/Docs.zip" },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-task",
+      "expect": {
+        "compress": 1,
+        "rows": [{ "root": "Docs", "status": "archiveMissing", "action": "recompress" }]
+      }
+    },
+    {
+      "op": "compress.run",
+      "id": "cli-compress-task",
+      "expect": { "ok": true, "written": 1, "deleted": 0 }
+    },
+    { "op": "fs.expect", "path": "${root}/out/Docs.zip", "exists": true },
+    { "op": "zip.expect", "path": "${root}/out/New.zip", "files": ["New/n1.txt"] },
+
+    { "op": "log", "message": "再检测一次：全部回到「无变化」" },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-task",
+      "expect": { "hasWork": false, "compress": 0, "delete": 0 }
+    }
+  ]
+}

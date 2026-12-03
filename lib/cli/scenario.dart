@@ -10,6 +10,9 @@ import '../core/errors/app_error.dart';
 import '../core/logging/app_logger.dart';
 import '../data/archive/archive_engine.dart';
 import '../data/archive/archive_verify.dart';
+import '../data/local/compress_archive_stats.dart';
+import '../data/local/compress_task_snapshot_store.dart';
+import '../data/services/local_compress_run_service.dart';
 import '../data/services/compress_run_coordinator.dart';
 import '../data/services/direct_run_service.dart';
 import '../data/services/target_resolver.dart';
@@ -21,7 +24,10 @@ import '../domain/models/remote.dart';
 import '../domain/models/remote_entry.dart';
 import '../domain/models/run_record.dart';
 import '../domain/models/task.dart';
+import '../domain/models/compress_task_snapshot.dart';
+import '../domain/models/fs_entry.dart';
 import '../domain/planning/compress_planner.dart';
+import '../domain/planning/compress_task_planner.dart';
 import '../domain/planning/diff_planner.dart';
 import '../domain/rules/exclude_rule_engine.dart';
 import '../domain/rules/path_utils.dart';
@@ -218,6 +224,10 @@ class ScenarioRunner {
         return _diff(step);
       case 'run':
         return _run(step);
+      case 'compress.inspect':
+        return _compressInspect(step);
+      case 'compress.run':
+        return _compressRun(step);
       default:
         throw AppError(
           AppErrorCategory.internal,
@@ -909,6 +919,229 @@ class ScenarioRunner {
     return text.substring(start, end < 0 ? text.length : end).trim();
   }
 
+
+  // ------------------------------------------------------------ 压缩任务
+
+  /// 压缩任务快照目录固定落在用例根目录下，`fs.reset` 一并清掉，
+  /// 用例重复跑的结果才一致（不会因为上次的快照把「新增」当成「无变化」）。
+  CompressTaskSnapshotStore get _compressStore =>
+      CompressTaskSnapshotStore(p.join(root, '.compress-state'));
+
+  Future<Task> _taskById(Object? value) async {
+    final id = (value as String? ?? '').trim();
+    if (id.isEmpty) {
+      throw AppError(
+        AppErrorCategory.internal,
+        code: 'cli.task.id.missing',
+        message: '步骤缺少 id',
+      );
+    }
+    final task = await container.read(taskRepositoryProvider).findById(id);
+    if (task == null) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: 'cli.task.notFound',
+        message: '任务不存在：$id',
+      );
+    }
+    return task;
+  }
+
+  /// 重新扫一遍、重新比对，返回「当前该做什么」。
+  Future<_CompressInspection> _inspectCompress(Task task) async {
+    final config = task.compress;
+    if (config == null) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: 'cli.compress.notCompressTask',
+        message: '任务 ${task.id} 没有压缩配置',
+      );
+    }
+    final store = _compressStore;
+    final snapshot = await store.load(task.id);
+    final entries = (await const LocalScanner().scan(task.local.path)).entries;
+    const planner = CompressTaskPlanner();
+    final candidates = planner.hashCandidates(
+      config: config,
+      previous: snapshot,
+      entries: entries,
+    );
+    final checksums = <String, String>{};
+    for (final path in candidates) {
+      checksums[path] = await hashFile(
+        '${task.local.path}/$path',
+        task.checksum,
+      );
+    }
+    final archives = await readArchiveStats(
+      config: config,
+      previous: snapshot,
+      checksum: task.checksum,
+      logScope: 'cli.compress',
+    );
+    final plan = planner.plan(
+      config: config,
+      entries: entries,
+      previous: snapshot,
+      fileChecksums: checksums,
+      archives: archives,
+    );
+    return _CompressInspection(
+      plan: plan,
+      snapshot: snapshot ?? CompressTaskSnapshot.empty,
+      entries: entries,
+    );
+  }
+
+  Future<Map<String, Object?>> _compressInspect(Map<String, Object?> step) async {
+    final task = await _taskById(step['id']);
+    final inspection = await _inspectCompress(task);
+    final plan = inspection.plan;
+    final index = _results.length;
+
+    final expect = step['expect'];
+    if (expect is Map) {
+      final rows = expect['rows'];
+      if (rows is List) {
+        for (final raw in rows) {
+          if (raw is! Map) continue;
+          final entry = raw.cast<String, Object?>();
+          final root = entry['root'] as String? ?? '';
+          final row = plan.rows
+              .where((candidate) => candidate.rootRelPath == root)
+              .toList();
+          if (row.isEmpty) {
+            _check(index, false, '缺少一级子文件夹 $root 的行');
+            continue;
+          }
+          final status = entry['status'] as String?;
+          if (status != null) {
+            _check(
+              index,
+              row.single.status.name == status,
+              '$root 状态期望 $status，实际 ${row.single.status.name}',
+            );
+          }
+          final action = entry['action'] as String?;
+          if (action != null) {
+            _check(
+              index,
+              row.single.action.name == action,
+              '$root 操作期望 $action，实际 ${row.single.action.name}',
+            );
+          }
+          final changes = entry['changes'];
+          if (changes is int) {
+            _check(
+              index,
+              row.single.changes.length == changes,
+              '$root 变动文件数期望 $changes，实际 ${row.single.changes.length}',
+            );
+          }
+        }
+      }
+      if (expect['compress'] is int) {
+        _check(
+          index,
+          plan.compressCount == expect['compress'],
+          '待压缩数期望 ${expect['compress']}，实际 ${plan.compressCount}',
+        );
+      }
+      if (expect['delete'] is int) {
+        _check(
+          index,
+          plan.deleteCount == expect['delete'],
+          '待删除数期望 ${expect['delete']}，实际 ${plan.deleteCount}',
+        );
+      }
+      if (expect['hasWork'] is bool) {
+        _check(
+          index,
+          plan.hasWork == expect['hasWork'],
+          'hasWork 期望 ${expect['hasWork']}，实际 ${plan.hasWork}',
+        );
+      }
+    }
+
+    return {
+      'rows': [
+        for (final row in plan.rows)
+          {
+            'root': row.rootRelPath,
+            'status': row.status.name,
+            'action': row.action.name,
+            'changes': row.changes.length,
+            'archives': [for (final archive in row.archives) archive.name],
+          },
+      ],
+      'compress': plan.compressCount,
+      'delete': plan.deleteCount,
+      'hasWork': plan.hasWork,
+    };
+  }
+
+  Future<Map<String, Object?>> _compressRun(Map<String, Object?> step) async {
+    final task = await _taskById(step['id']);
+    final inspection = await _inspectCompress(task);
+    final service = LocalCompressRunService(
+      engine: DartArchiveEngine(),
+      store: _compressStore,
+    );
+    final result = await service.run(
+      task: task,
+      plan: inspection.plan,
+      entries: inspection.entries,
+      snapshot: inspection.snapshot,
+      password: step['password'] as String?,
+    );
+
+    final index = _results.length;
+    final expect = step['expect'];
+    if (expect is Map) {
+      if (expect['ok'] is bool) {
+        _check(index, result.ok == expect['ok'], '执行结果期望 ${expect['ok']}，实际 ${result.ok}');
+      }
+      if (expect['written'] is int) {
+        _check(
+          index,
+          result.writtenCount == expect['written'],
+          '生成压缩包数期望 ${expect['written']}，实际 ${result.writtenCount}',
+        );
+      }
+      if (expect['deleted'] is int) {
+        _check(
+          index,
+          result.deletedCount == expect['deleted'],
+          '删除压缩包数期望 ${expect['deleted']}，实际 ${result.deletedCount}',
+        );
+      }
+      if (expect['failed'] is int) {
+        _check(
+          index,
+          result.failed.length == expect['failed'],
+          '失败数期望 ${expect['failed']}，实际 ${result.failed.length}',
+        );
+      }
+    }
+
+    return {
+      'ok': result.ok,
+      'written': result.writtenCount,
+      'deleted': result.deletedCount,
+      'failed': result.failed.length,
+      'items': [
+        for (final item in result.items)
+          {
+            'root': item.rootRelPath,
+            'action': item.action.name,
+            'written': item.written,
+            'deleted': item.deleted,
+            'ok': item.ok,
+          },
+      ],
+    };
+  }
+
   // ---------------------------------------------------------------- 任务
 
   Future<Map<String, Object?>> _taskSave(Map<String, Object?> step) async {
@@ -1256,4 +1489,17 @@ class ScenarioRunner {
     final lines = stack.toString().trimRight().split('\n');
     return lines.take(6).map((line) => '    $line').join('\n');
   }
+}
+
+/// 一次压缩任务比对的结果，供 inspect/run 共用。
+class _CompressInspection {
+  const _CompressInspection({
+    required this.plan,
+    required this.snapshot,
+    required this.entries,
+  });
+
+  final CompressTaskPlan plan;
+  final CompressTaskSnapshot snapshot;
+  final Map<String, FsEntry> entries;
 }
