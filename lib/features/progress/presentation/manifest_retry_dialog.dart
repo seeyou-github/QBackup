@@ -14,10 +14,7 @@ class ManifestRetryDialog {
 
   /// 需要弹框时弹；返回是否补写成功。不满足条件（没记录、正在跑、错误码
   /// 不是清单问题）时直接返回 false，调用方不用自己判断。
-  static Future<bool> showIfNeeded(
-    BuildContext context,
-    WidgetRef ref,
-  ) async {
+  static Future<bool> showIfNeeded(BuildContext context, WidgetRef ref) async {
     final state = ref.read(runControllerProvider);
     final record = state.record;
     if (state.running || record == null) return false;

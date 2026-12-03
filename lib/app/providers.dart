@@ -157,18 +157,19 @@ final compressSnapshotStoreProvider = FutureProvider<CompressSnapshotStore>((
 final compressTaskSnapshotStoreProvider =
     FutureProvider<CompressTaskSnapshotStore>((ref) async {
       final support = await getApplicationSupportDirectory();
-      return CompressTaskSnapshotStore(p.join(support.path, 'compress', 'tasks'));
+      return CompressTaskSnapshotStore(
+        p.join(support.path, 'compress', 'tasks'),
+      );
     }, retry: noAutoRetry);
 
 /// 压缩任务执行器：只压缩/删包，不上传。
-final localCompressRunServiceProvider =
-    FutureProvider<LocalCompressRunService>((ref) async {
-      final store = await ref.watch(compressTaskSnapshotStoreProvider.future);
-      return LocalCompressRunService(
-        engine: DartArchiveEngine(),
-        store: store,
-      );
-    }, retry: noAutoRetry);
+final localCompressRunServiceProvider = FutureProvider<LocalCompressRunService>(
+  (ref) async {
+    final store = await ref.watch(compressTaskSnapshotStoreProvider.future);
+    return LocalCompressRunService(engine: DartArchiveEngine(), store: store);
+  },
+  retry: noAutoRetry,
+);
 
 /// 源目录扫描：默认后台 isolate，测试可替换成同步实现。
 final compressScanProvider = Provider<CompressScan>((ref) => scanInIsolate);

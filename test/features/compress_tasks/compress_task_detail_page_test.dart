@@ -138,10 +138,7 @@ void main() {
         locale: const Locale('zh'),
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: CompressTaskDetailPage(
-          task: _task(),
-          controller: controller,
-        ),
+        home: CompressTaskDetailPage(task: _task(), controller: controller),
       ),
     );
     await tester.pumpAndSettle();
@@ -160,7 +157,10 @@ void main() {
     expect(find.text('重新压缩'), findsOneWidget);
     expect(find.text('删除压缩包'), findsOneWidget);
     expect(find.text('待压缩 3 · 待删除 1'), findsOneWidget);
-    expect(find.byKey(const Key('compress-detail-open-source')), findsOneWidget);
+    expect(
+      find.byKey(const Key('compress-detail-open-source')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const Key('compress-detail-open-archive')),
       findsOneWidget,
@@ -187,9 +187,7 @@ void main() {
   });
 
   testWidgets('首次压缩会说明还没有历史快照', (tester) async {
-    final controller = _controller(
-      archives: const {},
-    );
+    final controller = _controller(archives: const {});
     await controller.load();
     await pump(tester, controller);
 

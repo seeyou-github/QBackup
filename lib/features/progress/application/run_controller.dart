@@ -302,7 +302,10 @@ class RunController extends Notifier<RunViewState> {
       final error = await service.rewriteManifest(task, record.id);
       final repos = ref.read(runRepositoryProvider);
       if (error == null) {
-        final fixed = record.copyWith(status: RunStatus.success, clearError: true);
+        final fixed = record.copyWith(
+          status: RunStatus.success,
+          clearError: true,
+        );
         await repos.update(fixed);
         state = state.copyWith(record: fixed, running: false, errorCode: null);
         ref.invalidate(latestRunProvider(task.id));
@@ -312,10 +315,13 @@ class RunController extends Notifier<RunViewState> {
       state = state.copyWith(running: false, errorCode: error.code);
       return false;
     } on Object catch (error, stack) {
-      AppLogger.instance.exception('run', 'manifest.retryFailed', error, stack, {
-        'taskId': task.id,
-        'runId': record.id,
-      });
+      AppLogger.instance.exception(
+        'run',
+        'manifest.retryFailed',
+        error,
+        stack,
+        {'taskId': task.id, 'runId': record.id},
+      );
       state = state.copyWith(
         running: false,
         errorCode: error is AppError ? error.code : manifestErrorCode,

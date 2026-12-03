@@ -19,7 +19,11 @@ import '../application/compress_task_detail_controller.dart';
 /// 状态与操作直接来自 [CompressRowStatus]/[CompressRowAction]，
 /// 界面不重新判断任何东西。
 class CompressTaskDetailPage extends ConsumerStatefulWidget {
-  const CompressTaskDetailPage({super.key, required this.task, this.controller});
+  const CompressTaskDetailPage({
+    super.key,
+    required this.task,
+    this.controller,
+  });
 
   final Task task;
 
@@ -87,9 +91,13 @@ class _CompressTaskDetailPageState
     try {
       await openFolder(path);
     } on Object catch (error, stack) {
-      AppLogger.instance.exception('ui', 'compress.openFolderFailed', error, stack, {
-        'path': path,
-      });
+      AppLogger.instance.exception(
+        'ui',
+        'compress.openFolderFailed',
+        error,
+        stack,
+        {'path': path},
+      );
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(l10n.compressOpenFailed)));
@@ -167,7 +175,8 @@ class _CompressTaskDetailPageState
             key: const Key('compress-detail-open-archive'),
             icon: Icons.folder_zip_outlined,
             label: l10n.compressDetailOpenArchive,
-            onPressed: () => _openFolder(widget.task.compress?.outputPath ?? ''),
+            onPressed: () =>
+                _openFolder(widget.task.compress?.outputPath ?? ''),
           ),
           _topAction(
             key: const Key('compress-detail-redetect'),
@@ -243,7 +252,9 @@ class _CompressTaskDetailPageState
       children: [
         _SummaryBar(plan: plan, firstRun: controller.firstRun),
         if (controller.running)
-          LinearProgressIndicator(value: controller.progress > 0 ? controller.progress : null),
+          LinearProgressIndicator(
+            value: controller.progress > 0 ? controller.progress : null,
+          ),
         const Divider(height: 1),
         _TableHeader(l10n: l10n, compact: _compact),
         const Divider(height: 1),
@@ -251,12 +262,8 @@ class _CompressTaskDetailPageState
           child: ListView.builder(
             padding: const EdgeInsets.only(bottom: 24),
             itemCount: plan.rows.length,
-            itemBuilder: (context, index) => _buildRow(
-              l10n,
-              controller,
-              plan.rows[index],
-              index,
-            ),
+            itemBuilder: (context, index) =>
+                _buildRow(l10n, controller, plan.rows[index], index),
           ),
         ),
       ],
@@ -277,7 +284,8 @@ class _CompressTaskDetailPageState
     final expanded = _expanded.contains(row.rootRelPath);
     final result = controller.results[row.rootRelPath];
     // 只有正在处理的那一行显示「进行中」，其余待办行保持原状态。
-    final running = controller.running && controller.currentRoot == row.rootRelPath;
+    final running =
+        controller.running && controller.currentRoot == row.rootRelPath;
 
     return Column(
       key: Key('compress-row-${row.rootRelPath}'),
@@ -329,10 +337,7 @@ class _CompressTaskDetailPageState
                     ),
                   ),
                 ),
-                Expanded(
-                  flex: 3,
-                  child: _archivesCell(theme, row),
-                ),
+                Expanded(flex: 3, child: _archivesCell(theme, row)),
                 SizedBox(
                   width: statusWidth,
                   child: _statusChip(theme, l10n, row.status, running),
@@ -422,10 +427,7 @@ class _CompressTaskDetailPageState
             child: CircularProgressIndicator(strokeWidth: 2),
           ),
           const SizedBox(width: 6),
-          Text(
-            l10n.compressDetailRunning,
-            style: theme.textTheme.bodySmall,
-          ),
+          Text(l10n.compressDetailRunning, style: theme.textTheme.bodySmall),
         ],
       );
     }
@@ -515,7 +517,8 @@ class _CompressTaskDetailPageState
                 children: [
                   Icon(
                     switch (change.status) {
-                      CompressFileChangeStatus.added => Icons.add_circle_outline,
+                      CompressFileChangeStatus.added =>
+                        Icons.add_circle_outline,
                       CompressFileChangeStatus.modified => Icons.edit_outlined,
                       CompressFileChangeStatus.deleted =>
                         Icons.remove_circle_outline,
@@ -613,13 +616,13 @@ class _TableHeader extends StatelessWidget {
         children: [
           SizedBox(
             width: compact ? 28 : 44,
-            child: Text(
-              compact ? '' : l10n.compressColumnIndex,
-              style: style,
-            ),
+            child: Text(compact ? '' : l10n.compressColumnIndex, style: style),
           ),
           Expanded(flex: 3, child: Text(l10n.compressColumnRoot, style: style)),
-          Expanded(flex: 3, child: Text(l10n.compressColumnArchive, style: style)),
+          Expanded(
+            flex: 3,
+            child: Text(l10n.compressColumnArchive, style: style),
+          ),
           SizedBox(
             width: compact ? 92 : 116,
             child: Text(l10n.compressColumnStatus, style: style),

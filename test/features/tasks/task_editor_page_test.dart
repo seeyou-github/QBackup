@@ -240,45 +240,46 @@ void main() {
     expect(find.text('编辑同步任务'), findsOneWidget);
   });
 
-  testWidgets('sync tasks default to size + mtime and offer four checksum options', (
-    tester,
-  ) async {
-    final service = FakeTaskService();
-    await _pumpEditor(
-      tester,
-      service: service,
-      picker: _FakePathPicker(local: '/data/docs', remote: 'target'),
-    );
+  testWidgets(
+    'sync tasks default to size + mtime and offer four checksum options',
+    (tester) async {
+      final service = FakeTaskService();
+      await _pumpEditor(
+        tester,
+        service: service,
+        picker: _FakePathPicker(local: '/data/docs', remote: 'target'),
+      );
 
-    // 压缩已经独立成「压缩」分类：同步编辑器里不再有模式切换。
-    expect(find.text('压缩后同步'), findsNothing);
-    expect(find.text('直接同步'), findsNothing);
-    expect(find.byKey(const Key('open-compress-settings')), findsNothing);
-    // 默认「文件大小与修改时间」，并给出这一档的漏检提示。
-    expect(find.text('文件大小与修改时间'), findsOneWidget);
-    expect(find.textContaining('只比较文件大小与修改时间'), findsOneWidget);
+      // 压缩已经独立成「压缩」分类：同步编辑器里不再有模式切换。
+      expect(find.text('压缩后同步'), findsNothing);
+      expect(find.text('直接同步'), findsNothing);
+      expect(find.byKey(const Key('open-compress-settings')), findsNothing);
+      // 默认「文件大小与修改时间」，并给出这一档的漏检提示。
+      expect(find.text('文件大小与修改时间'), findsOneWidget);
+      expect(find.textContaining('只比较文件大小与修改时间'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('task-checksum')));
-    await tester.pumpAndSettle();
-    expect(find.text('MD5'), findsWidgets);
-    expect(find.text('SHA-1'), findsWidgets);
-    expect(find.text('SHA-256'), findsWidgets);
-    await tester.tap(find.text('SHA-1').last);
-    await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('task-checksum')));
+      await tester.pumpAndSettle();
+      expect(find.text('MD5'), findsWidgets);
+      expect(find.text('SHA-1'), findsWidgets);
+      expect(find.text('SHA-256'), findsWidgets);
+      await tester.tap(find.text('SHA-1').last);
+      await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextFormField).at(0), '照片备份');
-    await tester.tap(find.byKey(const Key('task-local-path')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(DropdownButtonFormField<String>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('NAS').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('task-remote-path')));
-    await tester.pumpAndSettle();
-    await _save(tester);
+      await tester.enterText(find.byType(TextFormField).at(0), '照片备份');
+      await tester.tap(find.byKey(const Key('task-local-path')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('NAS').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('task-remote-path')));
+      await tester.pumpAndSettle();
+      await _save(tester);
 
-    expect(service.created, hasLength(1));
-    expect(service.created.single.checksum, ChecksumPolicy.sha1);
-    expect(service.created.single.mode, TransferMode.direct);
-  });
+      expect(service.created, hasLength(1));
+      expect(service.created.single.checksum, ChecksumPolicy.sha1);
+      expect(service.created.single.mode, TransferMode.direct);
+    },
+  );
 }

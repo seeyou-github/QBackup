@@ -22,9 +22,7 @@ const _remote = RemoteConfig(
 void main() {
   testWidgets('WebDAV 远端路径弹框可以新建文件夹并进入', (tester) async {
     final service = FakeRemoteService()
-      ..seed('r1', '', const [
-        RemoteEntry(path: 'backup', isDirectory: true),
-      ]);
+      ..seed('r1', '', const [RemoteEntry(path: 'backup', isDirectory: true)]);
 
     await tester.pumpWidget(
       ProviderScope(
@@ -33,9 +31,7 @@ void main() {
           locale: const Locale('zh'),
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: const Scaffold(
-            body: RemoteFolderDialog(remote: _remote),
-          ),
+          home: const Scaffold(body: RemoteFolderDialog(remote: _remote)),
         ),
       ),
     );
@@ -69,9 +65,7 @@ void main() {
           locale: const Locale('zh'),
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: const Scaffold(
-            body: RemoteFolderDialog(remote: _remote),
-          ),
+          home: const Scaffold(body: RemoteFolderDialog(remote: _remote)),
         ),
       ),
     );

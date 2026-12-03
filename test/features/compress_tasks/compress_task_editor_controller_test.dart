@@ -11,13 +11,7 @@ Map<String, FsEntry> _entries() {
       FsEntry(path: path, isDirectory: false, size: 3, modified: when);
   FsEntry dir(String path) => FsEntry(path: path, isDirectory: true);
   return {
-    for (final path in [
-      'Docs',
-      'Docs/Hot',
-      'Docs/Sub',
-      'Pics',
-      'cache',
-    ])
+    for (final path in ['Docs', 'Docs/Hot', 'Docs/Sub', 'Pics', 'cache'])
       path: dir(path),
     for (final path in [
       'Docs/a.txt',
@@ -38,14 +32,20 @@ CompressTaskEditorController _controller({
 }) => CompressTaskEditorController(
   sourcePath: '/data/src',
   entries: _entries(),
-  initial: initial ?? CompressConfig(outputPath: '', roots: const [], exclude: exclude),
+  initial:
+      initial ??
+      CompressConfig(outputPath: '', roots: const [], exclude: exclude),
   globalExcludes: global,
 );
 
 void main() {
   test('文件树按一级子文件夹分组，默认全部选中', () {
     final controller = _controller();
-    expect(controller.roots.map((root) => root.name), ['Docs', 'Pics', 'cache']);
+    expect(controller.roots.map((root) => root.name), [
+      'Docs',
+      'Pics',
+      'cache',
+    ]);
     // 6 个文件全部参与压缩（没有勾选框，默认全选）。
     expect(controller.fileCount, 6);
     expect(controller.checksum, ChecksumPolicy.size);
@@ -113,7 +113,10 @@ void main() {
     expect(controller.validate(), contains('compress.outputPath.empty'));
 
     controller.setOutputPath('/data/src/zip');
-    expect(controller.validate(), contains('task.compress.outputOverlapsLocal'));
+    expect(
+      controller.validate(),
+      contains('task.compress.outputOverlapsLocal'),
+    );
 
     controller.setOutputPath('/data/out');
     controller.setScope('Docs', ZipEncryptScope.all);

@@ -111,9 +111,7 @@ void main() {
 
     expect(detail.plan, isNotNull);
     expect(detail.loading, isFalse);
-    final rows = {
-      for (final row in detail.plan!.rows) row.rootRelPath: row,
-    };
+    final rows = {for (final row in detail.plan!.rows) row.rootRelPath: row};
     expect(rows['Docs']!.status, CompressRowStatus.modified);
     expect(rows['Docs']!.action, CompressRowAction.compress);
     expect(rows['Pics']!.status, CompressRowStatus.archiveMissing);

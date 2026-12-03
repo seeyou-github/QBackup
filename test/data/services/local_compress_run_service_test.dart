@@ -140,8 +140,10 @@ void main() {
     expect(snapshot, isNotNull);
     expect(snapshot!.files.keys, containsAll(['Docs/a.txt', 'Pics/p.txt']));
     expect(snapshot.files['Docs/a.txt']!.checksum, isNotEmpty);
-    expect(snapshot.archives['Docs.zip']!.size,
-        File(outPath('Docs.zip')).lengthSync());
+    expect(
+      snapshot.archives['Docs.zip']!.size,
+      File(outPath('Docs.zip')).lengthSync(),
+    );
     expect(
       snapshot.archives['Docs.zip']!.checksum,
       await hashFile(outPath('Docs.zip'), ChecksumPolicy.md5),
@@ -188,8 +190,14 @@ void main() {
     expect(engine.requests, hasLength(1));
     expect(engine.requests.single.outputPath, outPath('Docs.zip'));
     final updated = await store.load(task.id);
-    expect(updated!.archives['Docs.zip']!.checksum, isNot(snapshot.archives['Docs.zip']!.checksum));
-    expect(updated.archives['Pics.zip']!.checksum, snapshot.archives['Pics.zip']!.checksum);
+    expect(
+      updated!.archives['Docs.zip']!.checksum,
+      isNot(snapshot.archives['Docs.zip']!.checksum),
+    );
+    expect(
+      updated.archives['Pics.zip']!.checksum,
+      snapshot.archives['Pics.zip']!.checksum,
+    );
   });
 
   test('一级子文件夹被删：压缩包一起删掉，快照里也不再保留', () async {
@@ -218,7 +226,10 @@ void main() {
     expect(File(outPath('Pics.zip')).existsSync(), isFalse);
     final updated = await store.load(task.id);
     expect(updated!.archives.containsKey('Pics.zip'), isFalse);
-    expect(updated.files.keys.where((path) => path.startsWith('Pics/')), isEmpty);
+    expect(
+      updated.files.keys.where((path) => path.startsWith('Pics/')),
+      isEmpty,
+    );
   });
 
   test('压缩包被手动删掉：重新压缩补齐', () async {
@@ -346,9 +357,7 @@ void main() {
 
     final file = File('${root.path}/src/Docs/a.txt');
     final stat = await file.stat();
-    await file.setLastModified(
-      stat.modified.add(const Duration(minutes: 5)),
-    );
+    await file.setLastModified(stat.modified.add(const Duration(minutes: 5)));
 
     final next = plan(await scan(), snapshot);
     final docs = next.rows.firstWhere((row) => row.rootRelPath == 'Docs');

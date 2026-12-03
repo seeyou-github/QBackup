@@ -92,10 +92,7 @@ Future<GoRouter> _pump(
 
 void main() {
   testWidgets('只列压缩任务，条目上没有执行按钮', (tester) async {
-    final service = FakeTaskService([
-      _syncTask('s1'),
-      _compressTask('c1'),
-    ]);
+    final service = FakeTaskService([_syncTask('s1'), _compressTask('c1')]);
     await _pump(tester, service: service);
 
     expect(find.text('压缩任务'), findsOneWidget);

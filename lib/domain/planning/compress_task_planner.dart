@@ -13,7 +13,13 @@ import 'mtime.dart';
 ///
 /// 值越大越「需要处理」，界面据此决定状态标签的优先级：
 /// 整个文件夹被删 > 首次压缩 > 压缩包缺失/被改 > 文件有增删改 > 无变化。
-enum CompressRowStatus { unchanged, modified, archiveMissing, added, folderDeleted }
+enum CompressRowStatus {
+  unchanged,
+  modified,
+  archiveMissing,
+  added,
+  folderDeleted,
+}
 
 /// 点「执行」时这一行要做什么。
 enum CompressRowAction { none, compress, recompress, deleteArchive }
@@ -172,8 +178,7 @@ class CompressTaskPlan {
   final int excludedFiles;
   final int scannedFiles;
 
-  List<CompressRow> get workRows =>
-      rows.where((row) => row.needsWork).toList();
+  List<CompressRow> get workRows => rows.where((row) => row.needsWork).toList();
 
   int get compressCount => rows
       .where(
@@ -191,7 +196,8 @@ class CompressTaskPlan {
 
   bool get hasWork => workRows.isNotEmpty;
 
-  int get totalArchiveBytes => rows.fold(0, (sum, row) => sum + row.archiveBytes);
+  int get totalArchiveBytes =>
+      rows.fold(0, (sum, row) => sum + row.archiveBytes);
 }
 
 /// 压缩任务的计划器：把「磁盘扫描结果 + 上次快照 + 压缩包实际状态」
@@ -304,7 +310,8 @@ class CompressTaskPlanner {
     final sorted = roots.toList()..sort();
     for (final root in sorted) {
       final rootFiles = byRoot[root] ?? const <FsEntry>[];
-      final previousFiles = previous?.filesOf(root) ?? const <String, SnapshotFile>{};
+      final previousFiles =
+          previous?.filesOf(root) ?? const <String, SnapshotFile>{};
       final previousArchives = previous?.archivesOf(root).toList() ?? const [];
 
       // 磁盘上没有这个目录：只处理「上次还产出过包」的清理。
@@ -422,7 +429,8 @@ class CompressTaskPlanner {
     if (!inScope) return CompressRowStatus.folderDeleted;
     final firstRun = previousFiles.isEmpty && previousArchives.isEmpty;
     if (firstRun) return CompressRowStatus.added;
-    if (changes.isNotEmpty || stale.isNotEmpty) return CompressRowStatus.modified;
+    if (changes.isNotEmpty || stale.isNotEmpty)
+      return CompressRowStatus.modified;
     if (missing) return CompressRowStatus.archiveMissing;
     if (changed) return CompressRowStatus.modified;
     return CompressRowStatus.unchanged;
@@ -430,8 +438,8 @@ class CompressTaskPlanner {
 
   CompressRowAction _actionOf(CompressRowStatus status) => switch (status) {
     CompressRowStatus.unchanged => CompressRowAction.none,
-    CompressRowStatus.added || CompressRowStatus.modified =>
-      CompressRowAction.compress,
+    CompressRowStatus.added ||
+    CompressRowStatus.modified => CompressRowAction.compress,
     CompressRowStatus.archiveMissing => CompressRowAction.recompress,
     CompressRowStatus.folderDeleted => CompressRowAction.deleteArchive,
   };
@@ -535,7 +543,10 @@ class CompressTaskPlanner {
     for (final path in previous.keys) {
       if (currentPaths.contains(path)) continue;
       changes.add(
-        CompressFileChange(path: path, status: CompressFileChangeStatus.deleted),
+        CompressFileChange(
+          path: path,
+          status: CompressFileChangeStatus.deleted,
+        ),
       );
     }
     changes.sort((a, b) => a.path.compareTo(b.path));
@@ -569,7 +580,8 @@ class CompressTaskPlanner {
         final relative = file.path.substring(root.length + 1);
         final matched = whitelist.any((child) {
           final normalized = PathUtils.normalize(child);
-          return relative == normalized || PathUtils.isWithin(relative, normalized);
+          return relative == normalized ||
+              PathUtils.isWithin(relative, normalized);
         });
         if (!matched) continue;
       }

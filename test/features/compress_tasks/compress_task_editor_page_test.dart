@@ -69,7 +69,10 @@ Future<FakeTaskService> _pump(
   final router = GoRouter(
     initialLocation: '/',
     routes: [
-      GoRoute(path: '/', builder: (_, _) => const Scaffold(body: Text('home'))),
+      GoRoute(
+        path: '/',
+        builder: (_, _) => const Scaffold(body: Text('home')),
+      ),
       GoRoute(
         path: '/edit',
         builder: (_, _) => CompressTaskEditorPage(
@@ -197,10 +200,11 @@ void main() {
     expect(task.checksum, ChecksumPolicy.size);
     expect(task.local.path, '/data/src');
     expect(task.compress!.outputPath, '/data/out');
-    expect(
-      task.compress!.roots.map((root) => root.relPath),
-      ['Docs', 'Pics', 'cache'],
-    );
+    expect(task.compress!.roots.map((root) => root.relPath), [
+      'Docs',
+      'Pics',
+      'cache',
+    ]);
     expect(task.compress!.roots.every((root) => root.selected), isTrue);
   });
 

@@ -7,11 +7,7 @@ import 'fs_entry.dart';
 /// 比校验值。选「文件大小与修改时间」这一档时 [checksum] 为空，时间变了
 /// 就直接算修改。
 class SnapshotFile {
-  const SnapshotFile({
-    required this.size,
-    this.modified,
-    this.checksum = '',
-  });
+  const SnapshotFile({required this.size, this.modified, this.checksum = ''});
 
   final int size;
   final DateTime? modified;

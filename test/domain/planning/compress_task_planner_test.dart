@@ -17,10 +17,7 @@ CompressConfig _config({
   outputPath: output,
   roots:
       roots ??
-      const [
-        RootSelection(relPath: 'Docs'),
-        RootSelection(relPath: 'Pics'),
-      ],
+      const [RootSelection(relPath: 'Docs'), RootSelection(relPath: 'Pics')],
   highFreq: HighFreqSpec(paths: highFreq),
   exclude: exclude,
 );
@@ -48,19 +45,18 @@ CompressTaskSnapshot _snapshot(
   String checksum = 'h',
   String policy = 'md5',
   DateTime? modified,
-}) =>
-    CompressTaskSnapshot(
-      checksumPolicy: policy,
-      files: {
-        for (final entry in files.entries)
-          entry.key: SnapshotFile(
-            size: entry.value,
-            modified: modified ?? DateTime.utc(2026, 1, 1),
-            checksum: checksum == '' ? '' : '$checksum-${entry.key}',
-          ),
-      },
-      archives: const {},
-    );
+}) => CompressTaskSnapshot(
+  checksumPolicy: policy,
+  files: {
+    for (final entry in files.entries)
+      entry.key: SnapshotFile(
+        size: entry.value,
+        modified: modified ?? DateTime.utc(2026, 1, 1),
+        checksum: checksum == '' ? '' : '$checksum-${entry.key}',
+      ),
+  },
+  archives: const {},
+);
 
 void main() {
   group('首次运行', () {
@@ -90,10 +86,7 @@ void main() {
         checksum: ChecksumPolicy.md5,
         config: _config(
           roots: const [
-            RootSelection(
-              relPath: 'Docs',
-              encrypt: ZipEncryptScope.normal,
-            ),
+            RootSelection(relPath: 'Docs', encrypt: ZipEncryptScope.normal),
           ],
           highFreq: const ['Docs/Hot'],
         ),
@@ -131,10 +124,9 @@ void main() {
       final plan = _planner.plan(
         checksum: ChecksumPolicy.md5,
         config: _config(roots: const [RootSelection(relPath: 'Docs')]),
-        entries: _entries(
-          {'Docs/a.txt': 10},
-          modified: DateTime.utc(2026, 2, 1),
-        ),
+        entries: _entries({
+          'Docs/a.txt': 10,
+        }, modified: DateTime.utc(2026, 2, 1)),
         previous: previous,
         fileChecksums: const {'Docs/a.txt': 'h-Docs/a.txt'},
       );
@@ -147,10 +139,9 @@ void main() {
       final plan = _planner.plan(
         checksum: ChecksumPolicy.md5,
         config: _config(roots: const [RootSelection(relPath: 'Docs')]),
-        entries: _entries(
-          {'Docs/a.txt': 10},
-          modified: DateTime.utc(2026, 2, 1),
-        ),
+        entries: _entries({
+          'Docs/a.txt': 10,
+        }, modified: DateTime.utc(2026, 2, 1)),
         previous: previous,
         fileChecksums: const {'Docs/a.txt': 'changed'},
       );
@@ -177,10 +168,10 @@ void main() {
         checksum: ChecksumPolicy.md5,
         config: _config(roots: const [RootSelection(relPath: 'Docs')]),
         previous: previous,
-        entries: _entries(
-          {'Docs/a.txt': 10, 'Docs/b.txt': 5},
-          modified: DateTime.utc(2026, 3, 1),
-        ),
+        entries: _entries({
+          'Docs/a.txt': 10,
+          'Docs/b.txt': 5,
+        }, modified: DateTime.utc(2026, 3, 1)),
       );
 
       expect(candidates, {'Docs/a.txt'});
@@ -194,11 +185,7 @@ void main() {
     }) => CompressTaskSnapshot(
       checksumPolicy: 'md5',
       files: const {
-        'Docs/a.txt': SnapshotFile(
-          size: 10,
-          modified: null,
-          checksum: 'h',
-        ),
+        'Docs/a.txt': SnapshotFile(size: 10, modified: null, checksum: 'h'),
       },
       archives: {
         'Docs.zip': SnapshotArchive(
@@ -246,9 +233,7 @@ void main() {
         config: _config(roots: const [RootSelection(relPath: 'Docs')]),
         entries: _entries({'Docs/a.txt': 10}),
         previous: withArchive(),
-        archives: const {
-          'Docs.zip': ArchiveStat(size: 100, checksum: 'other'),
-        },
+        archives: const {'Docs.zip': ArchiveStat(size: 100, checksum: 'other')},
       );
 
       expect(plan.rows.single.status, CompressRowStatus.modified);
@@ -299,7 +284,9 @@ void main() {
       );
 
       final row = plan.rows.single;
-      expect(row.artifacts.single.files.map((file) => file.path), ['Docs/a.txt']);
+      expect(row.artifacts.single.files.map((file) => file.path), [
+        'Docs/a.txt',
+      ]);
       // 快照里还记着 x.log：排除它意味着压缩包内容要变，所以这一行仍需重压。
       expect(row.status, CompressRowStatus.modified);
       expect(row.changes.single.path, 'Docs/x.log');
@@ -314,10 +301,9 @@ void main() {
         globalExcludes: const ExcludeRuleSet(dirs: ['Docs/cache']),
       );
 
-      expect(
-        plan.rows.single.artifacts.single.files.map((file) => file.path),
-        ['Docs/a.txt'],
-      );
+      expect(plan.rows.single.artifacts.single.files.map((file) => file.path), [
+        'Docs/a.txt',
+      ]);
     });
   });
 
@@ -334,10 +320,9 @@ void main() {
     );
 
     test('时间变了直接算修改，不需要读取任何摘要', () {
-      final entries = _entries(
-        {'Docs/a.txt': 10},
-        modified: DateTime.utc(2026, 2, 1),
-      );
+      final entries = _entries({
+        'Docs/a.txt': 10,
+      }, modified: DateTime.utc(2026, 2, 1));
 
       final plan = _planner.plan(
         config: config,
@@ -362,10 +347,9 @@ void main() {
       final plan = _planner.plan(
         config: config,
         checksum: ChecksumPolicy.size,
-        entries: _entries(
-          {'Docs/a.txt': 10},
-          modified: DateTime.utc(2026, 1, 1, 0, 0, 0, 900),
-        ),
+        entries: _entries({
+          'Docs/a.txt': 10,
+        }, modified: DateTime.utc(2026, 1, 1, 0, 0, 0, 900)),
         previous: previous,
       );
 
@@ -377,10 +361,9 @@ void main() {
       final plan = _planner.plan(
         config: config,
         checksum: ChecksumPolicy.size,
-        entries: _entries(
-          {'Docs/a.txt': 10},
-          modified: DateTime.utc(2026, 2, 1),
-        ),
+        entries: _entries({
+          'Docs/a.txt': 10,
+        }, modified: DateTime.utc(2026, 2, 1)),
         previous: previous,
         // 摘要完全相同也不该救回来——这一档只看大小与时间。
         fileChecksums: const {'Docs/a.txt': ''},
@@ -393,10 +376,9 @@ void main() {
       final plan = _planner.plan(
         config: config,
         checksum: ChecksumPolicy.sha256,
-        entries: _entries(
-          {'Docs/a.txt': 10},
-          modified: DateTime.utc(2026, 1, 1),
-        ),
+        entries: _entries({
+          'Docs/a.txt': 10,
+        }, modified: DateTime.utc(2026, 1, 1)),
         previous: _snapshot(
           {'Docs/a.txt': 10},
           policy: 'md5',

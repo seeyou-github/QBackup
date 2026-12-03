@@ -11,7 +11,10 @@ import 'remote_folder_dialog.dart';
 /// 由这里决定。抽成接口是为了测试能整体替换，不必真的拉起平台对话框。
 abstract class PathPicker {
   /// 弹本机系统的目录选择框。
-  Future<String?> pickLocalDirectory({String? initial, String? confirmButtonText});
+  Future<String?> pickLocalDirectory({
+    String? initial,
+    String? confirmButtonText,
+  });
 
   /// 弹远端设备的文件夹列表。
   Future<String?> pickRemoteDirectory(

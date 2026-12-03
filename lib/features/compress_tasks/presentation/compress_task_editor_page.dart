@@ -81,7 +81,9 @@ class _CompressTaskEditorPageState
     _name = TextEditingController(text: initial?.name ?? '');
     _description = TextEditingController(text: initial?.description ?? '');
     _sourcePath = TextEditingController(text: initial?.local.path ?? '');
-    _outputPath = TextEditingController(text: initial?.compress?.outputPath ?? '');
+    _outputPath = TextEditingController(
+      text: initial?.compress?.outputPath ?? '',
+    );
     _passwordField = TextEditingController();
     _passwordHintField = TextEditingController();
     _draft = initial?.compress;
@@ -113,9 +115,12 @@ class _CompressTaskEditorPageState
       final entries = widget.entries ?? await _scanInBackground(path);
       // 全局排除规则只读引用：被它命中的节点在树上要置灰并标「排除」。
       final globalExcludes =
-          widget.globalExcludes ?? await ref.read(globalExcludesProvider.future);
+          widget.globalExcludes ??
+          await ref.read(globalExcludesProvider.future);
       if (!mounted) return;
-      final draft = keepDraft || _controller == null ? _draft : _controller!.build();
+      final draft = keepDraft || _controller == null
+          ? _draft
+          : _controller!.build();
       final controller = CompressTaskEditorController(
         sourcePath: path,
         entries: entries,
@@ -144,9 +149,13 @@ class _CompressTaskEditorPageState
         'ms': watch.elapsedMilliseconds,
       });
     } on Object catch (error, stack) {
-      AppLogger.instance.exception('ui', 'compressTask.scanFailed', error, stack, {
-        'source': path,
-      });
+      AppLogger.instance.exception(
+        'ui',
+        'compressTask.scanFailed',
+        error,
+        stack,
+        {'source': path},
+      );
       if (!mounted) return;
       setState(() {
         _scanning = false;
@@ -710,7 +719,10 @@ class _CompressTaskEditorPageState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(l10n.compressTaskExcludes, style: Theme.of(context).textTheme.titleSmall),
+        Text(
+          l10n.compressTaskExcludes,
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
         const SizedBox(height: 10),
         RuleListSection(
           title: l10n.excludesDirsTitle,
@@ -798,11 +810,8 @@ sealed class _TreeRow {
 }
 
 class _NodeRow extends _TreeRow {
-  const _NodeRow({
-    required this.node,
-    required int depth,
-    required this.isRoot,
-  }) : super(depth);
+  const _NodeRow({required this.node, required int depth, required this.isRoot})
+    : super(depth);
 
   final SelectionNode node;
   final bool isRoot;

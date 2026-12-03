@@ -942,7 +942,6 @@ class ScenarioRunner {
     return text.substring(start, end < 0 ? text.length : end).trim();
   }
 
-
   // ------------------------------------------------------------ 压缩任务
 
   /// 压缩任务快照目录固定落在用例根目录下，`fs.reset` 一并清掉，
@@ -1018,7 +1017,9 @@ class ScenarioRunner {
     );
   }
 
-  Future<Map<String, Object?>> _compressInspect(Map<String, Object?> step) async {
+  Future<Map<String, Object?>> _compressInspect(
+    Map<String, Object?> step,
+  ) async {
     final task = await _taskById(step['id']);
     final inspection = await _inspectCompress(task);
     final plan = inspection.plan;
@@ -1132,7 +1133,11 @@ class ScenarioRunner {
     final expect = step['expect'];
     if (expect is Map) {
       if (expect['ok'] is bool) {
-        _check(index, result.ok == expect['ok'], '执行结果期望 ${expect['ok']}，实际 ${result.ok}');
+        _check(
+          index,
+          result.ok == expect['ok'],
+          '执行结果期望 ${expect['ok']}，实际 ${result.ok}',
+        );
       }
       if (expect['written'] is int) {
         _check(

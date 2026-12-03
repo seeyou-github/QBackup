@@ -44,11 +44,7 @@ void main() {
     );
     await runner.run(steps! as List);
 
-    expect(
-      runner.ok,
-      isTrue,
-      reason: runner.failures.join('\n'),
-    );
+    expect(runner.ok, isTrue, reason: runner.failures.join('\n'));
     // 场景里既有 compress.inspect 也有 compress.run，别让它静默空跑。
     expect(runner.results.length, greaterThan(20));
     final ops = runner.results.map((result) => result.op).toList();

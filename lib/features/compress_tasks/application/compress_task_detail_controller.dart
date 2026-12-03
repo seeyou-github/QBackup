@@ -16,19 +16,19 @@ import '../../../domain/rules/rule_codec.dart';
 import '../../../domain/scanning/local_scanner.dart';
 
 /// 读取压缩包保存文件夹里的实际状态（大小，必要时校验值）。
-typedef CompressArchiveStats =
-    Future<Map<String, ArchiveStat>> Function(
-      CompressConfig config,
-      CompressTaskSnapshot? previous,
-    );
+typedef CompressArchiveStats = Future<Map<String, ArchiveStat>> Function(
+  CompressConfig config,
+  CompressTaskSnapshot? previous,
+);
 
 /// 扫描源目录；默认丢到后台 isolate，避免大目录把界面卡住。
 typedef CompressScan = Future<Map<String, FsEntry>> Function(String root);
 
-Future<Map<String, FsEntry>> scanInIsolate(String root) => Isolate.run(() async {
-  final result = await const LocalScanner().scan(root);
-  return result.entries;
-});
+Future<Map<String, FsEntry>> scanInIsolate(String root) =>
+    Isolate.run(() async {
+      final result = await const LocalScanner().scan(root);
+      return result.entries;
+    });
 
 /// 压缩任务详情页的状态机。
 ///
@@ -55,6 +55,7 @@ class CompressTaskDetailController extends ChangeNotifier {
   final ExcludeRuleSet? globalExcludes;
   final CompressTaskPlanner planner;
   final CompressScan _scan;
+
   /// 压缩包实际状态的读取器；为空时读磁盘。
   final CompressArchiveStats? archiveStats;
   final Future<String> Function(String path, ChecksumPolicy policy) _hash;
@@ -184,7 +185,10 @@ class CompressTaskDetailController extends ChangeNotifier {
   ///
   /// 传 [only] 时只处理这一行（表格里每行的「压缩 / 删除压缩包」按钮），
   /// 其余行保持原状。
-  Future<CompressTaskRunResult?> run({String? password, CompressRow? only}) async {
+  Future<CompressTaskRunResult?> run({
+    String? password,
+    CompressRow? only,
+  }) async {
     final plan = _plan;
     final config = task.compress;
     if (plan == null || config == null || _running) return null;
@@ -245,13 +249,9 @@ class CompressTaskDetailController extends ChangeNotifier {
         },
       );
     } on Object catch (error, stack) {
-      AppLogger.instance.exception(
-        'compress',
-        'task.runFailed',
-        error,
-        stack,
-        {'taskId': task.id},
-      );
+      AppLogger.instance.exception('compress', 'task.runFailed', error, stack, {
+        'taskId': task.id,
+      });
       _errorCode = '$error';
     } finally {
       _running = false;

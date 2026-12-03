@@ -343,9 +343,7 @@ void main() {
     expect(service.listCalls, hasLength(3));
   });
 
-  testWidgets('下载：选目录 → 记住路径 → 交给运行控制器（进度页可见）', (
-    tester,
-  ) async {
+  testWidgets('下载：选目录 → 记住路径 → 交给运行控制器（进度页可见）', (tester) async {
     await _saveRemote(db, 'r1', 'NAS');
     service.seed('r1', '', [
       const RemoteEntry(path: 'a.txt', isDirectory: false, size: 12),
