@@ -1,0 +1,231 @@
+import 'dart:io';
+
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:qbackup/app/providers.dart';
+import 'package:qbackup/data/backup/local_bundle_store.dart';
+import 'package:qbackup/data/backup/webdav_backup.dart';
+import 'package:qbackup/data/db/app_database.dart';
+import 'package:qbackup/domain/backup/bundle.dart';
+import 'package:qbackup/data/repos/remote_repository.dart';
+import 'package:qbackup/data/repos/settings_repository.dart';
+import 'package:qbackup/domain/backup/auto_backup_config.dart';
+import 'package:qbackup/domain/models/remote.dart';
+import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/remote_entry.dart';
+import 'package:qbackup/domain/services/remote_service.dart';
+import 'package:qbackup/features/profile/backup_restore/presentation/backup_restore_page.dart';
+import 'package:qbackup/l10n/generated/app_localizations.dart';
+
+import '../../support/fake_remote_service.dart';
+import '../../support/localization_delegates.dart';
+
+const _remote = RemoteConfig(
+  id: 'r1',
+  name: 'lszh1111',
+  kind: RemoteKind.webdav,
+  webdav: WebDavRemoteConfig(url: 'https://nas.example.com/dav/'),
+);
+
+/// 不碰磁盘的本地包目录：页面加载时会列一次，走真实文件系统在 widget 测试里
+/// 会让 AsyncNotifier 一直挂在 loading。
+class _FakeLocalStore extends LocalBundleStore {
+  _FakeLocalStore() : super(directory: Directory.systemTemp);
+
+  @override
+  Future<List<BackupEntry>> list() async => const [];
+
+  @override
+  Future<void> delete(BackupEntry entry) async {}
+
+  @override
+  Future<BackupEntry> export(BackupBundle bundle, {String? password}) async =>
+      const BackupEntry(name: 'local.zip', path: '/tmp/local.zip');
+}
+
+/// 带目录的假远端：既能列目录，也能删文件。
+class _FakeStore extends FakeRemoteService implements RemoteFileRemover {
+  final Map<String, List<int>> files = {};
+  final List<String> deletes = [];
+
+  void seedDir(String path) {
+    final segments = path.split('/');
+    segments.removeLast();
+    final parent = segments.join('/');
+    (trees[_remote.id] ??= {})
+        .putIfAbsent(parent, () => <RemoteEntry>[])
+        .add(RemoteEntry(path: path, isDirectory: true));
+  }
+
+  @override
+  Future<void> delete(RemoteConfig cfg, String path) async {
+    deletes.add(path);
+    files.remove(path);
+    final segments = path.split('/');
+    segments.removeLast();
+    final parent = segments.join('/');
+    trees[cfg.id]?[parent]?.removeWhere((entry) => entry.path == path);
+  }
+
+  @override
+  Future<TransferHandle> upload(
+    RemoteConfig cfg,
+    String localPath,
+    String remotePath,
+  ) async {
+    files[remotePath] = await File(localPath).readAsBytes();
+    return super.upload(cfg, localPath, remotePath);
+  }
+
+  @override
+  Future<TransferHandle> download(
+    RemoteConfig cfg,
+    String remotePath,
+    String localPath,
+  ) async {
+    final bytes = files[remotePath] ?? const <int>[];
+    final target = File(localPath);
+    await target.parent.create(recursive: true);
+    await target.writeAsBytes(bytes);
+    return super.download(cfg, remotePath, localPath);
+  }
+
+  @override
+  Future<List<RemoteEntry>> list(RemoteConfig cfg, String path) async {
+    final seeded = await super.list(cfg, path);
+    final prefix = path.isEmpty ? '' : '$path/';
+    return [
+      ...seeded,
+      for (final entry in files.entries)
+        if (entry.key.startsWith(prefix) &&
+            !entry.key.substring(prefix.length).contains('/'))
+          RemoteEntry(
+            path: entry.key,
+            isDirectory: false,
+            size: entry.value.length,
+          ),
+    ];
+  }
+}
+
+void main() {
+  late AppDatabase db;
+  late _FakeStore remote;
+  late ProviderContainer container;
+
+  setUp(() async {
+    db = AppDatabase(executor: NativeDatabase.memory());
+    remote = _FakeStore();
+    await RemoteRepository(db).save(_remote);
+    remote.seedDir('QBackup');
+    remote.seedDir('QBackup/2026');
+    container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        remoteServiceProvider.overrideWithValue(remote),
+        localBundleStoreProvider.overrideWith((ref) async => _FakeLocalStore()),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(() => db.close());
+  });
+
+  Future<void> pump(WidgetTester tester) async {
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const BackupRestorePage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<AutoBackupConfig> stored() async =>
+      AutoBackupConfig.fromSettings(await SettingsRepository(db).readAll());
+
+  testWidgets('版面按设计稿：无重试/保存目标按钮，也无历史与本地导出列表', (tester) async {
+    await pump(tester);
+
+    expect(find.byIcon(Icons.refresh), findsNothing);
+    expect(find.text('保存目标'), findsNothing);
+    expect(find.text('WebDAV 历史版本'), findsNothing);
+    expect(find.text('本地导出'), findsNothing);
+
+    expect(find.text('备份目标'), findsOneWidget);
+    expect(find.text('设备'), findsOneWidget);
+    expect(find.text('目录'), findsOneWidget);
+    expect(find.text('保留份数'), findsOneWidget);
+    expect(find.byKey(const Key('backup-now')), findsOneWidget);
+    expect(find.byKey(const Key('backup-restore')), findsOneWidget);
+    expect(find.text('自动备份'), findsOneWidget);
+    expect(find.byKey(const Key('backup-export')), findsOneWidget);
+    expect(find.byKey(const Key('backup-import')), findsOneWidget);
+  });
+
+  testWidgets('点目录输入框弹出远端目录选择器，选完立即保存', (tester) async {
+    await container
+        .read(autoBackupConfigProvider.notifier)
+        .save(const AutoBackupConfig(remoteId: 'r1', path: 'other'));
+    await pump(tester);
+
+    await tester.tap(find.byKey(const Key('backup-target-path')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('remote-path-picker')), findsOneWidget);
+
+    // 当前在 other，先回根目录才能看到 QBackup。
+    await tester.tap(find.byKey(const Key('picker-up')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-entry-QBackup')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('picker-confirm')));
+    await tester.pumpAndSettle();
+
+    expect((await stored()).path, 'QBackup');
+  });
+
+  testWidgets('点立即备份前把改过的保留份数一并保存', (tester) async {
+    // 不选设备：备份会在「没有目标」这一步立刻失败，不会真的去打包上传，
+    // 这样这条用例只验证「点按钮前先落库」这一件事。
+    await pump(tester);
+
+    await tester.enterText(find.byKey(const Key('backup-target-keep')), '3');
+    // 不等防抖，直接点按钮：按钮内部会先落库。
+    await tester.tap(find.byKey(const Key('backup-now')));
+    await tester.pumpAndSettle();
+
+    expect((await stored()).keep, 3);
+    expect(find.text('请先选择备份设备'), findsOneWidget);
+  });
+
+  testWidgets('从 WebDAV 还原：底部弹出文件列表，右侧可删除', (tester) async {
+    await container
+        .read(autoBackupConfigProvider.notifier)
+        .save(const AutoBackupConfig(remoteId: 'r1', path: 'QBackup'));
+    final name = WebDavBackupStore.fileNameFor(
+      platform: 'windows',
+      at: DateTime.utc(2026, 12, 3, 7, 0, 0),
+    );
+    remote.files['QBackup/$name'] = List<int>.filled(16, 0);
+    await pump(tester);
+
+    await tester.tap(find.byKey(const Key('backup-restore')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('远端备份文件'), findsOneWidget);
+    expect(find.byKey(Key('backup-entry-$name')), findsOneWidget);
+
+    await tester.tap(find.byKey(Key('backup-delete-$name')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(Key('backup-entry-$name')), findsNothing);
+    expect(remote.deletes, contains('QBackup/$name'));
+  });
+}

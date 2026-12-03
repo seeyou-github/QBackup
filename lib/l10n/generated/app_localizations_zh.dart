@@ -1086,6 +1086,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backupEmpty => '还没有备份';
 
   @override
+  String get backupRemoteListTitle => '远端备份文件';
+
+  @override
+  String get backupPickPathTitle => '选择目录';
+
+  @override
+  String get backupPickPathUp => '上一级';
+
+  @override
+  String get backupPickPathHere => '选择此目录';
+
+  @override
+  String get backupPickPathEmpty => '此目录下没有子文件夹';
+
+  @override
   String get backupDone => '备份完成';
 
   @override
