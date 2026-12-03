@@ -13,7 +13,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appTitle => 'QBackup';
 
   @override
-  String get navTasks => '任务';
+  String get navTasks => '同步';
 
   @override
   String get navProgress => '进度';
@@ -1178,4 +1178,189 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get manifestRetryFailed => '校验清单仍然写入失败，请稍后重试';
+
+  @override
+  String get navCompress => '压缩';
+
+  @override
+  String get checksumSha1 => 'SHA-1';
+
+  @override
+  String get compressTasksEmptyTitle => '还没有压缩任务';
+
+  @override
+  String get compressTasksEmptyBody => '每个一级子文件夹压成一个 zip，改动过的文件夹重新压缩。';
+
+  @override
+  String get newCompressTask => '新建压缩任务';
+
+  @override
+  String get editCompressTask => '编辑压缩任务';
+
+  @override
+  String get deleteCompressTaskTitle => '删除压缩任务';
+
+  @override
+  String get deleteCompressTaskBody => '只删除任务与快照，压缩包和源文件都不会动。';
+
+  @override
+  String get compressSourceFolderLabel => '需要压缩的文件夹';
+
+  @override
+  String get compressArchiveFolderLabel => '压缩包保存的文件夹';
+
+  @override
+  String get compressHotTag => '高频';
+
+  @override
+  String get compressExcludedTag => '排除';
+
+  @override
+  String get compressScopeNone => '不加密';
+
+  @override
+  String get compressScopeHighFreq => '高频加密';
+
+  @override
+  String get compressScopeNormal => '非高频加密';
+
+  @override
+  String get compressScopeAll => '加密';
+
+  @override
+  String get compressSelectContentHint => '所有文件默认参与压缩，只想排除个别内容时用下方规则。';
+
+  @override
+  String get compressTaskNoRootsTitle => '没有可压缩的内容';
+
+  @override
+  String get compressTaskNoRootsBody => '源文件夹下没有一级子文件夹，先把要压缩的文件夹放进去。';
+
+  @override
+  String get compressChooseSourceFirst => '请先选择需要压缩的文件夹';
+
+  @override
+  String get compressDetailOpenSource => '打开源文件夹';
+
+  @override
+  String get compressDetailOpenArchive => '打开压缩文件夹';
+
+  @override
+  String get compressDetailRedetect => '重新检测';
+
+  @override
+  String get compressDetailRun => '执行';
+
+  @override
+  String get compressColumnIndex => '序号';
+
+  @override
+  String get compressColumnRoot => '一级子文件夹';
+
+  @override
+  String get compressColumnArchive => '输出压缩包';
+
+  @override
+  String get compressColumnStatus => '状态';
+
+  @override
+  String get compressColumnAction => '操作';
+
+  @override
+  String get compressStatusAdded => '新增';
+
+  @override
+  String get compressStatusModified => '已变更';
+
+  @override
+  String get compressStatusArchiveMissing => '压缩包被删';
+
+  @override
+  String get compressStatusFolderDeleted => '文件夹删除';
+
+  @override
+  String get compressStatusUnchanged => '无变化';
+
+  @override
+  String get compressActionCompress => '压缩';
+
+  @override
+  String get compressActionRecompress => '重新压缩';
+
+  @override
+  String get compressActionDeleteArchive => '删除压缩包';
+
+  @override
+  String compressDetailChangedFiles(int count) {
+    return '变动文件 $count 个';
+  }
+
+  @override
+  String get compressDetailNoChanges => '没有需要处理的变动';
+
+  @override
+  String get compressDetailRunning => '正在压缩…';
+
+  @override
+  String compressDetailDone(int written, int deleted) {
+    return '完成：压缩 $written 个，删除 $deleted 个';
+  }
+
+  @override
+  String compressDetailFailed(int count) {
+    return '$count 个文件夹处理失败';
+  }
+
+  @override
+  String compressDetailSummary(int compress, int remove) {
+    return '待压缩 $compress · 待删除 $remove';
+  }
+
+  @override
+  String get compressDetailEmptyTitle => '这个任务还没有可压缩的文件夹';
+
+  @override
+  String get compressDetailEmptyBody => '点右上角「编辑」，选择要压缩的文件夹。';
+
+  @override
+  String get compressDetailScanning => '正在与快照比对…';
+
+  @override
+  String get compressDetailFirstRun => '首次压缩：还没有历史快照，全部重新压缩。';
+
+  @override
+  String get compressDetailArchiveMissingHint => '压缩包不在保存文件夹里';
+
+  @override
+  String get compressRunCancelled => '已取消';
+
+  @override
+  String get compressOpenFailed => '打不开这个文件夹';
+
+  @override
+  String get remoteNewFolder => '新建文件夹';
+
+  @override
+  String get remoteNewFolderTitle => '新建文件夹';
+
+  @override
+  String get remoteNewFolderLabel => '文件夹名称';
+
+  @override
+  String get remoteNewFolderEmpty => '请填写文件夹名称';
+
+  @override
+  String get remoteNewFolderInvalid => '名称不能包含 / 或 \\';
+
+  @override
+  String get remoteNewFolderFailed => '新建文件夹失败';
+
+  @override
+  String get compressOutputOverlaps => '压缩包保存的文件夹不能与源文件夹重叠';
+
+  @override
+  String get newSyncTask => '新建同步任务';
+
+  @override
+  String get editSyncTask => '编辑同步任务';
 }

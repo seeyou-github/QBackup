@@ -13,7 +13,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appTitle => 'QBackup';
 
   @override
-  String get navTasks => 'Tasks';
+  String get navTasks => 'Sync';
 
   @override
   String get navProgress => 'Progress';
@@ -1207,4 +1207,197 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get manifestRetryFailed =>
       'Manifest still failed to write, try again later';
+
+  @override
+  String get navCompress => 'Compress';
+
+  @override
+  String get checksumSha1 => 'SHA-1';
+
+  @override
+  String get compressTasksEmptyTitle => 'No compress tasks yet';
+
+  @override
+  String get compressTasksEmptyBody =>
+      'Each top-level folder becomes a zip; changed folders are compressed again.';
+
+  @override
+  String get newCompressTask => 'New compress task';
+
+  @override
+  String get editCompressTask => 'Edit compress task';
+
+  @override
+  String get deleteCompressTaskTitle => 'Delete compress task';
+
+  @override
+  String get deleteCompressTaskBody =>
+      'Only the task and its snapshot are removed; archives and source files stay.';
+
+  @override
+  String get compressSourceFolderLabel => 'Folder to compress';
+
+  @override
+  String get compressArchiveFolderLabel => 'Folder for archives';
+
+  @override
+  String get compressHotTag => 'Hot';
+
+  @override
+  String get compressExcludedTag => 'Excluded';
+
+  @override
+  String get compressScopeNone => 'No encryption';
+
+  @override
+  String get compressScopeHighFreq => 'Encrypt hot';
+
+  @override
+  String get compressScopeNormal => 'Encrypt normal';
+
+  @override
+  String get compressScopeAll => 'Encrypt all';
+
+  @override
+  String get compressSelectContentHint =>
+      'Every file is included by default; use the rules below to exclude some.';
+
+  @override
+  String get compressTaskNoRootsTitle => 'Nothing to compress';
+
+  @override
+  String get compressTaskNoRootsBody =>
+      'The source folder has no top-level folders yet.';
+
+  @override
+  String get compressChooseSourceFirst => 'Choose the folder to compress first';
+
+  @override
+  String get compressDetailOpenSource => 'Open source folder';
+
+  @override
+  String get compressDetailOpenArchive => 'Open archive folder';
+
+  @override
+  String get compressDetailRedetect => 'Rescan';
+
+  @override
+  String get compressDetailRun => 'Run';
+
+  @override
+  String get compressColumnIndex => '#';
+
+  @override
+  String get compressColumnRoot => 'Top-level folder';
+
+  @override
+  String get compressColumnArchive => 'Archive';
+
+  @override
+  String get compressColumnStatus => 'Status';
+
+  @override
+  String get compressColumnAction => 'Action';
+
+  @override
+  String get compressStatusAdded => 'New';
+
+  @override
+  String get compressStatusModified => 'Changed';
+
+  @override
+  String get compressStatusArchiveMissing => 'Archive missing';
+
+  @override
+  String get compressStatusFolderDeleted => 'Folder deleted';
+
+  @override
+  String get compressStatusUnchanged => 'Unchanged';
+
+  @override
+  String get compressActionCompress => 'Compress';
+
+  @override
+  String get compressActionRecompress => 'Re-compress';
+
+  @override
+  String get compressActionDeleteArchive => 'Delete archive';
+
+  @override
+  String compressDetailChangedFiles(int count) {
+    return '$count changed files';
+  }
+
+  @override
+  String get compressDetailNoChanges => 'Nothing to do';
+
+  @override
+  String get compressDetailRunning => 'Compressing…';
+
+  @override
+  String compressDetailDone(int written, int deleted) {
+    return 'Done: $written compressed, $deleted deleted';
+  }
+
+  @override
+  String compressDetailFailed(int count) {
+    return '$count folders failed';
+  }
+
+  @override
+  String compressDetailSummary(int compress, int remove) {
+    return '$compress to compress · $remove to delete';
+  }
+
+  @override
+  String get compressDetailEmptyTitle => 'This task has no folders to compress';
+
+  @override
+  String get compressDetailEmptyBody =>
+      'Tap Edit and choose the folders to compress.';
+
+  @override
+  String get compressDetailScanning => 'Comparing with the snapshot…';
+
+  @override
+  String get compressDetailFirstRun =>
+      'First run: no snapshot yet, everything is compressed.';
+
+  @override
+  String get compressDetailArchiveMissingHint =>
+      'The archive is missing from the output folder';
+
+  @override
+  String get compressRunCancelled => 'Cancelled';
+
+  @override
+  String get compressOpenFailed => 'Could not open this folder';
+
+  @override
+  String get remoteNewFolder => 'New folder';
+
+  @override
+  String get remoteNewFolderTitle => 'New folder';
+
+  @override
+  String get remoteNewFolderLabel => 'Folder name';
+
+  @override
+  String get remoteNewFolderEmpty => 'Enter a folder name';
+
+  @override
+  String get remoteNewFolderInvalid => 'The name cannot contain / or \\';
+
+  @override
+  String get remoteNewFolderFailed => 'Could not create the folder';
+
+  @override
+  String get compressOutputOverlaps =>
+      'The archive folder must not overlap the source folder';
+
+  @override
+  String get newSyncTask => 'New sync task';
+
+  @override
+  String get editSyncTask => 'Edit sync task';
 }

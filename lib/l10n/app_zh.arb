@@ -1,7 +1,7 @@
 {
   "@@locale": "zh",
   "appTitle": "QBackup",
-  "navTasks": "任务",
+  "navTasks": "同步",
   "navProgress": "进度",
   "navRemote": "远端",
   "navProfile": "我的",
@@ -710,5 +710,98 @@
   "manifestRetryLater": "稍后处理",
   "manifestRetryAction": "重试写入",
   "manifestRetryOk": "校验清单已补写完成",
-  "manifestRetryFailed": "校验清单仍然写入失败，请稍后重试"
+  "manifestRetryFailed": "校验清单仍然写入失败，请稍后重试",
+  "navCompress": "压缩",
+  "checksumSha1": "SHA-1",
+  "compressTasksEmptyTitle": "还没有压缩任务",
+  "compressTasksEmptyBody": "每个一级子文件夹压成一个 zip，改动过的文件夹重新压缩。",
+  "newCompressTask": "新建压缩任务",
+  "editCompressTask": "编辑压缩任务",
+  "deleteCompressTaskTitle": "删除压缩任务",
+  "deleteCompressTaskBody": "只删除任务与快照，压缩包和源文件都不会动。",
+  "compressSourceFolderLabel": "需要压缩的文件夹",
+  "compressArchiveFolderLabel": "压缩包保存的文件夹",
+  "compressHotTag": "高频",
+  "compressExcludedTag": "排除",
+  "compressScopeNone": "不加密",
+  "compressScopeHighFreq": "高频加密",
+  "compressScopeNormal": "非高频加密",
+  "compressScopeAll": "加密",
+  "compressSelectContentHint": "所有文件默认参与压缩，只想排除个别内容时用下方规则。",
+  "compressTaskNoRootsTitle": "没有可压缩的内容",
+  "compressTaskNoRootsBody": "源文件夹下没有一级子文件夹，先把要压缩的文件夹放进去。",
+  "compressChooseSourceFirst": "请先选择需要压缩的文件夹",
+  "compressDetailOpenSource": "打开源文件夹",
+  "compressDetailOpenArchive": "打开压缩文件夹",
+  "compressDetailRedetect": "重新检测",
+  "compressDetailRun": "执行",
+  "compressColumnIndex": "序号",
+  "compressColumnRoot": "一级子文件夹",
+  "compressColumnArchive": "输出压缩包",
+  "compressColumnStatus": "状态",
+  "compressColumnAction": "操作",
+  "compressStatusAdded": "新增",
+  "compressStatusModified": "已变更",
+  "compressStatusArchiveMissing": "压缩包被删",
+  "compressStatusFolderDeleted": "文件夹删除",
+  "compressStatusUnchanged": "无变化",
+  "compressActionCompress": "压缩",
+  "compressActionRecompress": "重新压缩",
+  "compressActionDeleteArchive": "删除压缩包",
+  "compressDetailChangedFiles": "变动文件 {count} 个",
+  "compressDetailNoChanges": "没有需要处理的变动",
+  "compressDetailRunning": "正在压缩…",
+  "compressDetailDone": "完成：压缩 {written} 个，删除 {deleted} 个",
+  "compressDetailFailed": "{count} 个文件夹处理失败",
+  "compressDetailSummary": "待压缩 {compress} · 待删除 {remove}",
+  "compressDetailEmptyTitle": "这个任务还没有可压缩的文件夹",
+  "compressDetailEmptyBody": "点右上角「编辑」，选择要压缩的文件夹。",
+  "compressDetailScanning": "正在与快照比对…",
+  "compressDetailFirstRun": "首次压缩：还没有历史快照，全部重新压缩。",
+  "compressDetailArchiveMissingHint": "压缩包不在保存文件夹里",
+  "compressRunCancelled": "已取消",
+  "compressOpenFailed": "打不开这个文件夹",
+  "remoteNewFolder": "新建文件夹",
+  "remoteNewFolderTitle": "新建文件夹",
+  "remoteNewFolderLabel": "文件夹名称",
+  "remoteNewFolderEmpty": "请填写文件夹名称",
+  "remoteNewFolderInvalid": "名称不能包含 / 或 \\",
+  "remoteNewFolderFailed": "新建文件夹失败",
+  "@compressDetailChangedFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@compressDetailDone": {
+    "placeholders": {
+      "written": {
+        "type": "int"
+      },
+      "deleted": {
+        "type": "int"
+      }
+    }
+  },
+  "@compressDetailFailed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@compressDetailSummary": {
+    "placeholders": {
+      "compress": {
+        "type": "int"
+      },
+      "remove": {
+        "type": "int"
+      }
+    }
+  },
+  "compressOutputOverlaps": "压缩包保存的文件夹不能与源文件夹重叠",
+  "newSyncTask": "新建同步任务",
+  "editSyncTask": "编辑同步任务"
 }

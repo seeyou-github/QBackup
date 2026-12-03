@@ -1,7 +1,7 @@
 {
   "@@locale": "en",
   "appTitle": "QBackup",
-  "navTasks": "Tasks",
+  "navTasks": "Sync",
   "navProgress": "Progress",
   "navRemote": "Remote",
   "navProfile": "Profile",
@@ -683,5 +683,98 @@
   "manifestRetryLater": "Later",
   "manifestRetryAction": "Retry write",
   "manifestRetryOk": "Manifest written",
-  "manifestRetryFailed": "Manifest still failed to write, try again later"
+  "manifestRetryFailed": "Manifest still failed to write, try again later",
+  "navCompress": "Compress",
+  "checksumSha1": "SHA-1",
+  "compressTasksEmptyTitle": "No compress tasks yet",
+  "compressTasksEmptyBody": "Each top-level folder becomes a zip; changed folders are compressed again.",
+  "newCompressTask": "New compress task",
+  "editCompressTask": "Edit compress task",
+  "deleteCompressTaskTitle": "Delete compress task",
+  "deleteCompressTaskBody": "Only the task and its snapshot are removed; archives and source files stay.",
+  "compressSourceFolderLabel": "Folder to compress",
+  "compressArchiveFolderLabel": "Folder for archives",
+  "compressHotTag": "Hot",
+  "compressExcludedTag": "Excluded",
+  "compressScopeNone": "No encryption",
+  "compressScopeHighFreq": "Encrypt hot",
+  "compressScopeNormal": "Encrypt normal",
+  "compressScopeAll": "Encrypt all",
+  "compressSelectContentHint": "Every file is included by default; use the rules below to exclude some.",
+  "compressTaskNoRootsTitle": "Nothing to compress",
+  "compressTaskNoRootsBody": "The source folder has no top-level folders yet.",
+  "compressChooseSourceFirst": "Choose the folder to compress first",
+  "compressDetailOpenSource": "Open source folder",
+  "compressDetailOpenArchive": "Open archive folder",
+  "compressDetailRedetect": "Rescan",
+  "compressDetailRun": "Run",
+  "compressColumnIndex": "#",
+  "compressColumnRoot": "Top-level folder",
+  "compressColumnArchive": "Archive",
+  "compressColumnStatus": "Status",
+  "compressColumnAction": "Action",
+  "compressStatusAdded": "New",
+  "compressStatusModified": "Changed",
+  "compressStatusArchiveMissing": "Archive missing",
+  "compressStatusFolderDeleted": "Folder deleted",
+  "compressStatusUnchanged": "Unchanged",
+  "compressActionCompress": "Compress",
+  "compressActionRecompress": "Re-compress",
+  "compressActionDeleteArchive": "Delete archive",
+  "compressDetailChangedFiles": "{count} changed files",
+  "compressDetailNoChanges": "Nothing to do",
+  "compressDetailRunning": "Compressing…",
+  "compressDetailDone": "Done: {written} compressed, {deleted} deleted",
+  "compressDetailFailed": "{count} folders failed",
+  "compressDetailSummary": "{compress} to compress · {remove} to delete",
+  "compressDetailEmptyTitle": "This task has no folders to compress",
+  "compressDetailEmptyBody": "Tap Edit and choose the folders to compress.",
+  "compressDetailScanning": "Comparing with the snapshot…",
+  "compressDetailFirstRun": "First run: no snapshot yet, everything is compressed.",
+  "compressDetailArchiveMissingHint": "The archive is missing from the output folder",
+  "compressRunCancelled": "Cancelled",
+  "compressOpenFailed": "Could not open this folder",
+  "remoteNewFolder": "New folder",
+  "remoteNewFolderTitle": "New folder",
+  "remoteNewFolderLabel": "Folder name",
+  "remoteNewFolderEmpty": "Enter a folder name",
+  "remoteNewFolderInvalid": "The name cannot contain / or \\",
+  "remoteNewFolderFailed": "Could not create the folder",
+  "@compressDetailChangedFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@compressDetailDone": {
+    "placeholders": {
+      "written": {
+        "type": "int"
+      },
+      "deleted": {
+        "type": "int"
+      }
+    }
+  },
+  "@compressDetailFailed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@compressDetailSummary": {
+    "placeholders": {
+      "compress": {
+        "type": "int"
+      },
+      "remove": {
+        "type": "int"
+      }
+    }
+  },
+  "compressOutputOverlaps": "The archive folder must not overlap the source folder",
+  "newSyncTask": "New sync task",
+  "editSyncTask": "Edit sync task"
 }

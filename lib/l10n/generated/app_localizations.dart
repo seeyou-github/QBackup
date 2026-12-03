@@ -107,7 +107,7 @@ abstract class AppLocalizations {
   /// No description provided for @navTasks.
   ///
   /// In zh, this message translates to:
-  /// **'任务'**
+  /// **'同步'**
   String get navTasks;
 
   /// No description provided for @navProgress.
@@ -2239,6 +2239,360 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'校验清单仍然写入失败，请稍后重试'**
   String get manifestRetryFailed;
+
+  /// No description provided for @navCompress.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩'**
+  String get navCompress;
+
+  /// No description provided for @checksumSha1.
+  ///
+  /// In zh, this message translates to:
+  /// **'SHA-1'**
+  String get checksumSha1;
+
+  /// No description provided for @compressTasksEmptyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有压缩任务'**
+  String get compressTasksEmptyTitle;
+
+  /// No description provided for @compressTasksEmptyBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'每个一级子文件夹压成一个 zip，改动过的文件夹重新压缩。'**
+  String get compressTasksEmptyBody;
+
+  /// No description provided for @newCompressTask.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建压缩任务'**
+  String get newCompressTask;
+
+  /// No description provided for @editCompressTask.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑压缩任务'**
+  String get editCompressTask;
+
+  /// No description provided for @deleteCompressTaskTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除压缩任务'**
+  String get deleteCompressTaskTitle;
+
+  /// No description provided for @deleteCompressTaskBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'只删除任务与快照，压缩包和源文件都不会动。'**
+  String get deleteCompressTaskBody;
+
+  /// No description provided for @compressSourceFolderLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'需要压缩的文件夹'**
+  String get compressSourceFolderLabel;
+
+  /// No description provided for @compressArchiveFolderLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩包保存的文件夹'**
+  String get compressArchiveFolderLabel;
+
+  /// No description provided for @compressHotTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'高频'**
+  String get compressHotTag;
+
+  /// No description provided for @compressExcludedTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'排除'**
+  String get compressExcludedTag;
+
+  /// No description provided for @compressScopeNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'不加密'**
+  String get compressScopeNone;
+
+  /// No description provided for @compressScopeHighFreq.
+  ///
+  /// In zh, this message translates to:
+  /// **'高频加密'**
+  String get compressScopeHighFreq;
+
+  /// No description provided for @compressScopeNormal.
+  ///
+  /// In zh, this message translates to:
+  /// **'非高频加密'**
+  String get compressScopeNormal;
+
+  /// No description provided for @compressScopeAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'加密'**
+  String get compressScopeAll;
+
+  /// No description provided for @compressSelectContentHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'所有文件默认参与压缩，只想排除个别内容时用下方规则。'**
+  String get compressSelectContentHint;
+
+  /// No description provided for @compressTaskNoRootsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有可压缩的内容'**
+  String get compressTaskNoRootsTitle;
+
+  /// No description provided for @compressTaskNoRootsBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'源文件夹下没有一级子文件夹，先把要压缩的文件夹放进去。'**
+  String get compressTaskNoRootsBody;
+
+  /// No description provided for @compressChooseSourceFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先选择需要压缩的文件夹'**
+  String get compressChooseSourceFirst;
+
+  /// No description provided for @compressDetailOpenSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开源文件夹'**
+  String get compressDetailOpenSource;
+
+  /// No description provided for @compressDetailOpenArchive.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开压缩文件夹'**
+  String get compressDetailOpenArchive;
+
+  /// No description provided for @compressDetailRedetect.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新检测'**
+  String get compressDetailRedetect;
+
+  /// No description provided for @compressDetailRun.
+  ///
+  /// In zh, this message translates to:
+  /// **'执行'**
+  String get compressDetailRun;
+
+  /// No description provided for @compressColumnIndex.
+  ///
+  /// In zh, this message translates to:
+  /// **'序号'**
+  String get compressColumnIndex;
+
+  /// No description provided for @compressColumnRoot.
+  ///
+  /// In zh, this message translates to:
+  /// **'一级子文件夹'**
+  String get compressColumnRoot;
+
+  /// No description provided for @compressColumnArchive.
+  ///
+  /// In zh, this message translates to:
+  /// **'输出压缩包'**
+  String get compressColumnArchive;
+
+  /// No description provided for @compressColumnStatus.
+  ///
+  /// In zh, this message translates to:
+  /// **'状态'**
+  String get compressColumnStatus;
+
+  /// No description provided for @compressColumnAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'操作'**
+  String get compressColumnAction;
+
+  /// No description provided for @compressStatusAdded.
+  ///
+  /// In zh, this message translates to:
+  /// **'新增'**
+  String get compressStatusAdded;
+
+  /// No description provided for @compressStatusModified.
+  ///
+  /// In zh, this message translates to:
+  /// **'已变更'**
+  String get compressStatusModified;
+
+  /// No description provided for @compressStatusArchiveMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩包被删'**
+  String get compressStatusArchiveMissing;
+
+  /// No description provided for @compressStatusFolderDeleted.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件夹删除'**
+  String get compressStatusFolderDeleted;
+
+  /// No description provided for @compressStatusUnchanged.
+  ///
+  /// In zh, this message translates to:
+  /// **'无变化'**
+  String get compressStatusUnchanged;
+
+  /// No description provided for @compressActionCompress.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩'**
+  String get compressActionCompress;
+
+  /// No description provided for @compressActionRecompress.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新压缩'**
+  String get compressActionRecompress;
+
+  /// No description provided for @compressActionDeleteArchive.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除压缩包'**
+  String get compressActionDeleteArchive;
+
+  /// No description provided for @compressDetailChangedFiles.
+  ///
+  /// In zh, this message translates to:
+  /// **'变动文件 {count} 个'**
+  String compressDetailChangedFiles(int count);
+
+  /// No description provided for @compressDetailNoChanges.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有需要处理的变动'**
+  String get compressDetailNoChanges;
+
+  /// No description provided for @compressDetailRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在压缩…'**
+  String get compressDetailRunning;
+
+  /// No description provided for @compressDetailDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'完成：压缩 {written} 个，删除 {deleted} 个'**
+  String compressDetailDone(int written, int deleted);
+
+  /// No description provided for @compressDetailFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个文件夹处理失败'**
+  String compressDetailFailed(int count);
+
+  /// No description provided for @compressDetailSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'待压缩 {compress} · 待删除 {remove}'**
+  String compressDetailSummary(int compress, int remove);
+
+  /// No description provided for @compressDetailEmptyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个任务还没有可压缩的文件夹'**
+  String get compressDetailEmptyTitle;
+
+  /// No description provided for @compressDetailEmptyBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'点右上角「编辑」，选择要压缩的文件夹。'**
+  String get compressDetailEmptyBody;
+
+  /// No description provided for @compressDetailScanning.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在与快照比对…'**
+  String get compressDetailScanning;
+
+  /// No description provided for @compressDetailFirstRun.
+  ///
+  /// In zh, this message translates to:
+  /// **'首次压缩：还没有历史快照，全部重新压缩。'**
+  String get compressDetailFirstRun;
+
+  /// No description provided for @compressDetailArchiveMissingHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩包不在保存文件夹里'**
+  String get compressDetailArchiveMissingHint;
+
+  /// No description provided for @compressRunCancelled.
+  ///
+  /// In zh, this message translates to:
+  /// **'已取消'**
+  String get compressRunCancelled;
+
+  /// No description provided for @compressOpenFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'打不开这个文件夹'**
+  String get compressOpenFailed;
+
+  /// No description provided for @remoteNewFolder.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建文件夹'**
+  String get remoteNewFolder;
+
+  /// No description provided for @remoteNewFolderTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建文件夹'**
+  String get remoteNewFolderTitle;
+
+  /// No description provided for @remoteNewFolderLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件夹名称'**
+  String get remoteNewFolderLabel;
+
+  /// No description provided for @remoteNewFolderEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'请填写文件夹名称'**
+  String get remoteNewFolderEmpty;
+
+  /// No description provided for @remoteNewFolderInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'名称不能包含 / 或 \\'**
+  String get remoteNewFolderInvalid;
+
+  /// No description provided for @remoteNewFolderFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建文件夹失败'**
+  String get remoteNewFolderFailed;
+
+  /// No description provided for @compressOutputOverlaps.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩包保存的文件夹不能与源文件夹重叠'**
+  String get compressOutputOverlaps;
+
+  /// No description provided for @newSyncTask.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建同步任务'**
+  String get newSyncTask;
+
+  /// No description provided for @editSyncTask.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑同步任务'**
+  String get editSyncTask;
 }
 
 class _AppLocalizationsDelegate
