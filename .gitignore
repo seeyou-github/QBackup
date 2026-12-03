@@ -4,6 +4,8 @@
 .pub/
 .pub-cache/
 build/
+# 从 CI 下载的构建产物：本地留存用，不进仓库（build/ 会被 flutter clean 清掉）
+dist/
 coverage/
 .flutter-plugins
 .flutter-plugins-dependencies
