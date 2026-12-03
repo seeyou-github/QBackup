@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -11,6 +12,7 @@ import 'package:qbackup/data/repos/run_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/remote_entry.dart';
 import 'package:qbackup/domain/models/run_record.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
@@ -281,4 +283,167 @@ void main() {
     expect(state.record, isNull);
     expect(service.uploads, isEmpty);
   });
+
+  // ---------------------------------------------------------------- 远端下载
+  //
+  // 远端页的「下载」不是任务驱动：没有 Task、没有 RunRecord，只把远端条目
+  // 落到本地目录，并让进度页能显示。这几条用例锁住「进度页能看到」这件事。
+
+  group('startDownload', () {
+    late _DownloadService downloader;
+
+    setUp(() {
+      downloader = _DownloadService();
+      container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          remoteServiceProvider.overrideWithValue(downloader),
+          credentialStoreProvider.overrideWithValue(InMemoryCredentialStore()),
+        ],
+      );
+    });
+
+    const entries = [
+      RemoteEntry(path: 'src/a.txt', isDirectory: false, size: 10),
+      RemoteEntry(path: 'src/b.txt', isDirectory: false, size: 20),
+    ];
+
+    test('下载远端条目：进度、日志与标题都落到运行态', () async {
+      final target = Directory('${dir.path}/dl');
+
+      await container
+          .read(runControllerProvider.notifier)
+          .startDownload(
+            remote: _remote,
+            entries: entries,
+            targetDir: target.path,
+            label: '下载 2 项',
+          );
+
+      final state = container.read(runControllerProvider);
+      expect(state.running, isFalse);
+      expect(state.label, '下载 2 项');
+      expect(state.errorCode, isNull);
+      // 没有 RunRecord：下载不该在任务列表里留下运行记录。
+      expect(state.record, isNull);
+      expect(state.progress!.totalFiles, 2);
+      expect(state.progress!.doneFiles, 2);
+      expect(state.progress!.failedFiles, 0);
+      expect(state.progress!.doneBytes, 30);
+      // 日志里能逐个看到下了哪些文件。
+      final done = [
+        for (final event in state.log)
+          if (event.phase == null && event.ok) event.path,
+      ];
+      expect(done, ['src/a.txt', 'src/b.txt']);
+      // 落盘只保留条目名（远端完整路径由 plan 展开，本地按名字平铺）。
+      expect(await File('${target.path}/a.txt').exists(), isTrue);
+      expect(await File('${target.path}/b.txt').exists(), isTrue);
+    });
+
+    test('单个文件失败不影响其它文件，失败数进进度', () async {
+      downloader.failing.add('src/a.txt');
+      final target = Directory('${dir.path}/dl');
+
+      await container
+          .read(runControllerProvider.notifier)
+          .startDownload(
+            remote: _remote,
+            entries: entries,
+            targetDir: target.path,
+            label: '下载 2 项',
+          );
+
+      final state = container.read(runControllerProvider);
+      expect(state.running, isFalse);
+      expect(state.progress!.doneFiles, 1);
+      expect(state.progress!.failedFiles, 1);
+      // 有文件失败就带错误码回去，但其它文件照常下完。
+      expect(state.errorCode, 'webdav.downloadFailed');
+      expect(await File('${target.path}/b.txt').exists(), isTrue);
+    });
+
+    test('取消后以 run.cancelled 收尾，不再继续下一个文件', () async {
+      downloader.gate = Completer<void>();
+      final target = Directory('${dir.path}/dl');
+      final notifier = container.read(runControllerProvider.notifier);
+
+      final running = notifier.startDownload(
+        remote: _remote,
+        entries: entries,
+        targetDir: target.path,
+        label: '下载 2 项',
+      );
+      // 等第一个文件真的开始下载，再按取消：取消标记会在下一个文件前生效。
+      await downloader.started.future;
+      expect(container.read(runControllerProvider).running, isTrue);
+      notifier.cancel();
+      downloader.gate!.complete();
+      await running;
+
+      final state = container.read(runControllerProvider);
+      expect(state.running, isFalse);
+      expect(state.errorCode, 'run.cancelled');
+      // 第二个文件根本没发起下载。
+      expect(downloader.downloads, ['src/a.txt']);
+    });
+
+    test('已有运行在跑时忽略新的下载', () async {
+      downloader.gate = Completer<void>();
+      final notifier = container.read(runControllerProvider.notifier);
+      final first = notifier.startDownload(
+        remote: _remote,
+        entries: entries,
+        targetDir: '${dir.path}/dl',
+        label: '第一次',
+      );
+      await downloader.started.future;
+
+      await notifier.startDownload(
+        remote: _remote,
+        entries: entries,
+        targetDir: '${dir.path}/dl2',
+        label: '第二次',
+      );
+
+      // 第二次被挡掉，标题还是第一次的。
+      expect(container.read(runControllerProvider).label, '第一次');
+      downloader.gate!.complete();
+      await first;
+    });
+  });
+}
+
+/// 记录下载请求的假服务：可以指定哪些路径失败，也可以把下载挂在闸门上。
+class _DownloadService extends FakeRemoteService {
+  final Set<String> failing = {};
+  final List<String> downloads = [];
+  final Completer<void> started = Completer<void>();
+  Completer<void>? gate;
+
+  @override
+  Future<TransferHandle> download(
+    RemoteConfig cfg,
+    String remotePath,
+    String localPath,
+  ) async {
+    downloads.add(remotePath);
+    if (!started.isCompleted) started.complete();
+    final target = File(localPath);
+    await target.parent.create(recursive: true);
+    await target.writeAsString('x');
+    final waiting = gate;
+    return TransferHandle(
+      remotePath: remotePath,
+      localPath: localPath,
+      done: failing.contains(remotePath)
+          ? Future.error(
+              const AppError(
+                AppErrorCategory.network,
+                code: 'webdav.downloadFailed',
+              ),
+            )
+          : (waiting?.future ?? Future.value()),
+    );
+  }
 }

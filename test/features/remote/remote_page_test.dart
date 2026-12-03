@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,14 +10,59 @@ import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
+import 'package:qbackup/data/repos/settings_repository.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/remote_entry.dart';
+import 'package:qbackup/features/common/path_picker.dart';
+import 'package:qbackup/features/progress/application/run_controller.dart';
+import 'package:qbackup/features/remote/application/download_dir_store.dart';
 import 'package:qbackup/features/remote/presentation/remote_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/fake_remote_service.dart';
 import '../../support/localization_delegates.dart';
+
+/// 内存版目录记忆：widget 测试里不碰数据库，只验证「选完记住、下次带上」。
+class _MemoryDownloadDirStore extends DownloadDirStore {
+  _MemoryDownloadDirStore(super.settings);
+
+  String? value;
+
+  @override
+  Future<String?> last() async => value;
+
+  @override
+  Future<void> remember(String path) async {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) return;
+    value = trimmed;
+  }
+}
+
+/// 记录「初始目录」的假目录选择器，用来验证记住上次路径这件事。
+class _FakeLocalPicker implements PathPicker {
+  _FakeLocalPicker(this.result);
+
+  final String? result;
+  final List<String?> initials = [];
+
+  @override
+  Future<String?> pickLocalDirectory({
+    String? initial,
+    String? confirmButtonText,
+  }) async {
+    initials.add(initial);
+    return result;
+  }
+
+  @override
+  Future<String?> pickRemoteDirectory(
+    BuildContext context, {
+    required RemoteConfig remote,
+    String? initial,
+  }) async => null;
+}
 
 AppDatabase _database() => AppDatabase(executor: NativeDatabase.memory());
 
@@ -36,15 +83,26 @@ Future<void> _saveRemote(AppDatabase db, String id, String name) =>
 void main() {
   late AppDatabase db;
   late FakeRemoteService service;
+  late Directory downloadDir;
 
-  setUp(() {
+  setUp(() async {
     db = _database();
     service = FakeRemoteService();
+    // 真实 I/O 必须在 setUp 里做：testWidgets 的假异步环境下 await 文件系统会挂住。
+    downloadDir = await Directory.systemTemp.createTemp('remote_dl');
   });
 
-  tearDown(() => db.close());
+  tearDown(() async {
+    await db.close();
+    if (await downloadDir.exists()) await downloadDir.delete(recursive: true);
+  });
 
-  Future<void> pumpPage(WidgetTester tester) async {
+  /// [overrides] 用于按用例替换 provider。`Override` 类型 flutter_riverpod 没有
+  /// 导出，这里用 dynamic 承接，交给 ProviderScope 自己去匹配。
+  Future<void> pumpPage(
+    WidgetTester tester, {
+    List<dynamic> overrides = const [],
+  }) async {
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -65,6 +123,7 @@ void main() {
         overrides: [
           appDatabaseProvider.overrideWithValue(db),
           remoteServiceProvider.overrideWithValue(service),
+          ...overrides,
         ],
         child: MaterialApp.router(
           routerConfig: router,
@@ -282,5 +341,60 @@ void main() {
     await tester.tap(find.byTooltip('刷新'));
     await tester.pumpAndSettle();
     expect(service.listCalls, hasLength(3));
+  });
+
+  testWidgets('下载：选目录 → 记住路径 → 交给运行控制器（进度页可见）', (
+    tester,
+  ) async {
+    await _saveRemote(db, 'r1', 'NAS');
+    service.seed('r1', '', [
+      const RemoteEntry(path: 'a.txt', isDirectory: false, size: 12),
+    ]);
+    final picker = _FakeLocalPicker(downloadDir.path);
+    // 预置一个「上次选的目录」，避开测试环境里拿不到系统下载目录的兜底分支。
+    final dirStore = _MemoryDownloadDirStore(SettingsRepository(db))
+      ..value = '/previous/place';
+
+    await pumpPage(
+      tester,
+      overrides: [
+        pathPickerProvider.overrideWithValue(picker),
+        downloadDirStoreProvider.overrideWithValue(dirStore),
+      ],
+    );
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(RemotePage)),
+    );
+
+    Future<void> download() async {
+      await tester.longPress(find.text('a.txt'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('下载'));
+      await tester.pump();
+      // 下载链路里有真实文件 I/O，得让出一次真实事件循环才会跑完。
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await download();
+
+    // 选择框定位到上次的目录。
+    expect(picker.initials, ['/previous/place']);
+    // 选完立刻记住新目录。
+    expect(dirStore.value, downloadDir.path);
+    // 下载交给运行控制器：进度页才有东西可显示。
+    final state = container.read(runControllerProvider);
+    expect(state.label, 'a.txt');
+    expect(state.running, isFalse);
+    expect(state.progress!.totalFiles, 1);
+    expect(state.progress!.doneFiles, 1);
+    expect(find.text('已开始下载，可在进度页查看进度'), findsOneWidget);
+
+    await download();
+
+    // 第二次选择框的初始目录就是上次选的那个。
+    expect(picker.initials, ['/previous/place', downloadDir.path]);
   });
 }
