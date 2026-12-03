@@ -3,7 +3,7 @@ import 'dart:isolate';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/logging/app_logger.dart';
-import '../../../core/widgets/hover_box_button.dart';
+import '../../../core/widgets/rule_list_section.dart';
 import '../../../domain/models/compress_config.dart';
 import '../../../domain/models/fs_entry.dart';
 import '../../../domain/planning/selection_tree.dart';
@@ -785,113 +785,34 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
           style: Theme.of(context).textTheme.titleSmall,
         ),
         const SizedBox(height: 10),
-        _ruleList(
-          context,
-          l10n,
-          controller,
-          dirs: true,
+        RuleListSection(
           title: l10n.excludesDirsTitle,
+          icon: Icons.folder_off_outlined,
           rules: controller.exclude.dirs,
+          scope: 'dirs',
+          onAdd: () => _addRule(l10n, controller, dirs: true),
+          onEdit: (index) => _editRule(
+            l10n,
+            controller,
+            dirs: true,
+            index: index,
+            current: controller.exclude.dirs[index],
+          ),
         ),
         const SizedBox(height: 14),
-        _ruleList(
-          context,
-          l10n,
-          controller,
-          dirs: false,
+        RuleListSection(
           title: l10n.excludesFilesTitle,
+          icon: Icons.insert_drive_file_outlined,
           rules: controller.exclude.files,
-        ),
-      ],
-    );
-  }
-
-  Widget _ruleList(
-    BuildContext context,
-    AppLocalizations l10n,
-    CompressSettingsController controller, {
-    required bool dirs,
-    required String title,
-    required List<String> rules,
-  }) {
-    final theme = Theme.of(context);
-    final scope = dirs ? 'dirs' : 'files';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Icon(
-              dirs
-                  ? Icons.folder_off_outlined
-                  : Icons.insert_drive_file_outlined,
-              size: 18,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 8),
-            Expanded(child: Text(title, style: theme.textTheme.titleSmall)),
-            HoverBoxButton(
-              key: Key('rule-add-$scope'),
-              icon: Icons.add,
-              tooltip: l10n.ruleAdd,
-              size: 26,
-              iconSize: 16,
-              radius: 6,
-              onPressed: () => _addRule(l10n, controller, dirs: dirs),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Container(
-          height: 118,
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest.withAlpha(60),
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: theme.colorScheme.outlineVariant),
+          scope: 'files',
+          onAdd: () => _addRule(l10n, controller, dirs: false),
+          onEdit: (index) => _editRule(
+            l10n,
+            controller,
+            dirs: false,
+            index: index,
+            current: controller.exclude.files[index],
           ),
-          clipBehavior: Clip.antiAlias,
-          child: rules.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                  child: Text(
-                    l10n.ruleListEmpty,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  itemCount: rules.length,
-                  itemBuilder: (context, index) => InkWell(
-                    key: Key('rule-$scope-$index'),
-                    onLongPress: () => _editRule(
-                      l10n,
-                      controller,
-                      dirs: dirs,
-                      index: index,
-                      current: rules[index],
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 7,
-                      ),
-                      child: Text(
-                        rules[index],
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
         ),
       ],
     );
@@ -902,9 +823,9 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
     CompressSettingsController controller, {
     required bool dirs,
   }) async {
-    final result = await showDialog<_RuleEdit>(
+    final result = await showDialog<RuleEdit>(
       context: context,
-      builder: (_) => _RuleDialog(
+      builder: (_) => RuleEditDialog(
         title: dirs ? l10n.excludesDirsTitle : l10n.excludesFilesTitle,
       ),
     );
@@ -920,9 +841,9 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
     required int index,
     required String current,
   }) async {
-    final result = await showDialog<_RuleEdit>(
+    final result = await showDialog<RuleEdit>(
       context: context,
-      builder: (_) => _RuleDialog(
+      builder: (_) => RuleEditDialog(
         title: dirs ? l10n.excludesDirsTitle : l10n.excludesFilesTitle,
         initial: current,
         allowDelete: true,
@@ -975,90 +896,4 @@ class _MoreRow extends _TreeRow {
 
   /// 当前已渲染的子项数，点击后在此基础上再加一页。
   final int visible;
-}
-
-/// 规则弹框的返回值：[rule] 为 null 表示删除这条规则。
-class _RuleEdit {
-  const _RuleEdit(this.rule);
-
-  final String? rule;
-}
-
-/// 单条排除规则的编辑框：新增与「长按修改」共用。
-///
-/// 新增时点「保存」直接把这条规则写回列表（不再走「列表 + 二次确认」那一套），
-/// 修改时额外提供「删除」。
-class _RuleDialog extends StatefulWidget {
-  const _RuleDialog({
-    required this.title,
-    this.initial,
-    this.allowDelete = false,
-  });
-
-  final String title;
-  final String? initial;
-  final bool allowDelete;
-
-  @override
-  State<_RuleDialog> createState() => _RuleDialogState();
-}
-
-class _RuleDialogState extends State<_RuleDialog> {
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.initial ?? '',
-  );
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final value = _controller.text.trim();
-    if (value.isEmpty) return;
-    Navigator.of(context).pop(_RuleEdit(value));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    return AlertDialog(
-      title: Text(widget.title),
-      content: SizedBox(
-        width: 420,
-        child: TextField(
-          key: const Key('rule-input'),
-          controller: _controller,
-          autofocus: true,
-          decoration: InputDecoration(
-            labelText: l10n.ruleLabel,
-            helperText: l10n.ruleSyntaxHint,
-            helperMaxLines: 2,
-          ),
-          onSubmitted: (_) => _submit(),
-        ),
-      ),
-      actions: [
-        if (widget.allowDelete)
-          TextButton(
-            key: const Key('rule-delete'),
-            onPressed: () => Navigator.of(context).pop(const _RuleEdit(null)),
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: Text(l10n.delete),
-          ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          key: const Key('rule-save'),
-          onPressed: _submit,
-          child: Text(l10n.save),
-        ),
-      ],
-    );
-  }
 }
