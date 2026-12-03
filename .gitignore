@@ -31,4 +31,5 @@ windows/flutter/ephemeral/
 Thumbs.db
 
 # WorkBuddy AI 项目数据
+.workbuddy/
 .workbuddy-ai/
