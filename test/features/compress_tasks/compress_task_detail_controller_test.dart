@@ -70,7 +70,7 @@ void main() {
       name: '压缩任务',
       direction: SyncDirection.localToRemoteCopy,
       mode: TransferMode.compress,
-      checksum: ChecksumPolicy.md5,
+      checksum: ChecksumPolicy.size,
       local: LocalRoot.path('${root.path}/src'),
       compress: CompressConfig(
         outputPath: '${root.path}/out',

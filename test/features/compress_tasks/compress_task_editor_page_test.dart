@@ -178,6 +178,10 @@ void main() {
   testWidgets('保存后得到压缩任务：mode=compress、默认 MD5、根目录来自文件树', (tester) async {
     final service = await _pump(tester);
 
+    // 默认档是「文件大小与修改时间」，并在下方说明漏检边界。
+    expect(find.text('文件大小与修改时间'), findsOneWidget);
+    expect(find.textContaining('只比较文件大小与修改时间'), findsOneWidget);
+
     await tester.enterText(find.byKey(const Key('compress-task-name')), '目录压缩');
     await tester.tap(find.byKey(const Key('compress-task-source')));
     await tester.pumpAndSettle();
@@ -190,7 +194,7 @@ void main() {
     final task = service.created.single;
     expect(task.name, '目录压缩');
     expect(task.mode, TransferMode.compress);
-    expect(task.checksum, ChecksumPolicy.md5);
+    expect(task.checksum, ChecksumPolicy.size);
     expect(task.local.path, '/data/src');
     expect(task.compress!.outputPath, '/data/out');
     expect(

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/domain/models/compress_config.dart';
 import 'package:qbackup/domain/models/compress_task_snapshot.dart';
 import 'package:qbackup/domain/models/fs_entry.dart';
+import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/planning/compress_task_planner.dart';
 import 'package:qbackup/domain/rules/rule_codec.dart';
 
@@ -42,13 +43,19 @@ Map<String, FsEntry> _entries(
   };
 }
 
-CompressTaskSnapshot _snapshot(Map<String, int> files, {String checksum = 'h'}) =>
+CompressTaskSnapshot _snapshot(
+  Map<String, int> files, {
+  String checksum = 'h',
+  String policy = 'md5',
+  DateTime? modified,
+}) =>
     CompressTaskSnapshot(
+      checksumPolicy: policy,
       files: {
         for (final entry in files.entries)
           entry.key: SnapshotFile(
             size: entry.value,
-            modified: DateTime.utc(2026, 1, 1),
+            modified: modified ?? DateTime.utc(2026, 1, 1),
             checksum: checksum == '' ? '' : '$checksum-${entry.key}',
           ),
       },
@@ -59,6 +66,7 @@ void main() {
   group('首次运行', () {
     test('每个一级子文件夹都是「新增」，并生成普通包', () {
       final plan = _planner.plan(
+        checksum: ChecksumPolicy.md5,
         config: _config(),
         entries: _entries({'Docs/a.txt': 10, 'Pics/b.txt': 20}),
       );
@@ -79,6 +87,7 @@ void main() {
 
     test('高频目录拆出 _hot 包，并按加密范围改名', () {
       final plan = _planner.plan(
+        checksum: ChecksumPolicy.md5,
         config: _config(
           roots: const [
             RootSelection(
@@ -106,6 +115,7 @@ void main() {
 
     test('大小变了直接算修改，不需要校验值', () {
       final plan = _planner.plan(
+        checksum: ChecksumPolicy.md5,
         config: _config(roots: const [RootSelection(relPath: 'Docs')]),
         entries: _entries({'Docs/a.txt': 11}),
         previous: previous,
@@ -119,6 +129,7 @@ void main() {
 
     test('大小相同、时间变了、校验值相同 → 不算变动', () {
       final plan = _planner.plan(
+        checksum: ChecksumPolicy.md5,
         config: _config(roots: const [RootSelection(relPath: 'Docs')]),
         entries: _entries(
           {'Docs/a.txt': 10},
@@ -134,6 +145,7 @@ void main() {
 
     test('大小相同、校验值不同 → 修改', () {
       final plan = _planner.plan(
+        checksum: ChecksumPolicy.md5,
         config: _config(roots: const [RootSelection(relPath: 'Docs')]),
         entries: _entries(
           {'Docs/a.txt': 10},
@@ -148,6 +160,7 @@ void main() {
 
     test('新增文件与删除文件都记为变动', () {
       final plan = _planner.plan(
+        checksum: ChecksumPolicy.md5,
         config: _config(roots: const [RootSelection(relPath: 'Docs')]),
         entries: _entries({'Docs/new.txt': 3}),
         previous: previous,
@@ -161,6 +174,7 @@ void main() {
 
     test('hashCandidates 只挑「大小同、时间不同」的文件', () {
       final candidates = _planner.hashCandidates(
+        checksum: ChecksumPolicy.md5,
         config: _config(roots: const [RootSelection(relPath: 'Docs')]),
         previous: previous,
         entries: _entries(
@@ -178,6 +192,7 @@ void main() {
       int size = 100,
       String checksum = 'arch',
     }) => CompressTaskSnapshot(
+      checksumPolicy: 'md5',
       files: const {
         'Docs/a.txt': SnapshotFile(
           size: 10,
@@ -197,6 +212,7 @@ void main() {
 
     test('压缩包被删 → 「压缩包被删」，动作为重新压缩', () {
       final plan = _planner.plan(
+        checksum: ChecksumPolicy.md5,
         config: _config(roots: const [RootSelection(relPath: 'Docs')]),
         entries: _entries({'Docs/a.txt': 10}),
         previous: withArchive(),
@@ -211,6 +227,7 @@ void main() {
 
     test('压缩包大小变了 → 已变更', () {
       final plan = _planner.plan(
+        checksum: ChecksumPolicy.md5,
         config: _config(roots: const [RootSelection(relPath: 'Docs')]),
         entries: _entries({'Docs/a.txt': 10}),
         previous: withArchive(),
@@ -225,6 +242,7 @@ void main() {
 
     test('压缩包大小相同但校验值不同 → 已变更', () {
       final plan = _planner.plan(
+        checksum: ChecksumPolicy.md5,
         config: _config(roots: const [RootSelection(relPath: 'Docs')]),
         entries: _entries({'Docs/a.txt': 10}),
         previous: withArchive(),
@@ -238,6 +256,7 @@ void main() {
 
     test('压缩包大小与校验值都相同 → 无变化', () {
       final plan = _planner.plan(
+        checksum: ChecksumPolicy.md5,
         config: _config(roots: const [RootSelection(relPath: 'Docs')]),
         entries: _entries({'Docs/a.txt': 10}),
         previous: withArchive(),
@@ -251,6 +270,7 @@ void main() {
 
     test('文件夹整个被删 → 「文件夹删除」，动作为删除压缩包', () {
       final plan = _planner.plan(
+        checksum: ChecksumPolicy.md5,
         config: _config(roots: const [RootSelection(relPath: 'Docs')]),
         entries: _entries({'Pics/b.txt': 1}),
         previous: withArchive(),
@@ -267,6 +287,7 @@ void main() {
   group('排除规则', () {
     test('任务级规则命中的文件不参与压缩，也不再算变动', () {
       final plan = _planner.plan(
+        checksum: ChecksumPolicy.md5,
         config: _config(
           roots: const [RootSelection(relPath: 'Docs')],
           exclude: const ExcludeRuleSet(files: ['*.log']),
@@ -287,6 +308,7 @@ void main() {
 
     test('全局规则命中的目录整块不进压缩范围', () {
       final plan = _planner.plan(
+        checksum: ChecksumPolicy.md5,
         config: _config(roots: const [RootSelection(relPath: 'Docs')]),
         entries: _entries({'Docs/cache/x.bin': 5, 'Docs/a.txt': 10}),
         globalExcludes: const ExcludeRuleSet(dirs: ['Docs/cache']),
@@ -296,6 +318,183 @@ void main() {
         plan.rows.single.artifacts.single.files.map((file) => file.path),
         ['Docs/a.txt'],
       );
+    });
+  });
+
+  group('「文件大小与修改时间」档', () {
+    final previous = _snapshot(
+      {'Docs/a.txt': 10},
+      policy: 'size',
+      checksum: '',
+      modified: DateTime.utc(2026, 1, 1),
+    );
+    const config = CompressConfig(
+      outputPath: '/backup/zip',
+      roots: [RootSelection(relPath: 'Docs')],
+    );
+
+    test('时间变了直接算修改，不需要读取任何摘要', () {
+      final entries = _entries(
+        {'Docs/a.txt': 10},
+        modified: DateTime.utc(2026, 2, 1),
+      );
+
+      final plan = _planner.plan(
+        config: config,
+        checksum: ChecksumPolicy.size,
+        entries: entries,
+        previous: previous,
+      );
+
+      expect(plan.rows.single.status, CompressRowStatus.modified);
+      expect(
+        _planner.hashCandidates(
+          config: config,
+          checksum: ChecksumPolicy.size,
+          previous: previous,
+          entries: entries,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('大小与时间都没变 → 无变化', () {
+      final plan = _planner.plan(
+        config: config,
+        checksum: ChecksumPolicy.size,
+        entries: _entries(
+          {'Docs/a.txt': 10},
+          modified: DateTime.utc(2026, 1, 1, 0, 0, 0, 900),
+        ),
+        previous: previous,
+      );
+
+      // 亚秒差异不算改：快照与扫描的毫秒数常常对不上。
+      expect(plan.rows.single.status, CompressRowStatus.unchanged);
+    });
+
+    test('时间不同但传了摘要也不比摘要：照样判修改', () {
+      final plan = _planner.plan(
+        config: config,
+        checksum: ChecksumPolicy.size,
+        entries: _entries(
+          {'Docs/a.txt': 10},
+          modified: DateTime.utc(2026, 2, 1),
+        ),
+        previous: previous,
+        // 摘要完全相同也不该救回来——这一档只看大小与时间。
+        fileChecksums: const {'Docs/a.txt': ''},
+      );
+
+      expect(plan.rows.single.status, CompressRowStatus.modified);
+    });
+
+    test('摘要档换了算法 → 重建基准，全部算修改', () {
+      final plan = _planner.plan(
+        config: config,
+        checksum: ChecksumPolicy.sha256,
+        entries: _entries(
+          {'Docs/a.txt': 10},
+          modified: DateTime.utc(2026, 1, 1),
+        ),
+        previous: _snapshot(
+          {'Docs/a.txt': 10},
+          policy: 'md5',
+          modified: DateTime.utc(2026, 1, 1),
+        ),
+      );
+
+      // md5 与 sha256 直接比必然不等，只能整盘重压一次把基准换成新算法。
+      expect(plan.rows.single.status, CompressRowStatus.modified);
+      expect(
+        _planner.hashCandidates(
+          config: config,
+          checksum: ChecksumPolicy.sha256,
+          previous: _snapshot({'Docs/a.txt': 10}, policy: 'md5'),
+          entries: _entries({'Docs/a.txt': 10}),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('压缩包时间变了 → 已变更（大小相同也能发现）', () {
+      final snapshot = CompressTaskSnapshot(
+        checksumPolicy: 'size',
+        files: {
+          'Docs/a.txt': SnapshotFile(
+            size: 10,
+            modified: DateTime.utc(2026, 1, 1),
+          ),
+        },
+        archives: {
+          'Docs.zip': SnapshotArchive(
+            name: 'Docs.zip',
+            rootRelPath: 'Docs',
+            size: 100,
+            checksum: '',
+            modified: DateTime.utc(2026, 1, 1),
+          ),
+        },
+      );
+
+      final plan = _planner.plan(
+        config: const CompressConfig(
+          outputPath: '/backup/zip',
+          roots: [RootSelection(relPath: 'Docs')],
+        ),
+        checksum: ChecksumPolicy.size,
+        entries: _entries({'Docs/a.txt': 10}),
+        previous: snapshot,
+        archives: {
+          'Docs.zip': ArchiveStat(
+            size: 100,
+            modified: DateTime.utc(2026, 2, 1),
+          ),
+        },
+      );
+
+      final row = plan.rows.single;
+      expect(row.status, CompressRowStatus.modified);
+      expect(row.archives.single.changed, isTrue);
+    });
+
+    test('压缩包大小与时间都没变 → 无变化', () {
+      final snapshot = CompressTaskSnapshot(
+        checksumPolicy: 'size',
+        files: {
+          'Docs/a.txt': SnapshotFile(
+            size: 10,
+            modified: DateTime.utc(2026, 1, 1),
+          ),
+        },
+        archives: {
+          'Docs.zip': SnapshotArchive(
+            name: 'Docs.zip',
+            rootRelPath: 'Docs',
+            size: 100,
+            checksum: '',
+            modified: DateTime.utc(2026, 1, 1),
+          ),
+        },
+      );
+
+      final plan = _planner.plan(
+        config: const CompressConfig(
+          outputPath: '/backup/zip',
+          roots: [RootSelection(relPath: 'Docs')],
+        ),
+        checksum: ChecksumPolicy.size,
+        entries: _entries({'Docs/a.txt': 10}),
+        previous: snapshot,
+        archives: {
+          'Docs.zip': ArchiveStat(
+            size: 100,
+            modified: DateTime.utc(2026, 1, 1, 0, 0, 0, 400),
+          ),
+        },
+      );
+
+      expect(plan.rows.single.status, CompressRowStatus.unchanged);
     });
   });
 }

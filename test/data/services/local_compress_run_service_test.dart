@@ -63,7 +63,10 @@ void main() {
     if (!dir.existsSync()) return const {};
     return {
       for (final file in dir.listSync().whereType<File>())
-        file.uri.pathSegments.last: ArchiveStat(size: file.lengthSync()),
+        file.uri.pathSegments.last: ArchiveStat(
+          size: file.lengthSync(),
+          modified: file.statSync().modified,
+        ),
     };
   }
 
@@ -72,6 +75,7 @@ void main() {
     CompressTaskSnapshot? snapshot,
   ) => planner.plan(
     config: task.compress!,
+    checksum: task.checksum,
     entries: entries,
     previous: snapshot,
     archives: archiveStats(),
@@ -307,5 +311,61 @@ void main() {
     final after = await store.load(task.id);
     expect(after!.archives.keys, ['Docs.zip']);
     expect(File(outPath('Pics.zip')).existsSync(), isFalse);
+  });
+
+  test('大小与修改时间档：快照不写摘要，只记大小与时间', () async {
+    task = task.copyWith(checksum: ChecksumPolicy.size);
+    final entries = await scan();
+    await service.run(
+      task: task,
+      plan: plan(entries, null),
+      entries: entries,
+      snapshot: CompressTaskSnapshot.empty,
+    );
+
+    final snapshot = (await store.load(task.id))!;
+    expect(snapshot.checksumPolicy, 'size');
+    expect(snapshot.files['Docs/a.txt']!.checksum, isEmpty);
+    expect(snapshot.files['Docs/a.txt']!.modified, isNotNull);
+    expect(snapshot.archives['Docs.zip']!.checksum, isEmpty);
+    expect(snapshot.archives['Docs.zip']!.modified, isNotNull);
+    // 这一档不该有活儿：大小与时间都没变。
+    expect(plan(await scan(), snapshot).hasWork, isFalse);
+  });
+
+  test('大小与修改时间档：内容与大小不变、只改 mtime 也算修改', () async {
+    task = task.copyWith(checksum: ChecksumPolicy.size);
+    final entries = await scan();
+    await service.run(
+      task: task,
+      plan: plan(entries, null),
+      entries: entries,
+      snapshot: CompressTaskSnapshot.empty,
+    );
+    final snapshot = (await store.load(task.id))!;
+
+    final file = File('${root.path}/src/Docs/a.txt');
+    final stat = await file.stat();
+    await file.setLastModified(
+      stat.modified.add(const Duration(minutes: 5)),
+    );
+
+    final next = plan(await scan(), snapshot);
+    final docs = next.rows.firstWhere((row) => row.rootRelPath == 'Docs');
+    expect(docs.status, CompressRowStatus.modified);
+    expect(docs.action, CompressRowAction.compress);
+    expect(
+      next.rows.firstWhere((row) => row.rootRelPath == 'Pics').action,
+      CompressRowAction.none,
+    );
+
+    engine.requests.clear();
+    await service.run(
+      task: task,
+      plan: next,
+      entries: await scan(),
+      snapshot: snapshot,
+    );
+    expect(engine.requests.single.outputPath, outPath('Docs.zip'));
   });
 }

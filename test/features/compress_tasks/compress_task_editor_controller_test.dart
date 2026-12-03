@@ -40,7 +40,6 @@ CompressTaskEditorController _controller({
   entries: _entries(),
   initial: initial ?? CompressConfig(outputPath: '', roots: const [], exclude: exclude),
   globalExcludes: global,
-  checksum: ChecksumPolicy.md5,
 );
 
 void main() {
@@ -49,7 +48,7 @@ void main() {
     expect(controller.roots.map((root) => root.name), ['Docs', 'Pics', 'cache']);
     // 6 个文件全部参与压缩（没有勾选框，默认全选）。
     expect(controller.fileCount, 6);
-    expect(controller.checksum, ChecksumPolicy.md5);
+    expect(controller.checksum, ChecksumPolicy.size);
   });
 
   test('任务级排除规则命中的目录整块置灰并标记原因', () {
@@ -134,12 +133,13 @@ void main() {
     expect(controller.validate(), isEmpty);
   });
 
-  test('老任务里的 size 校验方式回落到 MD5', () {
+  test('老任务里的 size（大小与修改时间）档原样保留', () {
     final controller = CompressTaskEditorController(
       sourcePath: '/data/src',
       entries: _entries(),
       checksum: ChecksumPolicy.size,
     );
-    expect(controller.checksum, ChecksumPolicy.md5);
+    // 这一档现在是正式选项，不能再被悄悄改写成 MD5。
+    expect(controller.checksum, ChecksumPolicy.size);
   });
 }

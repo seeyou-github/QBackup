@@ -62,11 +62,24 @@ Map<String, FsEntry> _entries({int docSize = 5}) {
   };
 }
 
-CompressTaskSnapshot _snapshot() => const CompressTaskSnapshot(
+CompressTaskSnapshot _snapshot() => CompressTaskSnapshot(
+  checksumPolicy: 'md5',
   files: {
-    'Docs/a.txt': SnapshotFile(size: 1, modified: null, checksum: 'old'),
-    'Pics/p.txt': SnapshotFile(size: 3, modified: null, checksum: 'old'),
-    'Gone/g.txt': SnapshotFile(size: 3, modified: null, checksum: 'old'),
+    'Docs/a.txt': SnapshotFile(
+      size: 1,
+      modified: DateTime.utc(2026, 1, 1),
+      checksum: 'old',
+    ),
+    'Pics/p.txt': SnapshotFile(
+      size: 3,
+      modified: DateTime.utc(2026, 1, 1),
+      checksum: 'old',
+    ),
+    'Gone/g.txt': SnapshotFile(
+      size: 3,
+      modified: DateTime.utc(2026, 1, 1),
+      checksum: 'old',
+    ),
   },
   archives: {
     'Docs.zip': SnapshotArchive(

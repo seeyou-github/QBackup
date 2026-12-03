@@ -240,7 +240,7 @@ void main() {
     expect(find.text('编辑同步任务'), findsOneWidget);
   });
 
-  testWidgets('sync tasks default to MD5 and offer three checksum options', (
+  testWidgets('sync tasks default to size + mtime and offer four checksum options', (
     tester,
   ) async {
     final service = FakeTaskService();
@@ -254,10 +254,13 @@ void main() {
     expect(find.text('压缩后同步'), findsNothing);
     expect(find.text('直接同步'), findsNothing);
     expect(find.byKey(const Key('open-compress-settings')), findsNothing);
-    expect(find.text('MD5'), findsOneWidget);
+    // 默认「文件大小与修改时间」，并给出这一档的漏检提示。
+    expect(find.text('文件大小与修改时间'), findsOneWidget);
+    expect(find.textContaining('只比较文件大小与修改时间'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('task-checksum')));
     await tester.pumpAndSettle();
+    expect(find.text('MD5'), findsWidgets);
     expect(find.text('SHA-1'), findsWidgets);
     expect(find.text('SHA-256'), findsWidgets);
     await tester.tap(find.text('SHA-1').last);

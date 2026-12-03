@@ -1,0 +1,127 @@
+{
+  "name": "10-compress-size-checksum",
+  "root": "D:/Download/Test/cli/10-compress-size-checksum",
+  "steps": [
+    { "op": "log", "message": "准备：一个一级目录 Docs，输出目录 out" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src/Docs" },
+    { "op": "fs.write", "path": "${root}/src/Docs/d1.txt", "content": "doc-one" },
+    { "op": "fs.mkdir", "path": "${root}/out" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-compress-size",
+        "name": "cli-compress-size",
+        "direction": "localToRemoteCopy",
+        "mode": "compress",
+        "checksum": "size",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/out" },
+        "compress": {
+          "outputPath": "${root}/out",
+          "roots": [{ "relPath": "Docs", "selected": true, "encrypt": "none" }],
+          "level": "fast"
+        }
+      }
+    },
+
+    { "op": "log", "message": "首次检测：新增，校验方式为「文件大小与修改时间」" },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-size",
+      "expect": {
+        "checksum": "size",
+        "compress": 1,
+        "delete": 0,
+        "hasWork": true,
+        "rows": [{ "root": "Docs", "status": "added", "action": "compress" }]
+      }
+    },
+    {
+      "op": "compress.run",
+      "id": "cli-compress-size",
+      "expect": { "ok": true, "written": 1, "deleted": 0, "failed": 0 }
+    },
+    { "op": "zip.expect", "path": "${root}/out/Docs.zip", "files": ["Docs/d1.txt"] },
+
+    { "op": "log", "message": "无变化：大小与时间都没动" },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-size",
+      "expect": {
+        "checksum": "size",
+        "compress": 0,
+        "hasWork": false,
+        "rows": [{ "root": "Docs", "status": "unchanged", "action": "none" }]
+      }
+    },
+
+    { "op": "log", "message": "只把 mtime 往后推（内容与大小不变）：这一档照样判修改" },
+    { "op": "fs.touch", "path": "${root}/src/Docs/d1.txt", "seconds": 120 },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-size",
+      "expect": {
+        "compress": 1,
+        "hasWork": true,
+        "rows": [
+          { "root": "Docs", "status": "modified", "action": "compress", "changes": 1 }
+        ]
+      }
+    },
+    {
+      "op": "compress.run",
+      "id": "cli-compress-size",
+      "expect": { "ok": true, "written": 1, "deleted": 0 }
+    },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-size",
+      "expect": { "hasWork": false }
+    },
+
+    { "op": "log", "message": "改成同样长度但内容不同：时间变了，仍然能发现" },
+    { "op": "fs.write", "path": "${root}/src/Docs/d1.txt", "content": "doc-two" },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-size",
+      "expect": {
+        "compress": 1,
+        "rows": [{ "root": "Docs", "status": "modified", "action": "compress" }]
+      }
+    },
+    {
+      "op": "compress.run",
+      "id": "cli-compress-size",
+      "expect": { "ok": true, "written": 1, "deleted": 0 }
+    },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-size",
+      "expect": { "hasWork": false }
+    },
+
+    { "op": "log", "message": "压缩包被删：重新压缩补齐" },
+    { "op": "fs.delete", "path": "${root}/out/Docs.zip" },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-size",
+      "expect": {
+        "compress": 1,
+        "rows": [
+          { "root": "Docs", "status": "archiveMissing", "action": "recompress" }
+        ]
+      }
+    },
+    {
+      "op": "compress.run",
+      "id": "cli-compress-size",
+      "expect": { "ok": true, "written": 1, "deleted": 0 }
+    },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-size",
+      "expect": { "hasWork": false }
+    }
+  ]
+}
