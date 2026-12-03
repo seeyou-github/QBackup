@@ -75,7 +75,9 @@ BackupBundle _bundle({DateTime? at, String platform = 'windows'}) =>
         schemaVersion: BackupBundle.currentSchemaVersion,
         appVersion: '0.1.0',
         platform: platform,
-        exportedAt: at ?? DateTime.utc(2026, 12, 2, 9, 30, 15),
+        // 用本地时间：文件名按 toLocal() 写，传 UTC 会让断言依赖跑测机器时区
+        // （本地 UTC+8 得 17:30，CI 的 UTC runner 得 09:30）。
+        exportedAt: at ?? DateTime(2026, 12, 2, 9, 30, 15),
         scope: {BackupScope.settings},
       ),
       settings: const {'verify.mode': 'fast'},
@@ -197,7 +199,7 @@ void main() {
   test('上传后可从远端解回同一份配置', () async {
     final entry = await store.upload(_bundle());
 
-    expect(entry.name, 'windows_2026-12-02_17:30:15.zip');
+    expect(entry.name, 'windows_2026-12-02_09:30:15.zip');
     expect(service.uploads, ['config/backups/${entry.name}']);
 
     final restored = await store.download(entry);
@@ -235,8 +237,8 @@ void main() {
     await atomic.upload(_bundle());
 
     expect(moved, [
-      'config/backups/windows_2026-12-02_17:30:15.zip.tmp -> '
-          'config/backups/windows_2026-12-02_17:30:15.zip',
+      'config/backups/windows_2026-12-02_09:30:15.zip.tmp -> '
+          'config/backups/windows_2026-12-02_09:30:15.zip',
     ]);
   });
 
