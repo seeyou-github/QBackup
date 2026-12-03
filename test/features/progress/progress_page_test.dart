@@ -107,6 +107,50 @@ void main() {
     expect(fake.cancelCalls, 1);
   });
 
+  testWidgets('远端下载在进度页显示标题、文件数与结果', (tester) async {
+    final state = RunViewState(
+      label: 'Test-src',
+      running: true,
+      progress: const RunProgress(
+        phase: RunPhase.transfer,
+        totalFiles: 3,
+        doneFiles: 1,
+        failedFiles: 0,
+        totalBytes: 300,
+        doneBytes: 100,
+        speed: 20,
+      ),
+      log: const [
+        RunLogEvent.phase(RunPhase.transfer),
+        RunLogEvent.file('Test-src/a.txt', true),
+      ],
+    );
+    await pumpPage(tester, _FakeRunController(state));
+
+    // 没有 Task / RunRecord 时用 label 当标题。
+    expect(find.text('Test-src · 传输'), findsOneWidget);
+    expect(find.text('1/3 个文件'), findsOneWidget);
+  });
+
+  testWidgets('下载失败时给出人话提示而不是原始错误码', (tester) async {
+    final state = RunViewState(
+      label: 'Test-src',
+      errorCode: 'remote.downloadFailed',
+      progress: const RunProgress(
+        phase: RunPhase.transfer,
+        totalFiles: 2,
+        doneFiles: 1,
+        failedFiles: 1,
+        totalBytes: 200,
+        doneBytes: 100,
+        speed: 0,
+      ),
+    );
+    await pumpPage(tester, _FakeRunController(state));
+
+    expect(find.text('部分文件下载失败，详见日志'), findsOneWidget);
+  });
+
   testWidgets('compress queue lists artifacts with percent and status', (
     tester,
   ) async {

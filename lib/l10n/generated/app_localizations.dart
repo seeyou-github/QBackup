@@ -1328,6 +1328,12 @@ abstract class AppLocalizations {
   /// **'错误：{code}'**
   String progressError(String code);
 
+  /// No description provided for @progressDownloadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'部分文件下载失败，详见日志'**
+  String get progressDownloadFailed;
+
   /// No description provided for @runDetailTitle.
   ///
   /// In zh, this message translates to:
@@ -1591,6 +1597,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已下载到 {path}'**
   String remoteDownloaded(String path);
+
+  /// No description provided for @remoteDownloadStarted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开始下载，可在进度页查看进度'**
+  String get remoteDownloadStarted;
 
   /// No description provided for @remoteClipboardEmpty.
   ///

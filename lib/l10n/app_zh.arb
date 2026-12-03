@@ -399,6 +399,7 @@
     }
   },
   "progressError": "错误：{code}",
+  "progressDownloadFailed": "部分文件下载失败，详见日志",
   "@progressError": {
     "placeholders": {
       "code": {
@@ -506,6 +507,7 @@
     }
   },
   "remoteDownloaded": "已下载到 {path}",
+  "remoteDownloadStarted": "已开始下载，可在进度页查看进度",
   "@remoteDownloaded": {
     "placeholders": {
       "path": {

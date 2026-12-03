@@ -1,0 +1,119 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import '../../core/errors/app_error.dart';
+import '../../domain/models/remote.dart';
+import '../../domain/models/remote_entry.dart';
+import '../../domain/services/remote_service.dart';
+
+/// 一个待下载项：远端条目 + 落到本地的绝对路径。
+class RemoteDownloadItem {
+  const RemoteDownloadItem({required this.entry, required this.localPath});
+
+  final RemoteEntry entry;
+  final String localPath;
+
+  int get size => entry.size;
+}
+
+/// 下载结果：成功/失败个数，失败时带上第一个错误码。
+class RemoteDownloadOutcome {
+  const RemoteDownloadOutcome({
+    required this.done,
+    required this.failed,
+    required this.bytes,
+    this.errorCode,
+  });
+
+  final int done;
+  final int failed;
+  final int bytes;
+  final String? errorCode;
+
+  bool get hasFailures => failed > 0;
+}
+
+/// 远端条目下载到本地目录（远端页的「下载」）。
+///
+/// 之前这段逻辑直接写在页面里：没有进度、不能取消、也看不到失败在哪。
+/// 抽出来以后由进度页统一展示，界面关掉/切页也不会中断。
+class RemoteDownloadService {
+  RemoteDownloadService({
+    required this.service,
+    required this.remote,
+    required this.targetDir,
+    this.isCancelled,
+  });
+
+  final RemoteService service;
+  final RemoteConfig remote;
+  final String targetDir;
+  final bool Function()? isCancelled;
+
+  /// 展开目录，得到「远端文件 → 本地路径」清单（目录本身不下载，只建父目录）。
+  Future<List<RemoteDownloadItem>> plan(List<RemoteEntry> roots) async {
+    final items = <RemoteDownloadItem>[];
+    Future<void> walk(RemoteEntry entry, String localPath) async {
+      if (isCancelled?.call() ?? false) return;
+      if (!entry.isDirectory) {
+        items.add(RemoteDownloadItem(entry: entry, localPath: localPath));
+        return;
+      }
+      final children = await service.list(remote, entry.path);
+      for (final child in children) {
+        await walk(child, p.join(localPath, child.name));
+      }
+    }
+
+    for (final root in roots) {
+      await walk(root, p.join(targetDir, root.name));
+    }
+    return items;
+  }
+
+  /// 逐个下载；单文件失败不中断整批，最后统一汇报。
+  Future<RemoteDownloadOutcome> run(
+    List<RemoteDownloadItem> items, {
+    void Function(RemoteDownloadItem item, bool ok)? onFile,
+  }) async {
+    var done = 0;
+    var failed = 0;
+    var bytes = 0;
+    var cancelled = false;
+    String? errorCode;
+    for (final item in items) {
+      if (isCancelled?.call() ?? false) {
+        cancelled = true;
+        break;
+      }
+      try {
+        await Directory(p.dirname(item.localPath)).create(recursive: true);
+        final handle = await service.download(
+          remote,
+          item.entry.path,
+          item.localPath,
+        );
+        await handle.done;
+        done++;
+        bytes += item.size;
+        onFile?.call(item, true);
+      } on AppError catch (error) {
+        failed++;
+        errorCode ??= error.code ?? 'remote.downloadFailed';
+        onFile?.call(item, false);
+      } on Object {
+        failed++;
+        errorCode ??= 'remote.downloadFailed';
+        onFile?.call(item, false);
+      }
+    }
+    return RemoteDownloadOutcome(
+      done: done,
+      failed: failed,
+      bytes: bytes,
+      // 取消不是「失败」，但界面得知道这次没跑完，所以照样带错误码回去。
+      errorCode: cancelled ? 'run.cancelled' : (failed > 0 ? errorCode : null),
+    );
+  }
+}

@@ -681,6 +681,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get progressDownloadFailed => '部分文件下载失败，详见日志';
+
+  @override
   String get runDetailTitle => '任务详情';
 
   @override
@@ -829,6 +832,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String remoteDownloaded(String path) {
     return '已下载到 $path';
   }
+
+  @override
+  String get remoteDownloadStarted => '已开始下载，可在进度页查看进度';
 
   @override
   String get remoteClipboardEmpty => '剪贴板为空';

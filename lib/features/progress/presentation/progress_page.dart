@@ -22,8 +22,12 @@ class ProgressPage extends ConsumerWidget {
       AsyncData(:final value) => {for (final task in value) task.id: task.name},
       _ => <String, String>{},
     };
+    // 远端下载没有 RunRecord，跑完后靠 label 把结果卡片留住，直到下次运行覆盖。
     final hasActive =
-        state.running || state.record != null || state.errorCode != null;
+        state.running ||
+        state.record != null ||
+        state.errorCode != null ||
+        state.label != null;
     final records = history.asData?.value ?? const <RunRecord>[];
 
     // 没有正在进行的任务、也没有历史记录时整页留白：空状态不摆文字提示。
@@ -79,7 +83,7 @@ class _ActiveRun extends StatelessWidget {
             Expanded(
               child: Text(
                 l10n.progressRunningTitle(
-                  task?.name ?? record?.taskId ?? '',
+                  task?.name ?? record?.taskId ?? state.label ?? '',
                   phaseLabel(l10n, phase),
                 ),
                 style: theme.textTheme.titleMedium,
@@ -124,7 +128,9 @@ class _ActiveRun extends StatelessWidget {
         if (state.errorCode != null) ...[
           const SizedBox(height: 8),
           Text(
-            l10n.progressError(state.errorCode!),
+            state.errorCode == 'remote.downloadFailed'
+                ? l10n.progressDownloadFailed
+                : l10n.progressError(state.errorCode!),
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.error,
             ),

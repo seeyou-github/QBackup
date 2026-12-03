@@ -698,6 +698,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get progressDownloadFailed =>
+      'Some files failed to download, see the log';
+
+  @override
   String get runDetailTitle => 'Run details';
 
   @override
@@ -846,6 +850,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String remoteDownloaded(String path) {
     return 'Downloaded to $path';
   }
+
+  @override
+  String get remoteDownloadStarted =>
+      'Download started, track it on the progress page';
 
   @override
   String get remoteClipboardEmpty => 'Clipboard is empty';

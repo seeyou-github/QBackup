@@ -1,0 +1,156 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:qbackup/core/errors/app_error.dart';
+import 'package:qbackup/data/services/remote_download_service.dart';
+import 'package:qbackup/domain/models/remote.dart';
+import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/remote_entry.dart';
+import 'package:qbackup/domain/services/remote_service.dart';
+
+import '../../support/fake_remote_service.dart';
+
+const _remote = RemoteConfig(
+  id: 'r1',
+  name: 'NAS',
+  kind: RemoteKind.webdav,
+  webdav: WebDavRemoteConfig(url: 'https://nas.example.com/dav/'),
+);
+
+/// 按路径记录下载请求的假服务。
+class _DownloadService extends FakeRemoteService {
+  _DownloadService({this.failing = const {}});
+
+  final Set<String> failing;
+  final List<String> downloads = [];
+
+  @override
+  Future<TransferHandle> download(
+    RemoteConfig cfg,
+    String remotePath,
+    String localPath,
+  ) async {
+    downloads.add(remotePath);
+    final target = File(localPath);
+    await target.parent.create(recursive: true);
+    await target.writeAsString('x');
+    return TransferHandle(
+      remotePath: remotePath,
+      localPath: localPath,
+      done: failing.contains(remotePath)
+          ? Future.error(
+              const AppError(
+                AppErrorCategory.network,
+                code: 'webdav.downloadFailed',
+              ),
+            )
+          : Future.value(),
+    );
+  }
+}
+
+void main() {
+  late Directory target;
+  late _DownloadService service;
+
+  setUp(() async {
+    target = await Directory.systemTemp.createTemp('dl_run');
+    service = _DownloadService();
+    service.seed('r1', 'src', [
+      const RemoteEntry(path: 'src/a.txt', isDirectory: false, size: 10),
+      const RemoteEntry(path: 'src/sub', isDirectory: true),
+    ]);
+    service.seed('r1', 'src/sub', [
+      const RemoteEntry(path: 'src/sub/b.txt', isDirectory: false, size: 20),
+    ]);
+  });
+
+  tearDown(() => target.delete(recursive: true));
+
+  RemoteDownloadService build({
+    Set<String> failing = const {},
+    bool Function()? isCancelled,
+  }) {
+    service = _DownloadService(failing: failing);
+    service.seed('r1', 'src', [
+      const RemoteEntry(path: 'src/a.txt', isDirectory: false, size: 10),
+      const RemoteEntry(path: 'src/sub', isDirectory: true),
+    ]);
+    service.seed('r1', 'src/sub', [
+      const RemoteEntry(path: 'src/sub/b.txt', isDirectory: false, size: 20),
+    ]);
+    return RemoteDownloadService(
+      service: service,
+      remote: _remote,
+      targetDir: target.path,
+      isCancelled: isCancelled,
+    );
+  }
+
+  test('plan 递归展开目录，保留远端相对结构', () async {
+    final run = build();
+    final items = await run.plan([
+      const RemoteEntry(path: 'src', isDirectory: true),
+    ]);
+
+    expect(items.map((item) => item.entry.path), [
+      'src/a.txt',
+      'src/sub/b.txt',
+    ]);
+    expect(
+      items.map((item) => item.localPath.split(Platform.pathSeparator).last),
+      ['a.txt', 'b.txt'],
+    );
+    expect(items.fold<int>(0, (sum, item) => sum + item.size), 30);
+  });
+
+  test('run 把每个文件落到对应目录并回报进度', () async {
+    final run = build();
+    final items = await run.plan([
+      const RemoteEntry(path: 'src', isDirectory: true),
+    ]);
+    final done = <String>[];
+
+    final outcome = await run.run(
+      items,
+      onFile: (item, ok) => done.add('${item.entry.path}:$ok'),
+    );
+
+    expect(outcome.done, 2);
+    expect(outcome.failed, 0);
+    expect(outcome.bytes, 30);
+    expect(done, ['src/a.txt:true', 'src/sub/b.txt:true']);
+    expect(await File('${target.path}/src/sub/b.txt').readAsString(), 'x');
+  });
+
+  test('单个文件失败不中断整批，只汇报错误码', () async {
+    final run = build(failing: {'src/a.txt'});
+    final items = await run.plan([
+      const RemoteEntry(path: 'src', isDirectory: true),
+    ]);
+
+    final outcome = await run.run(items);
+
+    expect(outcome.done, 1);
+    expect(outcome.failed, 1);
+    expect(outcome.errorCode, 'webdav.downloadFailed');
+  });
+
+  test('取消后不再继续下载后面的文件', () async {
+    var cancelled = false;
+    final run = build(isCancelled: () => cancelled);
+    final items = await run.plan([
+      const RemoteEntry(path: 'src', isDirectory: true),
+    ]);
+
+    final outcome = await run.run(
+      items,
+      onFile: (item, ok) => cancelled = true,
+    );
+
+    expect(outcome.done, 1);
+    expect(outcome.errorCode, 'run.cancelled');
+    expect(service.downloads, ['src/a.txt']);
+  });
+}

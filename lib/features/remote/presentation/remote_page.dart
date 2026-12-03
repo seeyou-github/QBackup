@@ -22,6 +22,7 @@ import '../../../domain/rules/path_utils.dart';
 import '../../../domain/services/remote_service.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../common/remote_folder_dialog.dart';
+import '../../progress/application/run_controller.dart';
 import '../application/download_dir_store.dart';
 import '../application/remote_browser.dart';
 
@@ -824,10 +825,18 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     if (picked == null || !mounted) return;
     await store.remember(picked);
     if (!mounted) return;
-    await _mutate('download', () async {
-      await Directory(picked).create(recursive: true);
-      await _downloadEntry(remote, entry, picked);
-    }, success: l10n.remoteDownloaded(p.join(picked, entry.name)));
+    // 下载交给运行控制器：进度页里能看到文件数/速度，Android 还会挂前台通知，
+    // 切页或熄屏都不会中断。
+    await ref
+        .read(runControllerProvider.notifier)
+        .startDownload(
+          remote: remote,
+          entries: [entry],
+          targetDir: picked,
+          label: entry.name,
+        );
+    if (!mounted) return;
+    _toast(l10n.remoteDownloadStarted);
   }
 
   Future<String?> _defaultDownloadDir() async {
@@ -918,29 +927,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   void _toast(String message) {
     ScaffoldMessenger.maybeOf(context)
         ?.showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  Future<void> _downloadEntry(
-    RemoteConfig remote,
-    RemoteEntry entry,
-    String targetDir,
-  ) async {
-    final service = ref.read(remoteServiceProvider);
-    if (entry.isDirectory) {
-      final dir = Directory(p.join(targetDir, entry.name));
-      await dir.create(recursive: true);
-      final children = await service.list(remote, entry.path);
-      for (final child in children) {
-        await _downloadEntry(remote, child, dir.path);
-      }
-      return;
-    }
-    final handle = await service.download(
-      remote,
-      entry.path,
-      p.join(targetDir, entry.name),
-    );
-    await handle.done;
   }
 
   Future<void> _createFolder(

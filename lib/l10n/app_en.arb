@@ -399,6 +399,7 @@
     }
   },
   "progressError": "Error: {code}",
+  "progressDownloadFailed": "Some files failed to download, see the log",
   "@progressError": {
     "placeholders": {
       "code": {
@@ -506,6 +507,7 @@
     }
   },
   "remoteDownloaded": "Downloaded to {path}",
+  "remoteDownloadStarted": "Download started, track it on the progress page",
   "@remoteDownloaded": {
     "placeholders": {
       "path": {

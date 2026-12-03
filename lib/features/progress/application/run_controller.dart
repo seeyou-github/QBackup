@@ -9,7 +9,10 @@ import '../../../core/logging/app_logger.dart';
 import '../../../data/archive/archive_engine.dart';
 import '../../../data/services/compress_run_coordinator.dart';
 import '../../../data/services/direct_run_service.dart';
+import '../../../data/services/remote_download_service.dart';
 import '../../../domain/models/archive.dart';
+import '../../../domain/models/remote.dart';
+import '../../../domain/models/remote_entry.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/services/remote_service.dart';
@@ -67,6 +70,7 @@ class CompressQueueItem {
 class RunViewState {
   const RunViewState({
     this.task,
+    this.label,
     this.record,
     this.progress,
     this.log = const [],
@@ -76,6 +80,9 @@ class RunViewState {
   });
 
   final Task? task;
+
+  /// 不是任务驱动的运行（例如远端页的下载）时展示的标题。
+  final String? label;
   final RunRecord? record;
   final RunProgress? progress;
   final List<RunLogEvent> log;
@@ -87,6 +94,7 @@ class RunViewState {
 
   RunViewState copyWith({
     Task? task,
+    String? label,
     RunRecord? record,
     RunProgress? progress,
     List<RunLogEvent>? log,
@@ -95,6 +103,7 @@ class RunViewState {
     String? errorCode,
   }) => RunViewState(
     task: task ?? this.task,
+    label: label ?? this.label,
     record: record ?? this.record,
     progress: progress ?? this.progress,
     log: log ?? this.log,
@@ -113,6 +122,8 @@ final runControllerProvider = NotifierProvider<RunController, RunViewState>(
 class RunController extends Notifier<RunViewState> {
   DirectRunService? _service;
   CompressRunCoordinator? _coordinator;
+  RemoteDownloadService? _download;
+  bool _downloadCancelled = false;
   final ForegroundService _foreground = ForegroundService();
   final Map<String, CompressQueueItem> _queue = {};
   String? _runId;
@@ -181,6 +192,92 @@ class RunController extends Notifier<RunViewState> {
     state = state.copyWith(record: await repos.find(record.id));
     ref.invalidate(latestRunProvider(record.taskId));
     ref.invalidate(runHistoryProvider);
+  }
+
+  /// 远端页的「下载」：把远端条目下到本地目录，并在进度页里显示。
+  ///
+  /// 没有任务、没有 RunRecord，进度只按文件数/字节数走；期间同样起前台服务，
+  /// Android 熄屏后不会被系统掐掉。
+  Future<void> startDownload({
+    required RemoteConfig remote,
+    required List<RemoteEntry> entries,
+    required String targetDir,
+    required String label,
+  }) async {
+    if (state.running) {
+      AppLogger.instance.warn('run', 'download.skipped', {
+        'runningTaskId': state.task?.id ?? '',
+        'label': state.label ?? '',
+      });
+      return;
+    }
+    _downloadCancelled = false;
+    _lastPhase = RunPhase.transfer;
+    state = RunViewState(
+      label: label,
+      running: true,
+      log: const [RunLogEvent.phase(RunPhase.transfer)],
+    );
+    AppLogger.instance.info('run', 'download.start', {
+      'remote': remote.name,
+      'target': targetDir,
+      'entries': entries.length,
+    });
+    _foreground.onCancel(cancel);
+    await _foreground.start(taskName: label);
+    final aggregator = ProgressAggregator()..setPhase(RunPhase.transfer);
+    final download = RemoteDownloadService(
+      service: ref.read(remoteServiceProvider),
+      remote: remote,
+      targetDir: targetDir,
+      isCancelled: () => _downloadCancelled,
+    );
+    _download = download;
+    try {
+      final items = await download.plan(entries);
+      aggregator.begin(
+        phase: RunPhase.transfer,
+        files: items.length,
+        bytes: items.fold(0, (sum, item) => sum + item.size),
+      );
+      _onProgress(aggregator.snapshot());
+      final outcome = await download.run(
+        items,
+        onFile: (item, ok) {
+          if (ok) {
+            aggregator.fileDone();
+            aggregator.addBytes(item.size);
+          } else {
+            aggregator.fileFailed();
+          }
+          _onProgress(aggregator.snapshot());
+          _appendFile(item.entry.path, ok);
+        },
+      );
+      state = state.copyWith(
+        running: false,
+        progress: aggregator.snapshot(),
+        errorCode: outcome.errorCode,
+      );
+      AppLogger.instance.info('run', 'download.done', {
+        'done': outcome.done,
+        'failed': outcome.failed,
+        'bytes': outcome.bytes,
+      });
+    } on Object catch (error, stack) {
+      AppLogger.instance.exception('run', 'download.failed', error, stack, {
+        'remote': remote.name,
+        'target': targetDir,
+      });
+      state = state.copyWith(
+        running: false,
+        errorCode: error is AppError ? error.code : 'remote.downloadFailed',
+      );
+    } finally {
+      _download = null;
+      _foreground.onCancel(null);
+      await _foreground.stop();
+    }
   }
 
   /// 压缩模式：协调器负责状态机与 RunRecord，控制器只做事件转译。
@@ -399,6 +496,11 @@ class RunController extends Notifier<RunViewState> {
   void _appendFile(String path, bool ok) => _append(RunLogEvent.file(path, ok));
 
   void cancel() {
+    // 下载没有 runId，靠自己的取消标记；设了标记后下一个文件前就会停下。
+    if (_download != null) {
+      _downloadCancelled = true;
+      return;
+    }
     final runId = _runId;
     if (runId == null) return;
     _coordinator?.cancel(runId);
