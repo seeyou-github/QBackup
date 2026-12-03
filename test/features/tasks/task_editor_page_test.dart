@@ -237,49 +237,45 @@ void main() {
 
     expect(find.text('照片备份'), findsOneWidget);
     expect(find.text('/data/photos'), findsOneWidget);
-    expect(find.text('编辑任务'), findsOneWidget);
+    expect(find.text('编辑同步任务'), findsOneWidget);
   });
 
-  testWidgets('compress mode is selectable on a new task', (tester) async {
+  testWidgets('sync tasks default to MD5 and offer three checksum options', (
+    tester,
+  ) async {
     final service = FakeTaskService();
     await _pumpEditor(
       tester,
       service: service,
-      picker: _FakePathPicker(local: '/data/docs', remote: '/data/target'),
+      picker: _FakePathPicker(local: '/data/docs', remote: 'target'),
     );
 
-    await tester.tap(find.text('压缩后同步'));
+    // 压缩已经独立成「压缩」分类：同步编辑器里不再有模式切换。
+    expect(find.text('压缩后同步'), findsNothing);
+    expect(find.text('直接同步'), findsNothing);
+    expect(find.byKey(const Key('open-compress-settings')), findsNothing);
+    expect(find.text('MD5'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('task-checksum')));
+    await tester.pumpAndSettle();
+    expect(find.text('SHA-1'), findsWidgets);
+    expect(find.text('SHA-256'), findsWidgets);
+    await tester.tap(find.text('SHA-1').last);
     await tester.pumpAndSettle();
 
-    // 没配过压缩参数时露出入口并提示先去设置，而不是把模式整个禁掉。
-    expect(find.byKey(const Key('open-compress-settings')), findsOneWidget);
-    expect(find.text('请先设置压缩参数'), findsOneWidget);
-
-    await tester.enterText(find.byType(TextFormField).at(0), '压缩任务');
+    await tester.enterText(find.byType(TextFormField).at(0), '照片备份');
     await tester.tap(find.byKey(const Key('task-local-path')));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(DropdownButtonFormField<String>));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('本地设备').last);
+    await tester.tap(find.text('NAS').last);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('task-remote-path')));
     await tester.pumpAndSettle();
     await _save(tester);
 
-    expect(service.created, isEmpty);
-    expect(find.text('请先设置压缩参数'), findsWidgets);
-  });
-
-  testWidgets('compress hint shown for remote-to-local direction', (
-    tester,
-  ) async {
-    await _pumpEditor(tester, service: FakeTaskService());
-
-    await tester.tap(find.byType(DropdownButtonFormField<SyncDirection>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('同步 远端→本地').last);
-    await tester.pumpAndSettle();
-
-    expect(find.text('远端→本地方向不支持压缩模式'), findsOneWidget);
+    expect(service.created, hasLength(1));
+    expect(service.created.single.checksum, ChecksumPolicy.sha1);
+    expect(service.created.single.mode, TransferMode.direct);
   });
 }

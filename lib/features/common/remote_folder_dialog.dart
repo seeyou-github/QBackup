@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/providers.dart';
 import '../../core/errors/app_error.dart';
+import '../../core/logging/app_logger.dart';
 import '../../domain/models/remote.dart';
 import '../../domain/models/remote_entry.dart';
 import '../../domain/rules/path_utils.dart';
@@ -90,6 +91,53 @@ class _RemoteFolderDialogState extends ConsumerState<RemoteFolderDialog> {
     _enter(segments.sublist(0, segments.length - 1).join('/'));
   }
 
+  /// 在当前目录下新建文件夹。
+  ///
+  /// 远端路径经常是一个还不存在的目录（第一次备份），只能新建而不是从
+  /// 已有目录里挑——所以这个入口必须放在选择器里，而不是让用户去别处建。
+  Future<void> _createFolder() async {
+    final l10n = AppLocalizations.of(context)!;
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => _NewFolderDialog(
+        title: l10n.remoteNewFolderTitle,
+        label: l10n.remoteNewFolderLabel,
+      ),
+    );
+    if (name == null || !mounted) return;
+    final folder = name.trim();
+    if (folder.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.remoteNewFolderEmpty)));
+      return;
+    }
+    if (folder.contains('/') || folder.contains('\\')) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.remoteNewFolderInvalid)));
+      return;
+    }
+    final target = _path.isEmpty ? folder : '$_path/$folder';
+    try {
+      await ref.read(remoteServiceProvider).mkdir(widget.remote, target);
+      if (!mounted) return;
+      AppLogger.instance.info('ui', 'remote.mkdir', {
+        'remote': widget.remote.name,
+        'path': target,
+      });
+      setState(() => _path = target);
+      await _load();
+    } on AppError catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${l10n.remoteNewFolderFailed}：${error.code ?? error.message ?? ''}',
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -116,6 +164,12 @@ class _RemoteFolderDialogState extends ConsumerState<RemoteFolderDialog> {
                     style: theme.textTheme.bodySmall,
                     overflow: TextOverflow.ellipsis,
                   ),
+                ),
+                IconButton(
+                  key: const Key('remote-new-folder'),
+                  icon: const Icon(Icons.create_new_folder_outlined),
+                  tooltip: l10n.remoteNewFolder,
+                  onPressed: _loading ? null : _createFolder,
                 ),
                 IconButton(
                   icon: const Icon(Icons.refresh),
@@ -177,6 +231,56 @@ class _RemoteFolderDialogState extends ConsumerState<RemoteFolderDialog> {
           onTap: () => _enter(entry.path),
         );
       },
+    );
+  }
+}
+
+/// 新建文件夹的输入框。
+///
+/// 单独做成 StatefulWidget 是为了让 TextEditingController 跟着弹框一起销毁：
+/// 在 showDialog 之后立刻 dispose 会撞上退场动画，报「controller used after
+/// being disposed」。
+class _NewFolderDialog extends StatefulWidget {
+  const _NewFolderDialog({required this.title, required this.label});
+
+  final String title;
+  final String label;
+
+  @override
+  State<_NewFolderDialog> createState() => _NewFolderDialogState();
+}
+
+class _NewFolderDialogState extends State<_NewFolderDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        key: const Key('remote-new-folder-name'),
+        controller: _controller,
+        autofocus: true,
+        decoration: InputDecoration(labelText: widget.label),
+        onSubmitted: (value) => Navigator.of(context).pop(value),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(AppLocalizations.of(context)!.cancel),
+        ),
+        FilledButton(
+          key: const Key('remote-new-folder-confirm'),
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: Text(AppLocalizations.of(context)!.remoteNewFolder),
+        ),
+      ],
     );
   }
 }
