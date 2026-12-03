@@ -68,20 +68,39 @@ class WebDavBackupStore {
 
   final DateTime Function() _clock;
 
-  /// 自动备份固定名（覆盖写，不参与「保留 N 份」计数）。
-  static const autoFileName = 'QBackup_Auto.zip';
+  /// 自动备份固定名的后缀（覆盖写，不参与「保留 N 份」计数）。
+  ///
+  /// 文件名以平台开头（`windows_QBackup_AutoBackup.zip`），一台设备上多个
+  /// 平台轮流自动备份时不会互相覆盖。
+  static const autoSuffix = 'QBackup_AutoBackup.zip';
 
-  static const prefix = 'QBackup_';
+  /// 旧版本使用的固定名，保留解析以便老备份还能被列出来还原。
+  static const legacyAutoFileName = 'QBackup_Auto.zip';
 
+  static final _autoPattern = RegExp(r'^([A-Za-z]+)_QBackup_AutoBackup\.zip$');
+
+  /// `<平台>_<yyyy-MM-dd_HH:mm:ss>.zip`（时间按本机时区书写）。
   static final _timestampPattern = RegExp(
+    r'^([A-Za-z]+)_(\d{4})-(\d{2})-(\d{2})_(\d{2})[:\-](\d{2})[:\-](\d{2})\.zip$',
+  );
+
+  /// 旧版命名 `QBackup_<平台>_<yyyy.MM.dd-HH.mm.ss>.zip`（时间按 UTC 书写）。
+  static final _legacyPattern = RegExp(
     r'^QBackup_([A-Za-z]+)_(\d{4})\.(\d{2})\.(\d{2})-(\d{2})\.(\d{2})\.(\d{2})\.zip$',
   );
 
-  /// `QBackup_<平台>_<yyyy.MM.dd-HH.mm.ss>.zip`
-  /// `QBackup_<平台>_<yyyy.MM.dd-HH.mm.ss>.zip`（时间按 UTC 书写）。
+  /// `<平台>_<年-月-日_HH:MM:SS>.zip`
   static String fileNameFor({required String platform, required DateTime at}) =>
-      'QBackup_${platform}_'
-      '${DateFormat('yyyy.MM.dd-HH.mm.ss').format(at.toUtc())}.zip';
+      '${platform}_${DateFormat('yyyy-MM-dd_HH:mm:ss').format(at.toLocal())}.zip';
+
+  /// 自动备份的固定名：`<平台>_QBackup_AutoBackup.zip`。
+  static String autoFileNameFor(String platform) => '${platform}_$autoSuffix';
+
+  /// 本地落盘用的文件名：Windows 文件名不允许 `:`，把时间分隔符换成 `-`。
+  ///
+  /// 远端保留带冒号的名字（用户要求的格式），只有写本地临时文件/导出时才换。
+  static String localNameFor(String remoteName) =>
+      remoteName.replaceAll(':', '-');
 
   /// 解析远端条目；不是本应用的备份包返回 null。
   static BackupEntry? parse(RemoteEntry entry) => parseName(
@@ -98,7 +117,7 @@ class WebDavBackupStore {
     int size = 0,
     DateTime? modified,
   }) {
-    if (name == autoFileName) {
+    if (name == legacyAutoFileName) {
       return BackupEntry(
         name: name,
         path: path,
@@ -107,21 +126,49 @@ class WebDavBackupStore {
         isAuto: true,
       );
     }
+    final auto = _autoPattern.firstMatch(name);
+    if (auto != null) {
+      return BackupEntry(
+        name: name,
+        path: path,
+        size: size,
+        modified: modified,
+        platform: auto[1]!.toLowerCase(),
+        isAuto: true,
+      );
+    }
     final match = _timestampPattern.firstMatch(name);
-    if (match == null) return null;
-    // 文件名里的时间戳按 UTC 书写（与 manifest.exportedAt 同源），
-    // 这里补上 Z 才能和包内时间对得上。
-    final at = DateTime.tryParse(
-      '${match[2]}-${match[3]}-${match[4]} '
-      '${match[5]}:${match[6]}:${match[7]}Z',
-    );
+    if (match != null) {
+      return BackupEntry(
+        name: name,
+        path: path,
+        size: size,
+        modified: modified,
+        platform: match[1]!.toLowerCase(),
+        // 文件名里的时间是本机时区，按本地时间还原。
+        exportedAt: DateTime(
+          int.parse(match[2]!),
+          int.parse(match[3]!),
+          int.parse(match[4]!),
+          int.parse(match[5]!),
+          int.parse(match[6]!),
+          int.parse(match[7]!),
+        ),
+      );
+    }
+    // 旧格式：时间戳按 UTC 书写（与 manifest.exportedAt 同源），补 Z 才能对齐。
+    final legacy = _legacyPattern.firstMatch(name);
+    if (legacy == null) return null;
     return BackupEntry(
       name: name,
       path: path,
       size: size,
       modified: modified,
-      platform: match[1]!.toLowerCase(),
-      exportedAt: at,
+      platform: legacy[1]!.toLowerCase(),
+      exportedAt: DateTime.tryParse(
+        '${legacy[2]}-${legacy[3]}-${legacy[4]} '
+        '${legacy[5]}:${legacy[6]}:${legacy[7]}Z',
+      ),
     );
   }
 
@@ -134,16 +181,18 @@ class WebDavBackupStore {
     bool auto = false,
   }) async {
     final bytes = BundleZip.encode(bundle.encodeFiles(), password: password);
+    final platform = bundle.manifest.platform;
     final name = auto
-        ? autoFileName
-        : fileNameFor(
-            platform: bundle.manifest.platform,
-            at: bundle.manifest.exportedAt,
-          );
+        ? autoFileNameFor(platform)
+        : fileNameFor(platform: platform, at: bundle.manifest.exportedAt);
     final target = pathFor(name);
     final dir = await Directory.systemTemp.createTemp('qbackup_bundle');
     try {
-      final file = File('${dir.path}${Platform.pathSeparator}$name');
+      // 远端名带冒号（用户要求的时间格式），但 Windows 本地文件名不允许冒号，
+      // 临时文件改用本地安全名，上传目标仍是带冒号的远端路径。
+      final file = File(
+        '${dir.path}${Platform.pathSeparator}${localNameFor(name)}',
+      );
       await file.writeAsBytes(bytes, flush: true);
       final moveFn = move;
       if (moveFn == null) {
@@ -161,7 +210,7 @@ class WebDavBackupStore {
       path: target,
       size: bytes.length,
       modified: _clock().toUtc(),
-      platform: auto ? null : bundle.manifest.platform,
+      platform: platform,
       exportedAt: auto ? null : bundle.manifest.exportedAt,
       isAuto: auto,
     );
@@ -184,7 +233,10 @@ class WebDavBackupStore {
   Future<BackupBundle> download(BackupEntry entry, {String? password}) async {
     final dir = await Directory.systemTemp.createTemp('qbackup_bundle');
     try {
-      final file = File('${dir.path}${Platform.pathSeparator}${entry.name}');
+      // 远端名里有冒号，落本地临时文件时必须换成安全名（Windows 不允许冒号）。
+      final file = File(
+        '${dir.path}${Platform.pathSeparator}${localNameFor(entry.name)}',
+      );
       await (await service.download(remote, entry.path, file.path)).done;
       final bytes = await file.readAsBytes();
       return BackupBundle.decode(BundleZip.decode(bytes, password: password));

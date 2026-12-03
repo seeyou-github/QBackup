@@ -99,42 +99,81 @@ void main() {
     );
   });
 
-  test('文件名格式为 QBackup_<平台>_<时间戳>.zip', () {
+  test('手动备份文件名格式为 <平台>_<年-月-日_HH:MM:SS>.zip', () {
     expect(
       WebDavBackupStore.fileNameFor(
         platform: 'windows',
-        at: DateTime.utc(2026, 12, 2, 9, 30, 15),
+        at: DateTime(2026, 12, 2, 9, 30, 15),
       ),
-      'QBackup_windows_2026.12.02-09.30.15.zip',
+      'windows_2026-12-02_09:30:15.zip',
+    );
+  });
+
+  test('自动备份文件名固定为 <平台>_QBackup_AutoBackup.zip', () {
+    expect(
+      WebDavBackupStore.autoFileNameFor('android'),
+      'android_QBackup_AutoBackup.zip',
+    );
+  });
+
+  test('本地文件名把冒号换成短横，避免 Windows 非法字符', () {
+    expect(
+      WebDavBackupStore.localNameFor('windows_2026-12-02_09:30:15.zip'),
+      'windows_2026-12-02_09-30-15.zip',
     );
   });
 
   test('parse 识别手动备份并解析平台与时间', () {
     final entry = WebDavBackupStore.parse(
       const RemoteEntry(
-        path: 'config/backups/QBackup_android_2026.12.02-09.30.15.zip',
+        path: 'config/backups/android_2026-12-02_09:30:15.zip',
         isDirectory: false,
         size: 42,
       ),
     )!;
 
     expect(entry.platform, 'android');
-    expect(entry.exportedAt, DateTime.utc(2026, 12, 2, 9, 30, 15));
+    expect(entry.exportedAt, DateTime(2026, 12, 2, 9, 30, 15));
     expect(entry.isAuto, isFalse);
     expect(entry.size, 42);
   });
 
-  test('parse 识别固定名自动备份', () {
+  test('parse 也接受本地导出时冒号被替换掉的名字', () {
+    final entry = WebDavBackupStore.parseName(
+      name: 'windows_2026-12-02_09-30-15.zip',
+      path: '/tmp/windows_2026-12-02_09-30-15.zip',
+    )!;
+
+    expect(entry.platform, 'windows');
+    expect(entry.exportedAt, DateTime(2026, 12, 2, 9, 30, 15));
+  });
+
+  test('parse 识别固定名自动备份（带平台）', () {
     final entry = WebDavBackupStore.parse(
       const RemoteEntry(
-        path: 'config/backups/QBackup_Auto.zip',
+        path: 'config/backups/windows_QBackup_AutoBackup.zip',
         isDirectory: false,
       ),
     )!;
 
     expect(entry.isAuto, isTrue);
-    expect(entry.platform, isNull);
+    expect(entry.platform, 'windows');
     expect(entry.exportedAt, isNull);
+  });
+
+  test('parse 兼容旧版的 QBackup_* 命名', () {
+    final manual = WebDavBackupStore.parseName(
+      name: 'QBackup_windows_2026.12.02-09.30.15.zip',
+      path: 'config/backups/QBackup_windows_2026.12.02-09.30.15.zip',
+    )!;
+    expect(manual.platform, 'windows');
+    expect(manual.exportedAt, DateTime.utc(2026, 12, 2, 9, 30, 15));
+
+    final auto = WebDavBackupStore.parseName(
+      name: 'QBackup_Auto.zip',
+      path: 'config/backups/QBackup_Auto.zip',
+    )!;
+    expect(auto.isAuto, isTrue);
   });
 
   test('parse 忽略无关文件', () {
@@ -147,7 +186,7 @@ void main() {
     expect(
       WebDavBackupStore.parse(
         const RemoteEntry(
-          path: 'config/backups/QBackup_windows_broken.zip',
+          path: 'config/backups/windows_broken.zip',
           isDirectory: false,
         ),
       ),
@@ -158,7 +197,7 @@ void main() {
   test('上传后可从远端解回同一份配置', () async {
     final entry = await store.upload(_bundle());
 
-    expect(entry.name, 'QBackup_windows_2026.12.02-09.30.15.zip');
+    expect(entry.name, 'windows_2026-12-02_17:30:15.zip');
     expect(service.uploads, ['config/backups/${entry.name}']);
 
     final restored = await store.download(entry);
@@ -166,12 +205,18 @@ void main() {
     expect(restored.manifest.platform, 'windows');
   });
 
-  test('自动备份写固定名', () async {
+  test('自动备份写固定名并覆盖同名文件', () async {
+    await store.upload(_bundle(), auto: true);
     final entry = await store.upload(_bundle(), auto: true);
 
-    expect(entry.name, WebDavBackupStore.autoFileName);
+    expect(entry.name, 'windows_QBackup_AutoBackup.zip');
+    expect(entry.platform, 'windows');
     expect(entry.isAuto, isTrue);
-    expect(service.uploads, ['config/backups/QBackup_Auto.zip']);
+    expect(service.uploads, [
+      'config/backups/windows_QBackup_AutoBackup.zip',
+      'config/backups/windows_QBackup_AutoBackup.zip',
+    ]);
+    expect(service.files.keys, hasLength(1));
   });
 
   test('提供 move 时先写 .tmp 再原子替换', () async {
@@ -190,8 +235,8 @@ void main() {
     await atomic.upload(_bundle());
 
     expect(moved, [
-      'config/backups/QBackup_windows_2026.12.02-09.30.15.zip.tmp -> '
-          'config/backups/QBackup_windows_2026.12.02-09.30.15.zip',
+      'config/backups/windows_2026-12-02_17:30:15.zip.tmp -> '
+          'config/backups/windows_2026-12-02_17:30:15.zip',
     ]);
   });
 
@@ -222,8 +267,9 @@ void main() {
     final entries = await store.list();
 
     expect(entries, hasLength(3));
-    expect(entries.first.exportedAt, DateTime.utc(2026, 12, 2, 8));
-    expect(entries.last.exportedAt, DateTime.utc(2026, 12, 1, 8));
+    // 文件名里的时间按本机时区写，解析回来也是本地时间。
+    expect(entries.first.exportedAt, DateTime.utc(2026, 12, 2, 8).toLocal());
+    expect(entries.last.exportedAt, DateTime.utc(2026, 12, 1, 8).toLocal());
     expect(entries.where((entry) => entry.isAuto), hasLength(1));
   });
 
@@ -239,7 +285,9 @@ void main() {
     expect(removed.map((entry) => entry.exportedAt!.day), [2, 1]);
     expect(service.deletes, hasLength(2));
     expect(
-      service.files.containsKey('config/backups/QBackup_Auto.zip'),
+      service.files.containsKey(
+        'config/backups/windows_QBackup_AutoBackup.zip',
+      ),
       isTrue,
     );
     expect((await store.list()), hasLength(3));

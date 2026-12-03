@@ -54,9 +54,12 @@ class LocalBundleStore {
   /// 写出一份备份包；返回条目（path 为本地绝对路径）。
   Future<BackupEntry> export(BackupBundle bundle, {String? password}) async {
     final dir = await _ensure();
-    final name = WebDavBackupStore.fileNameFor(
-      platform: bundle.manifest.platform,
-      at: bundle.manifest.exportedAt,
+    // 远端名带冒号，本地文件名不允许，统一换成 `-`。
+    final name = WebDavBackupStore.localNameFor(
+      WebDavBackupStore.fileNameFor(
+        platform: bundle.manifest.platform,
+        at: bundle.manifest.exportedAt,
+      ),
     );
     final bytes = BundleZip.encode(bundle.encodeFiles(), password: password);
     final file = File(p.join(dir.path, name));
