@@ -429,8 +429,9 @@ class CompressTaskPlanner {
     if (!inScope) return CompressRowStatus.folderDeleted;
     final firstRun = previousFiles.isEmpty && previousArchives.isEmpty;
     if (firstRun) return CompressRowStatus.added;
-    if (changes.isNotEmpty || stale.isNotEmpty)
+    if (changes.isNotEmpty || stale.isNotEmpty) {
       return CompressRowStatus.modified;
+    }
     if (missing) return CompressRowStatus.archiveMissing;
     if (changed) return CompressRowStatus.modified;
     return CompressRowStatus.unchanged;
