@@ -21,6 +21,7 @@ import '../../../domain/models/remote_entry.dart';
 import '../../../domain/rules/path_utils.dart';
 import '../../../domain/services/remote_service.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../common/path_picker.dart';
 import '../../common/remote_folder_dialog.dart';
 import '../../progress/application/run_controller.dart';
 import '../application/download_dir_store.dart';
@@ -818,10 +819,18 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     final store = ref.read(downloadDirStoreProvider);
     final initial = await store.last() ?? await _defaultDownloadDir();
     if (!mounted) return;
-    final picked = await getDirectoryPath(
-      initialDirectory: initial,
-      confirmButtonText: l10n.remoteDownloadPickDir,
-    );
+    final String? picked;
+    try {
+      picked = await ref
+          .read(pathPickerProvider)
+          .pickLocalDirectory(
+            initial: initial,
+            confirmButtonText: l10n.remoteDownloadPickDir,
+          );
+    } on PathPickerUnavailable {
+      if (mounted) _toast(l10n.pathPickerUnavailable);
+      return;
+    }
     if (picked == null || !mounted) return;
     await store.remember(picked);
     if (!mounted) return;

@@ -46,7 +46,10 @@ class _FakePathPicker implements PathPicker {
   int _localCalls = 0;
 
   @override
-  Future<String?> pickLocalDirectory({String? initial}) async {
+  Future<String?> pickLocalDirectory({
+    String? initial,
+    String? confirmButtonText,
+  }) async {
     if (localQueue.isEmpty) return null;
     final index = _localCalls < localQueue.length
         ? _localCalls

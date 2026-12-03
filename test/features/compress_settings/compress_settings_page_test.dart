@@ -26,7 +26,10 @@ class _FakePicker implements PathPicker {
   final String? result;
 
   @override
-  Future<String?> pickLocalDirectory({String? initial}) async => result;
+  Future<String?> pickLocalDirectory({
+    String? initial,
+    String? confirmButtonText,
+  }) async => result;
 
   @override
   Future<String?> pickRemoteDirectory(
