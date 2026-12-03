@@ -176,6 +176,8 @@ class ScenarioRunner {
         return _fsMkdir(step);
       case 'fs.delete':
         return _fsDelete(step);
+      case 'fs.touch':
+        return _fsTouch(step);
       case 'fs.expect':
         return _fsExpect(step);
       case 'dir.expect':
@@ -299,6 +301,27 @@ class ScenarioRunner {
       return {'deleted': 'dir', 'path': path};
     }
     return {'deleted': 'none', 'path': path};
+  }
+
+  /// 只把 mtime 往后推，内容与大小都不动。
+  ///
+  /// 「文件大小与修改时间」档正是靠这一条判定修改，用 [fs.write] 验证不了
+  /// （写内容会顺带变大小），所以单独给一个步骤。
+  Future<Map<String, Object?>> _fsTouch(Map<String, Object?> step) async {
+    final path = _path(step['path']);
+    final file = File(path);
+    if (!await file.exists()) {
+      throw AppError(
+        AppErrorCategory.disk,
+        code: 'cli.fs.notFound',
+        message: '文件不存在：$path',
+      );
+    }
+    final seconds = (step['seconds'] as num?)?.toInt() ?? 60;
+    final stat = await file.stat();
+    final modified = stat.modified.add(Duration(seconds: seconds));
+    await file.setLastModified(modified);
+    return {'path': path, 'modified': modified.toIso8601String()};
   }
 
   Future<Map<String, Object?>> _fsExpect(Map<String, Object?> step) async {
@@ -963,6 +986,7 @@ class ScenarioRunner {
     const planner = CompressTaskPlanner();
     final candidates = planner.hashCandidates(
       config: config,
+      checksum: task.checksum,
       previous: snapshot,
       entries: entries,
     );
@@ -981,6 +1005,7 @@ class ScenarioRunner {
     );
     final plan = planner.plan(
       config: config,
+      checksum: task.checksum,
       entries: entries,
       previous: snapshot,
       fileChecksums: checksums,
@@ -1054,6 +1079,13 @@ class ScenarioRunner {
           '待删除数期望 ${expect['delete']}，实际 ${plan.deleteCount}',
         );
       }
+      if (expect['checksum'] is String) {
+        _check(
+          index,
+          task.checksum.name == expect['checksum'],
+          '校验方式期望 ${expect['checksum']}，实际 ${task.checksum.name}',
+        );
+      }
       if (expect['hasWork'] is bool) {
         _check(
           index,
@@ -1064,6 +1096,7 @@ class ScenarioRunner {
     }
 
     return {
+      'checksum': task.checksum.name,
       'rows': [
         for (final row in plan.rows)
           {

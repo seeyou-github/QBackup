@@ -12,8 +12,9 @@ import '../verify/hash.dart';
 /// 详情页与 CLI 场景共用这一份实现：两边判断「包被删了 / 被改了」的依据
 /// 必须完全一致，否则会出现「界面说没变、脚本说变了」。
 ///
-/// 校验值只在「大小与快照一致」时才读——大小已经不同就能判定被改，
-/// 没必要再花一次 IO 把几百 MB 的包读一遍。
+/// 校验值只在摘要档、且「大小与快照一致」时才读——大小已经不同就能判定
+/// 被改，没必要再花一次 IO 把几百 MB 的包读一遍。「大小与修改时间」档完全
+/// 不读内容，只用 [ArchiveStat.modified]。
 Future<Map<String, ArchiveStat>> readArchiveStats({
   required CompressConfig config,
   required CompressTaskSnapshot? previous,
@@ -30,7 +31,8 @@ Future<Map<String, ArchiveStat>> readArchiveStats({
     final name = entity.uri.pathSegments.last;
     if (!name.toLowerCase().endsWith('.zip')) continue;
     try {
-      stats[name] = ArchiveStat(size: await entity.length());
+      final stat = await entity.stat();
+      stats[name] = ArchiveStat(size: stat.size, modified: stat.modified);
     } on Object catch (_) {
       continue;
     }
@@ -38,6 +40,7 @@ Future<Map<String, ArchiveStat>> readArchiveStats({
 
   final candidates = planner.archiveHashCandidates(
     config: config,
+    checksum: checksum,
     previous: previous,
     archives: stats,
   );
@@ -46,7 +49,11 @@ Future<Map<String, ArchiveStat>> readArchiveStats({
     try {
       final value = await hash('${config.outputPath}/$name', checksum);
       final stat = stats[name]!;
-      stats[name] = ArchiveStat(size: stat.size, checksum: value);
+      stats[name] = ArchiveStat(
+        size: stat.size,
+        modified: stat.modified,
+        checksum: value,
+      );
     } on Object catch (error) {
       // 单个包读不出来不该让整页失败：留空会退化成「只比大小」。
       AppLogger.instance.warn(logScope, 'archive.hashFailed', {

@@ -11,6 +11,7 @@ import '../../domain/models/compress_task_snapshot.dart';
 import '../../domain/models/fs_entry.dart';
 import '../../domain/models/task.dart';
 import '../../domain/planning/compress_task_planner.dart';
+import '../../domain/planning/mtime.dart';
 import '../../domain/run/cancellation.dart';
 
 /// 单个一级子文件夹的执行结果。
@@ -228,31 +229,41 @@ class LocalCompressRunService {
         onArchiveProgress?.call(index, progress, artifact.name);
       }
       final file = File(outputPath);
-      final size = await file.length();
-      final checksum = await hashFile(outputPath, task.checksum);
+      final stat = await file.stat();
+      // 「大小与修改时间」档不读文件内容：压缩包只记大小与 mtime。
+      final checksum = policyUsesDigest(task.checksum)
+          ? await hashFile(outputPath, task.checksum)
+          : '';
       archives[artifact.name] = SnapshotArchive(
         name: artifact.name,
         rootRelPath: artifact.rootRelPath,
-        size: size,
+        size: stat.size,
         checksum: checksum,
+        modified: stat.modified,
         hot: artifact.hot,
         encrypted: artifact.encrypted,
       );
       written.add(artifact.name);
 
       // 源文件校验值：文件没动就沿用旧值，避免每次压缩都把整个目录重读一遍。
+      // 「大小与修改时间」档根本不记摘要，省掉这次读取。
+      final digest = policyUsesDigest(task.checksum);
       for (final entry in artifact.files) {
         final old = snapshot.files[entry.path];
-        final fileChecksum =
+        final reuse =
+            digest &&
             old != null &&
-                old.size == entry.size &&
-                _sameModified(old.modified, entry.modified) &&
-                old.checksum.isNotEmpty
+            old.size == entry.size &&
+            sameModifiedAtSecond(old.modified, entry.modified) &&
+            old.checksum.isNotEmpty;
+        final fileChecksum = reuse
             ? old.checksum
-            : await hashFile(
+            : digest
+            ? await hashFile(
                 _sourcePath(task.local.path, entry.path),
                 task.checksum,
-              );
+              )
+            : '';
         files[entry.path] = SnapshotFile(
           size: entry.size,
           modified: entry.modified,
@@ -346,11 +357,6 @@ class LocalCompressRunService {
   String _join(String outputPath, String name) {
     final base = outputPath.replaceAll(RegExp(r'[\\/]+$'), '');
     return '$base/$name';
-  }
-
-  bool _sameModified(DateTime? a, DateTime? b) {
-    if (a == null || b == null) return a == b;
-    return a.difference(b).abs() <= const Duration(seconds: 1);
   }
 }
 

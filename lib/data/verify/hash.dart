@@ -8,6 +8,9 @@ import '../../domain/models/task.dart';
 Hash _algorithm(ChecksumPolicy policy) => switch (policy) {
   ChecksumPolicy.md5 => md5,
   ChecksumPolicy.sha1 => sha1,
+  // `size` 不产出摘要；这里给 sha256 只是为了让严格回读（L4）有一条可用的
+  // 内容比对路径。调用方必须先用 `policyUsesDigest` 判断，否则默认档会把
+  // 每个文件都白读一遍。
   ChecksumPolicy.sha256 || ChecksumPolicy.size => sha256,
 };
 

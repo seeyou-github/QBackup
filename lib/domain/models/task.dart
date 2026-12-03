@@ -5,11 +5,20 @@ import 'sync_direction.dart';
 
 enum TransferMode { direct, compress }
 
-/// 校验方式：`size` 只比大小（老任务兼容），其余按摘要比对。
+/// 校验方式。
 ///
-/// 界面只暴露 md5 / sha1 / sha256 三档，默认 md5：压缩包与源文件的「有没有
-/// 被改过」全靠它判定，只比大小会把「改了但大小没变」漏掉。
+/// - [size]：只比「文件大小 + 修改时间」，不读文件内容。默认档，最快；
+///   代价是内容变了但大小与时间都没变时检测不到。
+/// - [md5] / [sha1] / [sha256]：大小相同且时间变了时按摘要比对，能发现
+///   「改过但大小没变」的文件。
+///
+/// 枚举名 `size` 是为兼容已落库的值保留的，语义已经包含修改时间。
 enum ChecksumPolicy { size, md5, sha1, sha256 }
+
+/// 该策略是否需要读取文件内容来生成摘要。
+///
+/// `size` 档只比大小与修改时间，任何地方都不该为它读文件。
+bool policyUsesDigest(ChecksumPolicy policy) => policy != ChecksumPolicy.size;
 
 enum LocalRootKind { path, saf }
 
@@ -64,7 +73,7 @@ class Task {
     this.description = '',
     required this.direction,
     this.mode = TransferMode.direct,
-    this.checksum = ChecksumPolicy.md5,
+    this.checksum = ChecksumPolicy.size,
     required this.local,
     this.compress,
     required this.remote,
@@ -208,7 +217,7 @@ class Task {
     checksum: _enumByName(
       ChecksumPolicy.values,
       json['checksum'] as String?,
-      ChecksumPolicy.md5,
+      ChecksumPolicy.size,
     ),
     local: LocalRoot.fromJson(_mapOf(json['local'])),
     compress: json['compress'] is Map

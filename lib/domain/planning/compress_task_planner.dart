@@ -2,10 +2,12 @@ import '../models/archive.dart';
 import '../models/compress_config.dart';
 import '../models/compress_task_snapshot.dart';
 import '../models/fs_entry.dart';
+import '../models/task.dart';
 import '../rules/exclude_rule_engine.dart';
 import '../rules/path_utils.dart';
 import '../rules/rule_codec.dart';
 import 'compress_planner.dart';
+import 'mtime.dart';
 
 /// 压缩任务里一个一级子文件夹的比对结果。
 ///
@@ -79,13 +81,16 @@ class CompressArtifactInfo {
   }
 }
 
-/// 压缩包在磁盘上的实际状态（大小与校验值由调用方读取后传入）。
+/// 压缩包在磁盘上的实际状态（大小、修改时间与校验值由调用方读取后传入）。
 class ArchiveStat {
-  const ArchiveStat({required this.size, this.checksum = ''});
+  const ArchiveStat({required this.size, this.modified, this.checksum = ''});
 
   final int size;
 
-  /// 仅当大小与快照一致、需要进一步比对时才读取。
+  /// 「大小与修改时间」这一档靠它判断包有没有被覆盖。
+  final DateTime? modified;
+
+  /// 仅摘要档、且大小与快照一致时才读取。
   final String checksum;
 }
 
@@ -195,21 +200,32 @@ class CompressTaskPlan {
 /// 不碰文件系统：所有需要 IO 的东西（扫描、压缩包大小、校验值）都由调用方
 /// 先取好再传进来，这样规则本身可以被单测完整覆盖。
 class CompressTaskPlanner {
-  const CompressTaskPlanner({this.modifyWindow = const Duration(seconds: 1)});
+  const CompressTaskPlanner();
 
-  /// mtime 比较容差，与直连模式保持一致（FAT/网络盘的时间精度不到秒）。
-  final Duration modifyWindow;
+  /// 旧快照里的摘要能不能拿来和当前策略比。
+  ///
+  /// 两种情况下不能比：
+  /// - 当前是「大小与修改时间」档：根本不看摘要；
+  /// - 快照是用别的算法写的（md5 与 sha256 必然不等），硬比会把整盘
+  ///   误判成「全改了」，还白读一遍文件。
+  bool _digestUsable(ChecksumPolicy checksum, CompressTaskSnapshot? previous) {
+    if (!policyUsesDigest(checksum)) return false;
+    if (previous == null) return false;
+    return previous.checksumPolicy == checksum.name;
+  }
 
-  /// 需要读取校验值的源文件：大小没变、但修改时间变了。
+  /// 需要读取校验值的源文件：摘要档下，大小没变但时间变了。
   ///
   /// 大小不同已经能判定「改过」，不必再读一遍文件；时间和大小都没变则
   /// 视为没动——否则每次打开详情页都要把整个文件夹重新哈希一遍。
   Set<String> hashCandidates({
     required CompressConfig config,
+    required ChecksumPolicy checksum,
     required CompressTaskSnapshot? previous,
     required Map<String, FsEntry> entries,
     ExcludeRuleSet? globalExcludes,
   }) {
+    if (!_digestUsable(checksum, previous)) return const {};
     if (previous == null || previous.files.isEmpty) return const {};
     final result = <String>{};
     for (final file in _filesByRoot(
@@ -221,10 +237,8 @@ class CompressTaskPlanner {
       if (old == null) continue;
       if (old.size != file.size) continue;
       if (old.checksum.isEmpty) continue;
-      final oldModified = old.modified;
-      final newModified = file.modified;
-      if (oldModified == null || newModified == null) continue;
-      if (!_mtimeChanged(oldModified, newModified)) continue;
+      // 时间未知时没法用时间筛，直接算一次摘要来判。
+      if (sameModifiedAtSecond(old.modified, file.modified)) continue;
       result.add(file.path);
     }
     return result;
@@ -233,9 +247,11 @@ class CompressTaskPlanner {
   /// 需要读取校验值的压缩包：大小与快照一致（大小不同已经能判定被改）。
   Set<String> archiveHashCandidates({
     required CompressConfig config,
+    required ChecksumPolicy checksum,
     required CompressTaskSnapshot? previous,
     required Map<String, ArchiveStat> archives,
   }) {
+    if (!_digestUsable(checksum, previous)) return const {};
     if (previous == null || previous.archives.isEmpty) return const {};
     final result = <String>{};
     for (final entry in archives.entries) {
@@ -249,6 +265,7 @@ class CompressTaskPlanner {
 
   CompressTaskPlan plan({
     required CompressConfig config,
+    required ChecksumPolicy checksum,
     required Map<String, FsEntry> entries,
     CompressTaskSnapshot? previous,
     Map<String, String> fileChecksums = const {},
@@ -257,6 +274,14 @@ class CompressTaskPlanner {
     ExcludeRuleSet? globalExcludes,
   }) {
     final byRoot = _filesByRoot(config, entries, globalExcludes);
+    final compareDigest = _digestUsable(checksum, previous);
+    // 摘要档但基准是别的算法：旧摘要全废，整盘按「已修改」重建一次基准，
+    // 否则新摘要永远没机会落盘（没变的行不会再压缩）。
+    final rebuildBaseline =
+        policyUsesDigest(checksum) &&
+        previous != null &&
+        !previous.isEmpty &&
+        previous.checksumPolicy != checksum.name;
     final rows = <CompressRow>[];
 
     // 需要出现在表里的根：磁盘上现有的一级目录 + 快照里还留着的根
@@ -320,6 +345,8 @@ class CompressTaskPlanner {
         current: rootFiles,
         previous: previousFiles,
         checksums: fileChecksums,
+        compareDigest: compareDigest,
+        rebuildBaseline: rebuildBaseline,
       );
 
       final stale = [
@@ -335,7 +362,10 @@ class CompressTaskPlanner {
         final stat = archives[artifact.name];
         final old = previous?.archives[artifact.name];
         final exists = stat != null;
-        final archiveChanged = exists && old != null && _archiveChanged(old, stat);
+        final archiveChanged =
+            exists &&
+            old != null &&
+            _archiveChanged(old, stat, compareDigest: compareDigest);
         final archiveMissing = !exists && old != null;
         if (archiveMissing) missing = true;
         if (archiveChanged) changed = true;
@@ -406,10 +436,21 @@ class CompressTaskPlanner {
     CompressRowStatus.folderDeleted => CompressRowAction.deleteArchive,
   };
 
-  bool _archiveChanged(SnapshotArchive old, ArchiveStat stat) {
+  /// 压缩包有没有被改过。
+  ///
+  /// 摘要档：只比大小 + 摘要（重新压缩必然改 mtime，拿时间比会一直误报）。
+  /// 大小与时间档：比大小 + mtime——压缩包被外部覆盖/重新生成时时间会变。
+  bool _archiveChanged(
+    SnapshotArchive old,
+    ArchiveStat stat, {
+    required bool compareDigest,
+  }) {
     if (old.size != stat.size) return true;
-    if (old.checksum.isEmpty || stat.checksum.isEmpty) return false;
-    return old.checksum.toLowerCase() != stat.checksum.toLowerCase();
+    if (compareDigest) {
+      if (old.checksum.isEmpty || stat.checksum.isEmpty) return false;
+      return old.checksum.toLowerCase() != stat.checksum.toLowerCase();
+    }
+    return modifiedAtSecond(old.modified, stat.modified);
   }
 
   List<CompressFileChange> _diffFiles({
@@ -417,6 +458,8 @@ class CompressTaskPlanner {
     required List<FsEntry> current,
     required Map<String, SnapshotFile> previous,
     required Map<String, String> checksums,
+    required bool compareDigest,
+    required bool rebuildBaseline,
   }) {
     final changes = <CompressFileChange>[];
     final currentPaths = <String>{};
@@ -432,6 +475,15 @@ class CompressTaskPlanner {
         );
         continue;
       }
+      if (rebuildBaseline) {
+        changes.add(
+          CompressFileChange(
+            path: file.path,
+            status: CompressFileChangeStatus.modified,
+          ),
+        );
+        continue;
+      }
       if (old.size != file.size) {
         changes.add(
           CompressFileChange(
@@ -441,10 +493,22 @@ class CompressTaskPlanner {
         );
         continue;
       }
-      // 大小一致：先看修改时间，时间变了再比校验值（默认 md5）。
+      // 大小一致，接下来就看选的是哪一档。
       final knownTime = old.modified != null && file.modified != null;
-      final timeChanged =
-          knownTime && old.modified!.difference(file.modified!).abs() > modifyWindow;
+      final timeChanged = modifiedAtSecond(old.modified, file.modified);
+      if (!compareDigest) {
+        // 大小与修改时间档：时间变了就是改过，不读文件内容。
+        // 两边时间缺失时无从判断，按未变处理（否则会每次打开都重压）。
+        if (timeChanged) {
+          changes.add(
+            CompressFileChange(
+              path: file.path,
+              status: CompressFileChangeStatus.modified,
+            ),
+          );
+        }
+        continue;
+      }
       if (knownTime && !timeChanged) continue;
       final checksum = checksums[file.path];
       if (checksum != null && old.checksum.isNotEmpty) {
@@ -459,7 +523,7 @@ class CompressTaskPlanner {
         continue;
       }
       if (timeChanged) {
-        // 拿不到校验值（老快照没记）时只能按时间算改过，宁可多压一次。
+        // 拿不到校验值（读失败）时只能按时间算改过，宁可多压一次。
         changes.add(
           CompressFileChange(
             path: file.path,
@@ -584,7 +648,4 @@ class CompressTaskPlanner {
         ZipEncryptScope.normal => kind == CompressArtifactKind.normal,
         ZipEncryptScope.highFreq => kind == CompressArtifactKind.hot,
       };
-
-  bool _mtimeChanged(DateTime a, DateTime b) =>
-      a.difference(b).abs() > modifyWindow;
 }

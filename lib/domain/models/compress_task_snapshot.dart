@@ -3,8 +3,9 @@ import 'fs_entry.dart';
 /// 压缩任务快照里的一个源文件。
 ///
 /// 判断「同一个文件有没有被改过」靠三件套：大小 → 修改时间 → 校验值。
-/// 大小不同直接算修改；大小相同且时间也在容差内视为没动；时间变了才回去
-/// 比校验值。所以 [checksum] 必须是按任务「校验方式」算出来的摘要。
+/// 大小不同直接算修改；大小相同且时间（秒级）没变视为没动；时间变了才回去
+/// 比校验值。选「文件大小与修改时间」这一档时 [checksum] 为空，时间变了
+/// 就直接算修改。
 class SnapshotFile {
   const SnapshotFile({
     required this.size,
@@ -50,6 +51,7 @@ class SnapshotArchive {
     required this.rootRelPath,
     required this.size,
     required this.checksum,
+    this.modified,
     this.hot = false,
     this.encrypted = false,
   });
@@ -64,10 +66,15 @@ class SnapshotArchive {
   final bool hot;
   final bool encrypted;
 
+  /// 压缩包本身的修改时间。「大小与修改时间」这一档靠它判断包有没有被
+  /// 重新生成/覆盖；摘要档不看它（重新压缩必然会改时间）。
+  final DateTime? modified;
+
   Map<String, Object?> toJson() => {
     'root': rootRelPath,
     'size': size,
     'checksum': checksum,
+    if (modified != null) 'modified': modified!.toUtc().toIso8601String(),
     'hot': hot,
     'encrypted': encrypted,
   };
@@ -78,6 +85,7 @@ class SnapshotArchive {
         rootRelPath: json['root'] as String? ?? '',
         size: (json['size'] as num?)?.toInt() ?? 0,
         checksum: json['checksum'] as String? ?? '',
+        modified: _dateOf(json['modified']),
         hot: json['hot'] as bool? ?? false,
         encrypted: json['encrypted'] as bool? ?? false,
       );
@@ -95,13 +103,16 @@ class CompressTaskSnapshot {
   const CompressTaskSnapshot({
     this.files = const {},
     this.archives = const {},
-    this.checksumPolicy = 'md5',
+    this.checksumPolicy = 'size',
   });
 
   final Map<String, SnapshotFile> files;
   final Map<String, SnapshotArchive> archives;
 
-  /// 生成 [files] 里校验值用的算法名，仅用于诊断与换算法后的降级判断。
+  /// 生成 [files] 里校验值用的算法名。
+  ///
+  /// 换算法（md5 → sha256）后旧摘要与新摘要必然不等，不能直接比较；比对前
+  /// 先看这里是否与当前任务一致，不一致就按「基准需重建」处理。
   final String checksumPolicy;
 
   static const empty = CompressTaskSnapshot();
@@ -169,7 +180,7 @@ class CompressTaskSnapshot {
     return CompressTaskSnapshot(
       files: files,
       archives: archives,
-      checksumPolicy: json['checksumPolicy'] as String? ?? 'md5',
+      checksumPolicy: json['checksumPolicy'] as String? ?? 'size',
     );
   }
 }
