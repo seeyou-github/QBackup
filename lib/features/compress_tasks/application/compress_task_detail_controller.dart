@@ -68,6 +68,7 @@ class CompressTaskDetailController extends ChangeNotifier {
   int _completed = 0;
   int _total = 0;
   String _currentLabel = '';
+  String? _currentRoot;
   final Map<String, CompressItemResult> _results = {};
   bool _disposed = false;
 
@@ -82,6 +83,9 @@ class CompressTaskDetailController extends ChangeNotifier {
   int get completed => _completed;
   int get total => _total;
   String get currentLabel => _currentLabel;
+
+  /// 正在处理的一级子文件夹；界面只给这一行画「进行中」。
+  String? get currentRoot => _currentRoot;
 
   double get progress => _total <= 0 ? 0 : (_completed / _total).clamp(0, 1);
 
@@ -202,6 +206,7 @@ class CompressTaskDetailController extends ChangeNotifier {
     _completed = 0;
     _total = effective.workRows.length;
     _currentLabel = '';
+    _currentRoot = null;
     _results.clear();
     _notify();
     AppLogger.instance.info('compress', 'task.run', {
@@ -220,9 +225,15 @@ class CompressTaskDetailController extends ChangeNotifier {
         entries: _entries,
         snapshot: _snapshot ?? CompressTaskSnapshot.empty,
         password: password,
+        onItemStart: (index, root) {
+          _currentRoot = root;
+          _currentLabel = root;
+          _notify();
+        },
         onItem: (index, result) {
           _results[result.rootRelPath] = result;
           _completed = _results.length;
+          _currentRoot = null;
           _currentLabel = result.rootRelPath;
           _notify();
         },
@@ -242,6 +253,7 @@ class CompressTaskDetailController extends ChangeNotifier {
       _errorCode = '$error';
     } finally {
       _running = false;
+      _currentRoot = null;
       _notify();
     }
 

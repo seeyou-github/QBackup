@@ -72,6 +72,7 @@ class LocalCompressRunService {
     required CompressTaskSnapshot snapshot,
     String? password,
     CancellationToken? cancel,
+    void Function(int index, String rootRelPath)? onItemStart,
     void Function(int index, CompressItemResult result)? onItem,
     void Function(int index, ArchiveProgress progress, String name)?
     onArchiveProgress,
@@ -101,6 +102,7 @@ class LocalCompressRunService {
       for (var index = 0; index < targets.length; index++) {
         final row = targets[index];
         cancel?.throwIfCancelled();
+        onItemStart?.call(index, row.rootRelPath);
         try {
           switch (row.action) {
             case CompressRowAction.none:

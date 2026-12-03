@@ -147,7 +147,7 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
         ),
         MenuAction(
           value: 'delete',
-          label: l10n.deleteTask,
+          label: l10n.delete,
           icon: Icons.delete_outline,
           destructive: true,
         ),

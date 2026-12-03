@@ -247,7 +247,8 @@ class _CompressTaskDetailPageState
     final scheme = theme.colorScheme;
     final expanded = _expanded.contains(row.rootRelPath);
     final result = controller.results[row.rootRelPath];
-    final running = controller.running && !controller.results.containsKey(row.rootRelPath);
+    // 只有正在处理的那一行显示「进行中」，其余待办行保持原状态。
+    final running = controller.running && controller.currentRoot == row.rootRelPath;
 
     return Column(
       key: Key('compress-row-${row.rootRelPath}'),

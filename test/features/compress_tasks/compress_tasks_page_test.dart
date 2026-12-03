@@ -125,7 +125,7 @@ void main() {
 
     expect(find.text('编辑压缩任务'), findsOneWidget);
     expect(find.text('置顶'), findsOneWidget);
-    expect(find.text('删除任务'), findsOneWidget);
+    expect(find.text('删除'), findsOneWidget);
     expect(find.text('检测变化'), findsNothing);
 
     await tester.tap(find.text('编辑压缩任务'));
