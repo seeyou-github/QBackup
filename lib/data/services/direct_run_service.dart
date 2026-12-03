@@ -770,6 +770,7 @@ class DirectRunService {
         size: op.source?.size ?? 0,
         mtime: op.source?.modified?.toUtc().toIso8601String(),
         sha256: task.checksum == ChecksumPolicy.sha256 ? hash : null,
+        sha1: task.checksum == ChecksumPolicy.sha1 ? hash : null,
         md5: task.checksum == ChecksumPolicy.md5 ? hash : null,
       );
     }

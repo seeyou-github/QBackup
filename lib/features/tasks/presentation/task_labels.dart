@@ -21,6 +21,7 @@ String checksumLabel(AppLocalizations l10n, ChecksumPolicy policy) =>
     switch (policy) {
       ChecksumPolicy.size => l10n.checksumSize,
       ChecksumPolicy.md5 => l10n.checksumMd5,
+      ChecksumPolicy.sha1 => l10n.checksumSha1,
       ChecksumPolicy.sha256 => l10n.checksumSha256,
     };
 

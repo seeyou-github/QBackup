@@ -5,7 +5,11 @@ import 'sync_direction.dart';
 
 enum TransferMode { direct, compress }
 
-enum ChecksumPolicy { size, md5, sha256 }
+/// 校验方式：`size` 只比大小（老任务兼容），其余按摘要比对。
+///
+/// 界面只暴露 md5 / sha1 / sha256 三档，默认 md5：压缩包与源文件的「有没有
+/// 被改过」全靠它判定，只比大小会把「改了但大小没变」漏掉。
+enum ChecksumPolicy { size, md5, sha1, sha256 }
 
 enum LocalRootKind { path, saf }
 
@@ -60,7 +64,7 @@ class Task {
     this.description = '',
     required this.direction,
     this.mode = TransferMode.direct,
-    this.checksum = ChecksumPolicy.size,
+    this.checksum = ChecksumPolicy.md5,
     required this.local,
     this.compress,
     required this.remote,
@@ -89,6 +93,12 @@ class Task {
   final double sortOrder;
   final DateTime createdAt;
   final DateTime updatedAt;
+
+  /// 压缩任务：只把一级子文件夹压成 zip，不做任何同步。
+  ///
+  /// 与同步任务共用一张表，靠 [mode] 区分——两者的运行、界面、快照完全不同，
+  /// 但「名称/描述/置顶/排序」这些外壳能力没必要各写一份。
+  bool get isCompress => mode == TransferMode.compress;
 
   Task copyWith({
     String? id,
@@ -141,8 +151,11 @@ class Task {
     if (description.runes.length > 200) errors.add('task.description.tooLong');
 
     if (local.path.trim().isEmpty) errors.add('task.local.empty');
-    // 「本地设备」的目标是本机绝对目录，其余远端设备要相对设备根的路径。
-    if (remote is LocalTarget) {
+    // 压缩任务只落在本地，没有远端目标，也就没有远端路径可校验。
+    if (mode == TransferMode.compress) {
+      // 压缩产物目录由 CompressConfig 校验（见下方 compress.validate）。
+    } else if (remote is LocalTarget) {
+      // 「本地设备」的目标是本机绝对目录，其余远端设备要相对设备根的路径。
       final error = PathUtils.validateAbsolute(remote.path);
       if (error != null) errors.add('task.remote.invalid ($error)');
     } else if (remote.path.isNotEmpty) {
@@ -195,7 +208,7 @@ class Task {
     checksum: _enumByName(
       ChecksumPolicy.values,
       json['checksum'] as String?,
-      ChecksumPolicy.size,
+      ChecksumPolicy.md5,
     ),
     local: LocalRoot.fromJson(_mapOf(json['local'])),
     compress: json['compress'] is Map

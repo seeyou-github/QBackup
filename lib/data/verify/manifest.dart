@@ -6,23 +6,32 @@ import '../../domain/models/task.dart';
 
 /// 单个文件的清单条目（设计文档 §6.6）：size/mtime 必填，哈希按策略可选。
 class ManifestFile {
-  const ManifestFile({required this.size, this.mtime, this.sha256, this.md5});
+  const ManifestFile({
+    required this.size,
+    this.mtime,
+    this.sha256,
+    this.sha1,
+    this.md5,
+  });
 
   final int size;
   final String? mtime;
   final String? sha256;
+  final String? sha1;
   final String? md5;
 
   /// 该条目是否带有指定策略的哈希（`size` 恒为 true）。
   bool hasHash(ChecksumPolicy policy) => switch (policy) {
     ChecksumPolicy.size => true,
     ChecksumPolicy.md5 => (md5 ?? '').isNotEmpty,
+    ChecksumPolicy.sha1 => (sha1 ?? '').isNotEmpty,
     ChecksumPolicy.sha256 => (sha256 ?? '').isNotEmpty,
   };
 
   String? hashFor(ChecksumPolicy policy) => switch (policy) {
     ChecksumPolicy.size => null,
     ChecksumPolicy.md5 => md5,
+    ChecksumPolicy.sha1 => sha1,
     ChecksumPolicy.sha256 => sha256,
   };
 
@@ -30,6 +39,7 @@ class ManifestFile {
     'size': size,
     if (mtime != null) 'mtime': mtime,
     if (sha256 != null) 'sha256': sha256,
+    if (sha1 != null) 'sha1': sha1,
     if (md5 != null) 'md5': md5,
   };
 
@@ -37,6 +47,7 @@ class ManifestFile {
     size: (json['size'] as num?)?.toInt() ?? 0,
     mtime: json['mtime'] as String?,
     sha256: json['sha256'] as String?,
+    sha1: json['sha1'] as String?,
     md5: json['md5'] as String?,
   );
 }

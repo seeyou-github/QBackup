@@ -7,6 +7,7 @@ import '../../domain/models/task.dart';
 
 Hash _algorithm(ChecksumPolicy policy) => switch (policy) {
   ChecksumPolicy.md5 => md5,
+  ChecksumPolicy.sha1 => sha1,
   ChecksumPolicy.sha256 || ChecksumPolicy.size => sha256,
 };
 

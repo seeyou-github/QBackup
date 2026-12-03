@@ -222,7 +222,7 @@ void main() {
         'remote': {'kind': 'lan', 'deviceId': 'd1', 'path': ''},
       });
       expect(decoded.mode, TransferMode.direct);
-      expect(decoded.checksum, ChecksumPolicy.size);
+      expect(decoded.checksum, ChecksumPolicy.md5);
       expect(decoded.compress, isNull);
       expect(decoded.maxDelete, 500);
       expect(decoded.modifyWindow, const Duration(seconds: 1));

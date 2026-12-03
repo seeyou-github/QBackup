@@ -1,0 +1,301 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qbackup/domain/models/compress_config.dart';
+import 'package:qbackup/domain/models/compress_task_snapshot.dart';
+import 'package:qbackup/domain/models/fs_entry.dart';
+import 'package:qbackup/domain/planning/compress_task_planner.dart';
+import 'package:qbackup/domain/rules/rule_codec.dart';
+
+const _planner = CompressTaskPlanner();
+
+CompressConfig _config({
+  List<RootSelection>? roots,
+  List<String> highFreq = const [],
+  String output = '/backup/zip',
+  ExcludeRuleSet exclude = const ExcludeRuleSet(),
+}) => CompressConfig(
+  outputPath: output,
+  roots:
+      roots ??
+      const [
+        RootSelection(relPath: 'Docs'),
+        RootSelection(relPath: 'Pics'),
+      ],
+  highFreq: HighFreqSpec(paths: highFreq),
+  exclude: exclude,
+);
+
+Map<String, FsEntry> _entries(
+  Map<String, int> files, {
+  DateTime? modified,
+  List<String> dirs = const [],
+}) {
+  final when = modified ?? DateTime.utc(2026, 1, 1);
+  return {
+    for (final dir in dirs) dir: FsEntry(path: dir, isDirectory: true),
+    for (final entry in files.entries)
+      entry.key: FsEntry(
+        path: entry.key,
+        isDirectory: false,
+        size: entry.value,
+        modified: when,
+      ),
+  };
+}
+
+CompressTaskSnapshot _snapshot(Map<String, int> files, {String checksum = 'h'}) =>
+    CompressTaskSnapshot(
+      files: {
+        for (final entry in files.entries)
+          entry.key: SnapshotFile(
+            size: entry.value,
+            modified: DateTime.utc(2026, 1, 1),
+            checksum: checksum == '' ? '' : '$checksum-${entry.key}',
+          ),
+      },
+      archives: const {},
+    );
+
+void main() {
+  group('首次运行', () {
+    test('每个一级子文件夹都是「新增」，并生成普通包', () {
+      final plan = _planner.plan(
+        config: _config(),
+        entries: _entries({'Docs/a.txt': 10, 'Pics/b.txt': 20}),
+      );
+
+      expect(plan.rows, hasLength(2));
+      expect(
+        plan.rows.map((row) => row.status),
+        everyElement(CompressRowStatus.added),
+      );
+      expect(
+        plan.rows.map((row) => row.action),
+        everyElement(CompressRowAction.compress),
+      );
+      expect(plan.rows.first.artifacts.single.name, 'Docs.zip');
+      expect(plan.compressCount, 2);
+      expect(plan.deleteCount, 0);
+    });
+
+    test('高频目录拆出 _hot 包，并按加密范围改名', () {
+      final plan = _planner.plan(
+        config: _config(
+          roots: const [
+            RootSelection(
+              relPath: 'Docs',
+              encrypt: ZipEncryptScope.normal,
+            ),
+          ],
+          highFreq: const ['Docs/Hot'],
+        ),
+        entries: _entries({'Docs/Hot/a.txt': 1, 'Docs/cold.txt': 2}),
+      );
+
+      final row = plan.rows.single;
+      expect(row.artifacts, hasLength(2));
+      final names = row.artifacts.map((artifact) => artifact.name).toSet();
+      expect(names, {'Docs_enc.zip', 'Docs_hot.zip'});
+      final hot = row.artifacts.firstWhere((artifact) => artifact.hot);
+      expect(hot.encrypted, isFalse);
+      expect(hot.files.single.path, 'Docs/Hot/a.txt');
+    });
+  });
+
+  group('文件变动判定', () {
+    final previous = _snapshot({'Docs/a.txt': 10});
+
+    test('大小变了直接算修改，不需要校验值', () {
+      final plan = _planner.plan(
+        config: _config(roots: const [RootSelection(relPath: 'Docs')]),
+        entries: _entries({'Docs/a.txt': 11}),
+        previous: previous,
+      );
+
+      final row = plan.rows.single;
+      expect(row.status, CompressRowStatus.modified);
+      expect(row.action, CompressRowAction.compress);
+      expect(row.changes.single.status, CompressFileChangeStatus.modified);
+    });
+
+    test('大小相同、时间变了、校验值相同 → 不算变动', () {
+      final plan = _planner.plan(
+        config: _config(roots: const [RootSelection(relPath: 'Docs')]),
+        entries: _entries(
+          {'Docs/a.txt': 10},
+          modified: DateTime.utc(2026, 2, 1),
+        ),
+        previous: previous,
+        fileChecksums: const {'Docs/a.txt': 'h-Docs/a.txt'},
+      );
+
+      expect(plan.rows.single.status, CompressRowStatus.unchanged);
+      expect(plan.hasWork, isFalse);
+    });
+
+    test('大小相同、校验值不同 → 修改', () {
+      final plan = _planner.plan(
+        config: _config(roots: const [RootSelection(relPath: 'Docs')]),
+        entries: _entries(
+          {'Docs/a.txt': 10},
+          modified: DateTime.utc(2026, 2, 1),
+        ),
+        previous: previous,
+        fileChecksums: const {'Docs/a.txt': 'changed'},
+      );
+
+      expect(plan.rows.single.status, CompressRowStatus.modified);
+    });
+
+    test('新增文件与删除文件都记为变动', () {
+      final plan = _planner.plan(
+        config: _config(roots: const [RootSelection(relPath: 'Docs')]),
+        entries: _entries({'Docs/new.txt': 3}),
+        previous: previous,
+      );
+
+      final row = plan.rows.single;
+      expect(row.addedCount, 1);
+      expect(row.deletedCount, 1);
+      expect(row.status, CompressRowStatus.modified);
+    });
+
+    test('hashCandidates 只挑「大小同、时间不同」的文件', () {
+      final candidates = _planner.hashCandidates(
+        config: _config(roots: const [RootSelection(relPath: 'Docs')]),
+        previous: previous,
+        entries: _entries(
+          {'Docs/a.txt': 10, 'Docs/b.txt': 5},
+          modified: DateTime.utc(2026, 3, 1),
+        ),
+      );
+
+      expect(candidates, {'Docs/a.txt'});
+    });
+  });
+
+  group('压缩包变动判定', () {
+    CompressTaskSnapshot withArchive({
+      int size = 100,
+      String checksum = 'arch',
+    }) => CompressTaskSnapshot(
+      files: const {
+        'Docs/a.txt': SnapshotFile(
+          size: 10,
+          modified: null,
+          checksum: 'h',
+        ),
+      },
+      archives: {
+        'Docs.zip': SnapshotArchive(
+          name: 'Docs.zip',
+          rootRelPath: 'Docs',
+          size: size,
+          checksum: checksum,
+        ),
+      },
+    );
+
+    test('压缩包被删 → 「压缩包被删」，动作为重新压缩', () {
+      final plan = _planner.plan(
+        config: _config(roots: const [RootSelection(relPath: 'Docs')]),
+        entries: _entries({'Docs/a.txt': 10}),
+        previous: withArchive(),
+      );
+
+      final row = plan.rows.single;
+      expect(row.status, CompressRowStatus.archiveMissing);
+      expect(row.action, CompressRowAction.recompress);
+      expect(row.archives.single.exists, isFalse);
+      expect(plan.compressCount, 1);
+    });
+
+    test('压缩包大小变了 → 已变更', () {
+      final plan = _planner.plan(
+        config: _config(roots: const [RootSelection(relPath: 'Docs')]),
+        entries: _entries({'Docs/a.txt': 10}),
+        previous: withArchive(),
+        archives: const {'Docs.zip': ArchiveStat(size: 120)},
+      );
+
+      final row = plan.rows.single;
+      expect(row.status, CompressRowStatus.modified);
+      expect(row.action, CompressRowAction.compress);
+      expect(row.archives.single.changed, isTrue);
+    });
+
+    test('压缩包大小相同但校验值不同 → 已变更', () {
+      final plan = _planner.plan(
+        config: _config(roots: const [RootSelection(relPath: 'Docs')]),
+        entries: _entries({'Docs/a.txt': 10}),
+        previous: withArchive(),
+        archives: const {
+          'Docs.zip': ArchiveStat(size: 100, checksum: 'other'),
+        },
+      );
+
+      expect(plan.rows.single.status, CompressRowStatus.modified);
+    });
+
+    test('压缩包大小与校验值都相同 → 无变化', () {
+      final plan = _planner.plan(
+        config: _config(roots: const [RootSelection(relPath: 'Docs')]),
+        entries: _entries({'Docs/a.txt': 10}),
+        previous: withArchive(),
+        archives: const {'Docs.zip': ArchiveStat(size: 100, checksum: 'arch')},
+      );
+
+      // 快照里没有 mtime，只能按「大小 + 校验值」判断；两者都没变就是无变化。
+      expect(plan.rows.single.status, CompressRowStatus.unchanged);
+      expect(plan.rows.single.action, CompressRowAction.none);
+    });
+
+    test('文件夹整个被删 → 「文件夹删除」，动作为删除压缩包', () {
+      final plan = _planner.plan(
+        config: _config(roots: const [RootSelection(relPath: 'Docs')]),
+        entries: _entries({'Pics/b.txt': 1}),
+        previous: withArchive(),
+        archives: const {'Docs.zip': ArchiveStat(size: 100, checksum: 'arch')},
+      );
+
+      final row = plan.rows.firstWhere((row) => row.rootRelPath == 'Docs');
+      expect(row.status, CompressRowStatus.folderDeleted);
+      expect(row.action, CompressRowAction.deleteArchive);
+      expect(plan.deleteCount, 1);
+    });
+  });
+
+  group('排除规则', () {
+    test('任务级规则命中的文件不参与压缩，也不再算变动', () {
+      final plan = _planner.plan(
+        config: _config(
+          roots: const [RootSelection(relPath: 'Docs')],
+          exclude: const ExcludeRuleSet(files: ['*.log']),
+        ),
+        entries: _entries({'Docs/a.txt': 10, 'Docs/x.log': 99}),
+        previous: _snapshot({'Docs/a.txt': 10, 'Docs/x.log': 99}),
+        fileChecksums: const {'Docs/a.txt': 'h-Docs/a.txt'},
+        globalExcludes: const ExcludeRuleSet(),
+      );
+
+      final row = plan.rows.single;
+      expect(row.artifacts.single.files.map((file) => file.path), ['Docs/a.txt']);
+      // 快照里还记着 x.log：排除它意味着压缩包内容要变，所以这一行仍需重压。
+      expect(row.status, CompressRowStatus.modified);
+      expect(row.changes.single.path, 'Docs/x.log');
+      expect(row.changes.single.status, CompressFileChangeStatus.deleted);
+    });
+
+    test('全局规则命中的目录整块不进压缩范围', () {
+      final plan = _planner.plan(
+        config: _config(roots: const [RootSelection(relPath: 'Docs')]),
+        entries: _entries({'Docs/cache/x.bin': 5, 'Docs/a.txt': 10}),
+        globalExcludes: const ExcludeRuleSet(dirs: ['Docs/cache']),
+      );
+
+      expect(
+        plan.rows.single.artifacts.single.files.map((file) => file.path),
+        ['Docs/a.txt'],
+      );
+    });
+  });
+}

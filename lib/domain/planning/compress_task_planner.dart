@@ -1,0 +1,590 @@
+import '../models/archive.dart';
+import '../models/compress_config.dart';
+import '../models/compress_task_snapshot.dart';
+import '../models/fs_entry.dart';
+import '../rules/exclude_rule_engine.dart';
+import '../rules/path_utils.dart';
+import '../rules/rule_codec.dart';
+import 'compress_planner.dart';
+
+/// 压缩任务里一个一级子文件夹的比对结果。
+///
+/// 值越大越「需要处理」，界面据此决定状态标签的优先级：
+/// 整个文件夹被删 > 首次压缩 > 压缩包缺失/被改 > 文件有增删改 > 无变化。
+enum CompressRowStatus { unchanged, modified, archiveMissing, added, folderDeleted }
+
+/// 点「执行」时这一行要做什么。
+enum CompressRowAction { none, compress, recompress, deleteArchive }
+
+/// 行内一条文件变动。
+enum CompressFileChangeStatus { added, modified, deleted }
+
+class CompressFileChange {
+  const CompressFileChange({required this.path, required this.status});
+
+  final String path;
+  final CompressFileChangeStatus status;
+
+  String get name {
+    final index = path.lastIndexOf('/');
+    return index < 0 ? path : path.substring(index + 1);
+  }
+}
+
+/// 一个待产出的压缩包（普通包 / 高频包）。
+///
+/// 计划器与执行器共用同一份定义，界面看到的包名、包内文件、加密与否，
+/// 与实际压缩出来的必须完全一致。
+class CompressArtifactInfo {
+  const CompressArtifactInfo({
+    required this.name,
+    required this.rootRelPath,
+    required this.files,
+    required this.hot,
+    required this.encrypted,
+    this.directStore = true,
+  });
+
+  final String name;
+  final String rootRelPath;
+  final List<FsEntry> files;
+  final bool hot;
+  final bool encrypted;
+  final bool directStore;
+
+  int get totalBytes => files.fold(0, (sum, file) => sum + file.size);
+
+  /// zip 条目：保留一级目录前缀，解压后能还原目录结构。
+  List<ZipEntryPlan> entries(String localRootPath) {
+    final root = localRootPath.replaceAll(RegExp(r'[\\/]+$'), '');
+    return [
+      for (final file in files)
+        ZipEntryPlan(
+          srcPath: '$root/${file.path}',
+          entryName: file.path,
+          size: file.size,
+          modifiedAt: file.modified,
+          store: directStore && _isDirectStore(file.path),
+        ),
+    ];
+  }
+
+  bool _isDirectStore(String path) {
+    final name = path.split('/').last;
+    final dot = name.lastIndexOf('.');
+    if (dot < 0 || dot == name.length - 1) return false;
+    return defaultDirectStoreSuffixes.contains(
+      name.substring(dot + 1).toLowerCase(),
+    );
+  }
+}
+
+/// 压缩包在磁盘上的实际状态（大小与校验值由调用方读取后传入）。
+class ArchiveStat {
+  const ArchiveStat({required this.size, this.checksum = ''});
+
+  final int size;
+
+  /// 仅当大小与快照一致、需要进一步比对时才读取。
+  final String checksum;
+}
+
+/// 行内一个压缩包的展示状态。
+class CompressRowArchive {
+  const CompressRowArchive({
+    required this.name,
+    required this.size,
+    required this.exists,
+    required this.changed,
+    required this.hot,
+    required this.encrypted,
+  });
+
+  final String name;
+
+  /// 实际大小；不存在时取快照里记录的大小。
+  final int size;
+  final bool exists;
+
+  /// 压缩包被改动过（大小或校验值不一致）。
+  final bool changed;
+  final bool hot;
+  final bool encrypted;
+}
+
+/// 详情页的一行：一个一级子文件夹 + 它的压缩包 + 变动文件。
+class CompressRow {
+  const CompressRow({
+    required this.rootRelPath,
+    required this.status,
+    required this.action,
+    required this.artifacts,
+    required this.archives,
+    required this.changes,
+    this.staleArchives = const [],
+  });
+
+  final String rootRelPath;
+  final CompressRowStatus status;
+  final CompressRowAction action;
+
+  /// 执行时要产出的包（含文件清单）。文件夹被删时为空。
+  final List<CompressArtifactInfo> artifacts;
+
+  /// 展示用：当前应有的压缩包 + 快照里记录的压缩包。
+  final List<CompressRowArchive> archives;
+
+  /// 仅变动的文件（新增 / 修改 / 删除）。
+  final List<CompressFileChange> changes;
+
+  /// 命名规则变化（后缀、加密范围改了）后遗留的旧包，压缩时要一并删掉。
+  final List<String> staleArchives;
+
+  bool get needsWork => action != CompressRowAction.none;
+
+  int get addedCount =>
+      changes.where((c) => c.status == CompressFileChangeStatus.added).length;
+
+  int get modifiedCount => changes
+      .where((c) => c.status == CompressFileChangeStatus.modified)
+      .length;
+
+  int get deletedCount =>
+      changes.where((c) => c.status == CompressFileChangeStatus.deleted).length;
+
+  int get archiveBytes => archives.fold(0, (sum, a) => sum + a.size);
+}
+
+/// 一次「重新检测」的完整结果。
+class CompressTaskPlan {
+  const CompressTaskPlan({
+    required this.rows,
+    this.excludedFiles = 0,
+    this.scannedFiles = 0,
+  });
+
+  final List<CompressRow> rows;
+  final int excludedFiles;
+  final int scannedFiles;
+
+  List<CompressRow> get workRows =>
+      rows.where((row) => row.needsWork).toList();
+
+  int get compressCount => rows
+      .where(
+        (row) =>
+            row.action == CompressRowAction.compress ||
+            row.action == CompressRowAction.recompress,
+      )
+      .length;
+
+  int get deleteCount =>
+      rows.where((row) => row.action == CompressRowAction.deleteArchive).length;
+
+  int get changedFileCount =>
+      rows.fold(0, (sum, row) => sum + row.changes.length);
+
+  bool get hasWork => workRows.isNotEmpty;
+
+  int get totalArchiveBytes => rows.fold(0, (sum, row) => sum + row.archiveBytes);
+}
+
+/// 压缩任务的计划器：把「磁盘扫描结果 + 上次快照 + 压缩包实际状态」
+/// 折算成详情页那张表，并决定每一行该压缩、重新压缩还是删包。
+///
+/// 不碰文件系统：所有需要 IO 的东西（扫描、压缩包大小、校验值）都由调用方
+/// 先取好再传进来，这样规则本身可以被单测完整覆盖。
+class CompressTaskPlanner {
+  const CompressTaskPlanner({this.modifyWindow = const Duration(seconds: 1)});
+
+  /// mtime 比较容差，与直连模式保持一致（FAT/网络盘的时间精度不到秒）。
+  final Duration modifyWindow;
+
+  /// 需要读取校验值的源文件：大小没变、但修改时间变了。
+  ///
+  /// 大小不同已经能判定「改过」，不必再读一遍文件；时间和大小都没变则
+  /// 视为没动——否则每次打开详情页都要把整个文件夹重新哈希一遍。
+  Set<String> hashCandidates({
+    required CompressConfig config,
+    required CompressTaskSnapshot? previous,
+    required Map<String, FsEntry> entries,
+    ExcludeRuleSet? globalExcludes,
+  }) {
+    if (previous == null || previous.files.isEmpty) return const {};
+    final result = <String>{};
+    for (final file in _filesByRoot(
+      config,
+      entries,
+      globalExcludes,
+    ).values.expand((files) => files)) {
+      final old = previous.files[file.path];
+      if (old == null) continue;
+      if (old.size != file.size) continue;
+      if (old.checksum.isEmpty) continue;
+      final oldModified = old.modified;
+      final newModified = file.modified;
+      if (oldModified == null || newModified == null) continue;
+      if (!_mtimeChanged(oldModified, newModified)) continue;
+      result.add(file.path);
+    }
+    return result;
+  }
+
+  /// 需要读取校验值的压缩包：大小与快照一致（大小不同已经能判定被改）。
+  Set<String> archiveHashCandidates({
+    required CompressConfig config,
+    required CompressTaskSnapshot? previous,
+    required Map<String, ArchiveStat> archives,
+  }) {
+    if (previous == null || previous.archives.isEmpty) return const {};
+    final result = <String>{};
+    for (final entry in archives.entries) {
+      final old = previous.archives[entry.key];
+      if (old == null || old.checksum.isEmpty) continue;
+      if (old.size != entry.value.size) continue;
+      result.add(entry.key);
+    }
+    return result;
+  }
+
+  CompressTaskPlan plan({
+    required CompressConfig config,
+    required Map<String, FsEntry> entries,
+    CompressTaskSnapshot? previous,
+    Map<String, String> fileChecksums = const {},
+    Map<String, ArchiveStat> archives = const {},
+    int excludedFiles = 0,
+    ExcludeRuleSet? globalExcludes,
+  }) {
+    final byRoot = _filesByRoot(config, entries, globalExcludes);
+    final rows = <CompressRow>[];
+
+    // 需要出现在表里的根：磁盘上现有的一级目录 + 快照里还留着的根
+    // （后者用于「整个文件夹被删了，得把压缩包清掉」）。
+    final roots = <String>{...byRoot.keys};
+    if (previous != null) {
+      for (final archive in previous.archives.values) {
+        if (archive.rootRelPath.isNotEmpty) roots.add(archive.rootRelPath);
+      }
+    }
+    final selected = <String>{
+      for (final root in config.roots)
+        if (root.selected) PathUtils.normalize(root.relPath),
+    };
+
+    // 老配置里可能有被取消勾选的根：只有存在这种根时才按勾选过滤，
+    // 否则磁盘上新出现的一级目录会被误判成「已移出范围」（需求 d）。
+    final respectsSelection = config.roots.any((root) => !root.selected);
+
+    final sorted = roots.toList()..sort();
+    for (final root in sorted) {
+      final rootFiles = byRoot[root] ?? const <FsEntry>[];
+      final previousFiles = previous?.filesOf(root) ?? const <String, SnapshotFile>{};
+      final previousArchives = previous?.archivesOf(root).toList() ?? const [];
+
+      // 磁盘上没有这个目录：只处理「上次还产出过包」的清理。
+      if (rootFiles.isEmpty) {
+        if (previousArchives.isEmpty && previousFiles.isEmpty) continue;
+        rows.add(
+          CompressRow(
+            rootRelPath: root,
+            status: CompressRowStatus.folderDeleted,
+            action: CompressRowAction.deleteArchive,
+            artifacts: const [],
+            archives: [
+              for (final archive in previousArchives)
+                CompressRowArchive(
+                  name: archive.name,
+                  size: archive.size,
+                  exists: archives.containsKey(archive.name),
+                  changed: false,
+                  hot: archive.hot,
+                  encrypted: archive.encrypted,
+                ),
+            ],
+            changes: const [],
+          ),
+        );
+        continue;
+      }
+
+      // 编辑时取消勾选的根（老配置才有）：不再压缩，顺手清掉旧包。
+      final inScope = !respectsSelection || selected.contains(root);
+      final artifacts = inScope
+          ? _artifactsForRoot(config: config, root: root, files: rootFiles)
+          : const <CompressArtifactInfo>[];
+      final expectedNames = {for (final artifact in artifacts) artifact.name};
+
+      final changes = _diffFiles(
+        root: root,
+        current: rootFiles,
+        previous: previousFiles,
+        checksums: fileChecksums,
+      );
+
+      final stale = [
+        for (final archive in previousArchives)
+          if (!expectedNames.contains(archive.name)) archive.name,
+      ];
+
+      // 压缩包状态：应有的包 + 快照里已经不该存在的包（保留展示，标为待删）。
+      final rowArchives = <CompressRowArchive>[];
+      var missing = false;
+      var changed = false;
+      for (final artifact in artifacts) {
+        final stat = archives[artifact.name];
+        final old = previous?.archives[artifact.name];
+        final exists = stat != null;
+        final archiveChanged = exists && old != null && _archiveChanged(old, stat);
+        final archiveMissing = !exists && old != null;
+        if (archiveMissing) missing = true;
+        if (archiveChanged) changed = true;
+        rowArchives.add(
+          CompressRowArchive(
+            name: artifact.name,
+            size: stat?.size ?? old?.size ?? 0,
+            exists: exists,
+            changed: archiveChanged,
+            hot: artifact.hot,
+            encrypted: artifact.encrypted,
+          ),
+        );
+      }
+
+      final status = _statusOf(
+        inScope: inScope,
+        previousFiles: previousFiles,
+        previousArchives: previousArchives,
+        changes: changes,
+        missing: missing,
+        changed: changed,
+        stale: stale,
+      );
+      rows.add(
+        CompressRow(
+          rootRelPath: root,
+          status: status,
+          action: _actionOf(status),
+          artifacts: artifacts,
+          archives: rowArchives,
+          changes: changes,
+          staleArchives: stale,
+        ),
+      );
+    }
+
+    return CompressTaskPlan(
+      rows: rows,
+      excludedFiles: excludedFiles,
+      scannedFiles: entries.values.where((entry) => !entry.isDirectory).length,
+    );
+  }
+
+  CompressRowStatus _statusOf({
+    required bool inScope,
+    required Map<String, SnapshotFile> previousFiles,
+    required List<SnapshotArchive> previousArchives,
+    required List<CompressFileChange> changes,
+    required bool missing,
+    required bool changed,
+    required List<String> stale,
+  }) {
+    if (!inScope) return CompressRowStatus.folderDeleted;
+    final firstRun = previousFiles.isEmpty && previousArchives.isEmpty;
+    if (firstRun) return CompressRowStatus.added;
+    if (changes.isNotEmpty || stale.isNotEmpty) return CompressRowStatus.modified;
+    if (missing) return CompressRowStatus.archiveMissing;
+    if (changed) return CompressRowStatus.modified;
+    return CompressRowStatus.unchanged;
+  }
+
+  CompressRowAction _actionOf(CompressRowStatus status) => switch (status) {
+    CompressRowStatus.unchanged => CompressRowAction.none,
+    CompressRowStatus.added || CompressRowStatus.modified =>
+      CompressRowAction.compress,
+    CompressRowStatus.archiveMissing => CompressRowAction.recompress,
+    CompressRowStatus.folderDeleted => CompressRowAction.deleteArchive,
+  };
+
+  bool _archiveChanged(SnapshotArchive old, ArchiveStat stat) {
+    if (old.size != stat.size) return true;
+    if (old.checksum.isEmpty || stat.checksum.isEmpty) return false;
+    return old.checksum.toLowerCase() != stat.checksum.toLowerCase();
+  }
+
+  List<CompressFileChange> _diffFiles({
+    required String root,
+    required List<FsEntry> current,
+    required Map<String, SnapshotFile> previous,
+    required Map<String, String> checksums,
+  }) {
+    final changes = <CompressFileChange>[];
+    final currentPaths = <String>{};
+    for (final file in current) {
+      currentPaths.add(file.path);
+      final old = previous[file.path];
+      if (old == null) {
+        changes.add(
+          CompressFileChange(
+            path: file.path,
+            status: CompressFileChangeStatus.added,
+          ),
+        );
+        continue;
+      }
+      if (old.size != file.size) {
+        changes.add(
+          CompressFileChange(
+            path: file.path,
+            status: CompressFileChangeStatus.modified,
+          ),
+        );
+        continue;
+      }
+      // 大小一致：先看修改时间，时间变了再比校验值（默认 md5）。
+      final knownTime = old.modified != null && file.modified != null;
+      final timeChanged =
+          knownTime && old.modified!.difference(file.modified!).abs() > modifyWindow;
+      if (knownTime && !timeChanged) continue;
+      final checksum = checksums[file.path];
+      if (checksum != null && old.checksum.isNotEmpty) {
+        if (checksum.toLowerCase() != old.checksum.toLowerCase()) {
+          changes.add(
+            CompressFileChange(
+              path: file.path,
+              status: CompressFileChangeStatus.modified,
+            ),
+          );
+        }
+        continue;
+      }
+      if (timeChanged) {
+        // 拿不到校验值（老快照没记）时只能按时间算改过，宁可多压一次。
+        changes.add(
+          CompressFileChange(
+            path: file.path,
+            status: CompressFileChangeStatus.modified,
+          ),
+        );
+      }
+    }
+    for (final path in previous.keys) {
+      if (currentPaths.contains(path)) continue;
+      changes.add(
+        CompressFileChange(path: path, status: CompressFileChangeStatus.deleted),
+      );
+    }
+    changes.sort((a, b) => a.path.compareTo(b.path));
+    return changes;
+  }
+
+  /// 按一级子文件夹归类参与压缩的文件（排除规则在此生效）。
+  Map<String, List<FsEntry>> _filesByRoot(
+    CompressConfig config,
+    Map<String, FsEntry> entries,
+    ExcludeRuleSet? globalExcludes,
+  ) {
+    final engine = ExcludeRuleEngine(
+      global: globalExcludes,
+      task: config.exclude,
+    );
+    final whitelists = <String, Set<String>>{
+      for (final root in config.roots)
+        PathUtils.normalize(root.relPath): root.includedChildren,
+    };
+    final result = <String, List<FsEntry>>{};
+    final files = entries.values.where((entry) => !entry.isDirectory).toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+    for (final file in files) {
+      final segments = PathUtils.segments(file.path);
+      if (segments.isEmpty) continue;
+      if (engine.evaluate(file.path, isDir: false).excluded) continue;
+      final root = segments.first;
+      final whitelist = whitelists[root];
+      if (whitelist != null && whitelist.isNotEmpty) {
+        final relative = file.path.substring(root.length + 1);
+        final matched = whitelist.any((child) {
+          final normalized = PathUtils.normalize(child);
+          return relative == normalized || PathUtils.isWithin(relative, normalized);
+        });
+        if (!matched) continue;
+      }
+      result.putIfAbsent(root, () => <FsEntry>[]).add(file);
+    }
+    return result;
+  }
+
+  /// 一个根要产出哪些包：普通集合 + 高频集合，各自按加密范围决定是否加密。
+  List<CompressArtifactInfo> _artifactsForRoot({
+    required CompressConfig config,
+    required String root,
+    required List<FsEntry> files,
+  }) {
+    final prefixes = [
+      for (final path in config.highFreq.paths)
+        if (PathUtils.normalize(path).isNotEmpty) PathUtils.normalize(path),
+    ];
+    final hot = <FsEntry>[];
+    final normal = <FsEntry>[];
+    for (final file in files) {
+      if (_isHighFrequency(file.path, prefixes, root)) {
+        hot.add(file);
+      } else {
+        normal.add(file);
+      }
+    }
+    final scope = _scopeOf(config, root);
+    final result = <CompressArtifactInfo>[];
+    for (final kind in CompressArtifactKind.values) {
+      final kindFiles = kind == CompressArtifactKind.hot ? hot : normal;
+      if (kindFiles.isEmpty) continue;
+      final encrypted = _encryptedFor(scope, kind);
+      result.add(
+        CompressArtifactInfo(
+          name: config.artifactName(
+            rootName: root,
+            highFrequency: kind == CompressArtifactKind.hot,
+            encrypted: encrypted,
+          ),
+          rootRelPath: root,
+          files: kindFiles,
+          hot: kind == CompressArtifactKind.hot,
+          encrypted: encrypted,
+          directStore: config.directStore,
+        ),
+      );
+    }
+    return result;
+  }
+
+  bool _isHighFrequency(String path, List<String> prefixes, String root) {
+    if (prefixes.isEmpty) return false;
+    // 高频标记可以写成完整相对路径，也可以只写一级目录内的子路径。
+    for (final prefix in prefixes) {
+      if (path == prefix || PathUtils.isWithin(path, prefix)) return true;
+      final scoped = '$root/$prefix';
+      if (path == scoped || PathUtils.isWithin(path, scoped)) return true;
+    }
+    return false;
+  }
+
+  ZipEncryptScope _scopeOf(CompressConfig config, String root) {
+    for (final selection in config.roots) {
+      if (PathUtils.normalize(selection.relPath) == root) {
+        return selection.encrypt;
+      }
+    }
+    return ZipEncryptScope.none;
+  }
+
+  bool _encryptedFor(ZipEncryptScope scope, CompressArtifactKind kind) =>
+      switch (scope) {
+        ZipEncryptScope.none => false,
+        ZipEncryptScope.all => true,
+        ZipEncryptScope.normal => kind == CompressArtifactKind.normal,
+        ZipEncryptScope.highFreq => kind == CompressArtifactKind.hot,
+      };
+
+  bool _mtimeChanged(DateTime a, DateTime b) =>
+      a.difference(b).abs() > modifyWindow;
+}
