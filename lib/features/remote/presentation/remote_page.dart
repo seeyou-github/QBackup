@@ -22,6 +22,7 @@ import '../../../domain/rules/path_utils.dart';
 import '../../../domain/services/remote_service.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../common/remote_folder_dialog.dart';
+import '../application/download_dir_store.dart';
 import '../application/remote_browser.dart';
 
 class RemotePage extends ConsumerWidget {
@@ -809,15 +810,20 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   }
 
   /// 下载到用户**自己选**的目录：不再默默写进系统下载目录。
+  ///
+  /// 选择框默认定位到上次选过的目录（记在 Settings 里），没选过才退回系统下载目录。
   Future<void> _download(RemoteConfig remote, RemoteEntry entry) async {
     final l10n = AppLocalizations.of(context)!;
-    final initial = await _defaultDownloadDir();
+    final store = ref.read(downloadDirStoreProvider);
+    final initial = await store.last() ?? await _defaultDownloadDir();
     if (!mounted) return;
     final picked = await getDirectoryPath(
       initialDirectory: initial,
       confirmButtonText: l10n.remoteDownloadPickDir,
     );
     if (picked == null || !mounted) return;
+    await store.remember(picked);
+    if (!mounted) return;
     await _mutate('download', () async {
       await Directory(picked).create(recursive: true);
       await _downloadEntry(remote, entry, picked);
