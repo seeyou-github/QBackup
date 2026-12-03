@@ -242,9 +242,8 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
             .read(runControllerProvider.notifier)
             .start(task, password: password);
       }
-      if (!mounted) return;
-      // 这里必须用 State.context：闭包里捕获的 build context 已经跨过 await。
-      this.context.go('/progress');
+      // 不自动跳转进度页：用户点执行往往还要接着点别的任务，被强行带走很烦。
+      // 进度页在左侧导航里，需要看时自己切过去。
     }
 
     return MouseRegion(

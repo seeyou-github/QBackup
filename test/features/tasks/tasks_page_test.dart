@@ -14,6 +14,7 @@ import 'package:qbackup/domain/models/run_record.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/services/task_service.dart';
+import 'package:qbackup/features/progress/application/run_controller.dart';
 import 'package:qbackup/features/tasks/presentation/tasks_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
@@ -51,10 +52,25 @@ Widget _app({
   );
 }
 
+/// 只记录 start 调用、不真的跑一次同步的运行控制器。
+class _FakeRunController extends RunController {
+  final started = <String>[];
+
+  @override
+  RunViewState build() => const RunViewState();
+
+  @override
+  Future<void> start(Task task, {String? password}) async {
+    // 故意不置 running：运行中的按钮是无限动画，pumpAndSettle 会一直等下去。
+    started.add(task.id);
+  }
+}
+
 Widget _routerApp({
   required TaskService service,
   List<RemoteConfig> remotes = const [],
   AppDatabase? database,
+  RunController? runController,
 }) {
   database ??= AppDatabase(executor: NativeDatabase.memory());
   final router = GoRouter(
@@ -65,6 +81,10 @@ Widget _routerApp({
         path: '/tasks/edit',
         builder: (_, _) => const Scaffold(body: Text('editor')),
       ),
+      GoRoute(
+        path: '/progress',
+        builder: (_, _) => const Scaffold(body: Text('progress-page')),
+      ),
     ],
   );
   return ProviderScope(
@@ -72,6 +92,8 @@ Widget _routerApp({
       appDatabaseProvider.overrideWithValue(database),
       taskServiceProvider.overrideWithValue(service),
       remotesProvider.overrideWith((ref) async => remotes),
+      if (runController != null)
+        runControllerProvider.overrideWith(() => runController),
     ],
     child: MaterialApp.router(
       routerConfig: router,
@@ -227,6 +249,21 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('还没有任务'), findsOneWidget);
+  });
+
+  testWidgets('点击执行后不自动跳到进度页', (tester) async {
+    final run = _FakeRunController();
+    await tester.pumpWidget(
+      _routerApp(service: FakeTaskService([_task('a')]), runController: run),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('执行'));
+    await tester.pumpAndSettle();
+
+    expect(run.started, ['a']);
+    expect(find.text('progress-page'), findsNothing);
+    expect(find.text('执行'), findsOneWidget);
   });
 
   testWidgets('new task button opens the editor', (tester) async {
