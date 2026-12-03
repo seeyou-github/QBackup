@@ -198,4 +198,24 @@ void main() {
     );
     expect(task.compress!.roots.every((root) => root.selected), isTrue);
   });
+
+  testWidgets('选中的校验方式会写进任务', (tester) async {
+    final service = await _pump(tester);
+
+    await tester.enterText(find.byKey(const Key('compress-task-name')), 'SHA1');
+    await tester.tap(find.byKey(const Key('compress-task-source')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('compress-task-output')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('compress-task-checksum')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SHA-1').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('compress-task-save')));
+    await tester.pumpAndSettle();
+
+    expect(service.created.single.checksum, ChecksumPolicy.sha1);
+  });
 }

@@ -66,6 +66,7 @@ class _CompressTaskEditorPageState
   CompressTaskEditorController? _controller;
   final Set<String> _expanded = {};
   final Map<String, int> _revealed = {};
+  late ChecksumPolicy _checksum;
   bool _scanning = false;
   bool _saving = false;
   String? _scanError;
@@ -84,6 +85,8 @@ class _CompressTaskEditorPageState
     _passwordField = TextEditingController();
     _passwordHintField = TextEditingController();
     _draft = initial?.compress;
+    final checksum = initial?.checksum ?? ChecksumPolicy.md5;
+    _checksum = checksum == ChecksumPolicy.size ? ChecksumPolicy.md5 : checksum;
     if (_sourcePath.text.trim().isNotEmpty) {
       _scanSource(_sourcePath.text.trim(), keepDraft: true);
     }
@@ -119,7 +122,7 @@ class _CompressTaskEditorPageState
         entries: entries,
         initial: draft,
         globalExcludes: globalExcludes,
-        checksum: _initial?.checksum ?? ChecksumPolicy.md5,
+        checksum: _checksum,
       );
       // 树的展开状态在页面里，星标/加密范围/排除规则的变化在控制器里；
       // 不订阅通知就会出现「点了星标但不显示高频」这种假死。
@@ -344,7 +347,7 @@ class _CompressTaskEditorPageState
             const SizedBox(height: 16),
             DropdownButtonFormField<ChecksumPolicy>(
               key: const Key('compress-task-checksum'),
-              initialValue: controller?.checksum ?? _initialChecksum,
+              initialValue: _checksum,
               decoration: InputDecoration(labelText: l10n.checksumLabel),
               items: [
                 for (final policy in _checksumOptions)
@@ -354,7 +357,9 @@ class _CompressTaskEditorPageState
                   ),
               ],
               onChanged: (value) {
-                if (value != null) controller?.setChecksum(value);
+                if (value == null) return;
+                setState(() => _checksum = value);
+                controller?.setChecksum(value);
               },
             ),
             const SizedBox(height: 16),
@@ -432,14 +437,6 @@ class _CompressTaskEditorPageState
         ),
       ),
     );
-  }
-
-  ChecksumPolicy get _initialChecksum {
-    final checksum = _initial?.checksum;
-    if (checksum == null || checksum == ChecksumPolicy.size) {
-      return ChecksumPolicy.md5;
-    }
-    return checksum;
   }
 
   static const _checksumOptions = [
