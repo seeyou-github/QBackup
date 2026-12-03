@@ -2072,30 +2072,6 @@ abstract class AppLocalizations {
   /// **'远端备份文件'**
   String get backupRemoteListTitle;
 
-  /// No description provided for @backupPickPathTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'选择目录'**
-  String get backupPickPathTitle;
-
-  /// No description provided for @backupPickPathUp.
-  ///
-  /// In zh, this message translates to:
-  /// **'上一级'**
-  String get backupPickPathUp;
-
-  /// No description provided for @backupPickPathHere.
-  ///
-  /// In zh, this message translates to:
-  /// **'选择此目录'**
-  String get backupPickPathHere;
-
-  /// No description provided for @backupPickPathEmpty.
-  ///
-  /// In zh, this message translates to:
-  /// **'此目录下没有子文件夹'**
-  String get backupPickPathEmpty;
-
   /// No description provided for @backupDone.
   ///
   /// In zh, this message translates to:

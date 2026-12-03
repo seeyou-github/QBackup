@@ -1112,18 +1112,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backupRemoteListTitle => 'Remote backups';
 
   @override
-  String get backupPickPathTitle => 'Choose folder';
-
-  @override
-  String get backupPickPathUp => 'Up';
-
-  @override
-  String get backupPickPathHere => 'Use this folder';
-
-  @override
-  String get backupPickPathEmpty => 'No subfolders here';
-
-  @override
   String get backupDone => 'Backup complete';
 
   @override

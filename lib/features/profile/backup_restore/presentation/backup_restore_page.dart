@@ -10,8 +10,8 @@ import '../../../../domain/backup/auto_backup_config.dart';
 import '../../../../domain/models/remote.dart';
 import '../../../../domain/models/remote_config.dart';
 import '../../../../l10n/generated/app_localizations.dart';
+import '../../../common/remote_folder_dialog.dart';
 import '../application/backup_controller.dart';
-import 'remote_path_picker.dart';
 
 /// 备份还原页（设计文档 §9.9）。
 ///
@@ -170,14 +170,20 @@ class _BodyState extends ConsumerState<_Body> {
   Future<void> _pickRemotePath() async {
     final l10n = AppLocalizations.of(context)!;
     final remoteId = _remoteId;
-    if (remoteId == null) {
+    final remotes = ref.read(remotesProvider).value ?? const <RemoteConfig>[];
+    RemoteConfig? remote;
+    for (final candidate in remotes) {
+      if (candidate.id == remoteId) remote = candidate;
+    }
+    if (remote == null) {
       _toast(l10n.backupTargetMissing);
       return;
     }
-    final picked = await RemotePathPicker.show(
+    // 复用任务编辑页的远端目录选择器，两处选目录长得一样。
+    final picked = await RemoteFolderDialog.show(
       context,
-      remoteId: remoteId,
-      initial: _path.text,
+      remote: remote,
+      initialPath: _path.text,
     );
     if (picked == null || !mounted) return;
     setState(() => _path.text = picked);

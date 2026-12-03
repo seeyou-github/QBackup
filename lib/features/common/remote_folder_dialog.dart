@@ -170,6 +170,7 @@ class _RemoteFolderDialogState extends ConsumerState<RemoteFolderDialog> {
       itemBuilder: (context, index) {
         final entry = _entries[index];
         return ListTile(
+          key: Key('remote-folder-${entry.path}'),
           dense: true,
           leading: const Icon(Icons.folder_outlined),
           title: Text(entry.path.split('/').last),

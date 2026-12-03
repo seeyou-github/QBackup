@@ -178,14 +178,14 @@ void main() {
 
     await tester.tap(find.byKey(const Key('backup-target-path')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('remote-path-picker')), findsOneWidget);
+    expect(find.byKey(const Key('remote-folder-confirm')), findsOneWidget);
 
     // 当前在 other，先回根目录才能看到 QBackup。
-    await tester.tap(find.byKey(const Key('picker-up')));
+    await tester.tap(find.byKey(const Key('remote-folder-up')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('picker-entry-QBackup')));
+    await tester.tap(find.byKey(const Key('remote-folder-QBackup')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('picker-confirm')));
+    await tester.tap(find.byKey(const Key('remote-folder-confirm')));
     await tester.pumpAndSettle();
 
     expect((await stored()).path, 'QBackup');
