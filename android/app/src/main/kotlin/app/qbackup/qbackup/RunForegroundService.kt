@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.net.wifi.WifiManager
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 
@@ -61,6 +62,7 @@ class RunForegroundService : Service() {
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     private var taskName: String = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -117,11 +119,15 @@ class RunForegroundService : Service() {
 
     private fun buildNotification(status: String): Notification {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        // 点通知回到任务页：带上 extra，前台由 onNewIntent 直接切页面，
+        // 冷启动则由 Dart 启动后主动 consume 一次。
         val open = PendingIntent.getActivity(
             this,
             0,
             Intent(this, MainActivity::class.java).apply {
-                this.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+                this.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(MainActivity.EXTRA_OPEN_TASKS, true)
             },
             flags
         )
@@ -147,6 +153,15 @@ class RunForegroundService : Service() {
     }
 
     private fun acquireWakeLock() {
+        acquireCpuLock()
+        acquireWifiLock()
+    }
+
+    /**
+     * 屏幕关掉后 CPU 会进入休眠，正在跑的同步会被拖慢甚至被系统掐掉；
+     * PARTIAL_WAKE_LOCK 只保 CPU 不保屏幕，正好够用。
+     */
+    private fun acquireCpuLock() {
         if (wakeLock?.isHeld == true) return
         val manager = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = manager.newWakeLock(
@@ -158,8 +173,31 @@ class RunForegroundService : Service() {
         }
     }
 
+    /**
+     * 同理，熄屏后 Wi-Fi 会被切到省电模式，吞吐掉到几百 KB/s；
+     * high-perf 锁让传输在后台保持正常速度。
+     */
+    private fun acquireWifiLock() {
+        if (wifiLock?.isHeld == true) return
+        val manager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            ?: return
+        try {
+            wifiLock = manager.createWifiLock(
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+                "QBackup:run"
+            ).apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (_: SecurityException) {
+            // 没拿到权限就只保 CPU，不影响传输本身。
+        }
+    }
+
     private fun releaseWakeLock() {
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
+        wifiLock?.let { if (it.isHeld) it.release() }
+        wifiLock = null
     }
 }

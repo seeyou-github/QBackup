@@ -58,4 +58,69 @@ void main() {
 
     expect(calls, isEmpty);
   });
+
+  test('consumeOpenTasks 把原生标记读回来', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return call.method == 'consumeOpenTasks';
+    });
+    final service = ForegroundService(
+      channel: channel,
+      isSupported: () => true,
+    );
+
+    expect(await service.consumeOpenTasks(), isTrue);
+    expect(calls.single.method, 'consumeOpenTasks');
+  });
+
+  test('consumeOpenTasks 在未支持平台直接返回 false', () async {
+    final service = ForegroundService(
+      channel: channel,
+      isSupported: () => false,
+    );
+
+    expect(await service.consumeOpenTasks(), isFalse);
+    expect(calls, isEmpty);
+  });
+
+  test('原生下发 openTasks 时触发回调', () async {
+    final service = ForegroundService(
+      channel: channel,
+      isSupported: () => true,
+    );
+    var opened = 0;
+    service.onOpenTasks(() => opened++);
+    await service.start(taskName: '照片备份');
+
+    // 模拟原生主动调用 Dart。
+    await messenger.handlePlatformMessage(
+      channel.name,
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('openTasks'),
+      ),
+      (_) {},
+    );
+
+    expect(opened, 1);
+  });
+
+  test('未支持平台不注册 openTasks 回调', () async {
+    final service = ForegroundService(
+      channel: channel,
+      isSupported: () => false,
+    );
+    var opened = 0;
+    service.onOpenTasks(() => opened++);
+    await service.start(taskName: 'x');
+
+    await messenger.handlePlatformMessage(
+      channel.name,
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('openTasks'),
+      ),
+      (_) {},
+    );
+
+    expect(opened, 0);
+  });
 }

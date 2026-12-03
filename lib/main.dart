@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'dart:ui';
@@ -7,12 +8,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/app.dart';
 import 'app/providers.dart';
+import 'app/router.dart';
 import 'cli/cli_runner.dart';
 import 'core/app_info.dart';
 import 'core/errors/auto_retry.dart';
 import 'core/logging/app_logger.dart';
 import 'core/theme/theme_mode_provider.dart';
 import 'features/profile/application/log_settings_controller.dart';
+import 'platform/foreground_service.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -82,6 +85,22 @@ Future<void> main(List<String> args) async {
   }
   runApp(
     UncontrolledProviderScope(container: container, child: const QBackupApp()),
+  );
+  _bindForegroundService();
+}
+
+/// 任务栏通知与界面之间的两条通路。
+///
+/// - 运行中用户点通知 → 原生调 `openTasks` → 这里切回任务列表；
+/// - 应用被杀后点通知 → 冷启动时 Dart 通道还没注册，原生发不出去，改为
+///   启动后主动问一次「是不是通知点开的」，避免这条路径静默失效。
+void _bindForegroundService() {
+  final service = ForegroundService();
+  service.onOpenTasks(() => appRouter.go('/tasks'));
+  unawaited(
+    service.consumeOpenTasks().then((opened) {
+      if (opened) appRouter.go('/tasks');
+    }),
   );
 }
 

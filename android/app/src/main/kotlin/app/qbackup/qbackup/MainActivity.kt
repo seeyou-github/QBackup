@@ -1,6 +1,7 @@
 package app.qbackup.qbackup
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -10,8 +11,19 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
 
+    private var channel: MethodChannel? = null
+
+    /**
+     * 应用是不是被任务栏通知点开的。
+     *
+     * 冷启动时 Dart 侧还没注册通道，原生这时调过去会丢，所以先记下来，
+     * 等 Dart 主动调 `consumeOpenTasks` 再交出去。
+     */
+    private var pendingOpenTasks = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingOpenTasks = intent?.getBooleanExtra(EXTRA_OPEN_TASKS, false) == true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -26,6 +38,7 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "app.qbackup/foreground"
         )
+        this.channel = channel
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "start" -> {
@@ -45,6 +58,11 @@ class MainActivity : FlutterActivity() {
                     RunForegroundService.stop(this)
                     result.success(null)
                 }
+                "consumeOpenTasks" -> {
+                    val pending = pendingOpenTasks
+                    pendingOpenTasks = false
+                    result.success(pending)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -53,8 +71,24 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_OPEN_TASKS, false)) {
+            pendingOpenTasks = false
+            // 应用还活着，直接通知 Dart 切页面。
+            channel?.invokeMethod("openTasks", null)
+        }
+    }
+
     override fun onDestroy() {
         RunForegroundService.cancelHandler = null
+        channel = null
         super.onDestroy()
+    }
+
+    companion object {
+        /** 通知里带这个 extra，表示「点了通知，请打开任务页」。 */
+        const val EXTRA_OPEN_TASKS = "app.qbackup.OPEN_TASKS"
     }
 }
