@@ -389,7 +389,7 @@ abstract class AppLocalizations {
   /// No description provided for @checksumSize.
   ///
   /// In zh, this message translates to:
-  /// **'大小'**
+  /// **'文件大小与修改时间'**
   String get checksumSize;
 
   /// No description provided for @checksumMd5.
@@ -2593,6 +2593,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'编辑同步任务'**
   String get editSyncTask;
+
+  /// No description provided for @checksumSizeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'只比较文件大小与修改时间，不读取文件内容；内容变了但大小和时间都没变时检测不到。'**
+  String get checksumSizeHint;
 }
 
 class _AppLocalizationsDelegate

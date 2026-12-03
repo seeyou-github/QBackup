@@ -51,9 +51,8 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     _localPath = TextEditingController(text: initial?.local.path ?? '');
     _remotePath = TextEditingController(text: initial?.remote.path ?? '');
     _direction = initial?.direction ?? SyncDirection.localToRemoteSync;
-    // 同步任务默认按 MD5 校验：只比大小会把「改了但大小没变」漏掉。
-    final checksum = initial?.checksum ?? ChecksumPolicy.md5;
-    _checksum = checksum == ChecksumPolicy.size ? ChecksumPolicy.md5 : checksum;
+    // 默认「文件大小与修改时间」：不读文件内容，最快。选摘要档时才读文件。
+    _checksum = initial?.checksum ?? ChecksumPolicy.size;
     // 新建任务的并发默认取 Concurrency 的出厂值；已保存任务用自身配置。
     const defaults = Concurrency();
     _upload = initial?.concurrency.upload ?? defaults.upload;
@@ -117,13 +116,8 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
               key: const Key('task-checksum'),
               initialValue: _checksum,
               decoration: InputDecoration(labelText: l10n.checksumLabel),
-              // 只给三档摘要：`size` 是老任务的历史值，新建时不该再选它。
               items: [
-                for (final policy in const [
-                  ChecksumPolicy.md5,
-                  ChecksumPolicy.sha1,
-                  ChecksumPolicy.sha256,
-                ])
+                for (final policy in ChecksumPolicy.values)
                   DropdownMenuItem(
                     value: policy,
                     child: Text(checksumLabel(l10n, policy)),
@@ -131,6 +125,14 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
               ],
               onChanged: (value) => setState(() => _checksum = value!),
             ),
+            if (_checksum == ChecksumPolicy.size)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  l10n.checksumSizeHint,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
             // 校验与并发从「我的」迁到这里：跟着任务一起配，改完就能看到效果。
             SwitchListTile(
               key: const Key('task-verify-strict'),

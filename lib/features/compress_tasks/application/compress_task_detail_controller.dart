@@ -124,6 +124,7 @@ class CompressTaskDetailController extends ChangeNotifier {
       );
       final candidates = planner.hashCandidates(
         config: config,
+        checksum: task.checksum,
         previous: snapshot,
         entries: entries,
         globalExcludes: globalExcludes,
@@ -145,6 +146,7 @@ class CompressTaskDetailController extends ChangeNotifier {
       }
       final plan = planner.plan(
         config: config,
+        checksum: task.checksum,
         entries: entries,
         previous: snapshot,
         fileChecksums: checksums,

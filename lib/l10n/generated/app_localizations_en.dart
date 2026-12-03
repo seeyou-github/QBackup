@@ -164,7 +164,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get checksumLabel => 'Checksum';
 
   @override
-  String get checksumSize => 'Size';
+  String get checksumSize => 'Size & modified time';
 
   @override
   String get checksumMd5 => 'MD5';
@@ -1400,4 +1400,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get editSyncTask => 'Edit sync task';
+
+  @override
+  String get checksumSizeHint =>
+      'Compares size and modified time only; changes that keep both unchanged are not detected.';
 }

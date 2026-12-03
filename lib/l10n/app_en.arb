@@ -62,7 +62,7 @@
   "descriptionLabel": "Description",
   "descriptionTooLong": "Description must be 200 characters or fewer",
   "checksumLabel": "Checksum",
-  "checksumSize": "Size",
+  "checksumSize": "Size & modified time",
   "checksumMd5": "MD5",
   "checksumSha256": "SHA-256",
   "checksumSha256Hint": "The first run computes local hashes",
@@ -776,5 +776,6 @@
   },
   "compressOutputOverlaps": "The archive folder must not overlap the source folder",
   "newSyncTask": "New sync task",
-  "editSyncTask": "Edit sync task"
+  "editSyncTask": "Edit sync task",
+  "checksumSizeHint": "Compares size and modified time only; changes that keep both unchanged are not detected."
 }

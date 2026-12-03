@@ -158,7 +158,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get checksumLabel => '校验方式';
 
   @override
-  String get checksumSize => '大小';
+  String get checksumSize => '文件大小与修改时间';
 
   @override
   String get checksumMd5 => 'MD5';
@@ -1363,4 +1363,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get editSyncTask => '编辑同步任务';
+
+  @override
+  String get checksumSizeHint => '只比较文件大小与修改时间，不读取文件内容；内容变了但大小和时间都没变时检测不到。';
 }

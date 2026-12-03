@@ -85,8 +85,7 @@ class _CompressTaskEditorPageState
     _passwordField = TextEditingController();
     _passwordHintField = TextEditingController();
     _draft = initial?.compress;
-    final checksum = initial?.checksum ?? ChecksumPolicy.md5;
-    _checksum = checksum == ChecksumPolicy.size ? ChecksumPolicy.md5 : checksum;
+    _checksum = initial?.checksum ?? ChecksumPolicy.size;
     if (_sourcePath.text.trim().isNotEmpty) {
       _scanSource(_sourcePath.text.trim(), keepDraft: true);
     }
@@ -362,6 +361,14 @@ class _CompressTaskEditorPageState
                 controller?.setChecksum(value);
               },
             ),
+            if (_checksum == ChecksumPolicy.size)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  l10n.checksumSizeHint,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
             const SizedBox(height: 16),
             TextFormField(
               key: const Key('compress-task-source'),
@@ -440,6 +447,7 @@ class _CompressTaskEditorPageState
   }
 
   static const _checksumOptions = [
+    ChecksumPolicy.size,
     ChecksumPolicy.md5,
     ChecksumPolicy.sha1,
     ChecksumPolicy.sha256,

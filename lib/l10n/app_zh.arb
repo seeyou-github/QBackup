@@ -62,7 +62,7 @@
   "descriptionLabel": "描述",
   "descriptionTooLong": "描述不能超过 200 个字符",
   "checksumLabel": "校验方式",
-  "checksumSize": "大小",
+  "checksumSize": "文件大小与修改时间",
   "checksumMd5": "MD5",
   "checksumSha256": "SHA-256",
   "checksumSha256Hint": "首次运行需计算本地哈希",
@@ -803,5 +803,6 @@
   },
   "compressOutputOverlaps": "压缩包保存的文件夹不能与源文件夹重叠",
   "newSyncTask": "新建同步任务",
-  "editSyncTask": "编辑同步任务"
+  "editSyncTask": "编辑同步任务",
+  "checksumSizeHint": "只比较文件大小与修改时间，不读取文件内容；内容变了但大小和时间都没变时检测不到。"
 }
