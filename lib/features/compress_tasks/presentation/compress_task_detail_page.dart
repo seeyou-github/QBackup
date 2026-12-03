@@ -122,6 +122,31 @@ class _CompressTaskDetailPageState
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
+  /// 窄屏（手机）上顶栏放不下四个带文字的按钮，退化成图标 + tooltip。
+  bool get _compact => MediaQuery.sizeOf(context).width < 720;
+
+  Widget _topAction({
+    required Key key,
+    required IconData icon,
+    required String label,
+    required VoidCallback? onPressed,
+  }) {
+    if (_compact) {
+      return IconButton(
+        key: key,
+        tooltip: label,
+        icon: Icon(icon, size: 20),
+        onPressed: onPressed,
+      );
+    }
+    return TextButton.icon(
+      key: key,
+      onPressed: onPressed,
+      icon: Icon(icon, size: 18),
+      label: Text(label),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -132,25 +157,26 @@ class _CompressTaskDetailPageState
       appBar: AppBar(
         title: Text(widget.task.name, overflow: TextOverflow.ellipsis),
         actions: [
-          TextButton.icon(
+          _topAction(
             key: const Key('compress-detail-open-source'),
+            icon: Icons.folder_open,
+            label: l10n.compressDetailOpenSource,
             onPressed: () => _openFolder(widget.task.local.path),
-            icon: const Icon(Icons.folder_open, size: 18),
-            label: Text(l10n.compressDetailOpenSource),
           ),
-          TextButton.icon(
+          _topAction(
             key: const Key('compress-detail-open-archive'),
+            icon: Icons.folder_zip_outlined,
+            label: l10n.compressDetailOpenArchive,
             onPressed: () => _openFolder(widget.task.compress?.outputPath ?? ''),
-            icon: const Icon(Icons.folder_zip_outlined, size: 18),
-            label: Text(l10n.compressDetailOpenArchive),
           ),
-          TextButton.icon(
+          _topAction(
             key: const Key('compress-detail-redetect'),
-            onPressed: controller == null || controller.loading || controller.running
+            icon: Icons.refresh,
+            label: l10n.compressDetailRedetect,
+            onPressed:
+                controller == null || controller.loading || controller.running
                 ? null
                 : controller.load,
-            icon: const Icon(Icons.refresh, size: 18),
-            label: Text(l10n.compressDetailRedetect),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -219,7 +245,7 @@ class _CompressTaskDetailPageState
         if (controller.running)
           LinearProgressIndicator(value: controller.progress > 0 ? controller.progress : null),
         const Divider(height: 1),
-        _TableHeader(l10n: l10n),
+        _TableHeader(l10n: l10n, compact: _compact),
         const Divider(height: 1),
         Expanded(
           child: ListView.builder(
@@ -245,6 +271,9 @@ class _CompressTaskDetailPageState
   ) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final compact = _compact;
+    final statusWidth = compact ? 92.0 : 116.0;
+    final actionWidth = compact ? 88.0 : 112.0;
     final expanded = _expanded.contains(row.rootRelPath);
     final result = controller.results[row.rootRelPath];
     // 只有正在处理的那一行显示「进行中」，其余待办行保持原状态。
@@ -267,7 +296,7 @@ class _CompressTaskDetailPageState
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 SizedBox(
-                  width: 44,
+                  width: compact ? 28 : 44,
                   child: Row(
                     children: [
                       Icon(
@@ -275,13 +304,15 @@ class _CompressTaskDetailPageState
                         size: 16,
                         color: scheme.onSurfaceVariant,
                       ),
-                      const SizedBox(width: 2),
-                      Text(
-                        '${index + 1}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
+                      if (!compact) ...[
+                        const SizedBox(width: 2),
+                        Text(
+                          '${index + 1}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -303,11 +334,11 @@ class _CompressTaskDetailPageState
                   child: _archivesCell(theme, row),
                 ),
                 SizedBox(
-                  width: 116,
+                  width: statusWidth,
                   child: _statusChip(theme, l10n, row.status, running),
                 ),
                 SizedBox(
-                  width: 112,
+                  width: actionWidth,
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: _actionButton(l10n, controller, row),
@@ -564,9 +595,10 @@ class _SummaryBar extends StatelessWidget {
 }
 
 class _TableHeader extends StatelessWidget {
-  const _TableHeader({required this.l10n});
+  const _TableHeader({required this.l10n, this.compact = false});
 
   final AppLocalizations l10n;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -579,15 +611,21 @@ class _TableHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
       child: Row(
         children: [
-          SizedBox(width: 44, child: Text(l10n.compressColumnIndex, style: style)),
+          SizedBox(
+            width: compact ? 28 : 44,
+            child: Text(
+              compact ? '' : l10n.compressColumnIndex,
+              style: style,
+            ),
+          ),
           Expanded(flex: 3, child: Text(l10n.compressColumnRoot, style: style)),
           Expanded(flex: 3, child: Text(l10n.compressColumnArchive, style: style)),
           SizedBox(
-            width: 116,
+            width: compact ? 92 : 116,
             child: Text(l10n.compressColumnStatus, style: style),
           ),
           SizedBox(
-            width: 112,
+            width: compact ? 88 : 112,
             child: Text(l10n.compressColumnAction, style: style),
           ),
         ],

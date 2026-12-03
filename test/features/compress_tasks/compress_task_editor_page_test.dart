@@ -60,9 +60,10 @@ Future<FakeTaskService> _pump(
   Task? initial,
   PathPicker? picker,
   ExcludeRuleSet global = const ExcludeRuleSet(),
+  Size size = const Size(1000, 2400),
 }) async {
   final service = FakeTaskService();
-  tester.view.physicalSize = const Size(1000, 2400);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final router = GoRouter(
@@ -217,5 +218,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(service.created.single.checksum, ChecksumPolicy.sha1);
+  });
+
+  testWidgets('窄屏下文件树不溢出', (tester) async {
+    final initial = Task(
+      id: 't1',
+      name: '压缩',
+      direction: SyncDirection.localToRemoteCopy,
+      mode: TransferMode.compress,
+      checksum: ChecksumPolicy.md5,
+      local: const LocalRoot.path('/data/src'),
+      compress: const CompressConfig(outputPath: '/data/out', roots: []),
+      remote: const LocalTarget(path: '/data/out'),
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    await _pump(tester, initial: initial, size: const Size(380, 1600));
+
+    expect(find.byKey(const Key('compress-node-Docs')), findsOneWidget);
+    expect(find.byKey(const Key('compress-scope-Docs')), findsOneWidget);
   });
 }

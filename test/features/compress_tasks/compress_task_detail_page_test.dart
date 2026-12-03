@@ -114,9 +114,10 @@ CompressTaskDetailController _controller({
 void main() {
   Future<void> pump(
     WidgetTester tester,
-    CompressTaskDetailController controller,
-  ) async {
-    tester.view.physicalSize = const Size(1280, 900);
+    CompressTaskDetailController controller, {
+    Size size = const Size(1280, 900),
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -200,6 +201,19 @@ void main() {
     await pump(tester, controller);
 
     expect(find.text('这个任务还没有可压缩的文件夹'), findsOneWidget);
+    controller.dispose();
+  });
+
+  testWidgets('窄屏顶栏退化为图标按钮，表格不溢出', (tester) async {
+    final controller = _controller(snapshot: _snapshot());
+    await controller.load();
+    await pump(tester, controller, size: const Size(420, 900));
+
+    expect(find.byIcon(Icons.folder_open), findsOneWidget);
+    expect(find.byIcon(Icons.folder_zip_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.refresh), findsOneWidget);
+    // 窄屏不显示序号列，但状态与操作仍在
+    expect(find.text('已变更'), findsOneWidget);
     controller.dispose();
   });
 }
