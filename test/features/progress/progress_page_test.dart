@@ -22,12 +22,19 @@ class _FakeRunController extends RunController {
 
   final RunViewState _initial;
   int cancelCalls = 0;
+  int manifestRetries = 0;
 
   @override
   RunViewState build() => _initial;
 
   @override
   void cancel() => cancelCalls++;
+
+  @override
+  Future<bool> retryManifest() async {
+    manifestRetries++;
+    return true;
+  }
 }
 
 Task _task() => Task(
@@ -309,5 +316,50 @@ void main() {
 
     // 没有进度时整页留白：连占位文案都不出现
     expect(find.text('还没有运行记录'), findsNothing);
+  });
+
+  testWidgets('清单写失败时进度页留一个补写入口', (tester) async {
+    final fake = _FakeRunController(
+      RunViewState(
+        task: _task(),
+        errorCode: manifestErrorCode,
+        record: RunRecord(
+          id: 'run-manifest',
+          taskId: 't1',
+          status: RunStatus.partial,
+          phase: RunPhase.finalize,
+          startedAt: DateTime.utc(2026, 12, 1),
+        ),
+      ),
+    );
+
+    await pumpPage(tester, fake);
+
+    // 弹框里选了「稍后处理」的用户，回来还能补写。
+    await tester.tap(find.byKey(const Key('progress-retry-manifest')));
+    await tester.pumpAndSettle();
+
+    expect(fake.manifestRetries, 1);
+    expect(find.text('校验清单已补写完成'), findsOneWidget);
+  });
+
+  testWidgets('其它错误不显示补写入口', (tester) async {
+    final fake = _FakeRunController(
+      RunViewState(
+        task: _task(),
+        errorCode: 'webdav.timeout',
+        record: RunRecord(
+          id: 'run-timeout',
+          taskId: 't1',
+          status: RunStatus.partial,
+          phase: RunPhase.finalize,
+          startedAt: DateTime.utc(2026, 12, 1),
+        ),
+      ),
+    );
+
+    await pumpPage(tester, fake);
+
+    expect(find.byKey(const Key('progress-retry-manifest')), findsNothing);
   });
 }

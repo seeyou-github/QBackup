@@ -136,6 +136,29 @@ class _ActiveRun extends StatelessWidget {
             ),
           ),
         ],
+        // 弹框里选了「稍后处理」也还有救：文件都在，补写清单就够，别逼用户
+        // 重跑整个任务（无变更的运行根本不会走到写清单那一步）。
+        if (!state.running && state.errorCode == manifestErrorCode) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const Key('progress-retry-manifest'),
+            onPressed: () async {
+              final ok = await ref
+                  .read(runControllerProvider.notifier)
+                  .retryManifest();
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    ok ? l10n.manifestRetryOk : l10n.manifestRetryFailed,
+                  ),
+                ),
+              );
+            },
+            icon: const Icon(Icons.refresh, size: 16),
+            label: Text(l10n.manifestRetryAction),
+          ),
+        ],
         if (state.compressQueue.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text(l10n.progressCompressQueue, style: theme.textTheme.titleSmall),
