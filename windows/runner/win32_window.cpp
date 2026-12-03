@@ -4,6 +4,7 @@
 #include <flutter_windows.h>
 
 #include "resource.h"
+#include "utils.h"
 
 namespace {
 
@@ -25,6 +26,22 @@ constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 constexpr const wchar_t kGetPreferredBrightnessRegKey[] =
   L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
 constexpr const wchar_t kGetPreferredBrightnessRegValue[] = L"AppsUseLightTheme";
+
+// 客户区背景刷。窗口类原本不设背景刷（hbrBackground = 0），首帧之前那块区域
+// 根本不绘制，看起来就是「透出桌面」的透明窗口。给一个和应用底色一致的实色刷，
+// 即使窗口提前显示也是一块干净的底色，而不是透明的洞。
+HBRUSH CreateBackgroundBrush() {
+  DWORD light_mode = 1;
+  DWORD size = sizeof(light_mode);
+  if (::RegGetValue(HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,
+                    kGetPreferredBrightnessRegValue, RRF_RT_REG_DWORD, nullptr,
+                    &light_mode, &size) != ERROR_SUCCESS) {
+    light_mode = 1;
+  }
+  // 与 AppTheme 的 scaffold 底色对齐：浅色 #FAFAFC，深色 #121214。
+  return ::CreateSolidBrush(light_mode == 0 ? RGB(18, 18, 20)
+                                            : RGB(250, 250, 252));
+}
 
 // The number of Win32Window objects that currently exist.
 static int g_active_window_count = 0;
@@ -97,7 +114,7 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
     window_class.hInstance = GetModuleHandle(nullptr);
     window_class.hIcon =
         LoadIcon(window_class.hInstance, MAKEINTRESOURCE(IDI_APP_ICON));
-    window_class.hbrBackground = 0;
+    window_class.hbrBackground = CreateBackgroundBrush();
     window_class.lpszMenuName = nullptr;
     window_class.lpfnWndProc = Win32Window::WndProc;
     RegisterClass(&window_class);
@@ -179,12 +196,21 @@ Win32Window::MessageHandler(HWND hwnd,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
   switch (message) {
-    case WM_DESTROY:
+    case WM_DESTROY: {
+      // 关窗口前记下「还原后」的尺寸：最大化状态下 rcNormalPosition 仍是
+      // 还原尺寸，正好满足「全屏除外」。
+      SaveCurrentWindowSize();
       window_handle_ = nullptr;
       Destroy();
       if (quit_on_close_) {
         PostQuitMessage(0);
       }
+      return 0;
+    }
+
+    case WM_EXITSIZEMOVE:
+      // 拖拽/缩放结束时落一次，避免用户调完尺寸直接断电丢记录。
+      SaveCurrentWindowSize();
       return 0;
 
     case WM_DPICHANGED: {
@@ -219,6 +245,19 @@ Win32Window::MessageHandler(HWND hwnd,
   }
 
   return DefWindowProc(window_handle_, message, wparam, lparam);
+}
+
+void Win32Window::SaveCurrentWindowSize() {
+  if (window_handle_ == nullptr) {
+    return;
+  }
+  WINDOWPLACEMENT placement{};
+  placement.length = sizeof(WINDOWPLACEMENT);
+  if (!::GetWindowPlacement(window_handle_, &placement)) {
+    return;
+  }
+  const RECT rect = placement.rcNormalPosition;
+  SaveWindowSize(rect.right - rect.left, rect.bottom - rect.top);
 }
 
 void Win32Window::Destroy() {

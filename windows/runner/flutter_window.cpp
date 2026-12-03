@@ -1,5 +1,7 @@
 #include "flutter_window.h"
 
+#include <flutter/standard_method_codec.h>
+
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -27,19 +29,42 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
-  });
+  // 不再「首帧回调就显示」：Dart 侧首帧之前还要做一堆初始化，那段时间窗口
+  // 已经可见但客户区是空的，用户看到的就是「透明 → 纯白 → 才出控件」。
+  // 改成等 Dart 画完首帧后主动调 ready，再显示窗口；另有 4 秒兜底定时器，
+  // 万一 Dart 侧起不来，窗口也不会一直不出现。
+  window_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "app.qbackup/window",
+          &flutter::StandardMethodCodec::GetInstance());
+  window_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (call.method_name() == "ready") {
+          if (!cli_mode_) {
+            this->Show();
+          }
+          result->Success();
+        } else {
+          result->NotImplemented();
+        }
+      });
 
-  // Flutter can complete the first frame before the "show window" callback is
-  // registered. The following call ensures a frame is pending to ensure the
-  // window is shown. It is a no-op if the first frame hasn't completed yet.
+  // 让引擎先跑起来（首帧会在 Dart 侧 runApp 之后产生）。
   flutter_controller_->ForceRedraw();
+  if (!cli_mode_) {
+    ::SetTimer(GetHandle(), kShowFallbackTimer, 4000, nullptr);
+  }
 
   return true;
 }
 
 void FlutterWindow::OnDestroy() {
+  if (window_channel_) {
+    window_channel_->SetMethodCallHandler(nullptr);
+    window_channel_ = nullptr;
+  }
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -62,6 +87,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_TIMER:
+      if (wparam == kShowFallbackTimer) {
+        ::KillTimer(hwnd, kShowFallbackTimer);
+        Show();
+        return 0;
+      }
+      break;
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

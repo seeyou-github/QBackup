@@ -16,12 +16,13 @@ import 'core/logging/app_logger.dart';
 import 'core/theme/theme_mode_provider.dart';
 import 'features/profile/application/log_settings_controller.dart';
 import 'platform/foreground_service.dart';
+import 'platform/window_bridge.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // 命令行模式：不建界面、不跑 runApp，执行完直接退出。
-  // Windows runner 只在渲染首帧后才显示窗口，所以这条路径全程无窗口。
+  // Windows runner 只在收到 ready（或超时兜底）后才显示窗口，这条路径全程无窗口。
   if (args.contains('--cli')) {
     await AppLogger.instance.init(enabled: true);
     AppLogger.instance.info('cli', 'start', {'args': args.join(' ')});
@@ -41,6 +42,24 @@ Future<void> main(List<String> args) async {
   // 失败要立即反映到界面，而不是静默重试十次。
   final container = ProviderContainer(retry: noAutoRetry);
 
+  // 先把错误处理装上（日志未初始化时是空操作），再立刻 runApp。
+  // 之前是先读设置、开日志、中断残留运行、预载主题，全部 await 完才 runApp——
+  // 那几件事都要开 SQLite、碰文件系统，首帧被拖到几秒之后，用户看到的就是
+  // 「窗口透明 → 一片白 → 才出现控件」。
+  _installErrorHandlers();
+  runApp(
+    UncontrolledProviderScope(container: container, child: const QBackupApp()),
+  );
+  unawaited(_bootstrap(container));
+}
+
+/// 首帧之后的启动收尾：这些都是「慢但可以等」的活。
+Future<void> _bootstrap(ProviderContainer container) async {
+  // 等首帧真正画出来，再让 runner 把窗口显示出来（Windows）。
+  await WidgetsBinding.instance.endOfFrame;
+  await WindowBridge().ready();
+
+  final log = AppLogger.instance;
   // 日志开关是「启动即生效」的：先读设置再初始化，否则关闭状态下会先写几行。
   var logEnabled = false;
   try {
@@ -57,9 +76,6 @@ Future<void> main(List<String> args) async {
   } on Object {
     // 日志目录建不出来也不能拦启动。
   }
-  _installErrorHandlers();
-
-  final log = AppLogger.instance;
   log.info('app', 'start', {
     'version': AppInfo.displayVersion,
     'platform': Platform.operatingSystem,
@@ -83,9 +99,7 @@ Future<void> main(List<String> args) async {
   } on Object catch (error, stack) {
     log.exception('app', 'settings.preloadFailed', error, stack);
   }
-  runApp(
-    UncontrolledProviderScope(container: container, child: const QBackupApp()),
-  );
+
   _bindForegroundService();
 }
 

@@ -7,6 +7,84 @@
 
 #include <iostream>
 
+namespace {
+
+// 窗口尺寸存这里，跟窗口主题偏好一样放在当前用户下，不需要额外权限。
+constexpr const wchar_t kWindowRegKey[] = L"Software\\QBackup\\Window";
+
+}  // namespace
+
+bool LoadWindowSize(int* width, int* height) {
+  if (width == nullptr || height == nullptr) {
+    return false;
+  }
+  DWORD saved_width = 0;
+  DWORD saved_height = 0;
+  DWORD size = sizeof(DWORD);
+  if (::RegGetValueW(HKEY_CURRENT_USER, kWindowRegKey, L"Width",
+                     RRF_RT_REG_DWORD, nullptr, &saved_width,
+                     &size) != ERROR_SUCCESS) {
+    return false;
+  }
+  size = sizeof(DWORD);
+  if (::RegGetValueW(HKEY_CURRENT_USER, kWindowRegKey, L"Height",
+                     RRF_RT_REG_DWORD, nullptr, &saved_height,
+                     &size) != ERROR_SUCCESS) {
+    return false;
+  }
+  // 太小或者大得离谱（换了显示器/分辨率）就当没有记录，用默认尺寸。
+  if (saved_width < 320 || saved_height < 240 || saved_width > 20000 ||
+      saved_height > 20000) {
+    return false;
+  }
+  *width = static_cast<int>(saved_width);
+  *height = static_cast<int>(saved_height);
+  return true;
+}
+
+void SaveWindowSize(int width, int height) {
+  if (width <= 0 || height <= 0) {
+    return;
+  }
+  HKEY key = nullptr;
+  if (::RegCreateKeyExW(HKEY_CURRENT_USER, kWindowRegKey, 0, nullptr, 0,
+                        KEY_SET_VALUE, nullptr, &key,
+                        nullptr) != ERROR_SUCCESS) {
+    return;
+  }
+  DWORD value = static_cast<DWORD>(width);
+  ::RegSetValueExW(key, L"Width", 0, REG_DWORD,
+                   reinterpret_cast<const BYTE*>(&value), sizeof(value));
+  value = static_cast<DWORD>(height);
+  ::RegSetValueExW(key, L"Height", 0, REG_DWORD,
+                   reinterpret_cast<const BYTE*>(&value), sizeof(value));
+  ::RegCloseKey(key);
+}
+
+void CenterWindow(HWND window) {
+  if (window == nullptr) {
+    return;
+  }
+  RECT rect;
+  if (!::GetWindowRect(window, &rect)) {
+    return;
+  }
+  HMONITOR monitor = ::MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY);
+  MONITORINFO info{};
+  info.cbSize = sizeof(MONITORINFO);
+  if (!::GetMonitorInfo(monitor, &info)) {
+    return;
+  }
+  const int width = rect.right - rect.left;
+  const int height = rect.bottom - rect.top;
+  const int work_width = info.rcWork.right - info.rcWork.left;
+  const int work_height = info.rcWork.bottom - info.rcWork.top;
+  const int x = info.rcWork.left + (work_width - width) / 2;
+  const int y = info.rcWork.top + (work_height - height) / 2;
+  ::SetWindowPos(window, nullptr, x, y, 0, 0,
+                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 void CreateAndAttachConsole() {
   if (::AllocConsole()) {
     FILE *unused;
