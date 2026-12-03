@@ -2203,6 +2203,42 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'暂无规则，点右上角 + 新增'**
   String get ruleListEmpty;
+
+  /// No description provided for @manifestRetryTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件已传输完成，校验清单未写入'**
+  String get manifestRetryTitle;
+
+  /// No description provided for @manifestRetryBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'所有文件都已成功备份，只有用于下次增量比对的校验清单写入失败。重试只会补写清单，不会重新传输文件。'**
+  String get manifestRetryBody;
+
+  /// No description provided for @manifestRetryLater.
+  ///
+  /// In zh, this message translates to:
+  /// **'稍后处理'**
+  String get manifestRetryLater;
+
+  /// No description provided for @manifestRetryAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'重试写入'**
+  String get manifestRetryAction;
+
+  /// No description provided for @manifestRetryOk.
+  ///
+  /// In zh, this message translates to:
+  /// **'校验清单已补写完成'**
+  String get manifestRetryOk;
+
+  /// No description provided for @manifestRetryFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'校验清单仍然写入失败，请稍后重试'**
+  String get manifestRetryFailed;
 }
 
 class _AppLocalizationsDelegate

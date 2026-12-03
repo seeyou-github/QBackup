@@ -13,6 +13,7 @@ import '../../../domain/security/zip_password.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../compress_settings/presentation/password_prompt_dialog.dart';
 import '../../progress/application/run_controller.dart';
+import '../../progress/presentation/manifest_retry_dialog.dart';
 
 class TasksPage extends ConsumerWidget {
   const TasksPage({super.key});
@@ -224,12 +225,13 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
         }
       }
       if (!mounted) return;
+      final controller = ref.read(runControllerProvider.notifier);
       if (interrupted) {
         AppLogger.instance.info('ui', 'task.resume', {
           'taskId': task.id,
           'runId': latest?.id ?? '',
         });
-        ref.read(runControllerProvider.notifier).resume(task, latest!);
+        await controller.resume(task, latest!);
       } else {
         AppLogger.instance.info('ui', 'task.run', {
           'taskId': task.id,
@@ -238,12 +240,15 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
           'direction': task.direction.name,
           'encrypted': password != null,
         });
-        ref
-            .read(runControllerProvider.notifier)
-            .start(task, password: password);
+        await controller.start(task, password: password);
       }
       // 不自动跳转进度页：用户点执行往往还要接着点别的任务，被强行带走很烦。
       // 进度页在左侧导航里，需要看时自己切过去。
+      //
+      // 但「文件都传完了、只有校验清单没写进去」要当场问一句：用户看到的
+      // 是「部分成功」，不解释清楚会以为文件没备份上，重跑一次又要重传一遍。
+      if (!context.mounted) return;
+      await ManifestRetryDialog.showIfNeeded(context, ref);
     }
 
     return MouseRegion(

@@ -1,5 +1,6 @@
 import '../../core/errors/app_error.dart';
 import '../../core/logging/app_logger.dart';
+import '../../domain/models/fs_entry.dart';
 import '../../domain/models/remote.dart';
 import '../../domain/models/remote_entry.dart';
 import '../../domain/models/run_item.dart';
@@ -530,6 +531,70 @@ class DirectRunService {
     } finally {
       _tokens.remove(id);
     }
+  }
+
+  /// 只重写校验清单，不重传文件。
+  ///
+  /// 用在「文件全传完了，只有清单没写进去」（`integrity.manifest`）的场景：
+  /// 重跑整个任务会把文件再传一遍，慢网下代价太大。这里按运行明细重建
+  /// 「本次写过/删过哪些路径」，走同一套合并规则补写一次。
+  ///
+  /// 返回 null 表示补写成功；否则仍是错误摘要（错误码还是 `integrity.manifest`）。
+  Future<AppErrorSummary?> rewriteManifest(Task task, String runId) async {
+    final resolved = await resolveTargetConfig(remotes, task.remote);
+    if (resolved == null || !isUsableTargetConfig(resolved)) {
+      return const AppErrorSummary(
+        code: 'remote.notFound',
+        message: 'Remote target is not configured',
+      );
+    }
+    final store = ManifestStore(
+      service: service,
+      remote: resolved,
+      remoteRoot: task.remote.path,
+      move: move,
+    );
+    final items = await runs.listItems(runId);
+    // 清单记的是「上传过什么」，所以只有本地→远端方向有内容；反方向保持
+    // 与原运行一致的空集合，别在这里偷偷改变语义。
+    final toRemote = !task.direction.isRemoteToLocal;
+    final uploads = <TransferOp>[
+      if (toRemote)
+        for (final item in items)
+          if (item.status == RunItemStatus.ok &&
+              item.action != RunItemAction.delete)
+            TransferOp(
+              type: TransferOpType.upload,
+              path: item.relPath,
+              source: FsEntry(
+                path: item.relPath,
+                isDirectory: false,
+                size: item.size,
+                modified: item.modified,
+              ),
+            ),
+    ];
+    final removed = <String>{
+      if (toRemote)
+        for (final item in items)
+          if (item.status == RunItemStatus.ok &&
+              item.action == RunItemAction.delete)
+            item.relPath,
+    };
+    AppLogger.instance.info('run', 'manifest.rewrite', {
+      'taskId': task.id,
+      'runId': runId,
+      'uploads': uploads.length,
+      'removed': removed.length,
+    });
+    final previous = await _loadManifest(store, task.id);
+    return _persistManifest(
+      store: store,
+      previous: previous,
+      task: task,
+      uploads: uploads,
+      removed: removed,
+    );
   }
 
   /// 校验阶段（设计文档 §6.6）：按 [VerifyMatrix] 选级别（size / 服务端哈希 /

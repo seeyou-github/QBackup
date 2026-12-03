@@ -1187,4 +1187,24 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ruleListEmpty => 'No rules yet — use + in the top right';
+
+  @override
+  String get manifestRetryTitle => 'Files copied, manifest not written';
+
+  @override
+  String get manifestRetryBody =>
+      'All files were backed up successfully; only the verification manifest used for the next incremental comparison failed to write. Retrying rewrites the manifest only and will not transfer files again.';
+
+  @override
+  String get manifestRetryLater => 'Later';
+
+  @override
+  String get manifestRetryAction => 'Retry write';
+
+  @override
+  String get manifestRetryOk => 'Manifest written';
+
+  @override
+  String get manifestRetryFailed =>
+      'Manifest still failed to write, try again later';
 }

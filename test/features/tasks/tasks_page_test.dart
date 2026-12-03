@@ -54,15 +54,26 @@ Widget _app({
 
 /// 只记录 start 调用、不真的跑一次同步的运行控制器。
 class _FakeRunController extends RunController {
+  _FakeRunController({this.view = const RunViewState()});
+
+  /// 执行结束后「界面上看到」的状态；用来模拟各种收尾结果。
+  final RunViewState view;
   final started = <String>[];
+  int retriedManifest = 0;
 
   @override
-  RunViewState build() => const RunViewState();
+  RunViewState build() => view;
 
   @override
   Future<void> start(Task task, {String? password}) async {
     // 故意不置 running：运行中的按钮是无限动画，pumpAndSettle 会一直等下去。
     started.add(task.id);
+  }
+
+  @override
+  Future<bool> retryManifest() async {
+    retriedManifest++;
+    return true;
   }
 }
 
@@ -275,5 +286,55 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('editor'), findsOneWidget);
+  });
+
+  testWidgets('清单写失败时弹框，点重试只补写清单', (tester) async {
+    final record = RunRecord(
+      id: 'r1',
+      taskId: 'a',
+      status: RunStatus.partial,
+      phase: RunPhase.finalize,
+      startedAt: DateTime.utc(2026, 12, 1),
+      error: const AppErrorSummary(code: manifestErrorCode),
+    );
+    final run = _FakeRunController(view: RunViewState(record: record));
+
+    await tester.pumpWidget(
+      _routerApp(service: FakeTaskService([_task('a')]), runController: run),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('执行'));
+    await tester.pumpAndSettle();
+
+    // 说清楚「文件都在，只是清单没写」，别让用户以为备份失败了。
+    expect(find.text('文件已传输完成，校验清单未写入'), findsOneWidget);
+    await tester.tap(find.text('重试写入'));
+    await tester.pumpAndSettle();
+
+    expect(run.retriedManifest, 1);
+    expect(find.text('校验清单已补写完成'), findsOneWidget);
+  });
+
+  testWidgets('正常结束时不弹清单补写框', (tester) async {
+    final record = RunRecord(
+      id: 'r1',
+      taskId: 'a',
+      status: RunStatus.success,
+      phase: RunPhase.finalize,
+      startedAt: DateTime.utc(2026, 12, 1),
+    );
+    final run = _FakeRunController(view: RunViewState(record: record));
+
+    await tester.pumpWidget(
+      _routerApp(service: FakeTaskService([_task('a')]), runController: run),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('执行'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('文件已传输完成，校验清单未写入'), findsNothing);
+    expect(run.retriedManifest, 0);
   });
 }

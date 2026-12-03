@@ -23,6 +23,12 @@ import '../../../domain/scanning/local_scanner.dart';
 import '../../../platform/foreground_service.dart';
 import '../../profile/application/verify_mode_controller.dart';
 
+/// 文件都传完了，只有校验清单没写进去。
+///
+/// 单独拿出来是因为它跟「传输失败」不是一回事：文件已经在目标端了，重跑整个
+/// 任务只会白白再传一遍，正确做法是只补写清单（见 [RunController.retryManifest]）。
+const manifestErrorCode = 'integrity.manifest';
+
 /// 进度页日志：阶段切换或单文件结果。
 class RunLogEvent {
   const RunLogEvent.phase(RunPhase this.phase) : path = null, ok = true;
@@ -277,6 +283,46 @@ class RunController extends Notifier<RunViewState> {
       _download = null;
       _foreground.onCancel(null);
       await _foreground.stop();
+    }
+  }
+
+  /// 文件都传完了、只有校验清单没写进去时，只补写清单。
+  ///
+  /// 返回是否补写成功；成功后把运行记录改回 success 并清掉错误码，任务列表里
+  /// 那条「部分成功」也就消失了。
+  Future<bool> retryManifest() async {
+    final record = state.record;
+    final task = state.task;
+    if (state.running || record == null || task == null) return false;
+    if (record.error?.code != manifestErrorCode) return false;
+    final service = _buildService();
+    _service = service;
+    state = state.copyWith(running: true);
+    try {
+      final error = await service.rewriteManifest(task, record.id);
+      final repos = ref.read(runRepositoryProvider);
+      if (error == null) {
+        final fixed = record.copyWith(status: RunStatus.success, clearError: true);
+        await repos.update(fixed);
+        state = state.copyWith(record: fixed, running: false, errorCode: null);
+        ref.invalidate(latestRunProvider(task.id));
+        ref.invalidate(runHistoryProvider);
+        return true;
+      }
+      state = state.copyWith(running: false, errorCode: error.code);
+      return false;
+    } on Object catch (error, stack) {
+      AppLogger.instance.exception('run', 'manifest.retryFailed', error, stack, {
+        'taskId': task.id,
+        'runId': record.id,
+      });
+      state = state.copyWith(
+        running: false,
+        errorCode: error is AppError ? error.code : manifestErrorCode,
+      );
+      return false;
+    } finally {
+      _service = null;
     }
   }
 

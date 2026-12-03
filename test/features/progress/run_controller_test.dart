@@ -34,6 +34,9 @@ class _TrackingService extends FakeRemoteService {
 
   AppError? uploadError;
 
+  /// 只让清单写入失败，业务文件照常传：模拟「文件都传完了，清单没写进去」。
+  bool failManifest = false;
+
   /// 非 AppError 的失败：验证控制器不会因为「异常类型不认识」而卡住。
   Object? uploadFailure;
 
@@ -45,6 +48,13 @@ class _TrackingService extends FakeRemoteService {
   ) async {
     final failure = uploadFailure;
     if (failure != null) throw failure;
+    if (failManifest && remotePath.contains('/.qbackup/')) {
+      throw const AppError(
+        AppErrorCategory.network,
+        code: 'webdav.timeout',
+        message: 'manifest timeout',
+      );
+    }
     final error = uploadError;
     if (error != null) throw error;
     uploads.add(remotePath);
@@ -282,6 +292,74 @@ void main() {
     expect(state.errorCode, 'task.invalid');
     expect(state.record, isNull);
     expect(service.uploads, isEmpty);
+  });
+
+  // ---------------------------------------------------------------- 清单补写
+
+  group('retryManifest', () {
+    test('清单写失败后只补写清单，记录从 partial 改回 success', () async {
+      await write('a.txt', 'abc');
+      final task = _task(dir.path);
+      await TaskRepository(db).insert(task);
+      service.failManifest = true;
+
+      final notifier = container.read(runControllerProvider.notifier);
+      await notifier.start(task);
+
+      var state = container.read(runControllerProvider);
+      expect(state.record!.status, RunStatus.partial);
+      expect(state.record!.error!.code, manifestErrorCode);
+      // 文件本身是传成功的，失败只在清单上。
+      expect(state.record!.doneFiles, 1);
+
+      service.failManifest = false;
+      final ok = await notifier.retryManifest();
+
+      expect(ok, isTrue);
+      state = container.read(runControllerProvider);
+      expect(state.running, isFalse);
+      expect(state.errorCode, isNull);
+      expect(state.record!.status, RunStatus.success);
+      expect(state.record!.error, isNull);
+      // 业务文件没有重传。
+      expect(service.payloads, ['backup/a.txt']);
+      // 落库的也是修好的那条记录。
+      final persisted = (await RunRepository(db).find(state.record!.id))!;
+      expect(persisted.status, RunStatus.success);
+      expect(persisted.error, isNull);
+    });
+
+    test('补写仍失败时保持 partial 并带回错误码', () async {
+      await write('a.txt', 'abc');
+      final task = _task(dir.path);
+      await TaskRepository(db).insert(task);
+      service.failManifest = true;
+
+      final notifier = container.read(runControllerProvider.notifier);
+      await notifier.start(task);
+      final ok = await notifier.retryManifest();
+
+      expect(ok, isFalse);
+      final state = container.read(runControllerProvider);
+      expect(state.running, isFalse);
+      expect(state.record!.status, RunStatus.partial);
+      expect(state.errorCode, manifestErrorCode);
+    });
+
+    test('错误码不是清单问题时拒绝补写', () async {
+      await write('a.txt', 'abc');
+      final task = _task(dir.path);
+      await TaskRepository(db).insert(task);
+      service.uploadError = const AppError(
+        AppErrorCategory.auth,
+        code: 'webdav.unauthorized',
+      );
+
+      final notifier = container.read(runControllerProvider.notifier);
+      await notifier.start(task);
+
+      expect(await notifier.retryManifest(), isFalse);
+    });
   });
 
   // ---------------------------------------------------------------- 远端下载

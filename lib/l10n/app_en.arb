@@ -677,5 +677,11 @@
   "compressPasswordHashHint": "This is the password's SHA-256 — you can edit the digest directly",
   "compressPasswordInvalidHash": "SHA-256 must be 64 hex characters",
   "ruleAdd": "Add rule",
-  "ruleListEmpty": "No rules yet — use + in the top right"
+  "ruleListEmpty": "No rules yet — use + in the top right",
+  "manifestRetryTitle": "Files copied, manifest not written",
+  "manifestRetryBody": "All files were backed up successfully; only the verification manifest used for the next incremental comparison failed to write. Retrying rewrites the manifest only and will not transfer files again.",
+  "manifestRetryLater": "Later",
+  "manifestRetryAction": "Retry write",
+  "manifestRetryOk": "Manifest written",
+  "manifestRetryFailed": "Manifest still failed to write, try again later"
 }

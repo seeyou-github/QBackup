@@ -1159,4 +1159,23 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ruleListEmpty => '暂无规则，点右上角 + 新增';
+
+  @override
+  String get manifestRetryTitle => '文件已传输完成，校验清单未写入';
+
+  @override
+  String get manifestRetryBody =>
+      '所有文件都已成功备份，只有用于下次增量比对的校验清单写入失败。重试只会补写清单，不会重新传输文件。';
+
+  @override
+  String get manifestRetryLater => '稍后处理';
+
+  @override
+  String get manifestRetryAction => '重试写入';
+
+  @override
+  String get manifestRetryOk => '校验清单已补写完成';
+
+  @override
+  String get manifestRetryFailed => '校验清单仍然写入失败，请稍后重试';
 }

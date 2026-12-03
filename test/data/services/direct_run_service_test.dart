@@ -519,6 +519,64 @@ void main() {
       expect(record.status, RunStatus.success);
       expect(savedManifest()!.files.keys, ['a.txt']);
     });
+
+    test('补写清单：只重传清单，不动业务文件', () async {
+      await write('a.txt', 'abc');
+      final task = _task(dir.path, checksum: ChecksumPolicy.sha256);
+      final record = await runner.run(task);
+      expect(record.status, RunStatus.success);
+
+      // 模拟「文件都传完了，清单没写进去」：远端清单消失。
+      service.files.remove(manifestPath);
+      service.uploads.clear();
+
+      final error = await runner.rewriteManifest(task, record.id);
+
+      expect(error, isNull);
+      // 只补清单，业务文件一个都不该重传。
+      expect(service.uploads, [manifestPath]);
+      expect(service.payloads, isEmpty);
+      final saved = savedManifest()!;
+      expect(saved.files.keys, ['a.txt']);
+      expect(saved.files['a.txt']!.size, 3);
+    });
+
+    test('补写清单仍失败时返回 integrity.manifest', () async {
+      await write('a.txt', 'abc');
+      final task = _task(dir.path, checksum: ChecksumPolicy.sha256);
+      final record = await runner.run(task);
+      service.files.remove(manifestPath);
+      service.uploadError = const AppError(
+        AppErrorCategory.network,
+        code: 'webdav.timeout',
+      );
+
+      final error = await runner.rewriteManifest(task, record.id);
+
+      expect(error!.code, 'integrity.manifest');
+      expect(savedManifest(), isNull);
+    });
+
+    test('补写清单按运行明细重建，不重跑差异计划', () async {
+      await write('a.txt', 'abc');
+      await write('b.txt', 'de');
+      final task = _task(dir.path, checksum: ChecksumPolicy.sha256);
+      final record = await runner.run(task);
+      service.files.remove(manifestPath);
+      service.uploads.clear();
+
+      // 运行结束后把本地文件改掉：补写清单用的是运行记录里的条目，
+      // 不该因为「文件又变了」而把新内容写进清单。
+      await write('a.txt', 'changed-content');
+
+      final error = await runner.rewriteManifest(task, record.id);
+
+      expect(error, isNull);
+      final saved = savedManifest()!;
+      expect(saved.files.keys.toSet(), {'a.txt', 'b.txt'});
+      // 大小来自运行记录（3 字节），不是改动后的 15 字节。
+      expect(saved.files['a.txt']!.size, 3);
+    });
   });
 
   group('校验条目刷新', () {
