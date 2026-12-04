@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -60,6 +61,36 @@ class _FakeSink implements ChunkSink {
 
   @override
   Future<void> delete(String path) async => deletes.add(path);
+}
+
+/// 卡在闸门上的 sink：用来验证「多块同时在传」。
+class _GatedSink extends _FakeSink {
+  _GatedSink(this.expected);
+
+  /// 期望同时在传的块数；到齐了就放行。
+  final int expected;
+  final Completer<void> allStarted = Completer<void>();
+  Completer<void>? gate;
+  int inFlight = 0;
+  int maxInFlight = 0;
+
+  @override
+  Future<void> putChunk(
+    String path,
+    Stream<List<int>> data, {
+    required int length,
+    Map<String, String>? headers,
+  }) async {
+    inFlight++;
+    if (inFlight > maxInFlight) maxInFlight = inFlight;
+    if (!allStarted.isCompleted && inFlight >= expected) allStarted.complete();
+    try {
+      await gate!.future;
+      await super.putChunk(path, data, length: length, headers: headers);
+    } finally {
+      inFlight--;
+    }
+  }
 }
 
 void main() {
@@ -148,7 +179,6 @@ void main() {
       sink = _FakeSink();
       uploader = WebDavChunkUploader(sink: sink, chunkSizeBytes: 4);
     });
-
     Future<ChunkUploadPlan> upload({CancellationToken? cancel}) =>
         uploader.upload(
           remotePath: 'backup/big.bin',
@@ -170,16 +200,18 @@ void main() {
 
       expect(plan.chunkCount, 3);
       expect(sink.mkdirs, ['backup/big.bin-chunking-t1']);
-      expect(sink.puts.map((p) => p.path), [
+      // 块是并发传的，落到 puts 的顺序不保证；按路径排序后再断言内容。
+      final puts = [...sink.puts]..sort((a, b) => a.path.compareTo(b.path));
+      expect(puts.map((p) => p.path), [
         'backup/big.bin-chunking-t1/0000000000',
         'backup/big.bin-chunking-t1/0000000004',
         'backup/big.bin-chunking-t1/0000000008',
       ]);
       // 块内容按偏移取，且长度正确。
-      expect(sink.puts[0].bytes, [0, 1, 2, 3]);
-      expect(sink.puts[1].bytes, [4, 5, 6, 7]);
-      expect(sink.puts[2].bytes, [8, 9]);
-      expect(sink.puts.map((p) => p.length), [4, 4, 2]);
+      expect(puts[0].bytes, [0, 1, 2, 3]);
+      expect(puts[1].bytes, [4, 5, 6, 7]);
+      expect(puts[2].bytes, [8, 9]);
+      expect(puts.map((p) => p.length), [4, 4, 2]);
       // 每块都带总长度，服务端据此校验配额。
       expect(
         sink.puts.every((p) => p.headers?['OC-Total-Length'] == '10'),
@@ -290,6 +322,73 @@ void main() {
         ),
       );
       expect(sink.mkdirs, isEmpty);
+    });
+
+    test('分块并发：多块同时在传，不是一块接一块', () async {
+      final gated = _GatedSink(3)..gate = Completer<void>();
+      final concurrent = WebDavChunkUploader(
+        sink: gated,
+        chunkSizeBytes: 4,
+        concurrency: 3,
+      );
+
+      final future = concurrent.upload(
+        remotePath: 'backup/big.bin',
+        file: file,
+        totalBytes: 10,
+        transferId: 't1',
+      );
+      // 三块都开传了才放行；如果退化成串行，这里会一直等到超时。
+      await gated.allStarted.future.timeout(const Duration(seconds: 5));
+      expect(gated.maxInFlight, 3);
+
+      gated.gate!.complete();
+      final plan = await future;
+      expect(plan.chunkCount, 3);
+      expect(gated.puts, hasLength(3));
+    });
+
+    test('concurrency = 1 时退回串行，块顺序固定', () async {
+      final serial = WebDavChunkUploader(
+        sink: sink,
+        chunkSizeBytes: 4,
+        concurrency: 1,
+      );
+
+      await serial.upload(
+        remotePath: 'backup/big.bin',
+        file: file,
+        totalBytes: 10,
+        transferId: 't1',
+      );
+
+      expect(sink.puts.map((p) => p.path), [
+        'backup/big.bin-chunking-t1/0000000000',
+        'backup/big.bin-chunking-t1/0000000004',
+        'backup/big.bin-chunking-t1/0000000008',
+      ]);
+    });
+
+    test('源文件被截断时报 shortRead，而不是让 HTTP 层报网络错误', () async {
+      final short = File('${dir.path}/short.bin');
+      await short.writeAsBytes([1, 2, 3]);
+
+      await expectLater(
+        uploader.upload(
+          remotePath: 'backup/short.bin',
+          file: short,
+          totalBytes: 10,
+          transferId: 't1',
+        ),
+        throwsA(
+          isA<AppError>().having(
+            (e) => e.code,
+            'code',
+            'webdav.chunk.shortRead',
+          ),
+        ),
+      );
+      expect(sink.deletes, ['backup/short.bin-chunking-t1']);
     });
   });
 }

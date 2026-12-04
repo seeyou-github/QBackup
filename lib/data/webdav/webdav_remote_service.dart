@@ -29,6 +29,7 @@ class WebDavRemoteService
     this.httpClientFactory,
     this.chunkThresholdBytes = defaultChunkThresholdBytes,
     this.chunkSizeBytes = RemoteCapabilities.defaultChunkSizeBytes,
+    this.chunkConcurrency = 3,
     this.resumeThresholdBytes = defaultChunkThresholdBytes,
     this.transferIdFactory,
   });
@@ -42,6 +43,9 @@ class WebDavRemoteService
 
   /// 单个分块大小（默认 10MiB）。
   final int chunkSizeBytes;
+
+  /// 分块上传的并发连接数：单文件也能吃满多条连接的带宽。
+  final int chunkConcurrency;
 
   /// 启用 Range 断点下载的文件大小阈值（设计文档 §6.9，默认 256MiB）。
   final int resumeThresholdBytes;
@@ -162,6 +166,7 @@ class WebDavRemoteService
           await WebDavChunkUploader(
             sink: client,
             chunkSizeBytes: chunkSizeBytes,
+            concurrency: chunkConcurrency,
           ).upload(
             remotePath: remotePath,
             file: file,

@@ -119,18 +119,27 @@ abstract class ChunkSink {
 
 /// Nextcloud / ownCloud 分块上传（设计文档 §6.4/§6.9）。
 ///
-/// 流程：`MKCOL <dir>/<name>-chunking-<id>` → 逐块 PUT（块名=偏移）→
+/// 流程：`MKCOL <dir>/<name>-chunking-<id>` → 并发 PUT 各块（块名=偏移）→
 /// `MOVE <chunkDir>/.file` 到目标路径完成服务端组装。
 /// 续传靠「先列分块目录、跳过已存在块」实现，中断后重跑不会重传已完成块。
+///
+/// 块之间是并发的（[concurrency] 条连接同时 PUT）：Nextcloud 的组装顺序只由
+/// 块名决定，与到达顺序无关，所以并发不影响正确性，只是把「单连接带宽」变成
+/// 「N 条连接带宽」。
 class WebDavChunkUploader {
   WebDavChunkUploader({
     required this.sink,
     this.chunkSizeBytes = RemoteCapabilities.defaultChunkSizeBytes,
-    this.concurrency = 2,
+    this.concurrency = 3,
   }) : planner = ChunkPlanner(chunkSizeBytes: chunkSizeBytes);
 
   final ChunkSink sink;
   final int chunkSizeBytes;
+
+  /// 同时在传的分块数。
+  ///
+  /// 与文件级并发相乘（`TransferEngine` 默认 3 个文件）：3×3 = 9 条连接。
+  /// 再高对家用 WebDAV 服务端收益递减，还容易被限流。
   final int concurrency;
   final ChunkPlanner planner;
 
@@ -166,31 +175,18 @@ class WebDavChunkUploader {
       var done = plan.existingBytes(existing);
       onProgress?.call(done);
 
-      final source = await file.open();
-      try {
-        for (final chunk in pending) {
-          cancel?.throwIfCancelled();
-          await source.setPosition(chunk.offset);
-          final bytes = await source.read(chunk.length);
-          if (bytes.length != chunk.length) {
-            throw AppError(
-              AppErrorCategory.disk,
-              code: 'webdav.chunk.shortRead',
-              message:
-                  'Short read at ${chunk.offset}: ${bytes.length}/${chunk.length}',
-            );
-          }
-          await sink.putChunk(
-            '${plan.chunkDir}/${chunk.name}',
-            Stream<List<int>>.value(bytes),
-            length: chunk.length,
-            headers: {'OC-Total-Length': '$totalBytes'},
-          );
-          done += chunk.length;
-          onProgress?.call(done);
-        }
-      } finally {
-        await source.close();
+      if (pending.isNotEmpty) {
+        await _putChunks(
+          plan: plan,
+          file: file,
+          pending: pending,
+          totalBytes: totalBytes,
+          cancel: cancel,
+          onChunkDone: (bytes) {
+            done += bytes;
+            onProgress?.call(done);
+          },
+        );
       }
 
       cancel?.throwIfCancelled();
@@ -206,6 +202,95 @@ class WebDavChunkUploader {
       // （重跑会重新上传，语义比残留脏目录更可预期）。
       if (created) await _cleanup(plan.chunkDir);
       rethrow;
+    }
+  }
+
+  /// 并发传块：N 个 worker 从同一个游标里取块，任一块失败就整体失败。
+  ///
+  /// 每块用 `openRead(offset, end)` 自己开一个读流，不复用共享句柄：
+  /// `RandomAccessFile` 的读位置是共享状态，多 worker 会互相抢位置、读到
+  /// 别人的字节。流式读还有个附带好处——10 MiB 的块不再整个读进内存。
+  Future<void> _putChunks({
+    required ChunkUploadPlan plan,
+    required File file,
+    required List<ChunkSlice> pending,
+    required int totalBytes,
+    required void Function(int bytes) onChunkDone,
+    CancellationToken? cancel,
+  }) async {
+    var next = 0;
+    Object? failure;
+    StackTrace? failureStack;
+
+    Future<void> worker() async {
+      while (true) {
+        if (failure != null) return;
+        if (cancel?.isCancelled ?? false) {
+          failure = const AppError(
+            AppErrorCategory.cancelled,
+            code: 'run.cancelled',
+          );
+          failureStack = StackTrace.current;
+          return;
+        }
+        final index = next++;
+        if (index >= pending.length) return;
+        final chunk = pending[index];
+        try {
+          await sink.putChunk(
+            '${plan.chunkDir}/${chunk.name}',
+            _exactLength(
+              file.openRead(chunk.offset, chunk.end),
+              chunk.length,
+              chunk.offset,
+            ),
+            length: chunk.length,
+            headers: {'OC-Total-Length': '$totalBytes'},
+          );
+          onChunkDone(chunk.length);
+        } on Object catch (error, stack) {
+          // 先记下第一个错误并让其它 worker 自行收尾（它们最多再传完手上
+          // 那一块），再统一抛出去触发分块目录清理。
+          failure ??= error;
+          failureStack ??= stack;
+          return;
+        }
+      }
+    }
+
+    final workers = concurrency < 1 ? 1 : concurrency;
+    await Future.wait([
+      for (var index = 0; index < workers && index < pending.length; index++)
+        worker(),
+    ]);
+
+    final error = failure;
+    if (error != null) {
+      Error.throwWithStackTrace(error, failureStack ?? StackTrace.empty);
+    }
+  }
+
+  /// 校验读到的字节数与分块长度一致。
+  ///
+  /// 上传途中源文件被截断时，`openRead` 会安静地少读几个字节，而请求头里的
+  /// `Content-Length` 还是计划时的长度——那种错要等到 HTTP 层才炸，报出来的
+  /// 是网络错误，查不到根因。这里提前把它变成磁盘错误。
+  Stream<List<int>> _exactLength(
+    Stream<List<int>> source,
+    int expected,
+    int offset,
+  ) async* {
+    var seen = 0;
+    await for (final bytes in source) {
+      seen += bytes.length;
+      yield bytes;
+    }
+    if (seen != expected) {
+      throw AppError(
+        AppErrorCategory.disk,
+        code: 'webdav.chunk.shortRead',
+        message: 'Short read at $offset: $seen/$expected',
+      );
     }
   }
 
