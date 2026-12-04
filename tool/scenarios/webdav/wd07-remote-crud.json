@@ -18,8 +18,7 @@
         "mode": "direct",
         "checksum": "size",
         "local": { "kind": "path", "path": "${root}/src" },
-        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd07" },
-        "concurrency": { "upload": 2, "download": 2 }
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd07" }
       }
     },
     { "op": "remote.rm", "id": "wd07", "path": "" },

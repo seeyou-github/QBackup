@@ -18,8 +18,7 @@
         "mode": "direct",
         "checksum": "size",
         "local": { "kind": "path", "path": "${root}/src" },
-        "remote": { "kind": "local", "path": "${root}/dst" },
-        "concurrency": { "upload": 1, "download": 1 }
+        "remote": { "kind": "local", "path": "${root}/dst" }
       }
     },
     { "op": "run", "id": "cli-opt-size", "expect": { "status": "success", "doneFiles": 1 } },
@@ -123,8 +122,7 @@
         "mode": "direct",
         "checksum": "md5",
         "local": { "kind": "path", "path": "${root}/many-src" },
-        "remote": { "kind": "local", "path": "${root}/many-dst" },
-        "concurrency": { "upload": 1, "download": 1 }
+        "remote": { "kind": "local", "path": "${root}/many-dst" }
       }
     },
     { "op": "run", "id": "cli-opt-many", "expect": { "status": "success", "doneFiles": 5 } },

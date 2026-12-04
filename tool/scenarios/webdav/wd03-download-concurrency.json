@@ -32,8 +32,7 @@
         "mode": "direct",
         "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/src" },
-        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd03" },
-        "concurrency": { "upload": 4, "download": 4 }
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd03" }
       }
     },
     { "op": "remote.rm", "id": "wd03", "path": "" },
@@ -57,7 +56,6 @@
         "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/back" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd03" },
-        "concurrency": { "upload": 8, "download": 8 },
         "maxDelete": 10
       }
     },

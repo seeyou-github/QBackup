@@ -20,7 +20,6 @@
         "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/src" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd05" },
-        "concurrency": { "upload": 3, "download": 3 },
         "maxDelete": 3
       }
     },
@@ -58,8 +57,7 @@
         "mode": "direct",
         "checksum": "size",
         "local": { "kind": "path", "path": "${root}/extra" },
-        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd05" },
-        "concurrency": { "upload": 1, "download": 1 }
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd05" }
       }
     },
     { "op": "run", "id": "wd05-extra", "expect": { "status": "success", "doneFiles": 1 } },
@@ -90,7 +88,6 @@
         "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/src" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd05" },
-        "concurrency": { "upload": 3, "download": 3 },
         "maxDelete": 2
       }
     },
@@ -116,7 +113,6 @@
         "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/src" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd05" },
-        "concurrency": { "upload": 3, "download": 3 },
         "maxDelete": 20
       }
     },

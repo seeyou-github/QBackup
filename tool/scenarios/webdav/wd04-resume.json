@@ -26,8 +26,7 @@
         "mode": "direct",
         "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/src" },
-        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd04" },
-        "concurrency": { "upload": 2, "download": 2 }
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd04" }
       }
     },
     { "op": "remote.rm", "id": "wd04", "path": "" },
@@ -50,8 +49,7 @@
         "mode": "direct",
         "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/back" },
-        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd04/big" },
-        "concurrency": { "upload": 2, "download": 2 }
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd04/big" }
       }
     },
     {
@@ -63,8 +61,7 @@
         "mode": "direct",
         "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/back" },
-        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd04/huge" },
-        "concurrency": { "upload": 2, "download": 2 }
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd04/huge" }
       }
     },
 

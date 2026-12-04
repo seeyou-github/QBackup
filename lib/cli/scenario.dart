@@ -24,6 +24,7 @@ import '../domain/models/remote.dart';
 import '../domain/models/remote_entry.dart';
 import '../domain/models/run_record.dart';
 import '../domain/models/task.dart';
+import '../domain/models/transfer_settings.dart';
 import '../domain/models/compress_task_snapshot.dart';
 import '../domain/models/fs_entry.dart';
 import '../domain/planning/compress_planner.dart';
@@ -37,6 +38,7 @@ import '../domain/services/remote_service.dart';
 import '../domain/services/task_service.dart';
 import '../features/profile/application/verify_mode_controller.dart';
 import '../features/remote/application/remote_browser.dart';
+import 'bench_context.dart';
 
 /// 单步执行结果。
 class StepResult {
@@ -222,6 +224,10 @@ class ScenarioRunner {
         return _taskExpect(step);
       case 'settings.set':
         return _settingsSet(step);
+      case 'transfer.set':
+        return _transferSet(step);
+      case 'bench.transfer':
+        return _benchTransfer(step);
       case 'diff':
         return _diff(step);
       case 'run':
@@ -1231,6 +1237,254 @@ class ScenarioRunner {
     return {'key': key, 'value': value};
   }
 
+  // ------------------------------------------------------------ 传输基准
+
+  /// 改本轮生效的传输参数（并发/段长）。
+  ///
+  /// 走 [setCliTransferOverride] 而不是写设置表：设置表是用户的真实配置，
+  /// 基准测试不该留下痕迹；而且 `WebDavRemoteService` 每次传输现读，改了
+  /// 立刻生效，不用重建服务。
+  Future<Map<String, Object?>> _transferSet(Map<String, Object?> step) async {
+    if (step['reset'] == true) {
+      setCliTransferOverride(null);
+      return {'reset': true};
+    }
+    final next = cliTransferSettings.copyWith(
+      uploadConcurrency: step['upload'] as int?,
+      downloadConcurrency: step['download'] as int?,
+      segmentSizeBytes: step['segmentSize'] as int?,
+      segmentConcurrency: step['segment'] as int?,
+    );
+    setCliTransferOverride(next);
+    return {
+      'upload': next.uploadConcurrency,
+      'download': next.downloadConcurrency,
+      'segment': next.segmentConcurrency,
+      'segmentSize': next.segmentSizeBytes,
+    };
+  }
+
+  /// 传输基准：同一份数据按不同并发各跑一遍，**只统计 transfer 阶段的墙钟
+  /// 时间**。
+  ///
+  /// 为什么要单独计时：扫描（本地 stat + 远端 PROPFIND）和校验的耗时与并发
+  /// 无关，混进总时长会把并发收益摊薄，几 MB 的用例根本看不出差异。阶段切换
+  /// 时间点由 `onPhase` 回调给出，transfer 结束于它之后第一个阶段。
+  ///
+  /// 每档跑 [rounds] 轮取中位数：真实网络抖动大，单次采样经常出现「并发反而
+  /// 更慢」的假象。
+  Future<Map<String, Object?>> _benchTransfer(Map<String, Object?> step) async {
+    final task = await _task(step);
+    final rawCases = step['cases'];
+    if (rawCases is! List || rawCases.isEmpty) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: 'cli.bench.cases',
+        message: 'bench.transfer 需要非空 cases',
+      );
+    }
+    final rounds = step['rounds'] as int? ?? 1;
+    final upload = !task.direction.isRemoteToLocal;
+    final baseSegment = cliTransferSettings.segmentSizeBytes;
+
+    final cases = <Map<String, Object?>>[];
+    for (final raw in rawCases) {
+      if (raw is! Map) continue;
+      final spec = raw.cast<String, Object?>();
+      final settings = TransferSettings(
+        uploadConcurrency: spec['upload'] as int? ?? 2,
+        downloadConcurrency: spec['download'] as int? ?? 2,
+        segmentConcurrency: spec['segment'] as int? ?? 4,
+        segmentSizeBytes: spec['segmentSize'] as int? ?? baseSegment,
+      );
+      final samples = <int>[];
+      var bytes = 0;
+      var files = 0;
+      for (var round = 0; round < rounds; round++) {
+        await _benchPrepare(task, upload: upload);
+        setCliTransferOverride(settings);
+        final outcome = await _benchRunOnce(task);
+        samples.add(outcome.ms);
+        bytes = outcome.bytes;
+        files = outcome.files;
+      }
+      samples.sort();
+      final median = samples[samples.length ~/ 2];
+      cases.add({
+        'name': spec['name'] as String? ?? 'case',
+        'upload': settings.uploadConcurrency,
+        'download': settings.downloadConcurrency,
+        'segment': settings.segmentConcurrency,
+        'segmentSize': settings.segmentSizeBytes,
+        'rounds': samples.length,
+        'ms': median,
+        'samplesMs': samples,
+        'files': files,
+        'bytes': bytes,
+        'mbPerSec': _mbPerSec(bytes, median),
+      });
+    }
+    // 别把基准参数漏给后面的步骤：一个场景里的下一段用例通常想用默认值。
+    setCliTransferOverride(null);
+
+    final base = cases.first;
+    final baseMs = (base['ms'] as int?) ?? 0;
+    for (final item in cases) {
+      final ms = (item['ms'] as int?) ?? 0;
+      item['speedup'] = ms <= 0 || baseMs <= 0 ? 0.0 : _round2(baseMs / ms);
+    }
+
+    _printBench(upload: upload, cases: cases);
+    return {
+      'direction': upload ? 'upload' : 'download',
+      'bytes': base['bytes'],
+      'files': base['files'],
+      'cases': cases,
+    };
+  }
+
+  /// 每档跑之前把目标端清空：不清就是「无变化」，根本不会进传输阶段。
+  Future<void> _benchPrepare(Task task, {required bool upload}) async {
+    if (!upload) {
+      // 下载方向清本地；远端内容保持不变，两次采样比的是同一批文件。
+      await _fsReset({'path': task.local.path});
+      return;
+    }
+    final cfg = await _resolve(task);
+    final service = container.read(remoteServiceProvider);
+    final remover = service is RemoteFileRemover
+        ? service as RemoteFileRemover
+        : null;
+    if (remover == null) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: 'cli.remote.notRemovable',
+        message: '当前目标端不支持删除，无法做上传基准',
+      );
+    }
+    final root = PathUtils.normalize(task.remote.path);
+    // 删掉目录本身，再逐级建回来：客户端有「已确保存在的目录」缓存，删完不
+    // 重建会让下一次 PUT 撞上 409。
+    await _removeTree(service, remover, cfg, root);
+    await _ensureRemoteDir(cfg, service, root);
+  }
+
+  Future<({int ms, int bytes, int files})> _benchRunOnce(Task task) async {
+    final service = container.read(remoteServiceProvider);
+    final remover = service is RemoteFileRemover
+        ? service as RemoteFileRemover
+        : null;
+    final mover = service is RemoteFileMover
+        ? service as RemoteFileMover
+        : null;
+    final rangeReader = service is RemoteRangeReader
+        ? service as RemoteRangeReader
+        : null;
+    final raw = await container
+        .read(settingsRepositoryProvider)
+        .getString(verifyModeSettingKey);
+
+    final direct = DirectRunService(
+      service: service,
+      remotes: container.read(remoteRepositoryProvider),
+      tasks: container.read(taskRepositoryProvider),
+      runs: container.read(runRepositoryProvider),
+      delete: remover?.delete,
+      move: mover?.move,
+      readRange: rangeReader?.readRange,
+      deviceId: AppInfo.deviceLabel,
+      verifyMode: parseVerifyMode(raw),
+      transferSettings: cliTransferSettings,
+    );
+
+    final phaseAt = <RunPhase, DateTime>{};
+    final runId =
+        'bench-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+    final record = await direct.run(
+      task,
+      runId: runId,
+      onPhase: (phase) => phaseAt.putIfAbsent(phase, DateTime.now),
+    );
+    final endedAt = DateTime.now();
+
+    final startedAt = phaseAt[RunPhase.transfer];
+    if (startedAt == null) {
+      throw AppError(
+        AppErrorCategory.internal,
+        code: 'cli.bench.noTransfer',
+        message: '本次运行没进传输阶段（计划为空？doneFiles=${record.doneFiles}）',
+      );
+    }
+    DateTime? nextAt;
+    for (final phase
+        in RunPhase.values
+            .skipWhile((value) => value != RunPhase.transfer)
+            .skip(1)) {
+      final at = phaseAt[phase];
+      if (at != null) {
+        nextAt = at;
+        break;
+      }
+    }
+    return (
+      ms: (nextAt ?? endedAt).difference(startedAt).inMilliseconds,
+      bytes: record.doneBytes,
+      files: record.doneFiles,
+    );
+  }
+
+  /// 逐级 MKCOL；已存在/父目录冲突一律忽略，真正的错误留给后面的 PUT 报。
+  Future<void> _ensureRemoteDir(
+    RemoteConfig cfg,
+    RemoteService service,
+    String path,
+  ) async {
+    var current = '';
+    for (final segment in path.split('/')) {
+      if (segment.isEmpty) continue;
+      current = current.isEmpty ? segment : '$current/$segment';
+      try {
+        await service.mkdir(cfg, current);
+      } on AppError catch (error) {
+        if (error.category == AppErrorCategory.auth) rethrow;
+      }
+    }
+  }
+
+  double _mbPerSec(int bytes, int ms) =>
+      ms <= 0 ? 0 : _round2(bytes / (1024 * 1024) / (ms / 1000));
+
+  double _round2(double value) => (value * 100).roundToDouble() / 100;
+
+  void _printBench({
+    required bool upload,
+    required List<Map<String, Object?>> cases,
+  }) {
+    final first = cases.first;
+    final bytes = (first['bytes'] as int?) ?? 0;
+    final files = (first['files'] as int?) ?? 0;
+    stdout.writeln(
+      '  ⚙ ${upload ? '上传' : '下载'}基准 · '
+      '${_round2(bytes / (1024 * 1024))} MB / $files 个文件',
+    );
+    stdout.writeln('    名称              文件并发  段并发  段长       耗时        吞吐');
+    for (final item in cases) {
+      final size = TransferSettings.formatSegmentSize(
+        item['segmentSize'] as int,
+      );
+      stdout.writeln(
+        '    ${'${item['name']}'.padRight(16)}'
+        '${'${item['upload']}/${item['download']}'.padRight(9)}'
+        '${'${item['segment']}'.padRight(7)}'
+        '${size.padRight(9)}'
+        '${'${item['ms']}ms'.padRight(11)}'
+        '${item['mbPerSec']} MB/s',
+      );
+    }
+    final last = cases.last;
+    stdout.writeln('    相对基准：${last['speedup']}x');
+  }
+
   // ---------------------------------------------------------------- 差异
   Future<Map<String, Object?>> _diff(Map<String, Object?> step) async {
     final task = await _task(step);
@@ -1359,6 +1613,8 @@ class ScenarioRunner {
           readRange: rangeReader?.readRange,
           deviceId: AppInfo.deviceLabel,
           verifyMode: verifyMode,
+          // 场景可以用 transfer.set 临时改并发（基准用例靠它对比串行/并发）。
+          transferSettings: cliTransferSettings,
         );
         watcher = _watchPartial(
           step,

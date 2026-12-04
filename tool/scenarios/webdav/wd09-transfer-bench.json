@@ -1,0 +1,73 @@
+{
+  "name": "wd09-transfer-bench",
+  "root": "D:/Download/Test/webdav/wd09",
+  "steps": [
+    { "op": "log", "message": "真实 WebDAV：串行 vs 并发 的上传/下载吞吐对比（只统计传输阶段）" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src" },
+
+    { "op": "fs.write", "path": "${root}/src/big1.bin", "bytes": 4194304, "fill": "0123456789abcdef" },
+    { "op": "fs.write", "path": "${root}/src/big2.bin", "bytes": 4194304, "fill": "0123456789abcdef" },
+    { "op": "fs.write", "path": "${root}/src/big3.bin", "bytes": 4194304, "fill": "0123456789abcdef" },
+    { "op": "fs.write", "path": "${root}/src/big4.bin", "bytes": 4194304, "fill": "0123456789abcdef" },
+    { "op": "fs.write", "path": "${root}/src/small1.bin", "bytes": 524288, "fill": "0123456789abcdef" },
+    { "op": "fs.write", "path": "${root}/src/small2.bin", "bytes": 524288, "fill": "0123456789abcdef" },
+    { "op": "fs.write", "path": "${root}/src/small3.bin", "bytes": 524288, "fill": "0123456789abcdef" },
+    { "op": "fs.write", "path": "${root}/src/small4.bin", "bytes": 524288, "fill": "0123456789abcdef" },
+    { "op": "fs.write", "path": "${root}/src/small5.bin", "bytes": 524288, "fill": "0123456789abcdef" },
+    { "op": "fs.write", "path": "${root}/src/small6.bin", "bytes": 524288, "fill": "0123456789abcdef" },
+    { "op": "fs.write", "path": "${root}/src/small7.bin", "bytes": 524288, "fill": "0123456789abcdef" },
+    { "op": "fs.write", "path": "${root}/src/small8.bin", "bytes": 524288, "fill": "0123456789abcdef" },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd09-up",
+        "name": "wd09-up",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "checksum": "size",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd09" }
+      }
+    },
+
+    { "op": "log", "message": "上传基准：20MB / 12 个文件，1 个串行 vs 4 个并发" },
+    {
+      "op": "bench.transfer",
+      "id": "wd09-up",
+      "rounds": 2,
+      "cases": [
+        { "name": "串行", "upload": 1, "download": 1, "segment": 1 },
+        { "name": "并发4", "upload": 4, "download": 4, "segment": 4 }
+      ],
+      "expect": { "direction": "upload", "files": 12 }
+    },
+
+    { "op": "log", "message": "下载基准：同一批文件，1 并发 vs 4 文件并发 + 4 段并发（段长 1MB）" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd09-down",
+        "name": "wd09-down",
+        "direction": "remoteToLocalSync",
+        "mode": "direct",
+        "checksum": "size",
+        "local": { "kind": "path", "path": "${root}/back" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd09" }
+      }
+    },
+    {
+      "op": "bench.transfer",
+      "id": "wd09-down",
+      "rounds": 3,
+      "cases": [
+        { "name": "串行", "download": 1, "segment": 1, "segmentSize": 1048576 },
+        { "name": "并发4", "download": 4, "segment": 4, "segmentSize": 1048576 }
+      ],
+      "expect": { "direction": "download", "files": 12 }
+    },
+
+    { "op": "dir.expect", "path": "${root}/back", "sameAs": "${root}/src" }
+  ]
+}

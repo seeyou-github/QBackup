@@ -16,8 +16,7 @@
         "mode": "direct",
         "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/src" },
-        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd01" },
-        "concurrency": { "upload": 2, "download": 2 }
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd01" }
       }
     },
 
