@@ -295,7 +295,9 @@ class _CompressTaskEditorPageState
       } else {
         await service.update(task);
       }
-      ref.invalidate(compressTasksProvider);
+      // 列表是从 tasksProvider 过滤出来的派生 provider：只失效派生的话，
+      // 上游缓存还在，新建的任务要到重启才出现。
+      ref.invalidate(tasksProvider);
       if (mounted) context.pop();
     } on AppError catch (error, stack) {
       AppLogger.instance.exception(

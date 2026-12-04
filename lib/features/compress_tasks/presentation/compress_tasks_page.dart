@@ -34,7 +34,7 @@ class CompressTasksPage extends ConsumerWidget {
             _ => error.toString(),
           },
           actionLabel: l10n.retry,
-          onAction: () => ref.invalidate(compressTasksProvider),
+          onAction: () => ref.invalidate(tasksProvider),
         ),
         data: (tasks) {
           if (tasks.isEmpty) {
@@ -88,7 +88,7 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
         .where((id) => id != task.id)
         .toList();
     await ref.read(taskServiceProvider).reorder([task.id, ...others]);
-    ref.invalidate(compressTasksProvider);
+    ref.invalidate(tasksProvider);
   }
 
   Future<void> _delete() async {
@@ -122,7 +122,8 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
         );
       }
     }
-    ref.invalidate(compressTasksProvider);
+    // 置顶/删除都要失效上游：列表是 tasksProvider 的派生结果。
+    ref.invalidate(tasksProvider);
   }
 
   Future<void> _openMenu(BuildContext buttonContext) async {
