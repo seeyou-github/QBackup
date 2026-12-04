@@ -41,12 +41,10 @@ class ManifestRetryDialog {
     if (retry != true) return false;
 
     final ok = await ref.read(runControllerProvider.notifier).retryManifest();
-    if (!context.mounted) return ok;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(ok ? l10n.manifestRetryOk : l10n.manifestRetryFailed),
-      ),
-    );
+    // 成功不弹底部提示（记录状态已经改回 success）；失败才需要告诉用户。
+    if (!context.mounted || ok) return ok;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(l10n.manifestRetryFailed)));
     return ok;
   }
 }
