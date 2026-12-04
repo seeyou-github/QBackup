@@ -122,12 +122,11 @@ class _CompressTaskDetailPageState
     }
     final l10n = AppLocalizations.of(context)!;
     final outcome = await controller.run(password: password, only: only);
-    if (!mounted || outcome == null) return;
-    final message = outcome.ok
-        ? l10n.compressDetailDone(outcome.writtenCount, outcome.deletedCount)
-        : l10n.compressDetailFailed(outcome.failed.length);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    // 成功不弹底部提示（状态已经直接落在表格里）；失败必须让人看见。
+    if (!mounted || outcome == null || outcome.ok) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(l10n.compressDetailFailed(outcome.failed.length))),
+    );
   }
 
   /// 窄屏（手机）上顶栏放不下四个带文字的按钮，退化成图标 + tooltip。
@@ -216,18 +215,8 @@ class _CompressTaskDetailPageState
     AppLocalizations l10n,
     CompressTaskDetailController? controller,
   ) {
-    if (controller == null || (controller.loading && controller.plan == null)) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 12),
-            Text(l10n.compressDetailScanning),
-          ],
-        ),
-      );
-    }
+    // 不再显示整页加载动画：进页面就有表头，行随比对逐条追加。
+    if (controller == null) return const SizedBox.shrink();
     if (controller.errorCode != null && controller.plan == null) {
       return EmptyState(
         icon: Icons.error_outline,
@@ -237,8 +226,9 @@ class _CompressTaskDetailPageState
         onAction: controller.load,
       );
     }
-    final plan = controller.plan!;
-    if (plan.rows.isEmpty) {
+    final plan = controller.plan;
+    if (plan == null) return const SizedBox.shrink();
+    if (plan.rows.isEmpty && !controller.loading) {
       return EmptyState(
         icon: Icons.folder_off_outlined,
         title: l10n.compressDetailEmptyTitle,
@@ -251,10 +241,8 @@ class _CompressTaskDetailPageState
     return Column(
       children: [
         _SummaryBar(plan: plan, firstRun: controller.firstRun),
-        if (controller.running)
-          LinearProgressIndicator(
-            value: controller.progress > 0 ? controller.progress : null,
-          ),
+        if (controller.running || controller.loading)
+          _ProgressStrip(controller: controller, l10n: l10n),
         const Divider(height: 1),
         _TableHeader(l10n: l10n, compact: _compact),
         const Divider(height: 1),
@@ -337,7 +325,7 @@ class _CompressTaskDetailPageState
                     ),
                   ),
                 ),
-                Expanded(flex: 3, child: _archivesCell(theme, row)),
+                Expanded(flex: 3, child: _archivesCell(theme, l10n, row)),
                 SizedBox(
                   width: statusWidth,
                   child: _statusChip(theme, l10n, row.status, running),
@@ -359,10 +347,14 @@ class _CompressTaskDetailPageState
     );
   }
 
-  Widget _archivesCell(ThemeData theme, CompressRow row) {
+  Widget _archivesCell(
+    ThemeData theme,
+    AppLocalizations l10n,
+    CompressRow row,
+  ) {
     if (row.archives.isEmpty) {
       return Text(
-        '—',
+        l10n.compressArchiveNone,
         style: theme.textTheme.bodySmall?.copyWith(
           color: theme.colorScheme.onSurfaceVariant,
         ),
@@ -438,11 +430,11 @@ class _CompressTaskDetailPageState
       ),
       CompressRowStatus.added => (
         l10n.compressStatusAdded,
-        theme.colorScheme.primary,
+        theme.colorScheme.error,
       ),
       CompressRowStatus.modified => (
         l10n.compressStatusModified,
-        theme.colorScheme.tertiary,
+        theme.colorScheme.error,
       ),
       CompressRowStatus.archiveMissing => (
         l10n.compressStatusArchiveMissing,
@@ -483,7 +475,9 @@ class _CompressTaskDetailPageState
         minimumSize: const Size(0, 30),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
-      onPressed: controller.running ? null : () => _run(only: row),
+      onPressed: controller.running || controller.loading
+          ? null
+          : () => _run(only: row),
       child: Text(label),
     );
   }
@@ -633,6 +627,53 @@ class _TableHeader extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 进度条：压缩时显示当前处理的文件夹，比对时显示「x/y」。
+///
+/// 执行完到列表状态刷新之间，控制器会重新逐根比对；这段时间也走这里，
+/// 用户能看到「正在与快照对比 3/8」，而不是只看到旧状态。
+class _ProgressStrip extends StatelessWidget {
+  const _ProgressStrip({required this.controller, required this.l10n});
+
+  final CompressTaskDetailController controller;
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final running = controller.running;
+    final label = running
+        ? [
+            l10n.compressDetailRunning,
+            if (controller.currentLabel.isNotEmpty) controller.currentLabel,
+          ].join(' · ')
+        : l10n.compressDetailComparing(
+            controller.loadingDone,
+            controller.loadingTotal,
+          );
+    return Column(
+      children: [
+        if (running)
+          LinearProgressIndicator(
+            value: controller.progress > 0 ? controller.progress : null,
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              label,
+              key: const Key('compress-detail-progress-label'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

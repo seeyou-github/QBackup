@@ -2599,6 +2599,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'只比较文件大小与修改时间，不读取文件内容；内容变了但大小和时间都没变时检测不到。'**
   String get checksumSizeHint;
+
+  /// No description provided for @compressArchiveNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'无'**
+  String get compressArchiveNone;
+
+  /// No description provided for @compressDetailComparing.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在与快照对比 {done}/{total}'**
+  String compressDetailComparing(int done, int total);
 }
 
 class _AppLocalizationsDelegate

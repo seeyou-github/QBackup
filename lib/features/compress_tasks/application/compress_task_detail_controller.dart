@@ -66,6 +66,10 @@ class CompressTaskDetailController extends ChangeNotifier {
   CompressTaskPlan? _plan;
   CompressTaskSnapshot? _snapshot;
   Map<String, FsEntry> _entries = const {};
+  final Map<String, CompressRow> _rows = {};
+  List<String> _order = const [];
+  int _loadingDone = 0;
+  int _loadingTotal = 0;
   int _completed = 0;
   int _total = 0;
   String _currentLabel = '';
@@ -83,6 +87,10 @@ class CompressTaskDetailController extends ChangeNotifier {
 
   int get completed => _completed;
   int get total => _total;
+
+  /// 逐根比对进度：页面据此显示「正在与快照对比 x/y」。
+  int get loadingDone => _loadingDone;
+  int get loadingTotal => _loadingTotal;
   String get currentLabel => _currentLabel;
 
   /// 正在处理的一级子文件夹；界面只给这一行画「进行中」。
@@ -105,7 +113,10 @@ class CompressTaskDetailController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  /// 扫描源目录、读快照、比对压缩包，生成表格。
+  /// 扫描源目录、读快照，再**按一级子文件夹逐个比对**。
+  ///
+  /// 页面不等全部算完才显示：先立起表头，每算完一个根就追加一行，
+  /// 这样大目录也不会停在「加载中」。
   Future<void> load() async {
     final config = task.compress;
     if (config == null) {
@@ -119,51 +130,64 @@ class CompressTaskDetailController extends ChangeNotifier {
     try {
       final snapshot = await snapshotStore.load(task.id);
       final entries = await _scan(task.local.path);
+      _snapshot = snapshot;
+      _entries = entries;
       final archives = await (archiveStats ?? _readArchiveStats)(
         config,
         snapshot,
       );
-      final candidates = planner.hashCandidates(
-        config: config,
-        checksum: task.checksum,
-        previous: snapshot,
-        entries: entries,
-        globalExcludes: globalExcludes,
-      );
-      final checksums = <String, String>{};
-      final root = task.local.path.replaceAll(RegExp(r'[\\/]+$'), '');
-      for (final path in candidates) {
-        try {
-          checksums[path] = await _hash('$root/$path', task.checksum);
-        } on Object catch (error) {
-          // 单个文件读不出来（权限、被别人独占）不该让整页失败：
-          // 留空会退化成「按修改时间判断」，也就是多压一次。
-          AppLogger.instance.warn('compress', 'hash.failed', {
-            'taskId': task.id,
-            'path': path,
-            'message': '$error',
-          });
-        }
-      }
-      final plan = planner.plan(
+      final session = CompressTaskSession(
+        planner: planner,
         config: config,
         checksum: task.checksum,
         entries: entries,
         previous: snapshot,
-        fileChecksums: checksums,
         archives: archives,
         globalExcludes: globalExcludes,
       );
-      _snapshot = snapshot;
-      _entries = entries;
-      _plan = plan;
+      _order = session.roots;
+      _rows.removeWhere((root, _) => !session.roots.contains(root));
+      _loadingTotal = session.roots.length;
+      _loadingDone = 0;
+      // 先把已知的行放出来，页面不用等第一轮哈希。
+      _publishPlan(session.scannedFiles);
+      _notify();
+
+      final root = task.local.path.replaceAll(RegExp(r'[\\/]+$'), '');
+      for (final rootRelPath in session.roots) {
+        final checksums = <String, String>{};
+        for (final path in session.hashTargetsFor(rootRelPath)) {
+          try {
+            checksums[path] = await _hash('$root/$path', task.checksum);
+          } on Object catch (error) {
+            // 单个文件读不出来（权限、被别人独占）不该让整页失败：
+            // 留空会退化成「按修改时间判断」，也就是多压一次。
+            AppLogger.instance.warn('compress', 'hash.failed', {
+              'taskId': task.id,
+              'path': path,
+              'message': '$error',
+            });
+          }
+        }
+        final row = session.rowFor(rootRelPath, checksums);
+        if (row == null) {
+          _rows.remove(rootRelPath);
+        } else {
+          _rows[rootRelPath] = row;
+        }
+        _loadingDone++;
+        _currentRoot = rootRelPath;
+        _publishPlan(session.scannedFiles);
+        _notify();
+      }
+
+      final plan = _plan!;
       AppLogger.instance.info('compress', 'task.inspect', {
         'taskId': task.id,
         'rows': plan.rows.length,
         'work': plan.workRows.length,
         'files': plan.scannedFiles,
         'changed': plan.changedFileCount,
-        'hashed': checksums.length,
         'firstRun': snapshot == null,
       });
     } on Object catch (error, stack) {
@@ -177,8 +201,17 @@ class CompressTaskDetailController extends ChangeNotifier {
       _errorCode = '$error';
     } finally {
       _loading = false;
+      _currentRoot = null;
       _notify();
     }
+  }
+
+  /// 把 `_rows` 组装成页面用的计划快照。
+  void _publishPlan(int scannedFiles) {
+    _plan = CompressTaskPlan(
+      rows: [for (final root in _order) ?_rows[root]],
+      scannedFiles: scannedFiles,
+    );
   }
 
   /// 按计划执行：需要压缩的重压、文件夹没了的删包。
@@ -238,6 +271,27 @@ class CompressTaskDetailController extends ChangeNotifier {
         },
         onItem: (index, result) {
           _results[result.rootRelPath] = result;
+          // 已完成的行先就地更新，别让用户盯着「待压缩」等整轮重检。
+          if (result.ok) {
+            if (result.action == CompressRowAction.deleteArchive) {
+              _rows.remove(result.rootRelPath);
+              _order = [
+                for (final root in _order)
+                  if (root != result.rootRelPath) root,
+              ];
+            } else {
+              final row = _rows[result.rootRelPath];
+              _rows[result.rootRelPath] = CompressRow(
+                rootRelPath: result.rootRelPath,
+                status: CompressRowStatus.unchanged,
+                action: CompressRowAction.none,
+                artifacts: row?.artifacts ?? const [],
+                archives: row?.archives ?? const [],
+                changes: const [],
+              );
+            }
+            _publishPlan(_plan?.scannedFiles ?? 0);
+          }
           _completed = _results.length;
           _currentRoot = null;
           _currentLabel = result.rootRelPath;

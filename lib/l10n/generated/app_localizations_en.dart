@@ -1404,4 +1404,12 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get checksumSizeHint =>
       'Compares size and modified time only; changes that keep both unchanged are not detected.';
+
+  @override
+  String get compressArchiveNone => 'None';
+
+  @override
+  String compressDetailComparing(int done, int total) {
+    return 'Comparing with the snapshot $done/$total';
+  }
 }

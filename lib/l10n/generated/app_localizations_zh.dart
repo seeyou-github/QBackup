@@ -1366,4 +1366,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get checksumSizeHint => '只比较文件大小与修改时间，不读取文件内容；内容变了但大小和时间都没变时检测不到。';
+
+  @override
+  String get compressArchiveNone => '无';
+
+  @override
+  String compressDetailComparing(int done, int total) {
+    return '正在与快照对比 $done/$total';
+  }
 }

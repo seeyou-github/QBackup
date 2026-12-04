@@ -777,5 +777,17 @@
   "compressOutputOverlaps": "The archive folder must not overlap the source folder",
   "newSyncTask": "New sync task",
   "editSyncTask": "Edit sync task",
-  "checksumSizeHint": "Compares size and modified time only; changes that keep both unchanged are not detected."
+  "checksumSizeHint": "Compares size and modified time only; changes that keep both unchanged are not detected.",
+  "compressArchiveNone": "None",
+  "compressDetailComparing": "Comparing with the snapshot {done}/{total}",
+  "@compressDetailComparing": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  }
 }

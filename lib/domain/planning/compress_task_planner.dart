@@ -279,141 +279,21 @@ class CompressTaskPlanner {
     int excludedFiles = 0,
     ExcludeRuleSet? globalExcludes,
   }) {
-    final byRoot = _filesByRoot(config, entries, globalExcludes);
-    final compareDigest = _digestUsable(checksum, previous);
-    // 摘要档但基准是别的算法：旧摘要全废，整盘按「已修改」重建一次基准，
-    // 否则新摘要永远没机会落盘（没变的行不会再压缩）。
-    final rebuildBaseline =
-        policyUsesDigest(checksum) &&
-        previous != null &&
-        !previous.isEmpty &&
-        previous.checksumPolicy != checksum.name;
-    final rows = <CompressRow>[];
-
-    // 需要出现在表里的根：磁盘上现有的一级目录 + 快照里还留着的根
-    // （后者用于「整个文件夹被删了，得把压缩包清掉」）。
-    final roots = <String>{...byRoot.keys};
-    if (previous != null) {
-      for (final archive in previous.archives.values) {
-        if (archive.rootRelPath.isNotEmpty) roots.add(archive.rootRelPath);
-      }
-    }
-    final selected = <String>{
-      for (final root in config.roots)
-        if (root.selected) PathUtils.normalize(root.relPath),
-    };
-
-    // 老配置里可能有被取消勾选的根：只有存在这种根时才按勾选过滤，
-    // 否则磁盘上新出现的一级目录会被误判成「已移出范围」（需求 d）。
-    final respectsSelection = config.roots.any((root) => !root.selected);
-
-    final sorted = roots.toList()..sort();
-    for (final root in sorted) {
-      final rootFiles = byRoot[root] ?? const <FsEntry>[];
-      final previousFiles =
-          previous?.filesOf(root) ?? const <String, SnapshotFile>{};
-      final previousArchives = previous?.archivesOf(root).toList() ?? const [];
-
-      // 磁盘上没有这个目录：只处理「上次还产出过包」的清理。
-      if (rootFiles.isEmpty) {
-        if (previousArchives.isEmpty && previousFiles.isEmpty) continue;
-        rows.add(
-          CompressRow(
-            rootRelPath: root,
-            status: CompressRowStatus.folderDeleted,
-            action: CompressRowAction.deleteArchive,
-            artifacts: const [],
-            archives: [
-              for (final archive in previousArchives)
-                CompressRowArchive(
-                  name: archive.name,
-                  size: archive.size,
-                  exists: archives.containsKey(archive.name),
-                  changed: false,
-                  hot: archive.hot,
-                  encrypted: archive.encrypted,
-                ),
-            ],
-            changes: const [],
-          ),
-        );
-        continue;
-      }
-
-      // 编辑时取消勾选的根（老配置才有）：不再压缩，顺手清掉旧包。
-      final inScope = !respectsSelection || selected.contains(root);
-      final artifacts = inScope
-          ? _artifactsForRoot(config: config, root: root, files: rootFiles)
-          : const <CompressArtifactInfo>[];
-      final expectedNames = {for (final artifact in artifacts) artifact.name};
-
-      final changes = _diffFiles(
-        root: root,
-        current: rootFiles,
-        previous: previousFiles,
-        checksums: fileChecksums,
-        compareDigest: compareDigest,
-        rebuildBaseline: rebuildBaseline,
-      );
-
-      final stale = [
-        for (final archive in previousArchives)
-          if (!expectedNames.contains(archive.name)) archive.name,
-      ];
-
-      // 压缩包状态：应有的包 + 快照里已经不该存在的包（保留展示，标为待删）。
-      final rowArchives = <CompressRowArchive>[];
-      var missing = false;
-      var changed = false;
-      for (final artifact in artifacts) {
-        final stat = archives[artifact.name];
-        final old = previous?.archives[artifact.name];
-        final exists = stat != null;
-        final archiveChanged =
-            exists &&
-            old != null &&
-            _archiveChanged(old, stat, compareDigest: compareDigest);
-        final archiveMissing = !exists && old != null;
-        if (archiveMissing) missing = true;
-        if (archiveChanged) changed = true;
-        rowArchives.add(
-          CompressRowArchive(
-            name: artifact.name,
-            size: stat?.size ?? old?.size ?? 0,
-            exists: exists,
-            changed: archiveChanged,
-            hot: artifact.hot,
-            encrypted: artifact.encrypted,
-          ),
-        );
-      }
-
-      final status = _statusOf(
-        inScope: inScope,
-        previousFiles: previousFiles,
-        previousArchives: previousArchives,
-        changes: changes,
-        missing: missing,
-        changed: changed,
-        stale: stale,
-      );
-      rows.add(
-        CompressRow(
-          rootRelPath: root,
-          status: status,
-          action: _actionOf(status),
-          artifacts: artifacts,
-          archives: rowArchives,
-          changes: changes,
-          staleArchives: stale,
-        ),
-      );
-    }
-
+    final session = CompressTaskSession(
+      planner: this,
+      config: config,
+      checksum: checksum,
+      entries: entries,
+      previous: previous,
+      archives: archives,
+      globalExcludes: globalExcludes,
+    );
     return CompressTaskPlan(
-      rows: rows,
+      rows: [
+        for (final root in session.roots) ?session.rowFor(root, fileChecksums),
+      ],
       excludedFiles: excludedFiles,
-      scannedFiles: entries.values.where((entry) => !entry.isDirectory).length,
+      scannedFiles: session.scannedFiles,
     );
   }
 
@@ -661,4 +541,180 @@ class CompressTaskPlanner {
         ZipEncryptScope.normal => kind == CompressArtifactKind.normal,
         ZipEncryptScope.highFreq => kind == CompressArtifactKind.hot,
       };
+}
+
+/// 一次比对的上下文：扫描结果已按一级子文件夹分好组，可逐根产出结果。
+///
+/// 详情页要「比对完一个文件夹就先显示一行」，所以把 [CompressTaskPlanner.plan]
+/// 的循环拆到这里；`plan()` 仍然一次拿全部行，两者共用同一套规则，
+/// 避免界面与 CLI 的判断出现分歧。
+class CompressTaskSession {
+  CompressTaskSession({
+    required CompressTaskPlanner planner,
+    required this.config,
+    required this.checksum,
+    required Map<String, FsEntry> entries,
+    required this.previous,
+    this.archives = const {},
+    ExcludeRuleSet? globalExcludes,
+  }) : _planner = planner,
+       _entries = entries,
+       _byRoot = planner._filesByRoot(config, entries, globalExcludes),
+       _digestUsable = planner._digestUsable(checksum, previous) {
+    _rebuildBaseline =
+        policyUsesDigest(checksum) &&
+        previous != null &&
+        !previous!.isEmpty &&
+        previous!.checksumPolicy != checksum.name;
+    final all = <String>{..._byRoot.keys};
+    for (final archive
+        in previous?.archives.values ?? const <SnapshotArchive>[]) {
+      if (archive.rootRelPath.isNotEmpty) all.add(archive.rootRelPath);
+    }
+    roots = all.toList()..sort();
+    _selected = {
+      for (final root in config.roots)
+        if (root.selected) PathUtils.normalize(root.relPath),
+    };
+    // 老配置里可能有被取消勾选的根：只有存在这种根时才按勾选过滤，
+    // 否则磁盘上新出现的一级目录会被误判成「已移出范围」。
+    _respectsSelection = config.roots.any((root) => !root.selected);
+  }
+
+  final CompressTaskPlanner _planner;
+  final CompressConfig config;
+  final ChecksumPolicy checksum;
+  final CompressTaskSnapshot? previous;
+  final Map<String, FsEntry> _entries;
+  final Map<String, ArchiveStat> archives;
+  final Map<String, List<FsEntry>> _byRoot;
+  final bool _digestUsable;
+
+  late final bool _rebuildBaseline;
+  late final Set<String> _selected;
+  late final bool _respectsSelection;
+
+  /// 表格要显示的根（含「目录已删、但快照里还有包」的根），按名称排序。
+  late final List<String> roots;
+
+  int get scannedFiles =>
+      _entries.values.where((entry) => !entry.isDirectory).length;
+
+  /// 这个根下需要读摘要的文件（摘要档才可能非空）。
+  Set<String> hashTargetsFor(String root) {
+    if (!_digestUsable) return const {};
+    final result = <String>{};
+    for (final file in _byRoot[root] ?? const <FsEntry>[]) {
+      final old = previous?.files[file.path];
+      if (old == null) continue;
+      if (old.size != file.size) continue;
+      if (old.checksum.isEmpty) continue;
+      // 时间未知时没法用时间筛，直接算一次摘要来判。
+      if (sameModifiedAtSecond(old.modified, file.modified)) continue;
+      result.add(file.path);
+    }
+    return result;
+  }
+
+  /// 算出某个根这一行；目录与快照都不存在时返回 null（不进表格）。
+  CompressRow? rowFor(String root, Map<String, String> fileChecksums) {
+    final rootFiles = _byRoot[root] ?? const <FsEntry>[];
+    final previousFiles =
+        previous?.filesOf(root) ?? const <String, SnapshotFile>{};
+    final previousArchives = previous?.archivesOf(root).toList() ?? const [];
+
+    // 磁盘上没有这个目录：只处理「上次还产出过包」的清理。
+    if (rootFiles.isEmpty) {
+      if (previousArchives.isEmpty && previousFiles.isEmpty) return null;
+      return CompressRow(
+        rootRelPath: root,
+        status: CompressRowStatus.folderDeleted,
+        action: CompressRowAction.deleteArchive,
+        artifacts: const [],
+        archives: [
+          for (final archive in previousArchives)
+            CompressRowArchive(
+              name: archive.name,
+              size: archive.size,
+              exists: archives.containsKey(archive.name),
+              changed: false,
+              hot: archive.hot,
+              encrypted: archive.encrypted,
+            ),
+        ],
+        changes: const [],
+      );
+    }
+
+    // 编辑时取消勾选的根（老配置才有）：不再压缩，顺手清掉旧包。
+    final inScope = !_respectsSelection || _selected.contains(root);
+    final artifacts = inScope
+        ? _planner._artifactsForRoot(
+            config: config,
+            root: root,
+            files: rootFiles,
+          )
+        : const <CompressArtifactInfo>[];
+    final expectedNames = {for (final artifact in artifacts) artifact.name};
+
+    final changes = _planner._diffFiles(
+      root: root,
+      current: rootFiles,
+      previous: previousFiles,
+      checksums: fileChecksums,
+      compareDigest: _digestUsable,
+      rebuildBaseline: _rebuildBaseline,
+    );
+
+    final stale = [
+      for (final archive in previousArchives)
+        if (!expectedNames.contains(archive.name)) archive.name,
+    ];
+
+    // 压缩包状态：应有的包 + 快照里已经不该存在的包（保留展示，标为待删）。
+    final rowArchives = <CompressRowArchive>[];
+    var missing = false;
+    var changed = false;
+    for (final artifact in artifacts) {
+      final stat = archives[artifact.name];
+      final old = previous?.archives[artifact.name];
+      final exists = stat != null;
+      final archiveChanged =
+          exists &&
+          old != null &&
+          _planner._archiveChanged(old, stat, compareDigest: _digestUsable);
+      final archiveMissing = !exists && old != null;
+      if (archiveMissing) missing = true;
+      if (archiveChanged) changed = true;
+      rowArchives.add(
+        CompressRowArchive(
+          name: artifact.name,
+          size: stat?.size ?? old?.size ?? 0,
+          exists: exists,
+          changed: archiveChanged,
+          hot: artifact.hot,
+          encrypted: artifact.encrypted,
+        ),
+      );
+    }
+
+    final status = _planner._statusOf(
+      inScope: inScope,
+      previousFiles: previousFiles,
+      previousArchives: previousArchives,
+      changes: changes,
+      missing: missing,
+      changed: changed,
+      stale: stale,
+    );
+    return CompressRow(
+      rootRelPath: root,
+      status: status,
+      action: _planner._actionOf(status),
+      artifacts: artifacts,
+      archives: rowArchives,
+      changes: changes,
+      staleArchives: stale,
+    );
+  }
 }
