@@ -352,7 +352,14 @@ class _CompressTaskDetailPageState
     AppLocalizations l10n,
     CompressRow row,
   ) {
-    if (row.archives.isEmpty) {
+    // 只列**真实存在**的包。规划里那些还没产出的包（新增/待压缩）写成
+    // `Xxx.zip [0 B]` 会让人以为已经有包了，0 B 还像是个空包；这种行直接
+    // 显示「无」，包名在「一级子文件夹」列已经能看出来。
+    final present = [
+      for (final archive in row.archives)
+        if (archive.exists) archive,
+    ];
+    if (present.isEmpty) {
       return Text(
         l10n.compressArchiveNone,
         style: theme.textTheme.bodySmall?.copyWith(
@@ -364,7 +371,7 @@ class _CompressTaskDetailPageState
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (final archive in row.archives)
+        for (final archive in present)
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [

@@ -203,6 +203,18 @@ void main() {
     controller.dispose();
   });
 
+  testWidgets('还没有压缩包的行显示「无」，不显示 0 B 的规划包名', (tester) async {
+    final controller = _controller(archives: const {});
+    await controller.load();
+    await pump(tester, controller);
+
+    // 三个根都还没有包：输出列一律「无」，不该出现 `Xxx.zip [0 B]`。
+    expect(find.text('无'), findsNWidgets(3));
+    expect(find.textContaining('Docs.zip'), findsNothing);
+    expect(find.textContaining('0 B'), findsNothing);
+    controller.dispose();
+  });
+
   testWidgets('没有可压缩的文件夹时给出空态', (tester) async {
     final controller = CompressTaskDetailController(
       task: _task(),
