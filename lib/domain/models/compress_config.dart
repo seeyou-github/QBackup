@@ -7,12 +7,17 @@ import '../rules/rule_codec.dart';
 /// 旧压缩包被判成「过期产物」全部重压。
 const defaultHighFreqSuffix = '_Data';
 const defaultEncryptedSuffix = '_【加密】';
-const defaultEncryptedSuffixWithHint = '_【密码提示】';
 
-/// 加密后缀跟着密码提示走：填了提示用「_【密码提示】」，否则「_【加密】」。
-String defaultEncryptedSuffixFor(String? hint) => (hint ?? '').trim().isEmpty
-    ? defaultEncryptedSuffix
-    : defaultEncryptedSuffixWithHint;
+/// 加密后缀跟着密码提示走：填了提示就用「_<提示内容>」（如提示 `123` → `_123`），
+/// 没填才退回「_【加密】」。
+///
+/// 提示本来就是给用户认包的线索，直接落在文件名上比一句固定的「密码提示」有用。
+String defaultEncryptedSuffixFor(String? hint) {
+  // 提示是自由文本，可能带路径分隔符；后缀里出现分隔符会让配置校验失败，
+  // 自动填进去的值必须先是合法后缀。
+  final text = (hint ?? '').trim().replaceAll(RegExp(r'[\\/]+'), '-');
+  return text.isEmpty ? defaultEncryptedSuffix : '_$text';
+}
 
 enum ZipEncryptScope { none, normal, highFreq, all }
 

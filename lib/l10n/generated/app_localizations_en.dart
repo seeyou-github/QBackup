@@ -1474,7 +1474,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compressEncryptedSuffixLabel => 'Encrypted archive suffix';
 
   @override
-  String compressEncryptedSuffixHint(String hint, String plain) {
-    return 'Default $hint with a hint, otherwise $plain';
+  String compressEncryptedSuffixHint(String plain) {
+    return 'Uses \"_<hint>\" when a hint is set, otherwise \"$plain\"';
   }
 }

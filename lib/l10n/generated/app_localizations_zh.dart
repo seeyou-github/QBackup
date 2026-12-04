@@ -1436,7 +1436,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compressEncryptedSuffixLabel => '加密压缩包后缀';
 
   @override
-  String compressEncryptedSuffixHint(String hint, String plain) {
-    return '有密码提示时默认 $hint，否则 $plain';
+  String compressEncryptedSuffixHint(String plain) {
+    return '填了密码提示就用「_提示内容」，否则用「$plain」';
   }
 }

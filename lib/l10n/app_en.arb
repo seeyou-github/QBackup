@@ -844,7 +844,7 @@
   "compressHotSuffixLabel": "Hot archive suffix",
   "compressHotSuffixHint": "Default {suffix}",
   "compressEncryptedSuffixLabel": "Encrypted archive suffix",
-  "compressEncryptedSuffixHint": "Default {hint} with a hint, otherwise {plain}",
+  "compressEncryptedSuffixHint": "Uses \"_<hint>\" when a hint is set, otherwise \"{plain}\"",
   "@compressHotSuffixHint": {
     "placeholders": {
       "suffix": {
@@ -854,9 +854,6 @@
   },
   "@compressEncryptedSuffixHint": {
     "placeholders": {
-      "hint": {
-        "type": "String"
-      },
       "plain": {
         "type": "String"
       }

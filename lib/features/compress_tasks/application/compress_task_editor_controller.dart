@@ -84,7 +84,7 @@ class CompressTaskEditorController extends ChangeNotifier {
   /// 高频文件压缩包后缀（默认 `_Data`）。
   String get highFreqSuffix => _hotSuffix;
 
-  /// 加密压缩包后缀（有密码提示时默认 `_【密码提示】`，否则 `_【加密】`）。
+  /// 加密压缩包后缀（有密码提示时默认 `_<提示>`，否则 `_【加密】`）。
   String get encryptedSuffix => _encryptedSuffix;
 
   /// 一级子文件夹（压缩单元），按名称排序。
@@ -160,7 +160,7 @@ class CompressTaskEditorController extends ChangeNotifier {
   void setPasswordHint(String value) {
     final previousAuto = defaultEncryptedSuffixFor(_passwordHint);
     _passwordHint = value;
-    // 用户没动过后缀时，让它跟着提示在「_【密码提示】/_【加密】」之间切换。
+    // 用户没动过后缀时，让它跟着提示在「_<提示>/_【加密】」之间切换。
     if (_encryptedSuffix.trim().isEmpty || _encryptedSuffix == previousAuto) {
       _encryptedSuffix = defaultEncryptedSuffixFor(value);
     }

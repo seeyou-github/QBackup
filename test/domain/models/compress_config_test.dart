@@ -37,6 +37,22 @@ void main() {
     });
   });
 
+  group('defaultEncryptedSuffixFor', () {
+    test('没有提示时用固定的 _【加密】', () {
+      expect(defaultEncryptedSuffixFor(null), defaultEncryptedSuffix);
+      expect(defaultEncryptedSuffixFor('   '), defaultEncryptedSuffix);
+    });
+
+    test('有提示时直接用提示内容做后缀', () {
+      expect(defaultEncryptedSuffixFor('123'), '_123');
+      expect(defaultEncryptedSuffixFor('  家里的 NAS '), '_家里的 NAS');
+    });
+
+    test('提示里的路径分隔符会被替换，避免生成非法后缀', () {
+      expect(defaultEncryptedSuffixFor('a/b\\c'), '_a-b-c');
+    });
+  });
+
   group('CompressConfig.hasEncryption', () {
     test('ignores unselected roots', () {
       const config = CompressConfig(

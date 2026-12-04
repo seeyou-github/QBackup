@@ -269,8 +269,8 @@ void main() {
       '家里的 NAS',
     );
     await tester.pumpAndSettle();
-    // 填了提示，加密后缀自动换成 _【密码提示】。
-    expect(textOf('compress-task-encrypted-suffix'), '_【密码提示】');
+    // 填了提示，加密后缀直接用提示内容。
+    expect(textOf('compress-task-encrypted-suffix'), '_家里的 NAS');
 
     await tester.enterText(
       find.byKey(const Key('compress-task-hot-suffix')),
@@ -283,6 +283,6 @@ void main() {
 
     final config = service.created.single.compress!;
     expect(config.highFreq.suffix, '_Hot');
-    expect(config.encryptedSuffix, '_【密码提示】');
+    expect(config.encryptedSuffix, '_家里的 NAS');
   });
 }

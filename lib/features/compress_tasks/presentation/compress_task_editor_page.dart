@@ -744,10 +744,7 @@ class _CompressTaskEditorPageState
           controller: _encryptedSuffixField,
           decoration: InputDecoration(
             labelText: l10n.compressEncryptedSuffixLabel,
-            hintText: l10n.compressEncryptedSuffixHint(
-              defaultEncryptedSuffixWithHint,
-              defaultEncryptedSuffix,
-            ),
+            hintText: l10n.compressEncryptedSuffixHint(defaultEncryptedSuffix),
           ),
           onChanged: (value) => controller?.setEncryptedSuffix(value),
         ),
