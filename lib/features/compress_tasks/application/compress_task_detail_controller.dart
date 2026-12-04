@@ -294,12 +294,27 @@ class CompressTaskDetailController extends ChangeNotifier {
               ];
             } else {
               final row = _rows[result.rootRelPath];
+              // 刚压出来的包直接用执行结果里的真实大小填进去：收尾的全量重检
+              // 要重扫源目录、可能还要重算摘要，慢的时候能拖上好几秒，期间
+              // 「输出压缩包」列一直空着会让人以为没压成功。
+              final produced = [
+                for (final archive in result.archives)
+                  CompressRowArchive(
+                    name: archive.name,
+                    size: archive.size,
+                    exists: true,
+                    changed: false,
+                    hot: archive.hot,
+                    encrypted: archive.encrypted,
+                  ),
+              ];
               _rows[result.rootRelPath] = CompressRow(
                 rootRelPath: result.rootRelPath,
                 status: CompressRowStatus.unchanged,
                 action: CompressRowAction.none,
                 artifacts: row?.artifacts ?? const [],
-                archives: row?.archives ?? const [],
+                // 本次产出的包就是这一根的全部包（其余包执行时已被清掉）。
+                archives: produced,
                 changes: const [],
               );
             }

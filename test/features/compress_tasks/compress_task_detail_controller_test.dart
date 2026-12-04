@@ -156,6 +156,36 @@ void main() {
     detail.dispose();
   });
 
+  test('压完一行立刻把新包与真实大小写进输出列，不等收尾重检', () async {
+    final detail = controller();
+    await detail.load();
+
+    // 只在「执行中」采样：收尾的全量重检（loading）阶段不算，这样能证明
+    // 输出列是在压缩完成的那一刻更新的，而不是等重检跑完。
+    final seen = <String, int>{};
+    detail.addListener(() {
+      if (!detail.running) return;
+      for (final row in detail.plan?.rows ?? const <CompressRow>[]) {
+        for (final archive in row.archives) {
+          if (archive.exists) seen[archive.name] = archive.size;
+        }
+      }
+    });
+
+    await detail.run();
+
+    expect(seen.keys, containsAll(['Docs.zip', 'Pics.zip', 'New.zip']));
+    for (final entry in seen.entries) {
+      expect(
+        entry.value,
+        File('${root.path}/out/${entry.key}').lengthSync(),
+        reason: entry.key,
+      );
+      expect(entry.value, greaterThan(0), reason: entry.key);
+    }
+    detail.dispose();
+  });
+
   test('只执行单行时其它行保持原状', () async {
     final detail = controller();
     await detail.load();

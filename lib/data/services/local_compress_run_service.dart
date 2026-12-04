@@ -20,6 +20,7 @@ class CompressItemResult {
     required this.rootRelPath,
     required this.action,
     this.written = const [],
+    this.archives = const [],
     this.deleted = const [],
     this.ok = true,
     this.errorCode,
@@ -30,6 +31,12 @@ class CompressItemResult {
 
   /// 本次生成的压缩包名。
   final List<String> written;
+
+  /// 本次生成的压缩包（含大小/加密标记）。
+  ///
+  /// 详情页靠它在一行压完的瞬间就把「输出压缩包」列换成新包，不用等收尾的
+  /// 全量重检。
+  final List<SnapshotArchive> archives;
 
   /// 本次删掉的压缩包名。
   final List<String> deleted;
@@ -204,6 +211,7 @@ class LocalCompressRunService {
     }
 
     final written = <String>[];
+    final producedArchives = <SnapshotArchive>[];
     final archives = {...working.archives};
     final files = {...working.files};
 
@@ -234,7 +242,7 @@ class LocalCompressRunService {
       final checksum = policyUsesDigest(task.checksum)
           ? await hashFile(outputPath, task.checksum)
           : '';
-      archives[artifact.name] = SnapshotArchive(
+      final archive = SnapshotArchive(
         name: artifact.name,
         rootRelPath: artifact.rootRelPath,
         size: stat.size,
@@ -243,6 +251,8 @@ class LocalCompressRunService {
         hot: artifact.hot,
         encrypted: artifact.encrypted,
       );
+      archives[artifact.name] = archive;
+      producedArchives.add(archive);
       written.add(artifact.name);
 
       // 源文件校验值：文件没动就沿用旧值，避免每次压缩都把整个目录重读一遍。
@@ -297,6 +307,7 @@ class LocalCompressRunService {
         rootRelPath: row.rootRelPath,
         action: row.action,
         written: written,
+        archives: producedArchives,
         deleted: deleted,
       ),
     );
