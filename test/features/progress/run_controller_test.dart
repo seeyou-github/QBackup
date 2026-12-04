@@ -404,6 +404,10 @@ void main() {
       expect(state.errorCode, isNull);
       // 没有 RunRecord：下载不该在任务列表里留下运行记录。
       expect(state.record, isNull);
+      // 临时运行标记：进度页据此把它当「本次会话的下载」，不进历史列表。
+      expect(state.sessionOnly, isTrue);
+      // 数据库里也没有任何运行记录——软件退出后这条下载就彻底消失了。
+      expect(await RunRepository(db).listRecent(), isEmpty);
       expect(state.progress!.totalFiles, 2);
       expect(state.progress!.doneFiles, 2);
       expect(state.progress!.failedFiles, 0);

@@ -22,7 +22,8 @@ class ProgressPage extends ConsumerWidget {
       AsyncData(:final value) => {for (final task in value) task.id: task.name},
       _ => <String, String>{},
     };
-    // 远端下载没有 RunRecord，跑完后靠 label 把结果卡片留住，直到下次运行覆盖。
+    // 远端下载没有 RunRecord（sessionOnly），跑完后靠 label 把结果卡片留住，
+    // 直到下次运行覆盖；它不写 runs 表，所以软件退出后下载任务就消失了。
     final hasActive =
         state.running ||
         state.record != null ||

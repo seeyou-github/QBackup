@@ -83,6 +83,7 @@ class RunViewState {
     this.compressQueue = const [],
     this.running = false,
     this.errorCode,
+    this.sessionOnly = false,
   });
 
   final Task? task;
@@ -98,6 +99,12 @@ class RunViewState {
   final bool running;
   final String? errorCode;
 
+  /// 临时运行：没有任务、没有 RunRecord，只活在本次会话里。
+  ///
+  /// 目前只有远端页的「下载」用得上。它不写 runs 表，所以软件退出后不会留下
+  /// 任何记录；[ProgressPage] 据此把它排除在「最近运行」历史之外。
+  final bool sessionOnly;
+
   RunViewState copyWith({
     Task? task,
     String? label,
@@ -107,6 +114,7 @@ class RunViewState {
     List<CompressQueueItem>? compressQueue,
     bool? running,
     String? errorCode,
+    bool? sessionOnly,
   }) => RunViewState(
     task: task ?? this.task,
     label: label ?? this.label,
@@ -116,6 +124,7 @@ class RunViewState {
     compressQueue: compressQueue ?? this.compressQueue,
     running: running ?? this.running,
     errorCode: errorCode ?? this.errorCode,
+    sessionOnly: sessionOnly ?? this.sessionOnly,
   );
 }
 
@@ -219,9 +228,12 @@ class RunController extends Notifier<RunViewState> {
     }
     _downloadCancelled = false;
     _lastPhase = RunPhase.transfer;
+    // sessionOnly：下载不建 RunRecord、不写 runs 表，结果只留在本次会话的
+    // 运行态里。软件退出后卡片自然消失，下次启动不会看到「上次下载」。
     state = RunViewState(
       label: label,
       running: true,
+      sessionOnly: true,
       log: const [RunLogEvent.phase(RunPhase.transfer)],
     );
     AppLogger.instance.info('run', 'download.start', {
