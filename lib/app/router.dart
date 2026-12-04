@@ -27,7 +27,8 @@ import 'shell/app_shell.dart';
 /// 只有这样它们才会渲染在外壳的右侧面板内，左侧导航栏保持可见；放在顶层会被
 /// 根 Navigator 整屏覆盖，桌面端看起来就是「二级页面挡住了左侧栏」。
 final GoRouter appRouter = GoRouter(
-  initialLocation: '/tasks',
+  // 启动直接进「压缩」分类：压缩是主流程，同步是它的补充。
+  initialLocation: '/compress',
   observers: [LogNavigatorObserver()],
   routes: [
     StatefulShellRoute.indexedStack(
