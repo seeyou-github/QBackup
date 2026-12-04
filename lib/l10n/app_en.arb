@@ -113,6 +113,26 @@
   "cancel": "Cancel",
   "detectChanges": "Compare",
   "runNow": "Run",
+  "taskResultSuccess": "Run succeeded",
+  "taskResultUpToDate": "Run succeeded · nothing changed",
+  "taskResultFiles": "{files} files",
+  "@taskResultFiles": {
+    "placeholders": {
+      "files": {
+        "type": "int"
+      }
+    }
+  },
+  "taskResultFailed": "Run failed",
+  "taskResultFailedWithCode": "Run failed: {code}",
+  "@taskResultFailedWithCode": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "taskResultCancelled": "Cancelled",
   "taskAlreadyRunning": "A task is already running. Wait for it to finish or cancel it first.",
   "resumeRun": "Resume",
   "abandonRun": "Abandon run",

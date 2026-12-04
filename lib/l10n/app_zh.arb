@@ -113,6 +113,26 @@
   "cancel": "取消",
   "detectChanges": "检测差异",
   "runNow": "执行",
+  "taskResultSuccess": "执行成功",
+  "taskResultUpToDate": "执行成功 · 无变更",
+  "taskResultFiles": "{files} 个文件",
+  "@taskResultFiles": {
+    "placeholders": {
+      "files": {
+        "type": "int"
+      }
+    }
+  },
+  "taskResultFailed": "执行失败",
+  "taskResultFailedWithCode": "执行失败：{code}",
+  "@taskResultFailedWithCode": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "taskResultCancelled": "已取消",
   "taskAlreadyRunning": "已有任务正在运行，请等待完成或先取消",
   "resumeRun": "继续",
   "abandonRun": "放弃运行",

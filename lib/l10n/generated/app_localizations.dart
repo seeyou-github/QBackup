@@ -650,6 +650,42 @@ abstract class AppLocalizations {
   /// **'执行'**
   String get runNow;
 
+  /// No description provided for @taskResultSuccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'执行成功'**
+  String get taskResultSuccess;
+
+  /// No description provided for @taskResultUpToDate.
+  ///
+  /// In zh, this message translates to:
+  /// **'执行成功 · 无变更'**
+  String get taskResultUpToDate;
+
+  /// No description provided for @taskResultFiles.
+  ///
+  /// In zh, this message translates to:
+  /// **'{files} 个文件'**
+  String taskResultFiles(int files);
+
+  /// No description provided for @taskResultFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'执行失败'**
+  String get taskResultFailed;
+
+  /// No description provided for @taskResultFailedWithCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'执行失败：{code}'**
+  String taskResultFailedWithCode(String code);
+
+  /// No description provided for @taskResultCancelled.
+  ///
+  /// In zh, this message translates to:
+  /// **'已取消'**
+  String get taskResultCancelled;
+
   /// No description provided for @taskAlreadyRunning.
   ///
   /// In zh, this message translates to:

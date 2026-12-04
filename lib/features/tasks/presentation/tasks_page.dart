@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../core/format/byte_format.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/widgets/action_menu.dart';
 import '../../../core/widgets/empty_state.dart';
@@ -14,6 +15,7 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../compress_settings/presentation/password_prompt_dialog.dart';
 import '../../progress/application/run_controller.dart';
 import '../../progress/presentation/manifest_retry_dialog.dart';
+import '../application/task_run_result.dart';
 
 class TasksPage extends ConsumerWidget {
   const TasksPage({super.key});
@@ -198,6 +200,7 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
       AsyncData(:final value) => value,
       _ => null,
     };
+    final result = ref.watch(taskRunResultsProvider)[task.id];
     final runningThis = runState.running && runState.task?.id == task.id;
     // 压缩运行没有续跑能力（续跑走的是直连服务），别给「继续」按钮。
     final interrupted =
@@ -227,6 +230,9 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
       }
       if (!mounted) return;
       final controller = ref.read(runControllerProvider.notifier);
+      final results = ref.read(taskRunResultsProvider.notifier);
+      // 新一次执行先把上一轮结论擦掉：运行中挂着「上次成功」会误导。
+      results.clear(task.id);
       if (interrupted) {
         AppLogger.instance.info('ui', 'task.resume', {
           'taskId': task.id,
@@ -243,6 +249,9 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
         });
         await controller.start(task, password: password);
       }
+      if (!mounted) return;
+      final outcome = _resultOf(ref.read(runControllerProvider));
+      if (outcome != null) results.record(task.id, outcome);
       // 不自动跳转进度页：用户点执行往往还要接着点别的任务，被强行带走很烦。
       // 进度页在左侧导航里，需要看时自己切过去。
       //
@@ -250,6 +259,10 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
       // 是「部分成功」，不解释清楚会以为文件没备份上，重跑一次又要重传一遍。
       if (!context.mounted) return;
       await ManifestRetryDialog.showIfNeeded(context, ref);
+      // 补写清单成功会把记录改回 success，卡片上的结论也得跟着变绿。
+      if (!mounted) return;
+      final fixed = _resultOf(ref.read(runControllerProvider));
+      if (fixed != null) results.record(task.id, fixed);
     }
 
     return MouseRegion(
@@ -295,51 +308,156 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
                 ),
               ),
               const SizedBox(width: 12),
-              if (runningThis)
-                _RunningButton(
-                  key: Key('task-stop-${task.id}'),
-                  fraction: runState.progress?.fraction ?? 0,
-                  label: l10n.taskStop,
-                  onPressed: () {
-                    AppLogger.instance.info('ui', 'task.stop', {
-                      'taskId': task.id,
-                      'runId': runState.record?.id ?? '',
-                    });
-                    ref.read(runControllerProvider.notifier).cancel();
-                  },
-                )
-              else
-                FilledButton(
-                  key: Key('task-run-${task.id}'),
-                  style: FilledButton.styleFrom(
-                    shape: const StadiumBorder(),
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    minimumSize: const Size(0, 34),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (runningThis)
+                        _RunningButton(
+                          key: Key('task-stop-${task.id}'),
+                          fraction: runState.progress?.fraction ?? 0,
+                          label: l10n.taskStop,
+                          onPressed: () {
+                            AppLogger.instance.info('ui', 'task.stop', {
+                              'taskId': task.id,
+                              'runId': runState.record?.id ?? '',
+                            });
+                            ref.read(runControllerProvider.notifier).cancel();
+                          },
+                        )
+                      else
+                        FilledButton(
+                          key: Key('task-run-${task.id}'),
+                          style: FilledButton.styleFrom(
+                            shape: const StadiumBorder(),
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            minimumSize: const Size(0, 34),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            textStyle: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          onPressed: run,
+                          child: Text(
+                            interrupted ? l10n.resumeRun : l10n.runNow,
+                          ),
+                        ),
+                      Builder(
+                        builder: (buttonContext) => IconButton(
+                          key: Key('task-more-${task.id}'),
+                          tooltip: l10n.taskMore,
+                          icon: const Icon(Icons.more_vert),
+                          iconSize: 20,
+                          visualDensity: VisualDensity.compact,
+                          color: scheme.onSurfaceVariant,
+                          onPressed: () => _openMenu(buttonContext),
+                        ),
+                      ),
+                    ],
                   ),
-                  onPressed: run,
-                  child: Text(interrupted ? l10n.resumeRun : l10n.runNow),
-                ),
-              Builder(
-                builder: (buttonContext) => IconButton(
-                  key: Key('task-more-${task.id}'),
-                  tooltip: l10n.taskMore,
-                  icon: const Icon(Icons.more_vert),
-                  iconSize: 20,
-                  visualDensity: VisualDensity.compact,
-                  color: scheme.onSurfaceVariant,
-                  onPressed: () => _openMenu(buttonContext),
-                ),
+                  // 执行结果贴在「执行」按钮正下方：用户点完不用切页就知道结果。
+                  if (result != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2, right: 8),
+                      child: _RunResultLabel(
+                        key: Key('task-result-${task.id}'),
+                        result: result,
+                      ),
+                    ),
+                ],
               ),
             ],
           ),
         ),
       ),
     );
+  }
+}
+
+/// 把运行收尾后的状态收敛成卡片上的一句话结论。
+///
+/// 取消不算异常（用户自己按的停止），单独用灰色表达；其余非 success 一律按
+/// 失败处理——「部分完成」「已中断」对用户来说都是「这次没跑成」。
+///
+/// 返回 null 表示这次点击根本没跑起来（例如被别的运行挡住），不留任何结论，
+/// 免得把「没执行」误标成「执行失败」。
+TaskRunResult? _resultOf(RunViewState state) {
+  final record = state.record;
+  if (record == null && state.errorCode == null) return null;
+  final cancelled =
+      state.errorCode == 'run.cancelled' ||
+      record?.status == RunStatus.cancelled;
+  if (cancelled) {
+    return TaskRunResult(
+      outcome: TaskRunOutcome.cancelled,
+      files: record?.doneFiles ?? 0,
+      bytes: record?.doneBytes ?? 0,
+    );
+  }
+  final code = state.errorCode ?? record?.error?.code;
+  final ok = state.errorCode == null && record?.status == RunStatus.success;
+  return TaskRunResult(
+    outcome: ok ? TaskRunOutcome.success : TaskRunOutcome.failure,
+    files: record?.doneFiles ?? 0,
+    bytes: record?.doneBytes ?? 0,
+    code: ok ? null : (code ?? record?.status.name ?? 'run.failed'),
+  );
+}
+
+/// 卡片上的执行结果：成功绿字、失败红字、取消灰字。
+///
+/// 失败只带错误码，不塞整段 message：卡片宽度有限，细节留给进度页与详情弹窗。
+class _RunResultLabel extends StatelessWidget {
+  const _RunResultLabel({super.key, required this.result});
+
+  final TaskRunResult result;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final color = switch (result.outcome) {
+      TaskRunOutcome.success => Colors.green.shade700,
+      TaskRunOutcome.failure => theme.colorScheme.error,
+      TaskRunOutcome.cancelled => theme.colorScheme.onSurfaceVariant,
+    };
+    final code = result.code ?? '';
+    final text = switch (result.outcome) {
+      TaskRunOutcome.success => _successText(l10n),
+      TaskRunOutcome.failure =>
+        code.isEmpty
+            ? l10n.taskResultFailed
+            : l10n.taskResultFailedWithCode(code),
+      TaskRunOutcome.cancelled => l10n.taskResultCancelled,
+    };
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 260),
+      child: Tooltip(
+        message: text,
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.end,
+          style: theme.textTheme.labelSmall?.copyWith(
+            fontSize: 12,
+            color: color,
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _successText(AppLocalizations l10n) {
+    final parts = <String>[l10n.taskResultSuccess];
+    if (result.files > 0) parts.add(l10n.taskResultFiles(result.files));
+    if (result.bytes > 0) parts.add(formatBytes(result.bytes));
+    // 计划里一个文件都没有 = 源和目标已经一致，说「成功」太含糊。
+    return parts.length == 1 ? l10n.taskResultUpToDate : parts.join(' · ');
   }
 }
 

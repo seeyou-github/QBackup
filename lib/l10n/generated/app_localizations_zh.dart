@@ -293,6 +293,28 @@ class AppLocalizationsZh extends AppLocalizations {
   String get runNow => '执行';
 
   @override
+  String get taskResultSuccess => '执行成功';
+
+  @override
+  String get taskResultUpToDate => '执行成功 · 无变更';
+
+  @override
+  String taskResultFiles(int files) {
+    return '$files 个文件';
+  }
+
+  @override
+  String get taskResultFailed => '执行失败';
+
+  @override
+  String taskResultFailedWithCode(String code) {
+    return '执行失败：$code';
+  }
+
+  @override
+  String get taskResultCancelled => '已取消';
+
+  @override
   String get taskAlreadyRunning => '已有任务正在运行，请等待完成或先取消';
 
   @override

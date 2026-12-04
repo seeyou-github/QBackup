@@ -302,6 +302,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get runNow => 'Run';
 
   @override
+  String get taskResultSuccess => 'Run succeeded';
+
+  @override
+  String get taskResultUpToDate => 'Run succeeded · nothing changed';
+
+  @override
+  String taskResultFiles(int files) {
+    return '$files files';
+  }
+
+  @override
+  String get taskResultFailed => 'Run failed';
+
+  @override
+  String taskResultFailedWithCode(String code) {
+    return 'Run failed: $code';
+  }
+
+  @override
+  String get taskResultCancelled => 'Cancelled';
+
+  @override
   String get taskAlreadyRunning =>
       'A task is already running. Wait for it to finish or cancel it first.';
 

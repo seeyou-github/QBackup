@@ -338,4 +338,103 @@ void main() {
     expect(find.text('文件已传输完成，校验清单未写入'), findsNothing);
     expect(run.retriedManifest, 0);
   });
+
+  testWidgets('执行成功后在执行按钮下方显示绿色结果', (tester) async {
+    final record = RunRecord(
+      id: 'r1',
+      taskId: 'a',
+      status: RunStatus.success,
+      phase: RunPhase.finalize,
+      startedAt: DateTime.utc(2026, 12, 1),
+      plannedFiles: 2,
+      doneFiles: 2,
+      doneBytes: 2048,
+    );
+    final run = _FakeRunController(view: RunViewState(record: record));
+
+    await tester.pumpWidget(
+      _routerApp(service: FakeTaskService([_task('a')]), runController: run),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('task-result-a')), findsNothing);
+
+    await tester.tap(find.text('执行'));
+    await tester.pumpAndSettle();
+
+    final label = find.byKey(const Key('task-result-a'));
+    expect(label, findsOneWidget);
+    final text = tester.widget<Text>(
+      find.descendant(of: label, matching: find.byType(Text)),
+    );
+    expect(text.data, '执行成功 · 2 个文件 · 2.0 KB');
+    expect(text.style?.color, Colors.green.shade700);
+    // 结果贴在按钮下方：纵向位置在执行按钮之下。
+    expect(
+      tester.getTopLeft(label).dy,
+      greaterThan(tester.getTopLeft(find.byKey(const Key('task-run-a'))).dy),
+    );
+  });
+
+  testWidgets('执行失败时显示红色错误码', (tester) async {
+    final record = RunRecord(
+      id: 'r1',
+      taskId: 'a',
+      status: RunStatus.failed,
+      phase: RunPhase.transfer,
+      startedAt: DateTime.utc(2026, 12, 1),
+      plannedFiles: 2,
+      doneFiles: 1,
+      error: const AppErrorSummary(code: 'webdav.timeout'),
+    );
+    final run = _FakeRunController(view: RunViewState(record: record));
+
+    await tester.pumpWidget(
+      _routerApp(service: FakeTaskService([_task('a')]), runController: run),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('执行'));
+    await tester.pumpAndSettle();
+
+    final label = find.byKey(const Key('task-result-a'));
+    final text = tester.widget<Text>(
+      find.descendant(of: label, matching: find.byType(Text)),
+    );
+    expect(text.data, '执行失败：webdav.timeout');
+    expect(
+      text.style?.color,
+      Theme.of(tester.element(label)).colorScheme.error,
+    );
+  });
+
+  testWidgets('取消执行显示灰色结果，不当作失败', (tester) async {
+    final record = RunRecord(
+      id: 'r1',
+      taskId: 'a',
+      status: RunStatus.cancelled,
+      phase: RunPhase.transfer,
+      startedAt: DateTime.utc(2026, 12, 1),
+    );
+    final run = _FakeRunController(
+      view: RunViewState(record: record, errorCode: 'run.cancelled'),
+    );
+
+    await tester.pumpWidget(
+      _routerApp(service: FakeTaskService([_task('a')]), runController: run),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('执行'));
+    await tester.pumpAndSettle();
+
+    final label = find.byKey(const Key('task-result-a'));
+    final text = tester.widget<Text>(
+      find.descendant(of: label, matching: find.byType(Text)),
+    );
+    expect(text.data, '已取消');
+    expect(
+      text.style?.color,
+      Theme.of(tester.element(label)).colorScheme.onSurfaceVariant,
+    );
+  });
 }
