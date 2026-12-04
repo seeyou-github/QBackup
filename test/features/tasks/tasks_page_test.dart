@@ -313,7 +313,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(run.retriedManifest, 1);
-    expect(find.text('校验清单已补写完成'), findsOneWidget);
+    // 成功不弹底部提示。
+    expect(find.text('校验清单已补写完成'), findsNothing);
   });
 
   testWidgets('正常结束时不弹清单补写框', (tester) async {

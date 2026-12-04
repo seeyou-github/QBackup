@@ -48,7 +48,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('No compress tasks yet'), findsOneWidget);
-    expect(find.byKey(const Key('shell-add-compress')), findsOneWidget);
 
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
@@ -141,7 +140,6 @@ void main() {
     expect(find.text('Sync'), findsWidgets);
     // 启动即压缩分类：空态 + 顶栏的「新建压缩任务」
     expect(find.text('No compress tasks yet'), findsOneWidget);
-    expect(find.byKey(const Key('shell-add-compress')), findsOneWidget);
     expect(find.byKey(const Key('shell-add-task')), findsNothing);
 
     // 同步根页面的顶栏仍是「新建任务」

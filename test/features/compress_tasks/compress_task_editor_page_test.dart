@@ -253,6 +253,13 @@ void main() {
     String textOf(String key) =>
         tester.widget<TextField>(find.byKey(Key(key))).controller!.text;
 
+    await tester.enterText(find.byKey(const Key('compress-task-name')), '后缀');
+    // 先选源目录，页面才会建出控制器；之后改提示才会联动后缀。
+    await tester.tap(find.byKey(const Key('compress-task-source')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('compress-task-output')));
+    await tester.pumpAndSettle();
+
     // 新任务：高频 _Data、加密 _【加密】。
     expect(textOf('compress-task-hot-suffix'), '_Data');
     expect(textOf('compress-task-encrypted-suffix'), '_【加密】');
@@ -271,11 +278,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byKey(const Key('compress-task-name')), '后缀');
-    await tester.tap(find.byKey(const Key('compress-task-source')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('compress-task-output')));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('compress-task-save')));
     await tester.pumpAndSettle();
 

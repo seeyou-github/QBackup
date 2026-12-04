@@ -146,8 +146,13 @@ void main() {
     expect(controller.checksum, ChecksumPolicy.size);
   });
 
+  CompressTaskEditorController fresh() => CompressTaskEditorController(
+    sourcePath: '/data/src',
+    entries: _entries(),
+  );
+
   test('新任务默认后缀：高频 _Data，无提示时加密 _【加密】', () {
-    final controller = _controller();
+    final controller = fresh();
     expect(controller.highFreqSuffix, '_Data');
     expect(controller.encryptedSuffix, '_【加密】');
 
@@ -159,7 +164,7 @@ void main() {
   });
 
   test('填了密码提示后加密后缀自动变 _【密码提示】，清空再变回', () {
-    final controller = _controller();
+    final controller = fresh();
     controller.setPasswordText('secret1234');
     controller.setPasswordHint('家里的 NAS');
 
@@ -170,7 +175,7 @@ void main() {
   });
 
   test('手改过加密后缀后，改密码提示不再覆盖', () {
-    final controller = _controller();
+    final controller = fresh();
     controller.setEncryptedSuffix('_Locked');
     controller.setPasswordHint('提示');
 

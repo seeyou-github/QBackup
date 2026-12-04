@@ -340,7 +340,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(fake.manifestRetries, 1);
-    expect(find.text('校验清单已补写完成'), findsOneWidget);
+    // 成功不再弹底部提示：入口消失本身就是结果。
+    expect(find.text('校验清单已补写完成'), findsNothing);
   });
 
   testWidgets('其它错误不显示补写入口', (tester) async {

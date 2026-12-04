@@ -307,7 +307,8 @@ void main() {
     await tester.tap(find.text('创建'));
     await tester.pumpAndSettle();
     expect(service.mkdirCalls.single, (remoteId: 'r1', path: 'New'));
-    expect(find.text('文件夹已创建'), findsOneWidget);
+    // 成功不弹底部提示，列表里出现新目录即可。
+    expect(find.text('文件夹已创建'), findsNothing);
     expect(find.text('New'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('remote-new-folder')));
