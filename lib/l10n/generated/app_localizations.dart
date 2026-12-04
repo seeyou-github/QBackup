@@ -2591,7 +2591,7 @@ abstract class AppLocalizations {
   /// No description provided for @compressDetailScanning.
   ///
   /// In zh, this message translates to:
-  /// **'正在与快照比对…'**
+  /// **'正在扫描源目录…'**
   String get compressDetailScanning;
 
   /// No description provided for @compressDetailFirstRun.
@@ -2683,6 +2683,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'无'**
   String get compressArchiveNone;
+
+  /// No description provided for @compressDetailCompared.
+  ///
+  /// In zh, this message translates to:
+  /// **'已完成 {name}'**
+  String compressDetailCompared(String name);
 
   /// No description provided for @compressDetailComparing.
   ///

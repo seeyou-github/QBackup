@@ -857,6 +857,15 @@
   "editSyncTask": "编辑同步任务",
   "checksumSizeHint": "只比较文件大小与修改时间，不读取文件内容；内容变了但大小和时间都没变时检测不到。",
   "compressArchiveNone": "无",
+  "compressDetailScanning": "正在扫描源目录…",
+  "compressDetailCompared": "已完成 {name}",
+  "@compressDetailCompared": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "compressDetailComparing": "正在与快照对比 {done}/{total}",
   "@compressDetailComparing": {
     "placeholders": {

@@ -1406,7 +1406,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tap Edit and choose the folders to compress.';
 
   @override
-  String get compressDetailScanning => 'Comparing with the snapshot…';
+  String get compressDetailScanning => 'Scanning source…';
 
   @override
   String get compressDetailFirstRun =>
@@ -1456,6 +1456,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compressArchiveNone => 'None';
+
+  @override
+  String compressDetailCompared(String name) {
+    return 'Done: $name';
+  }
 
   @override
   String compressDetailComparing(int done, int total) {

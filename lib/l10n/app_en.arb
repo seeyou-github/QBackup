@@ -780,7 +780,15 @@
   "compressDetailSummary": "{compress} to compress · {remove} to delete",
   "compressDetailEmptyTitle": "This task has no folders to compress",
   "compressDetailEmptyBody": "Tap Edit and choose the folders to compress.",
-  "compressDetailScanning": "Comparing with the snapshot…",
+  "compressDetailScanning": "Scanning source…",
+  "compressDetailCompared": "Done: {name}",
+  "@compressDetailCompared": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "compressDetailFirstRun": "First run: no snapshot yet, everything is compressed.",
   "compressDetailArchiveMissingHint": "The archive is missing from the output folder",
   "compressRunCancelled": "Cancelled",

@@ -93,6 +93,14 @@ class CompressTaskDetailController extends ChangeNotifier {
   int get loadingTotal => _loadingTotal;
   String get currentLabel => _currentLabel;
 
+  /// 还在扫描源目录（比对总数未知），界面用不确定进度条。
+  bool get scanning => _loading && _loadingTotal <= 0;
+
+  /// 比对进度 0~1；总数未知时为 null（表示不确定）。
+  double? get loadingProgress => _loadingTotal <= 0
+      ? null
+      : (_loadingDone / _loadingTotal).clamp(0.0, 1.0).toDouble();
+
   /// 正在处理的一级子文件夹；界面只给这一行画「进行中」。
   String? get currentRoot => _currentRoot;
 
@@ -126,6 +134,11 @@ class CompressTaskDetailController extends ChangeNotifier {
     }
     _loading = true;
     _errorCode = null;
+    // 重新检测时先清掉上一轮的 x/y，否则界面会拿着旧总数显示「扫描中 8/8」。
+    _loadingDone = 0;
+    _loadingTotal = 0;
+    _currentRoot = null;
+    _currentLabel = '';
     _notify();
     try {
       final snapshot = await snapshotStore.load(task.id);

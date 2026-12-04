@@ -215,7 +215,8 @@ class _CompressTaskDetailPageState
     AppLocalizations l10n,
     CompressTaskDetailController? controller,
   ) {
-    // 不再显示整页加载动画：进页面就有表头，行随比对逐条追加。
+    // 不再显示整页加载动画：进页面就有表头，行随比对逐条追加；进度则用底部
+    // 悬浮条实时显示，不占表格空间、也不会因为滚动被顶走。
     if (controller == null) return const SizedBox.shrink();
     if (controller.errorCode != null && controller.plan == null) {
       return EmptyState(
@@ -227,33 +228,49 @@ class _CompressTaskDetailPageState
       );
     }
     final plan = controller.plan;
-    if (plan == null) return const SizedBox.shrink();
-    if (plan.rows.isEmpty && !controller.loading) {
-      return EmptyState(
-        icon: Icons.folder_off_outlined,
-        title: l10n.compressDetailEmptyTitle,
-        body: l10n.compressDetailEmptyBody,
-        actionLabel: l10n.compressDetailRedetect,
-        onAction: controller.load,
-      );
-    }
+    final empty = plan != null && plan.rows.isEmpty && !controller.loading;
 
-    return Column(
+    return Stack(
       children: [
-        _SummaryBar(plan: plan, firstRun: controller.firstRun),
-        if (controller.running || controller.loading)
-          _ProgressStrip(controller: controller, l10n: l10n),
-        const Divider(height: 1),
-        _TableHeader(l10n: l10n, compact: _compact),
-        const Divider(height: 1),
-        Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.only(bottom: 24),
-            itemCount: plan.rows.length,
-            itemBuilder: (context, index) =>
-                _buildRow(l10n, controller, plan.rows[index], index),
-          ),
+        Positioned.fill(
+          child: empty
+              ? EmptyState(
+                  icon: Icons.folder_off_outlined,
+                  title: l10n.compressDetailEmptyTitle,
+                  body: l10n.compressDetailEmptyBody,
+                  actionLabel: l10n.compressDetailRedetect,
+                  onAction: controller.load,
+                )
+              : Column(
+                  children: [
+                    if (plan != null)
+                      _SummaryBar(plan: plan, firstRun: controller.firstRun),
+                    const Divider(height: 1),
+                    _TableHeader(l10n: l10n, compact: _compact),
+                    const Divider(height: 1),
+                    Expanded(
+                      child: ListView.builder(
+                        // 底部留出悬浮进度条的高度，最后一行不会被挡住。
+                        padding: const EdgeInsets.only(bottom: 96),
+                        itemCount: plan?.rows.length ?? 0,
+                        itemBuilder: (context, index) => _buildRow(
+                          l10n,
+                          controller,
+                          plan!.rows[index],
+                          index,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
         ),
+        if (controller.loading || controller.running)
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: 12,
+            child: _FloatingProgress(controller: controller, l10n: l10n),
+          ),
       ],
     );
   }
@@ -638,12 +655,12 @@ class _TableHeader extends StatelessWidget {
   }
 }
 
-/// 进度条：压缩时显示当前处理的文件夹，比对时显示「x/y」。
+/// 底部悬浮进度条：扫描源目录 / 逐根比对 / 压缩执行都走这里。
 ///
-/// 执行完到列表状态刷新之间，控制器会重新逐根比对；这段时间也走这里，
-/// 用户能看到「正在与快照对比 3/8」，而不是只看到旧状态。
-class _ProgressStrip extends StatelessWidget {
-  const _ProgressStrip({required this.controller, required this.l10n});
+/// 每算完一个一级子文件夹控制器就 notify 一次，所以「x/y」和当前文件夹名是
+/// 实时跳的；表格里那一行也是算完立刻出现，不用等整轮比对结束。
+class _FloatingProgress extends StatelessWidget {
+  const _FloatingProgress({required this.controller, required this.l10n});
 
   final CompressTaskDetailController controller;
   final AppLocalizations l10n;
@@ -651,36 +668,75 @@ class _ProgressStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final running = controller.running;
+    final scanning = !running && controller.scanning;
     final label = running
         ? [
             l10n.compressDetailRunning,
             if (controller.currentLabel.isNotEmpty) controller.currentLabel,
           ].join(' · ')
-        : l10n.compressDetailComparing(
-            controller.loadingDone,
-            controller.loadingTotal,
-          );
-    return Column(
-      children: [
-        if (running)
-          LinearProgressIndicator(
-            value: controller.progress > 0 ? controller.progress : null,
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              label,
-              key: const Key('compress-detail-progress-label'),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+        : scanning
+        ? l10n.compressDetailScanning
+        : [
+            l10n.compressDetailComparing(
+              controller.loadingDone,
+              controller.loadingTotal,
             ),
-          ),
+            // currentRoot 是「刚比完的那个」，不是「正在比的那个」，
+            // 所以写「已完成 xxx」而不是把它当当前项。
+            if ((controller.currentRoot ?? '').isNotEmpty)
+              l10n.compressDetailCompared(controller.currentRoot!),
+          ].join(' · ');
+    final value = running ? controller.progress : controller.loadingProgress;
+    final percent = value == null ? null : (value * 100).round();
+
+    return Material(
+      elevation: 8,
+      borderRadius: BorderRadius.circular(12),
+      color: scheme.surfaceContainerHigh,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  running ? Icons.archive_outlined : Icons.compare_arrows,
+                  size: 16,
+                  color: scheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    label,
+                    key: const Key('compress-detail-progress-label'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+                if (percent != null) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    '$percent%',
+                    key: const Key('compress-detail-progress-percent'),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(value: value, minHeight: 4),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

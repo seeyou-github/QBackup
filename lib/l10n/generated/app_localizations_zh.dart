@@ -1372,7 +1372,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compressDetailEmptyBody => '点右上角「编辑」，选择要压缩的文件夹。';
 
   @override
-  String get compressDetailScanning => '正在与快照比对…';
+  String get compressDetailScanning => '正在扫描源目录…';
 
   @override
   String get compressDetailFirstRun => '首次压缩：还没有历史快照，全部重新压缩。';
@@ -1418,6 +1418,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compressArchiveNone => '无';
+
+  @override
+  String compressDetailCompared(String name) {
+    return '已完成 $name';
+  }
 
   @override
   String compressDetailComparing(int done, int total) {

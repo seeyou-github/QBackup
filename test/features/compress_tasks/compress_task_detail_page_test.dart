@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -212,6 +214,103 @@ void main() {
     expect(find.text('无'), findsNWidgets(3));
     expect(find.textContaining('Docs.zip'), findsNothing);
     expect(find.textContaining('0 B'), findsNothing);
+    controller.dispose();
+  });
+
+  testWidgets('底部悬浮进度实时更新：每比完一个文件夹就出一行', (tester) async {
+    final scanGate = Completer<void>();
+    final pendingHashes = <String, Completer<void>>{};
+    // 让每个根都恰好有一个「大小相同、时间不同、旧摘要非空」的文件，
+    // 这样逐根比对才会真的去读摘要，也才有可观察的中间态。
+    final snapshot = CompressTaskSnapshot(
+      checksumPolicy: 'md5',
+      files: {
+        for (final path in ['Docs/a.txt', 'Pics/p.txt', 'New/n.txt'])
+          path: SnapshotFile(
+            size: path == 'Docs/a.txt' ? 5 : 3,
+            modified: DateTime.utc(2025, 12, 31),
+            checksum: 'old',
+          ),
+      },
+      archives: const {},
+    );
+    final controller = CompressTaskDetailController(
+      task: _task(),
+      snapshotStore: _MemoryStore(snapshot),
+      runService: LocalCompressRunService(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: _MemoryStore(null),
+      ),
+      scan: (_) async {
+        await scanGate.future;
+        return _entries();
+      },
+      archiveStats: (_, _) async => const {},
+      hasher: (path, _) async {
+        final gate = Completer<void>();
+        pendingHashes[path] = gate;
+        await gate.future;
+        return 'h';
+      },
+    );
+
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: CompressTaskDetailPage(task: _task(), controller: controller),
+      ),
+    );
+    await tester.pump();
+    unawaited(controller.load());
+    for (var i = 0; i < 3; i++) {
+      await tester.pump();
+    }
+
+    // 扫描阶段就有反馈，而且悬浮在底部，不是等全部算完才出现。
+    final label = find.byKey(const Key('compress-detail-progress-label'));
+    expect(label, findsOneWidget);
+    expect(find.text('正在扫描源目录…'), findsOneWidget);
+    expect(tester.getBottomLeft(label).dy, greaterThan(800));
+
+    scanGate.complete();
+    for (var i = 0; i < 3; i++) {
+      await tester.pump();
+    }
+    expect(find.text('正在与快照对比 0/3'), findsOneWidget);
+    expect(find.byKey(const Key('compress-row-Docs')), findsNothing);
+
+    // 第一个文件夹比完：行立刻出现，计数同步前进。
+    pendingHashes['/data/src/Docs/a.txt']!.complete();
+    for (var i = 0; i < 3; i++) {
+      await tester.pump();
+    }
+    expect(find.textContaining('正在与快照对比 1/3'), findsOneWidget);
+    expect(find.byKey(const Key('compress-row-Docs')), findsOneWidget);
+    expect(find.byKey(const Key('compress-row-Pics')), findsNothing);
+
+    // 放掉剩余哈希，收尾后进度条消失、三行都在。
+    for (var round = 0; round < 4 && controller.loading; round++) {
+      final gates = [
+        for (final gate in pendingHashes.values)
+          if (!gate.isCompleted) gate,
+      ];
+      for (final gate in gates) {
+        gate.complete();
+      }
+      for (var i = 0; i < 3; i++) {
+        await tester.pump();
+      }
+    }
+    expect(controller.loading, isFalse);
+    expect(label, findsNothing);
+    expect(find.byKey(const Key('compress-row-Docs')), findsOneWidget);
+    expect(find.byKey(const Key('compress-row-Pics')), findsOneWidget);
+    expect(find.byKey(const Key('compress-row-New')), findsOneWidget);
     controller.dispose();
   });
 
