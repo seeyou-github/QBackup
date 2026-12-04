@@ -42,8 +42,11 @@ class _FakeLocalStore extends LocalBundleStore {
   Future<void> delete(BackupEntry entry) async {}
 
   @override
-  Future<BackupEntry> export(BackupBundle bundle, {String? password}) async =>
-      const BackupEntry(name: 'local.zip', path: '/tmp/local.zip');
+  Future<BackupEntry> export(
+    BackupBundle bundle, {
+    String? password,
+    String? path,
+  }) async => BackupEntry(name: 'local.zip', path: path ?? '/tmp/local.zip');
 }
 
 /// 带目录的假远端：既能列目录，也能删文件。

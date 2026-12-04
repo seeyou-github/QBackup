@@ -52,8 +52,14 @@ class LocalBundleStore {
   }
 
   /// 写出一份备份包；返回条目（path 为本地绝对路径）。
-  Future<BackupEntry> export(BackupBundle bundle, {String? password}) async {
-    final dir = await _ensure();
+  ///
+  /// 传 [path] 时写到用户选定的位置（系统「另存为」），否则落到默认导出目录。
+  Future<BackupEntry> export(
+    BackupBundle bundle, {
+    String? password,
+    String? path,
+  }) async {
+    final dir = path == null ? await _ensure() : directory;
     // 远端名带冒号，本地文件名不允许，统一换成 `-`。
     final name = WebDavBackupStore.localNameFor(
       WebDavBackupStore.fileNameFor(
@@ -62,7 +68,7 @@ class LocalBundleStore {
       ),
     );
     final bytes = BundleZip.encode(bundle.encodeFiles(), password: password);
-    final file = File(p.join(dir.path, name));
+    final file = File(path ?? p.join(dir.path, name));
     await file.writeAsBytes(bytes, flush: true);
     return BackupEntry(
       name: name,
@@ -96,8 +102,12 @@ class LocalBundleStore {
     return entries;
   }
 
-  Future<BackupBundle> read(BackupEntry entry, {String? password}) async {
-    final file = File(entry.path);
+  Future<BackupBundle> read(BackupEntry entry, {String? password}) =>
+      readPath(entry.path, password: password);
+
+  /// 直接按路径读包（系统「打开文件」选中的任意位置）。
+  Future<BackupBundle> readPath(String path, {String? password}) async {
+    final file = File(path);
     if (!await file.exists()) {
       throw const AppError(
         AppErrorCategory.config,

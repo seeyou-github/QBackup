@@ -168,6 +168,13 @@ class BackupController extends AsyncNotifier<BackupPageState> {
         return _restoreFrom(() => local.read(entry, password: password));
       });
 
+  /// 从用户选定的文件还原（系统「打开文件」）。
+  Future<void> importLocalPath(String path, {String? password}) =>
+      _guard(() async {
+        final local = await ref.read(localBundleStoreProvider.future);
+        return _restoreFrom(() => local.readPath(path, password: password));
+      });
+
   Future<BackupPageState> _restoreFrom(
     Future<BackupBundle> Function() load,
   ) async {
@@ -223,17 +230,18 @@ class BackupController extends AsyncNotifier<BackupPageState> {
     );
   });
 
-  /// 一键导出到本地目录。
-  Future<void> exportLocal({String? password}) => _guard(() async {
-    final local = await ref.read(localBundleStoreProvider.future);
-    final bundle = await ref.read(backupServiceProvider).collect();
-    await local.export(bundle, password: password);
-    return BackupPageState(
-      remoteEntries: await _remoteEntries(),
-      localEntries: await local.list(),
-      notice: 'export.done',
-    );
-  });
+  /// 一键导出到用户选定的本地文件（系统「另存为」）。
+  Future<void> exportLocal({String? password, String? path}) =>
+      _guard(() async {
+        final local = await ref.read(localBundleStoreProvider.future);
+        final bundle = await ref.read(backupServiceProvider).collect();
+        await local.export(bundle, password: password, path: path);
+        return BackupPageState(
+          remoteEntries: await _remoteEntries(),
+          localEntries: await local.list(),
+          notice: 'export.done',
+        );
+      });
 
   Future<void> refresh() => _guard(
     () async => BackupPageState(

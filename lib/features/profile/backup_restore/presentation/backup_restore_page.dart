@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,7 @@ import '../../../../domain/backup/auto_backup_config.dart';
 import '../../../../domain/models/remote.dart';
 import '../../../../domain/models/remote_config.dart';
 import '../../../../l10n/generated/app_localizations.dart';
+import '../../../common/local_file_picker.dart';
 import '../../../common/remote_folder_dialog.dart';
 import '../application/backup_controller.dart';
 
@@ -308,9 +310,24 @@ class _BodyState extends ConsumerState<_Body> {
     _report();
   }
 
+  /// 一键备份到本地：先让用户用系统对话框选保存位置，再写包。
   Future<void> _exportLocal() async {
+    final store = await ref.read(localBundleStoreProvider.future);
+    final suggested = WebDavBackupStore.localNameFor(
+      WebDavBackupStore.fileNameFor(
+        platform: Platform.operatingSystem,
+        at: DateTime.now(),
+      ),
+    );
+    final path = await ref
+        .read(localFilePickerProvider)
+        .pickSaveFile(
+          initialDirectory: store.directory.path,
+          suggestedName: suggested,
+        );
+    if (path == null || !mounted) return;
     final controller = ref.read(backupControllerProvider.notifier);
-    await controller.exportLocal();
+    await controller.exportLocal(path: path);
     if (!mounted) return;
     _report();
   }
@@ -340,24 +357,21 @@ class _BodyState extends ConsumerState<_Body> {
     if (!await _confirmRestore(l10n)) return;
     await controller.restore(chosen);
     if (!mounted) return;
-    _report(restore: true);
+    _report();
   }
 
+  /// 一键还原：用系统「打开文件」对话框选任意位置的备份包。
   Future<void> _importLocal() async {
     final l10n = AppLocalizations.of(context)!;
-    final entries =
-        ref.read(backupControllerProvider).value?.localEntries ??
-        const <BackupEntry>[];
-    final chosen = await _showEntrySheet(
-      l10n,
-      entries,
-      title: l10n.backupLocalTitle,
-    );
-    if (chosen == null || !mounted) return;
+    final store = await ref.read(localBundleStoreProvider.future);
+    final path = await ref
+        .read(localFilePickerProvider)
+        .pickOpenFile(initialDirectory: store.directory.path);
+    if (path == null || !mounted) return;
     if (!await _confirmRestore(l10n)) return;
-    await ref.read(backupControllerProvider.notifier).importLocal(chosen);
+    await ref.read(backupControllerProvider.notifier).importLocalPath(path);
     if (!mounted) return;
-    _report(restore: true);
+    _report();
   }
 
   /// 备份文件清单：从底部向上弹出。带 [onDelete] 时每行右侧显示删除按钮。
@@ -460,7 +474,7 @@ class _BodyState extends ConsumerState<_Body> {
   }
 
   /// 只把失败提示出来：成功由页面内容本身（列表/状态）体现，不弹底部条。
-  void _report({bool restore = false}) {
+  void _report() {
     final l10n = AppLocalizations.of(context)!;
     final next = ref.read(backupControllerProvider).value;
     final error = next?.errorCode;
