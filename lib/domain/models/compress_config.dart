@@ -1,6 +1,19 @@
 import '../rules/path_utils.dart';
 import '../rules/rule_codec.dart';
 
+/// 新建压缩任务时产物的默认后缀。
+///
+/// 只作为「编辑器默认值」：已有任务继续用配置里存的后缀，避免改名后
+/// 旧压缩包被判成「过期产物」全部重压。
+const defaultHighFreqSuffix = '_Data';
+const defaultEncryptedSuffix = '_【加密】';
+const defaultEncryptedSuffixWithHint = '_【密码提示】';
+
+/// 加密后缀跟着密码提示走：填了提示用「_【密码提示】」，否则「_【加密】」。
+String defaultEncryptedSuffixFor(String? hint) => (hint ?? '').trim().isEmpty
+    ? defaultEncryptedSuffix
+    : defaultEncryptedSuffixWithHint;
+
 enum ZipEncryptScope { none, normal, highFreq, all }
 
 enum CompressionLevel { store, fast, normal, max }

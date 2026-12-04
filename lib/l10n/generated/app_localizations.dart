@@ -2611,6 +2611,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'正在与快照对比 {done}/{total}'**
   String compressDetailComparing(int done, int total);
+
+  /// No description provided for @compressHotSuffixLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'高频文件压缩包后缀'**
+  String get compressHotSuffixLabel;
+
+  /// No description provided for @compressHotSuffixHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认 {suffix}'**
+  String compressHotSuffixHint(String suffix);
+
+  /// No description provided for @compressEncryptedSuffixLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'加密压缩包后缀'**
+  String get compressEncryptedSuffixLabel;
+
+  /// No description provided for @compressEncryptedSuffixHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'有密码提示时默认 {hint}，否则 {plain}'**
+  String compressEncryptedSuffixHint(String hint, String plain);
 }
 
 class _AppLocalizationsDelegate

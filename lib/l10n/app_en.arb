@@ -789,5 +789,26 @@
         "type": "int"
       }
     }
+  },
+  "compressHotSuffixLabel": "Hot archive suffix",
+  "compressHotSuffixHint": "Default {suffix}",
+  "compressEncryptedSuffixLabel": "Encrypted archive suffix",
+  "compressEncryptedSuffixHint": "Default {hint} with a hint, otherwise {plain}",
+  "@compressHotSuffixHint": {
+    "placeholders": {
+      "suffix": {
+        "type": "String"
+      }
+    }
+  },
+  "@compressEncryptedSuffixHint": {
+    "placeholders": {
+      "hint": {
+        "type": "String"
+      },
+      "plain": {
+        "type": "String"
+      }
+    }
   }
 }

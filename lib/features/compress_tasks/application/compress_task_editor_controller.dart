@@ -26,8 +26,10 @@ class CompressTaskEditorController extends ChangeNotifier {
        _checksum = checksum ?? ChecksumPolicy.size,
        _level = initial?.level ?? CompressionLevel.normal,
        _normalSuffix = initial?.normalSuffix ?? '',
-       _hotSuffix = initial?.highFreq.suffix ?? '_hot',
-       _encryptedSuffix = initial?.encryptedSuffix ?? '_enc',
+       _hotSuffix = initial?.highFreq.suffix ?? defaultHighFreqSuffix,
+       _encryptedSuffix =
+           initial?.encryptedSuffix ??
+           defaultEncryptedSuffixFor(initial?.password?.hint),
        _directStore = initial?.directStore ?? true,
        _password = initial?.password,
        _exclude = initial?.exclude ?? const ExcludeRuleSet() {
@@ -50,8 +52,8 @@ class CompressTaskEditorController extends ChangeNotifier {
   ChecksumPolicy _checksum;
   final CompressionLevel _level;
   final String _normalSuffix;
-  final String _hotSuffix;
-  final String _encryptedSuffix;
+  String _hotSuffix;
+  String _encryptedSuffix;
   final bool _directStore;
   PasswordSpec? _password;
   ExcludeRuleSet _exclude;
@@ -78,6 +80,12 @@ class CompressTaskEditorController extends ChangeNotifier {
   String get passwordHint => _passwordHint;
 
   bool get passwordAsHash => _passwordAsHash;
+
+  /// 高频文件压缩包后缀（默认 `_Data`）。
+  String get highFreqSuffix => _hotSuffix;
+
+  /// 加密压缩包后缀（有密码提示时默认 `_【密码提示】`，否则 `_【加密】`）。
+  String get encryptedSuffix => _encryptedSuffix;
 
   /// 一级子文件夹（压缩单元），按名称排序。
   List<SelectionNode> get roots =>
@@ -150,8 +158,25 @@ class CompressTaskEditorController extends ChangeNotifier {
   }
 
   void setPasswordHint(String value) {
+    final previousAuto = defaultEncryptedSuffixFor(_passwordHint);
     _passwordHint = value;
+    // 用户没动过后缀时，让它跟着提示在「_【密码提示】/_【加密】」之间切换。
+    if (_encryptedSuffix.trim().isEmpty || _encryptedSuffix == previousAuto) {
+      _encryptedSuffix = defaultEncryptedSuffixFor(value);
+    }
     _syncPassword();
+  }
+
+  void setHighFreqSuffix(String value) {
+    if (_hotSuffix == value) return;
+    _hotSuffix = value;
+    notifyListeners();
+  }
+
+  void setEncryptedSuffix(String value) {
+    if (_encryptedSuffix == value) return;
+    _encryptedSuffix = value;
+    notifyListeners();
   }
 
   void _syncPassword() {
@@ -210,9 +235,9 @@ class CompressTaskEditorController extends ChangeNotifier {
           encrypt: scopeOf(root.relPath),
         ),
     ],
-    highFreq: HighFreqSpec(paths: highFreqPaths, suffix: _hotSuffix),
+    highFreq: HighFreqSpec(paths: highFreqPaths, suffix: _hotSuffix.trim()),
     normalSuffix: _normalSuffix,
-    encryptedSuffix: _encryptedSuffix,
+    encryptedSuffix: _encryptedSuffix.trim(),
     level: _level,
     password: _password,
     exclude: _exclude,

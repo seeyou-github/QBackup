@@ -1374,4 +1374,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String compressDetailComparing(int done, int total) {
     return '正在与快照对比 $done/$total';
   }
+
+  @override
+  String get compressHotSuffixLabel => '高频文件压缩包后缀';
+
+  @override
+  String compressHotSuffixHint(String suffix) {
+    return '默认 $suffix';
+  }
+
+  @override
+  String get compressEncryptedSuffixLabel => '加密压缩包后缀';
+
+  @override
+  String compressEncryptedSuffixHint(String hint, String plain) {
+    return '有密码提示时默认 $hint，否则 $plain';
+  }
 }

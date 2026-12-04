@@ -62,6 +62,8 @@ class _CompressTaskEditorPageState
   late final TextEditingController _outputPath;
   late final TextEditingController _passwordField;
   late final TextEditingController _passwordHintField;
+  late final TextEditingController _hotSuffixField;
+  late final TextEditingController _encryptedSuffixField;
 
   CompressTaskEditorController? _controller;
   final Set<String> _expanded = {};
@@ -86,6 +88,14 @@ class _CompressTaskEditorPageState
     );
     _passwordField = TextEditingController();
     _passwordHintField = TextEditingController();
+    _hotSuffixField = TextEditingController(
+      text: initial?.compress?.highFreq.suffix ?? defaultHighFreqSuffix,
+    );
+    _encryptedSuffixField = TextEditingController(
+      text:
+          initial?.compress?.encryptedSuffix ??
+          defaultEncryptedSuffixFor(initial?.compress?.password?.hint),
+    );
     _draft = initial?.compress;
     _checksum = initial?.checksum ?? ChecksumPolicy.size;
     if (_sourcePath.text.trim().isNotEmpty) {
@@ -101,6 +111,8 @@ class _CompressTaskEditorPageState
     _outputPath.dispose();
     _passwordField.dispose();
     _passwordHintField.dispose();
+    _hotSuffixField.dispose();
+    _encryptedSuffixField.dispose();
     _controller?.dispose();
     super.dispose();
   }
@@ -133,6 +145,8 @@ class _CompressTaskEditorPageState
       controller.addListener(_rebuild);
       _passwordField.text = controller.passwordText;
       _passwordHintField.text = controller.passwordHint;
+      _hotSuffixField.text = controller.highFreqSuffix;
+      _encryptedSuffixField.text = controller.encryptedSuffix;
       setState(() {
         _controller?.dispose();
         _controller = controller;
@@ -707,7 +721,35 @@ class _CompressTaskEditorPageState
           decoration: InputDecoration(
             labelText: l10n.compressPasswordHintLabel,
           ),
-          onChanged: (value) => controller?.setPasswordHint(value),
+          onChanged: (value) {
+            controller?.setPasswordHint(value);
+            // 后缀随提示自动切换；用户手改过的值控制器会保留，这里读回来即可。
+            final suffix = controller?.encryptedSuffix;
+            if (suffix != null) _encryptedSuffixField.text = suffix;
+          },
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          key: const Key('compress-task-hot-suffix'),
+          controller: _hotSuffixField,
+          decoration: InputDecoration(
+            labelText: l10n.compressHotSuffixLabel,
+            hintText: l10n.compressHotSuffixHint(defaultHighFreqSuffix),
+          ),
+          onChanged: (value) => controller?.setHighFreqSuffix(value),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          key: const Key('compress-task-encrypted-suffix'),
+          controller: _encryptedSuffixField,
+          decoration: InputDecoration(
+            labelText: l10n.compressEncryptedSuffixLabel,
+            hintText: l10n.compressEncryptedSuffixHint(
+              defaultEncryptedSuffixWithHint,
+              defaultEncryptedSuffix,
+            ),
+          ),
+          onChanged: (value) => controller?.setEncryptedSuffix(value),
         ),
       ],
     );

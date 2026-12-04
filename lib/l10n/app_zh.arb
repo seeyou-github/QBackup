@@ -816,5 +816,26 @@
         "type": "int"
       }
     }
+  },
+  "compressHotSuffixLabel": "高频文件压缩包后缀",
+  "compressHotSuffixHint": "默认 {suffix}",
+  "compressEncryptedSuffixLabel": "加密压缩包后缀",
+  "compressEncryptedSuffixHint": "有密码提示时默认 {hint}，否则 {plain}",
+  "@compressHotSuffixHint": {
+    "placeholders": {
+      "suffix": {
+        "type": "String"
+      }
+    }
+  },
+  "@compressEncryptedSuffixHint": {
+    "placeholders": {
+      "hint": {
+        "type": "String"
+      },
+      "plain": {
+        "type": "String"
+      }
+    }
   }
 }

@@ -1412,4 +1412,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String compressDetailComparing(int done, int total) {
     return 'Comparing with the snapshot $done/$total';
   }
+
+  @override
+  String get compressHotSuffixLabel => 'Hot archive suffix';
+
+  @override
+  String compressHotSuffixHint(String suffix) {
+    return 'Default $suffix';
+  }
+
+  @override
+  String get compressEncryptedSuffixLabel => 'Encrypted archive suffix';
+
+  @override
+  String compressEncryptedSuffixHint(String hint, String plain) {
+    return 'Default $hint with a hint, otherwise $plain';
+  }
 }
