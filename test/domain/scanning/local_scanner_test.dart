@@ -67,6 +67,50 @@ void main() {
     );
   });
 
+  test('scanParallel 与 scan 结果逐条一致（含根目录散文件与多级子目录）', () async {
+    write('root.txt', bytes: 3);
+    write('a/one.bin', bytes: 7);
+    write('a/deep/two.bin', bytes: 11);
+    write('b/three.txt');
+    write('c/four.txt', bytes: 2);
+
+    final sequential = await const LocalScanner().scan(temp.path);
+    final parallel = await const LocalScanner().scanParallel(temp.path);
+
+    expect(parallel.entries.keys.toSet(), sequential.entries.keys.toSet());
+    for (final entry in sequential.entries.entries) {
+      final other = parallel.entries[entry.key]!;
+      expect(other.isDirectory, entry.value.isDirectory, reason: entry.key);
+      expect(other.size, entry.value.size, reason: entry.key);
+      expect(other.modified, entry.value.modified, reason: entry.key);
+    }
+  });
+
+  test('scanParallel 只有一个一级目录时也照样扫全', () async {
+    write('only/a.txt', bytes: 4);
+    write('only/sub/b.txt', bytes: 6);
+
+    final result = await const LocalScanner().scanParallel(
+      temp.path,
+      workers: 4,
+    );
+
+    expect(result.entries.keys.toSet(), {
+      'only',
+      'only/a.txt',
+      'only/sub',
+      'only/sub/b.txt',
+    });
+    expect(result.entries['only/sub/b.txt']!.size, 6);
+  });
+
+  test('scanParallel 根目录不存在时报 local.notFound', () async {
+    await expectLater(
+      const LocalScanner().scanParallel('${temp.path}/missing'),
+      throwsA(isA<AppError>().having((e) => e.code, 'code', 'local.notFound')),
+    );
+  });
+
   test('prunes excluded directories and filters excluded files', () async {
     write('keep.txt');
     write('cache/hidden.bin');

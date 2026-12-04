@@ -172,13 +172,17 @@ final localCompressRunServiceProvider = FutureProvider<LocalCompressRunService>(
 );
 
 /// 源目录扫描：默认后台 isolate，测试可替换成同步实现。
-final compressScanProvider = Provider<CompressScan>((ref) => scanInIsolate);
+final compressScanProvider = Provider<CompressScan>((ref) => scanInParallel);
 
-/// 文件校验：测试可替换成固定摘要，避免真读大文件。
-final compressHasherProvider =
-    Provider<Future<String> Function(String path, ChecksumPolicy policy)>(
-      (ref) => hashFile,
-    );
+/// 文件摘要：一整批丢进一个后台 isolate 算，测试可替换成固定摘要，
+/// 免得为了比对去真读大文件。
+final compressBatchHasherProvider =
+    Provider<
+      Future<Map<String, String>> Function(
+        List<String> paths,
+        ChecksumPolicy policy,
+      )
+    >((ref) => hashFilesInIsolate);
 
 /// 应用配置的备份/还原（设计文档 §6.10）。
 final backupServiceProvider = Provider<BackupService>(

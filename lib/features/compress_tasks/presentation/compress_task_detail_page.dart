@@ -68,7 +68,7 @@ class _CompressTaskDetailPageState
       runService: runService,
       globalExcludes: globalExcludes,
       scan: ref.read(compressScanProvider),
-      hasher: ref.read(compressHasherProvider),
+      batchHasher: ref.read(compressBatchHasherProvider),
     );
     controller.addListener(() {
       if (mounted) setState(() {});
