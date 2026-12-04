@@ -29,8 +29,9 @@ class _DownloadService extends FakeRemoteService {
   Future<TransferHandle> download(
     RemoteConfig cfg,
     String remotePath,
-    String localPath,
-  ) async {
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     downloads.add(remotePath);
     final target = File(localPath);
     await target.parent.create(recursive: true);

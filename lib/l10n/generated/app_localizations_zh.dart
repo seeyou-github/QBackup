@@ -647,6 +647,24 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String progressPercent(int percent) {
+    return '$percent%';
+  }
+
+  @override
+  String progressTransferSize(String done, String total) {
+    return '$done / $total';
+  }
+
+  @override
+  String progressSpeedNow(String speed) {
+    return '网速 $speed';
+  }
+
+  @override
+  String get progressEtaUnknown => '剩余 --:--';
+
+  @override
   String progressFiles(int done, int total) {
     return '$done/$total 个文件';
   }
@@ -722,6 +740,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get runDetailDuration => '耗时';
+
+  @override
+  String get runDetailTotalSize => '总大小';
+
+  @override
+  String get runDetailDoneSize => '已完成';
+
+  @override
+  String get runDetailAverageSpeed => '平均网速';
 
   @override
   String runDetailFilesCount(int count) {

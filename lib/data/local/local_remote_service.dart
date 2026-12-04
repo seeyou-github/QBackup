@@ -128,8 +128,9 @@ class LocalRemoteService
   Future<TransferHandle> upload(
     RemoteConfig cfg,
     String localPath,
-    String remotePath,
-  ) async {
+    String remotePath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     AppLogger.instance.debug('local', 'upload', {
       'from': localPath,
       'to': remotePath,
@@ -151,8 +152,9 @@ class LocalRemoteService
   Future<TransferHandle> download(
     RemoteConfig cfg,
     String remotePath,
-    String localPath,
-  ) async {
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     AppLogger.instance.debug('local', 'download', {
       'from': remotePath,
       'to': localPath,

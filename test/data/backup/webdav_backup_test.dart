@@ -21,8 +21,9 @@ class _FakeStore extends FakeRemoteService {
   Future<TransferHandle> upload(
     RemoteConfig cfg,
     String localPath,
-    String remotePath,
-  ) async {
+    String remotePath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     uploads.add(remotePath);
     files[remotePath] = await File(localPath).readAsBytes();
     modified[remotePath] = DateTime.utc(2026, 12, 2);
@@ -33,8 +34,9 @@ class _FakeStore extends FakeRemoteService {
   Future<TransferHandle> download(
     RemoteConfig cfg,
     String remotePath,
-    String localPath,
-  ) async {
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     final bytes = files[remotePath];
     if (bytes == null) {
       throw const AppError(AppErrorCategory.config, code: 'webdav.notFound');

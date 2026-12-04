@@ -76,6 +76,7 @@ class RemoteDownloadService {
   Future<RemoteDownloadOutcome> run(
     List<RemoteDownloadItem> items, {
     void Function(RemoteDownloadItem item, bool ok)? onFile,
+    void Function(RemoteDownloadItem item, int doneBytes)? onBytes,
   }) async {
     var done = 0;
     var failed = 0;
@@ -93,6 +94,7 @@ class RemoteDownloadService {
           remote,
           item.entry.path,
           item.localPath,
+          onProgress: (done) => onBytes?.call(item, done),
         );
         await handle.done;
         done++;

@@ -42,15 +42,17 @@ class RoutingRemoteService
   Future<TransferHandle> upload(
     RemoteConfig cfg,
     String localPath,
-    String remotePath,
-  ) => _for(cfg).upload(cfg, localPath, remotePath);
+    String remotePath, {
+    void Function(int doneBytes)? onProgress,
+  }) => _for(cfg).upload(cfg, localPath, remotePath, onProgress: onProgress);
 
   @override
   Future<TransferHandle> download(
     RemoteConfig cfg,
     String remotePath,
-    String localPath,
-  ) => _for(cfg).download(cfg, remotePath, localPath);
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  }) => _for(cfg).download(cfg, remotePath, localPath, onProgress: onProgress);
 
   @override
   Future<List<int>> readRange(

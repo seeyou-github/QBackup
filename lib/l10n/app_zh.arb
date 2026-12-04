@@ -357,6 +357,34 @@
       }
     }
   },
+  "progressPercent": "{percent}%",
+  "@progressPercent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "progressTransferSize": "{done} / {total}",
+  "@progressTransferSize": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "progressSpeedNow": "网速 {speed}",
+  "@progressSpeedNow": {
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "progressEtaUnknown": "剩余 --:--",
   "progressFiles": "{done}/{total} 个文件",
   "@progressFiles": {
     "placeholders": {
@@ -433,6 +461,9 @@
   "runDetailFailedReason": "失败原因",
   "runDetailStartedAt": "开始",
   "runDetailDuration": "耗时",
+  "runDetailTotalSize": "总大小",
+  "runDetailDoneSize": "已完成",
+  "runDetailAverageSpeed": "平均网速",
   "runDetailFilesCount": "{count} 个文件",
   "@runDetailFilesCount": {
     "placeholders": {

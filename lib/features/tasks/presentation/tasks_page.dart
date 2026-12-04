@@ -203,14 +203,24 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final runState = ref.watch(runControllerProvider);
+    // 只订阅「谁在跑」，不订阅进度本身：任务列表不该因为别处进度跳一下就
+    // 整列重画。运行中的百分比由下面那个小的 Consumer 单独订阅。
+    final runInfo = ref.watch(
+      runControllerProvider.select(
+        (state) => (
+          running: state.running,
+          taskId: state.task?.id,
+          recordId: state.record?.id,
+        ),
+      ),
+    );
     final latestAsync = ref.watch(latestRunProvider(task.id));
     final latest = switch (latestAsync) {
       AsyncData(:final value) => value,
       _ => null,
     };
     final result = ref.watch(taskRunResultsProvider)[task.id];
-    final runningThis = runState.running && runState.task?.id == task.id;
+    final runningThis = runInfo.running && runInfo.taskId == task.id;
     // 压缩运行没有续跑能力（续跑走的是直连服务），别给「继续」按钮。
     final interrupted =
         !runningThis &&
@@ -259,7 +269,7 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
         await controller.start(task, password: password);
       }
       if (!mounted) return;
-      final outcome = _resultOf(ref.read(runControllerProvider));
+      final outcome = _resultOf(ref.read(runControllerProvider), task.id);
       if (outcome != null) results.record(task.id, outcome);
       // 不自动跳转进度页：用户点执行往往还要接着点别的任务，被强行带走很烦。
       // 进度页在左侧导航里，需要看时自己切过去。
@@ -270,7 +280,7 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
       await ManifestRetryDialog.showIfNeeded(context, ref);
       // 补写清单成功会把记录改回 success，卡片上的结论也得跟着变绿。
       if (!mounted) return;
-      final fixed = _resultOf(ref.read(runControllerProvider));
+      final fixed = _resultOf(ref.read(runControllerProvider), task.id);
       if (fixed != null) results.record(task.id, fixed);
     }
 
@@ -331,18 +341,27 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (runningThis)
-                            _RunningButton(
-                              key: Key('task-stop-${task.id}'),
-                              fraction: runState.progress?.fraction ?? 0,
-                              label: l10n.taskStop,
-                              onPressed: () {
-                                AppLogger.instance.info('ui', 'task.stop', {
-                                  'taskId': task.id,
-                                  'runId': runState.record?.id ?? '',
-                                });
-                                ref
-                                    .read(runControllerProvider.notifier)
-                                    .cancel();
+                            Consumer(
+                              builder: (context, ref, _) {
+                                final fraction = ref.watch(
+                                  runControllerProvider.select(
+                                    (state) => state.progress?.fraction ?? 0,
+                                  ),
+                                );
+                                return _RunningButton(
+                                  key: Key('task-stop-${task.id}'),
+                                  fraction: fraction,
+                                  label: l10n.taskStop,
+                                  onPressed: () {
+                                    AppLogger.instance.info('ui', 'task.stop', {
+                                      'taskId': task.id,
+                                      'runId': runInfo.recordId ?? '',
+                                    });
+                                    ref
+                                        .read(runControllerProvider.notifier)
+                                        .cancel();
+                                  },
+                                );
                               },
                             )
                           else
@@ -406,9 +425,11 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
 ///
 /// 返回 null 表示这次点击根本没跑起来（例如被别的运行挡住），不留任何结论，
 /// 免得把「没执行」误标成「执行失败」。
-TaskRunResult? _resultOf(RunViewState state) {
+TaskRunResult? _resultOf(RunViewState state, String taskId) {
   final record = state.record;
   if (record == null && state.errorCode == null) return null;
+  // 记录不是这个任务的（被别的运行挡住时 state 里是别人的记录），别张冠李戴。
+  if (record != null && record.taskId != taskId) return null;
   final cancelled =
       state.errorCode == 'run.cancelled' ||
       record?.status == RunStatus.cancelled;

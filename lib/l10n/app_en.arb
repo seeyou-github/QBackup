@@ -357,6 +357,34 @@
       }
     }
   },
+  "progressPercent": "{percent}%",
+  "@progressPercent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "progressTransferSize": "{done} / {total}",
+  "@progressTransferSize": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "progressSpeedNow": "Speed {speed}",
+  "@progressSpeedNow": {
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "progressEtaUnknown": "Time left --:--",
   "progressFiles": "{done}/{total} files",
   "@progressFiles": {
     "placeholders": {
@@ -433,6 +461,9 @@
   "runDetailFailedReason": "Failure reason",
   "runDetailStartedAt": "Started",
   "runDetailDuration": "Duration",
+  "runDetailTotalSize": "Total size",
+  "runDetailDoneSize": "Done",
+  "runDetailAverageSpeed": "Average speed",
   "runDetailFilesCount": "{count} files",
   "@runDetailFilesCount": {
     "placeholders": {

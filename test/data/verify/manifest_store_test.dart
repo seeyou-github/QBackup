@@ -20,8 +20,9 @@ class _StoreService extends FakeRemoteService {
   Future<TransferHandle> upload(
     RemoteConfig cfg,
     String localPath,
-    String remotePath,
-  ) async {
+    String remotePath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     uploaded.add(remotePath);
     files[remotePath] = await File(localPath).readAsBytes();
     return super.upload(cfg, localPath, remotePath);
@@ -31,8 +32,9 @@ class _StoreService extends FakeRemoteService {
   Future<TransferHandle> download(
     RemoteConfig cfg,
     String remotePath,
-    String localPath,
-  ) async {
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     final bytes = files[remotePath];
     if (bytes == null) {
       throw const AppError(AppErrorCategory.config, code: 'webdav.notFound');
@@ -54,8 +56,9 @@ class _MissingFileService extends FakeRemoteService {
   Future<TransferHandle> download(
     RemoteConfig cfg,
     String remotePath,
-    String localPath,
-  ) async {
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     final osError = OSError('系统找不到指定的文件。', errorCode);
     if (errorCode == 2) {
       throw PathNotFoundException(remotePath, osError);

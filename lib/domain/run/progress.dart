@@ -17,6 +17,7 @@ class RunProgress {
     required this.totalBytes,
     required this.doneBytes,
     required this.speed,
+    this.smoothSpeed = 0,
     this.completedWeight = 0,
     this.phaseWeight = 1,
     this.phaseFraction,
@@ -38,8 +39,14 @@ class RunProgress {
   /// 当前阶段内部的 0~1 进度；为空时按字节/文件数推导。
   final double? phaseFraction;
 
-  /// 最近采样窗口内的字节/秒。
+  /// 最近 1 秒的平均字节/秒：给用户看的实时网速，够灵敏。
   final double speed;
+
+  /// 最近 5 秒的平均字节/秒：只用来算剩余时间。
+  ///
+  /// 1 秒窗口抖动太大，直接拿它推 ETA 会出现「剩余 3 分钟 / 剩余 1 天」来回跳；
+  /// 展示用灵敏值、估算用平滑值，两边都说得通。为 0 时退回 [speed]。
+  final double smoothSpeed;
 
   double get fraction {
     final inner = phaseFraction ?? _innerFraction;
@@ -56,10 +63,11 @@ class RunProgress {
   }
 
   Duration? get eta {
-    if (speed <= 0) return null;
+    final rate = smoothSpeed > 0 ? smoothSpeed : speed;
+    if (rate <= 0) return null;
     final remaining = totalBytes - doneBytes;
     if (remaining <= 0) return Duration.zero;
-    return Duration(milliseconds: (remaining / speed * 1000).round());
+    return Duration(milliseconds: (remaining / rate * 1000).round());
   }
 
   RunProgress copyWith({
@@ -70,6 +78,7 @@ class RunProgress {
     int? totalBytes,
     int? doneBytes,
     double? speed,
+    double? smoothSpeed,
     double? completedWeight,
     double? phaseWeight,
     double? phaseFraction,
@@ -81,6 +90,7 @@ class RunProgress {
     totalBytes: totalBytes ?? this.totalBytes,
     doneBytes: doneBytes ?? this.doneBytes,
     speed: speed ?? this.speed,
+    smoothSpeed: smoothSpeed ?? this.smoothSpeed,
     completedWeight: completedWeight ?? this.completedWeight,
     phaseWeight: phaseWeight ?? this.phaseWeight,
     phaseFraction: phaseFraction ?? this.phaseFraction,
@@ -91,10 +101,15 @@ class RunProgress {
 class ProgressAggregator {
   ProgressAggregator({
     this.sampleWindow = const Duration(seconds: 5),
+    this.recentWindow = const Duration(seconds: 1),
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
+  /// ETA 用的平滑窗口。
   final Duration sampleWindow;
+
+  /// 展示用的实时网速窗口（1 秒平均）。
+  final Duration recentWindow;
   final DateTime Function() _clock;
   final List<({DateTime time, int bytes})> _samples = [];
 
@@ -121,7 +136,19 @@ class ProgressAggregator {
 
   void addBytes(int delta) {
     if (delta <= 0) return;
-    doneBytes += delta;
+    setDoneBytes(doneBytes + delta);
+  }
+
+  /// 直接把「已完成字节」设为绝对值。
+  ///
+  /// 传输层给的是「这个文件累计传到哪了」，多个文件并发时不能简单累加增量：
+  /// 重试会让累计值回退，增量法会重复计数。这里用绝对值收口，增量只用于
+  /// 速度采样。
+  void setDoneBytes(int value) {
+    final next = value < 0 ? 0 : value;
+    final delta = next - doneBytes;
+    doneBytes = next;
+    if (delta <= 0) return;
     final now = _clock();
     _samples.add((time: now, bytes: delta));
     _prune(now);
@@ -133,16 +160,23 @@ class ProgressAggregator {
 
   void setPhase(RunPhase value) => phase = value;
 
-  double get speed {
+  /// 最近 [recentWindow]（默认 1 秒）的平均字节/秒。
+  double get speed => _averageOver(recentWindow);
+
+  /// 最近 [sampleWindow]（默认 5 秒）的平均字节/秒，ETA 专用。
+  double get smoothSpeed => _averageOver(sampleWindow);
+
+  double _averageOver(Duration window) {
     final now = _clock();
     _prune(now);
     if (_samples.isEmpty) return 0;
+    final seconds = window.inMilliseconds / 1000;
+    if (seconds <= 0) return 0;
     var total = 0;
     for (final sample in _samples) {
-      total += sample.bytes;
+      if (now.difference(sample.time) <= window) total += sample.bytes;
     }
-    final windowSeconds = sampleWindow.inMilliseconds / 1000;
-    return windowSeconds <= 0 ? 0 : total / windowSeconds;
+    return total / seconds;
   }
 
   RunProgress snapshot() => RunProgress(
@@ -153,6 +187,7 @@ class ProgressAggregator {
     totalBytes: totalBytes,
     doneBytes: doneBytes,
     speed: speed,
+    smoothSpeed: smoothSpeed,
   );
 
   void _prune(DateTime now) {

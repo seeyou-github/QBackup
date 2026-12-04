@@ -259,17 +259,40 @@ class RunController extends Notifier<RunViewState> {
         bytes: items.fold(0, (sum, item) => sum + item.size),
       );
       _onProgress(aggregator.snapshot());
+      // 与直连运行同一套口径：已完成文件的字节 + 各在途文件的累计字节，
+      // 用绝对值收口，避免重试回退时重复计数。
+      var completedBytes = 0;
+      final inflight = <String, int>{};
+      var lastBytesPublish = DateTime.fromMillisecondsSinceEpoch(0);
+      void publishBytes() => aggregator.setDoneBytes(
+        completedBytes + inflight.values.fold<int>(0, (sum, v) => sum + v),
+      );
       final outcome = await download.run(
         items,
         onFile: (item, ok) {
+          inflight.remove(item.entry.path);
           if (ok) {
+            completedBytes += item.size;
             aggregator.fileDone();
-            aggregator.addBytes(item.size);
           } else {
             aggregator.fileFailed();
           }
+          publishBytes();
           _onProgress(aggregator.snapshot());
           _appendFile(item.entry.path, ok);
+        },
+        onBytes: (item, done) {
+          if (done <= 0) return;
+          inflight[item.entry.path] = done;
+          publishBytes();
+          // 下载是逐文件串行的，分块回调仍可能很密：200ms 汇总一次足够。
+          final now = DateTime.now();
+          if (now.difference(lastBytesPublish) <
+              const Duration(milliseconds: 200)) {
+            return;
+          }
+          lastBytesPublish = now;
+          _onProgress(aggregator.snapshot());
         },
       );
       state = state.copyWith(

@@ -137,15 +137,28 @@ class RunDetailDialog extends ConsumerWidget {
   }
 
   Widget _meta(ThemeData theme, AppLocalizations l10n) {
-    final finished = record.finishedAt;
+    final duration = record.finishedAt?.difference(record.startedAt);
+    // 总大小优先取计划值：部分完成时「计划 5 GB、传了 2 GB」比只报 2 GB 有用。
+    final totalBytes = record.plannedBytes > 0
+        ? record.plannedBytes
+        : record.doneBytes;
+    // 平均网速 = 已完成字节 / 总耗时，回答「这次整体跑得多快」。
+    final averageSpeed = duration == null || duration.inMilliseconds <= 0
+        ? 0.0
+        : record.doneBytes * 1000 / duration.inMilliseconds;
     final parts = <String>[
       '${l10n.runDetailStartedAt} '
           '${DateFormat('yyyy-MM-dd HH:mm:ss').format(record.startedAt.toLocal())}',
-      if (finished != null)
-        '${l10n.runDetailDuration} '
-            '${formatDuration(finished.difference(record.startedAt))}',
+      if (duration != null)
+        '${l10n.runDetailDuration} ${formatDuration(duration)}',
       l10n.progressFiles(record.doneFiles, record.plannedFiles),
-      if (record.doneBytes > 0) formatBytes(record.doneBytes),
+      if (totalBytes > 0)
+        '${l10n.runDetailTotalSize} ${formatBytes(totalBytes)}',
+      if (record.doneBytes > 0 && record.doneBytes != totalBytes)
+        '${l10n.runDetailDoneSize} ${formatBytes(record.doneBytes)}',
+      // 不足 1 B/s 的「平均网速」只会显示成 0 B/s，没有信息量，干脆不写。
+      if (averageSpeed >= 1)
+        '${l10n.runDetailAverageSpeed} ${formatSpeed(averageSpeed)}',
       if (record.deletedFiles > 0)
         '${l10n.runActionDelete} ${record.deletedFiles}',
     ];

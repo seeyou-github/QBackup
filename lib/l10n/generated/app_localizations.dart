@@ -1280,6 +1280,30 @@ abstract class AppLocalizations {
   /// **'剩余 {eta}'**
   String progressEta(String eta);
 
+  /// No description provided for @progressPercent.
+  ///
+  /// In zh, this message translates to:
+  /// **'{percent}%'**
+  String progressPercent(int percent);
+
+  /// No description provided for @progressTransferSize.
+  ///
+  /// In zh, this message translates to:
+  /// **'{done} / {total}'**
+  String progressTransferSize(String done, String total);
+
+  /// No description provided for @progressSpeedNow.
+  ///
+  /// In zh, this message translates to:
+  /// **'网速 {speed}'**
+  String progressSpeedNow(String speed);
+
+  /// No description provided for @progressEtaUnknown.
+  ///
+  /// In zh, this message translates to:
+  /// **'剩余 --:--'**
+  String get progressEtaUnknown;
+
   /// No description provided for @progressFiles.
   ///
   /// In zh, this message translates to:
@@ -1405,6 +1429,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'耗时'**
   String get runDetailDuration;
+
+  /// No description provided for @runDetailTotalSize.
+  ///
+  /// In zh, this message translates to:
+  /// **'总大小'**
+  String get runDetailTotalSize;
+
+  /// No description provided for @runDetailDoneSize.
+  ///
+  /// In zh, this message translates to:
+  /// **'已完成'**
+  String get runDetailDoneSize;
+
+  /// No description provided for @runDetailAverageSpeed.
+  ///
+  /// In zh, this message translates to:
+  /// **'平均网速'**
+  String get runDetailAverageSpeed;
 
   /// No description provided for @runDetailFilesCount.
   ///

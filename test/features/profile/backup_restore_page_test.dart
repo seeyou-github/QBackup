@@ -99,8 +99,9 @@ class _FakeStore extends FakeRemoteService implements RemoteFileRemover {
   Future<TransferHandle> upload(
     RemoteConfig cfg,
     String localPath,
-    String remotePath,
-  ) async {
+    String remotePath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     files[remotePath] = await File(localPath).readAsBytes();
     return super.upload(cfg, localPath, remotePath);
   }
@@ -109,8 +110,9 @@ class _FakeStore extends FakeRemoteService implements RemoteFileRemover {
   Future<TransferHandle> download(
     RemoteConfig cfg,
     String remotePath,
-    String localPath,
-  ) async {
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     final bytes = files[remotePath] ?? const <int>[];
     final target = File(localPath);
     await target.parent.create(recursive: true);

@@ -53,6 +53,7 @@ class TransferEngine {
     this.onFileDone,
     this.onFileFailed,
     this.onDeleteDone,
+    this.onBytes,
     this.skipPaths = const {},
   }) : retry = retry ?? RetryPolicy();
 
@@ -67,6 +68,9 @@ class TransferEngine {
   final void Function(TransferOp op)? onFileDone;
   final void Function(TransferOp op, AppError error)? onFileFailed;
   final void Function(TransferOp op)? onDeleteDone;
+
+  /// 传输途中的累计字节（单个文件，从 0 起）。进度页靠它显示实时大小/网速。
+  final void Function(TransferOp op, int doneBytes)? onBytes;
   final Set<String> skipPaths;
 
   Future<TransferResult> run(DiffPlan plan) async {
@@ -171,12 +175,14 @@ class TransferEngine {
   }
 
   Future<void> _transfer(TransferOp op) async {
+    void report(int done) => onBytes?.call(op, done);
     switch (op.type) {
       case TransferOpType.upload:
         final handle = await service.upload(
           remote,
           _localPath(op.path),
           _remotePath(op.path),
+          onProgress: report,
         );
         await handle.done;
       case TransferOpType.download:
@@ -184,6 +190,7 @@ class TransferEngine {
           remote,
           _remotePath(op.path),
           _localPath(op.path),
+          onProgress: report,
         );
         await handle.done;
         // 下载后把本地 mtime 对齐到远端条目。否则本地文件的 mtime 永远是

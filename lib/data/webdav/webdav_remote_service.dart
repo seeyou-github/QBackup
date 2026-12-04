@@ -77,9 +77,10 @@ class WebDavRemoteService
   Future<TransferHandle> upload(
     RemoteConfig cfg,
     String localPath,
-    String remotePath,
-  ) async {
-    final done = _upload(cfg, localPath, remotePath);
+    String remotePath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
+    final done = _upload(cfg, localPath, remotePath, onProgress: onProgress);
     return TransferHandle(
       remotePath: remotePath,
       localPath: localPath,
@@ -91,9 +92,10 @@ class WebDavRemoteService
   Future<TransferHandle> download(
     RemoteConfig cfg,
     String remotePath,
-    String localPath,
-  ) async {
-    final done = _download(cfg, remotePath, localPath);
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
+    final done = _download(cfg, remotePath, localPath, onProgress: onProgress);
     return TransferHandle(
       remotePath: remotePath,
       localPath: localPath,
@@ -128,8 +130,9 @@ class WebDavRemoteService
   Future<void> _upload(
     RemoteConfig cfg,
     String localPath,
-    String remotePath,
-  ) async {
+    String remotePath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     final client = await _clientFor(cfg);
     final file = File(localPath);
     final int length;
@@ -164,6 +167,7 @@ class WebDavRemoteService
             file: file,
             totalBytes: length,
             transferId: transferIdFactory?.call() ?? _transferId(),
+            onProgress: onProgress,
           );
           return;
         } on AppError catch (error) {
@@ -187,7 +191,12 @@ class WebDavRemoteService
         });
       }
     }
-    await client.upload(remotePath, file.openRead(), length: length);
+    await client.upload(
+      remotePath,
+      file.openRead(),
+      length: length,
+      onProgress: onProgress,
+    );
   }
 
   /// 分块上传的会话标识：仅用于服务端分块目录命名，不含任何敏感信息。
@@ -198,8 +207,9 @@ class WebDavRemoteService
   Future<void> _download(
     RemoteConfig cfg,
     String remotePath,
-    String localPath,
-  ) async {
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     final client = await _clientFor(cfg);
 
     // 大文件走 Range 断点下载（.partial 续传）；小文件整文件重传更简单可靠。
@@ -212,6 +222,7 @@ class WebDavRemoteService
           remotePath: remotePath,
           localPath: localPath,
           expectedSize: size,
+          onProgress: onProgress,
         );
       } on AppError {
         rethrow;
@@ -263,7 +274,7 @@ class WebDavRemoteService
 
     final sink = partial.openWrite();
     try {
-      await client.download(remotePath, sink);
+      await client.download(remotePath, sink, onProgress: onProgress);
     } catch (_) {
       try {
         await sink.close();

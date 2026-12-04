@@ -44,8 +44,9 @@ class _TrackingService extends FakeRemoteService {
   Future<TransferHandle> upload(
     RemoteConfig cfg,
     String localPath,
-    String remotePath,
-  ) async {
+    String remotePath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     final failure = uploadFailure;
     if (failure != null) throw failure;
     if (failManifest && remotePath.contains('/.qbackup/')) {
@@ -507,8 +508,9 @@ class _DownloadService extends FakeRemoteService {
   Future<TransferHandle> download(
     RemoteConfig cfg,
     String remotePath,
-    String localPath,
-  ) async {
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     downloads.add(remotePath);
     if (!started.isCompleted) started.complete();
     final target = File(localPath);

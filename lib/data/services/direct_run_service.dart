@@ -205,6 +205,27 @@ class DirectRunService {
 
     void report() => onProgress?.call(aggregator.snapshot());
 
+    // 字节级进度：并发传输时多个文件同时在跑，用「已完成文件字节 + 各在途文件
+    // 累计字节」的绝对值收口。增量法在重试回退时会重复计数，绝对值不会。
+    final inflightBytes = <String, int>{};
+    var completedBytes = 0;
+    var lastByteReport = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+    void publishBytes() => aggregator.setDoneBytes(
+      completedBytes + inflightBytes.values.fold<int>(0, (sum, v) => sum + v),
+    );
+    void onBytes(TransferOp op, int done) {
+      if (done <= 0) return;
+      inflightBytes[op.path] = done;
+      publishBytes();
+      // 分块回调可能每几毫秒一次，整页跟着重画没必要；200ms 一次已经够顺滑。
+      final now = _clock();
+      if (now.difference(lastByteReport) < const Duration(milliseconds: 200)) {
+        return;
+      }
+      lastByteReport = now;
+      report();
+    }
+
     void phase(RunPhase next) {
       AppLogger.instance.info('run', 'phase', {
         'runId': id,
@@ -354,6 +375,7 @@ class DirectRunService {
           retry: _retryFactory(),
           isCancelled: () => token.isCancelled,
           skipPaths: cp.completedPaths,
+          onBytes: onBytes,
           onFileDone: (op) {
             final size = op.source?.size ?? 0;
             cp.complete(op.path);
@@ -370,8 +392,10 @@ class DirectRunService {
               doneFiles: record.doneFiles + 1,
               doneBytes: record.doneBytes + size,
             );
+            completedBytes += size;
+            inflightBytes.remove(op.path);
+            publishBytes();
             aggregator.fileDone();
-            aggregator.addBytes(size);
             onFile?.call(op.path, true);
             report();
             scheduleFlush();
@@ -401,6 +425,9 @@ class DirectRunService {
                 errorCode: error.code ?? 'run.failed',
               ),
             );
+            // 失败文件的部分字节不算「已完成」，从在途里摘掉。
+            inflightBytes.remove(op.path);
+            publishBytes();
             aggregator.fileFailed();
             onFile?.call(op.path, false);
             report();

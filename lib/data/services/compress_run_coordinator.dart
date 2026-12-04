@@ -210,6 +210,7 @@ class CompressRunCoordinator {
             totalBytes: builtBytes,
             doneBytes: uploadedBytes,
             speed: aggregator.speed,
+            smoothSpeed: aggregator.smoothSpeed,
             completedWeight: compressPhaseWeight,
             phaseWeight: transferPhaseWeight,
             phaseFraction: inner,

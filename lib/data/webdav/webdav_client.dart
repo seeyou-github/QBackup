@@ -401,6 +401,7 @@ class WebDavClient implements ChunkSink, RangeSource {
     String path,
     Stream<List<int>> data, {
     int? length,
+    void Function(int doneBytes)? onProgress,
   }) async {
     return _guard(() async {
       await ensureDirectory(WebDavPath.dirname(path));
@@ -412,21 +413,43 @@ class WebDavClient implements ChunkSink, RangeSource {
         'application/octet-stream',
       );
       if (length != null) request.contentLength = length;
-      await request.addStream(data);
+      await request.addStream(
+        onProgress == null ? data : _counted(data, onProgress),
+      );
       final response = await request.close();
       await _ensure(response, path, {200, 201, 204});
     });
   }
 
-  Future<void> download(String path, StreamSink<List<int>> sink) async {
+  Future<void> download(
+    String path,
+    StreamSink<List<int>> sink, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     return _guard(() async {
       final response = await _send('GET', _uri(path));
       if (response.statusCode != HttpStatus.ok &&
           response.statusCode != HttpStatus.partialContent) {
         await _throwFor(response, path);
       }
-      await sink.addStream(response);
+      // 需要按块回调字节数：包一层计数流再交给 addStream，排空语义不变。
+      await sink.addStream(
+        onProgress == null ? response : _counted(response, onProgress),
+      );
     });
+  }
+
+  /// 边转发边统计累计字节，供上传进度使用。
+  Stream<List<int>> _counted(
+    Stream<List<int>> source,
+    void Function(int doneBytes) onProgress,
+  ) async* {
+    var done = 0;
+    await for (final chunk in source) {
+      done += chunk.length;
+      onProgress(done);
+      yield chunk;
+    }
   }
 
   Future<List<int>> readFile(String path) async {

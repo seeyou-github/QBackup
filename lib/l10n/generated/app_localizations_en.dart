@@ -664,6 +664,24 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String progressPercent(int percent) {
+    return '$percent%';
+  }
+
+  @override
+  String progressTransferSize(String done, String total) {
+    return '$done / $total';
+  }
+
+  @override
+  String progressSpeedNow(String speed) {
+    return 'Speed $speed';
+  }
+
+  @override
+  String get progressEtaUnknown => 'Time left --:--';
+
+  @override
   String progressFiles(int done, int total) {
     return '$done/$total files';
   }
@@ -740,6 +758,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get runDetailDuration => 'Duration';
+
+  @override
+  String get runDetailTotalSize => 'Total size';
+
+  @override
+  String get runDetailDoneSize => 'Done';
+
+  @override
+  String get runDetailAverageSpeed => 'Average speed';
 
   @override
   String runDetailFilesCount(int count) {

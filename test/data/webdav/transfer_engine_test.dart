@@ -18,6 +18,9 @@ class EngineService implements RemoteService {
   final Map<String, AppError> uploadErrors = {};
   AppError? listError;
 
+  /// 打开后上传会像真实实现一样逐块回报累计字节。
+  bool reportProgress = false;
+
   @override
   Future<RemoteCapabilities> capabilities(RemoteConfig cfg) async =>
       RemoteCapabilities.unknown;
@@ -33,11 +36,16 @@ class EngineService implements RemoteService {
   Future<TransferHandle> upload(
     RemoteConfig cfg,
     String localPath,
-    String remotePath,
-  ) async {
+    String remotePath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     final error = uploadErrors.remove(remotePath);
     if (error != null) throw error;
     uploads.add(remotePath);
+    if (reportProgress) {
+      onProgress?.call(2);
+      onProgress?.call(4);
+    }
     return TransferHandle(
       remotePath: remotePath,
       localPath: localPath,
@@ -49,8 +57,9 @@ class EngineService implements RemoteService {
   Future<TransferHandle> download(
     RemoteConfig cfg,
     String remotePath,
-    String localPath,
-  ) async {
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     downloads.add(remotePath);
     return TransferHandle(
       remotePath: remotePath,
@@ -90,6 +99,7 @@ TransferEngine engine(
   void Function(TransferOp op)? onFileDone,
   void Function(TransferOp op, AppError error)? onFileFailed,
   void Function(TransferOp op)? onDeleteDone,
+  void Function(TransferOp op, int doneBytes)? onBytes,
   bool Function()? isCancelled,
 }) => TransferEngine(
   service: service,
@@ -103,6 +113,7 @@ TransferEngine engine(
   onFileDone: onFileDone,
   onFileFailed: onFileFailed,
   onDeleteDone: onDeleteDone,
+  onBytes: onBytes,
   isCancelled: isCancelled,
 );
 
@@ -124,6 +135,18 @@ void main() {
       'backup/b.txt',
       'backup/c.txt',
     });
+  });
+
+  test('上传途中的累计字节会转发给 onBytes', () async {
+    final service = EngineService()..reportProgress = true;
+    final seen = <int>[];
+    await engine(
+      service,
+      onBytes: (op, done) => seen.add(done),
+    ).run(planOf([uploadOp('a.txt', size: 4)]));
+
+    // 引擎不加工字节数，原样透传（由上层做绝对值收口）。
+    expect(seen, [2, 4]);
   });
 
   test('skipPaths 跳过已完成文件', () async {

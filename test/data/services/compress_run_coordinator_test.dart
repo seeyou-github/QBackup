@@ -51,8 +51,9 @@ class _FakeRemote implements RemoteService {
   Future<TransferHandle> upload(
     RemoteConfig cfg,
     String localPath,
-    String remotePath,
-  ) async {
+    String remotePath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     if (failUploadContaining != null &&
         remotePath.contains(failUploadContaining!)) {
       throw const AppError(AppErrorCategory.network, code: 'upload.failed');
@@ -69,8 +70,9 @@ class _FakeRemote implements RemoteService {
   Future<TransferHandle> download(
     RemoteConfig cfg,
     String remotePath,
-    String localPath,
-  ) async => TransferHandle(
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  }) async => TransferHandle(
     remotePath: remotePath,
     localPath: localPath,
     done: Future.value(),

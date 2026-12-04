@@ -105,6 +105,12 @@ void main() {
     expect(find.text('2/4 个文件'), findsOneWidget);
     expect(find.text('取消运行'), findsOneWidget);
 
+    // 网络传输四项：已完成/总大小、百分比、1 秒平均网速、剩余时间。
+    expect(find.text('100 B / 200 B'), findsOneWidget);
+    expect(find.text('50%'), findsOneWidget);
+    expect(find.text('网速 50 B/s'), findsOneWidget);
+    expect(find.text('剩余 00:02'), findsOneWidget);
+
     await tester.tap(find.text('日志'));
     await tester.pumpAndSettle();
     expect(find.text('完成：a.txt'), findsOneWidget);
@@ -137,6 +143,53 @@ void main() {
     // 没有 Task / RunRecord 时用 label 当标题。
     expect(find.text('Test-src · 传输'), findsOneWidget);
     expect(find.text('1/3 个文件'), findsOneWidget);
+    // 下载同样给大小/百分比/网速/剩余时间。
+    expect(find.text('100 B / 300 B'), findsOneWidget);
+    expect(find.text('网速 20 B/s'), findsOneWidget);
+    expect(find.text('剩余 00:10'), findsOneWidget);
+  });
+
+  testWidgets('速度未知时剩余时间给出占位而不是空着', (tester) async {
+    final state = RunViewState(
+      label: 'Test-src',
+      running: true,
+      progress: const RunProgress(
+        phase: RunPhase.transfer,
+        totalFiles: 3,
+        doneFiles: 1,
+        failedFiles: 0,
+        totalBytes: 300,
+        doneBytes: 100,
+        speed: 0,
+      ),
+    );
+    await pumpPage(tester, _FakeRunController(state));
+
+    expect(find.text('剩余 --:--'), findsOneWidget);
+  });
+
+  testWidgets('压缩阶段不把压缩吞吐说成网速', (tester) async {
+    final state = RunViewState(
+      task: _task(),
+      running: true,
+      progress: const RunProgress(
+        phase: RunPhase.compress,
+        totalFiles: 5,
+        doneFiles: 2,
+        failedFiles: 0,
+        totalBytes: 500,
+        doneBytes: 200,
+        speed: 10,
+        phaseWeight: compressPhaseWeight,
+        phaseFraction: 0.4,
+      ),
+    );
+    await pumpPage(tester, _FakeRunController(state));
+
+    expect(find.byKey(const Key('progress-transfer-speed')), findsNothing);
+    expect(find.byKey(const Key('progress-transfer-size')), findsNothing);
+    // 文件数仍然显示。
+    expect(find.text('2/5 个文件'), findsOneWidget);
   });
 
   testWidgets('下载失败时给出人话提示而不是原始错误码', (tester) async {
@@ -309,6 +362,34 @@ void main() {
     expect(find.text('a.txt'), findsOneWidget);
     expect(find.text('b.txt'), findsOneWidget);
     expect(find.textContaining('2.0 KB'), findsOneWidget);
+  });
+
+  testWidgets('运行详情显示总大小、平均网速与总耗时', (tester) async {
+    await TaskRepository(db).insert(_task());
+    final started = DateTime.utc(2026, 12, 1, 8);
+    await RunRepository(db).save(
+      RunRecord(
+        id: 'run-meta',
+        taskId: 't1',
+        status: RunStatus.success,
+        phase: RunPhase.finalize,
+        startedAt: started,
+        finishedAt: started.add(const Duration(seconds: 4)),
+        plannedFiles: 2,
+        plannedBytes: 4096,
+        doneFiles: 2,
+        doneBytes: 4096,
+      ),
+    );
+
+    await pumpPage(tester, _FakeRunController(const RunViewState()));
+    await tester.tap(find.text('照片备份'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('总大小 4.0 KB'), findsOneWidget);
+    // 4096 B / 4s = 1.0 KB/s
+    expect(find.textContaining('平均网速 1.0 KB/s'), findsOneWidget);
+    expect(find.textContaining('耗时 00:04'), findsOneWidget);
   });
 
   testWidgets('empty history renders no text at all', (tester) async {

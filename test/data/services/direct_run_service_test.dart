@@ -18,6 +18,7 @@ import 'package:qbackup/domain/models/run_record.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/retry/retry_policy.dart';
+import 'package:qbackup/domain/run/progress.dart';
 import 'package:qbackup/domain/services/remote_service.dart';
 
 import '../../support/fake_remote_service.dart';
@@ -34,12 +35,15 @@ class _TrackingService extends FakeRemoteService {
   Future<TransferHandle> upload(
     RemoteConfig cfg,
     String localPath,
-    String remotePath,
-  ) async {
+    String remotePath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     final error = uploadError;
     if (error != null) throw error;
     uploads.add(remotePath);
     files[remotePath] = await File(localPath).readAsBytes();
+    // 模拟真实服务：文件传完时回报该文件的累计字节。
+    onProgress?.call(files[remotePath]!.length);
     return super.upload(cfg, localPath, remotePath);
   }
 
@@ -54,8 +58,9 @@ class _TrackingService extends FakeRemoteService {
   Future<TransferHandle> download(
     RemoteConfig cfg,
     String remotePath,
-    String localPath,
-  ) async {
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     final error = downloadError;
     if (error != null) throw error;
     final bytes = files[remotePath];
@@ -90,8 +95,9 @@ class _LiveRemoteService extends FakeRemoteService {
   Future<TransferHandle> upload(
     RemoteConfig cfg,
     String localPath,
-    String remotePath,
-  ) async {
+    String remotePath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     uploads.add(remotePath);
     files[remotePath] = await File(localPath).readAsBytes();
     return super.upload(cfg, localPath, remotePath);
@@ -101,8 +107,9 @@ class _LiveRemoteService extends FakeRemoteService {
   Future<TransferHandle> download(
     RemoteConfig cfg,
     String remotePath,
-    String localPath,
-  ) async {
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
     final bytes = files[remotePath];
     if (bytes == null) {
       throw const AppError(AppErrorCategory.config, code: 'webdav.notFound');
@@ -222,8 +229,12 @@ void main() {
     await write('a.txt', 'abc');
     await write('sub/b.txt', 'hello');
 
-    final record = await runner.run(_task(dir.path));
+    final snapshots = <RunProgress>[];
+    final record = await runner.run(_task(dir.path), onProgress: snapshots.add);
 
+    // 字节级回调 + 文件完成收口走的是绝对值：同一份字节不会算两遍。
+    expect(snapshots, isNotEmpty);
+    expect(snapshots.last.doneBytes, 8);
     expect(record.status, RunStatus.success);
     expect(record.phase, RunPhase.finalize);
     expect(record.plannedFiles, 2);

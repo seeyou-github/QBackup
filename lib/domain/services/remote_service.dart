@@ -10,17 +10,25 @@ abstract class RemoteService {
 
   Future<void> mkdir(RemoteConfig cfg, String path);
 
+  /// 上传本地文件到远端。
+  ///
+  /// [onProgress] 收到**本次文件**的累计已传字节（从 0 起，重试时可能回退），
+  /// 用于进度页显示实时大小/网速。不支持的实现可以不回调，调用方按文件粒度
+  /// 记进度即可——所以它是可选的，不属于必选能力。
   Future<TransferHandle> upload(
     RemoteConfig cfg,
     String localPath,
-    String remotePath,
-  );
+    String remotePath, {
+    void Function(int doneBytes)? onProgress,
+  });
 
+  /// 下载远端文件到本地，[onProgress] 语义同 [upload]。
   Future<TransferHandle> download(
     RemoteConfig cfg,
     String remotePath,
-    String localPath,
-  );
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  });
 }
 
 /// 可选能力：支持删除远端文件的实现（WebDAV 的 `DELETE`）。
