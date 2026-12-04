@@ -33,20 +33,22 @@ void main() {
 
   setUp(() {
     db = AppDatabase(executor: NativeDatabase.memory());
-    // appRouter 是全局单例，用例之间会残留上一次的位置
-    appRouter.go('/tasks');
+    // appRouter 是全局单例，用例之间会残留上一次的位置；
+    // 启动默认页是「压缩」，与 product 行为保持一致。
+    appRouter.go('/compress');
   });
 
   tearDown(() => db.close());
 
-  testWidgets('外壳默认进入任务页并可切换到我的页', (tester) async {
+  testWidgets('外壳默认进入压缩页并可切换到我的页', (tester) async {
     final container = _container(db);
     addTearDown(container.dispose);
 
     await tester.pumpWidget(_app(container));
     await tester.pumpAndSettle();
 
-    expect(find.text('No tasks yet'), findsOneWidget);
+    expect(find.text('No compress tasks yet'), findsOneWidget);
+    expect(find.byKey(const Key('shell-add-compress')), findsOneWidget);
 
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
@@ -76,6 +78,10 @@ void main() {
     // 左侧栏常驻；右侧面板自带顶栏，标题在顶栏左侧、新建任务图标在右侧
     expect(find.byType(NavigationRail), findsOneWidget);
     expect(find.byKey(const Key('shell-top-bar')), findsOneWidget);
+    // 启动页是压缩分类；同步分类的新建入口要切过去才有
+    expect(find.byKey(const Key('shell-add-compress')), findsOneWidget);
+    await tester.tap(find.text('Sync').last);
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('shell-add-task')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('shell-add-task')));
@@ -98,6 +104,8 @@ void main() {
     addTearDown(container.dispose);
 
     await tester.pumpWidget(_app(container));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sync').last);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('shell-add-task')));
     await tester.pumpAndSettle();
@@ -131,16 +139,16 @@ void main() {
 
     expect(find.text('Compress'), findsWidgets);
     expect(find.text('Sync'), findsWidgets);
-    // 同步根页面的顶栏仍是「新建任务」
-    expect(find.byKey(const Key('shell-add-task')), findsOneWidget);
-
-    await tester.tap(find.text('Compress').last);
-    await tester.pumpAndSettle();
-
-    // 压缩分类：空态 + 顶栏的「新建压缩任务」
+    // 启动即压缩分类：空态 + 顶栏的「新建压缩任务」
     expect(find.text('No compress tasks yet'), findsOneWidget);
     expect(find.byKey(const Key('shell-add-compress')), findsOneWidget);
     expect(find.byKey(const Key('shell-add-task')), findsNothing);
+
+    // 同步根页面的顶栏仍是「新建任务」
+    await tester.tap(find.text('Sync').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('shell-add-task')), findsOneWidget);
+    expect(find.byKey(const Key('shell-add-compress')), findsNothing);
   });
 
   testWidgets('同步分类不列压缩任务', (tester) async {
@@ -180,11 +188,12 @@ void main() {
     await tester.pumpWidget(_app(container));
     await tester.pumpAndSettle();
 
+    // 默认在压缩分类，能看到这条压缩任务
+    expect(find.text('压缩任务'), findsOneWidget);
+
+    await tester.tap(find.text('Sync').last);
+    await tester.pumpAndSettle();
     expect(find.text('压缩任务'), findsNothing);
     expect(find.text('No tasks yet'), findsOneWidget);
-
-    await tester.tap(find.text('Compress').last);
-    await tester.pumpAndSettle();
-    expect(find.text('压缩任务'), findsOneWidget);
   });
 }

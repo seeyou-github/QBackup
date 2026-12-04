@@ -479,4 +479,48 @@ void main() {
       expect(plan.rows.single.status, CompressRowStatus.unchanged);
     });
   });
+
+  group('逐根会话', () {
+    test('session 的根顺序与逐根结果和 plan() 完全一致', () {
+      final entries = _entries({
+        'Docs/a.txt': 10,
+        'Pics/b.txt': 20,
+        'New/c.txt': 3,
+      });
+      final previous = _snapshot({'Docs/a.txt': 10, 'Pics/b.txt': 20});
+
+      final session = CompressTaskSession(
+        planner: _planner,
+        config: _config(),
+        checksum: ChecksumPolicy.md5,
+        entries: entries,
+        previous: previous,
+        archives: const {
+          'Docs.zip': ArchiveStat(size: 1),
+          'Pics.zip': ArchiveStat(size: 1),
+        },
+      );
+      final plan = _planner.plan(
+        config: _config(),
+        checksum: ChecksumPolicy.md5,
+        entries: entries,
+        previous: previous,
+        archives: const {
+          'Docs.zip': ArchiveStat(size: 1),
+          'Pics.zip': ArchiveStat(size: 1),
+        },
+      );
+
+      expect(session.roots, plan.rows.map((row) => row.rootRelPath).toList());
+      for (final root in session.roots) {
+        final row = session.rowFor(root, const {})!;
+        final expected = plan.rows.firstWhere(
+          (candidate) => candidate.rootRelPath == root,
+        );
+        expect(row.status, expected.status, reason: root);
+        expect(row.action, expected.action, reason: root);
+        expect(row.changes.length, expected.changes.length, reason: root);
+      }
+    });
+  });
 }

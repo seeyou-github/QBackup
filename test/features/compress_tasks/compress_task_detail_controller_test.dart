@@ -121,6 +121,9 @@ void main() {
     expect(rows['Gone']!.action, CompressRowAction.deleteArchive);
     expect(detail.plan!.compressCount, 3);
     expect(detail.plan!.deleteCount, 1);
+    // 逐根比对：每一行都算过一遍，进度要正好收尾。
+    expect(detail.loadingTotal, detail.plan!.rows.length);
+    expect(detail.loadingDone, detail.loadingTotal);
     detail.dispose();
   });
 

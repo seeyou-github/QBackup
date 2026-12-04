@@ -17,6 +17,7 @@ import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/remote_entry.dart';
 import 'package:qbackup/domain/services/remote_service.dart';
+import 'package:qbackup/features/common/local_file_picker.dart';
 import 'package:qbackup/features/profile/backup_restore/presentation/backup_restore_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
@@ -47,6 +48,27 @@ class _FakeLocalStore extends LocalBundleStore {
     String? password,
     String? path,
   }) async => BackupEntry(name: 'local.zip', path: path ?? '/tmp/local.zip');
+}
+
+/// 记录对话框调用次数；返回 null 表示用户取消，不触发真实读写。
+class _FakeFilePicker implements LocalFilePicker {
+  int saveCalls = 0;
+  int openCalls = 0;
+
+  @override
+  Future<String?> pickSaveFile({
+    String? initialDirectory,
+    String? suggestedName,
+  }) async {
+    saveCalls++;
+    return null;
+  }
+
+  @override
+  Future<String?> pickOpenFile({String? initialDirectory}) async {
+    openCalls++;
+    return null;
+  }
 }
 
 /// 带目录的假远端：既能列目录，也能删文件。
@@ -117,11 +139,13 @@ class _FakeStore extends FakeRemoteService implements RemoteFileRemover {
 void main() {
   late AppDatabase db;
   late _FakeStore remote;
+  late _FakeFilePicker picker;
   late ProviderContainer container;
 
   setUp(() async {
     db = AppDatabase(executor: NativeDatabase.memory());
     remote = _FakeStore();
+    picker = _FakeFilePicker();
     await RemoteRepository(db).save(_remote);
     remote.seedDir('QBackup');
     remote.seedDir('QBackup/2026');
@@ -130,6 +154,7 @@ void main() {
         appDatabaseProvider.overrideWithValue(db),
         remoteServiceProvider.overrideWithValue(remote),
         localBundleStoreProvider.overrideWith((ref) async => _FakeLocalStore()),
+        localFilePickerProvider.overrideWithValue(picker),
       ],
     );
     addTearDown(container.dispose);
@@ -230,5 +255,20 @@ void main() {
 
     expect(find.byKey(Key('backup-entry-$name')), findsNothing);
     expect(remote.deletes, contains('QBackup/$name'));
+  });
+
+  testWidgets('一键导出与一键导入都先弹系统文件对话框', (tester) async {
+    await pump(tester);
+
+    await tester.tap(find.byKey(const Key('backup-export')));
+    await tester.pumpAndSettle();
+    // 取消保存：不该产生任何写入，但对话框确实弹过。
+    expect(picker.saveCalls, 1);
+
+    await tester.tap(find.byKey(const Key('backup-import')));
+    await tester.pumpAndSettle();
+    expect(picker.openCalls, 1);
+    // 没选文件就不该走到还原确认。
+    expect(find.text('还原覆盖当前配置？'), findsNothing);
   });
 }

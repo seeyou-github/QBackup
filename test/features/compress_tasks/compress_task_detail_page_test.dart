@@ -166,6 +166,13 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const Key('compress-detail-redetect')), findsOneWidget);
+
+    // 新增 / 已变更 / 已删除 统一用错误色（红）。
+    final scheme = Theme.of(tester.element(find.text('新增'))).colorScheme;
+    for (final label in ['新增', '已变更', '文件夹删除']) {
+      final text = tester.widget<Text>(find.text(label));
+      expect(text.style?.color, scheme.error, reason: label);
+    }
     controller.dispose();
   });
 

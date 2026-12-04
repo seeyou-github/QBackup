@@ -145,4 +145,35 @@ void main() {
     // 这一档现在是正式选项，不能再被悄悄改写成 MD5。
     expect(controller.checksum, ChecksumPolicy.size);
   });
+
+  test('新任务默认后缀：高频 _Data，无提示时加密 _【加密】', () {
+    final controller = _controller();
+    expect(controller.highFreqSuffix, '_Data');
+    expect(controller.encryptedSuffix, '_【加密】');
+
+    controller.setHighFreqSuffix('_Hot');
+    controller.setEncryptedSuffix('_Secret');
+    final config = controller.build();
+    expect(config.highFreq.suffix, '_Hot');
+    expect(config.encryptedSuffix, '_Secret');
+  });
+
+  test('填了密码提示后加密后缀自动变 _【密码提示】，清空再变回', () {
+    final controller = _controller();
+    controller.setPasswordText('secret1234');
+    controller.setPasswordHint('家里的 NAS');
+
+    expect(controller.encryptedSuffix, '_【密码提示】');
+
+    controller.setPasswordHint('');
+    expect(controller.encryptedSuffix, '_【加密】');
+  });
+
+  test('手改过加密后缀后，改密码提示不再覆盖', () {
+    final controller = _controller();
+    controller.setEncryptedSuffix('_Locked');
+    controller.setPasswordHint('提示');
+
+    expect(controller.encryptedSuffix, '_Locked');
+  });
 }

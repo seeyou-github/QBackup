@@ -246,4 +246,41 @@ void main() {
     expect(find.byKey(const Key('compress-node-Docs')), findsOneWidget);
     expect(find.byKey(const Key('compress-scope-Docs')), findsOneWidget);
   });
+
+  testWidgets('后缀默认值随密码提示切换，并写进任务配置', (tester) async {
+    final service = await _pump(tester);
+
+    String textOf(String key) =>
+        tester.widget<TextField>(find.byKey(Key(key))).controller!.text;
+
+    // 新任务：高频 _Data、加密 _【加密】。
+    expect(textOf('compress-task-hot-suffix'), '_Data');
+    expect(textOf('compress-task-encrypted-suffix'), '_【加密】');
+
+    await tester.enterText(
+      find.byKey(const Key('compress-task-password-hint')),
+      '家里的 NAS',
+    );
+    await tester.pumpAndSettle();
+    // 填了提示，加密后缀自动换成 _【密码提示】。
+    expect(textOf('compress-task-encrypted-suffix'), '_【密码提示】');
+
+    await tester.enterText(
+      find.byKey(const Key('compress-task-hot-suffix')),
+      '_Hot',
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('compress-task-name')), '后缀');
+    await tester.tap(find.byKey(const Key('compress-task-source')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('compress-task-output')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('compress-task-save')));
+    await tester.pumpAndSettle();
+
+    final config = service.created.single.compress!;
+    expect(config.highFreq.suffix, '_Hot');
+    expect(config.encryptedSuffix, '_【密码提示】');
+  });
 }
