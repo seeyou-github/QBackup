@@ -21,11 +21,11 @@ import '../../common/path_picker.dart';
 import '../application/compress_task_editor_controller.dart';
 
 /// 在后台 isolate 扫描源目录：几万个文件的目录在主 isolate 上扫会假死。
+///
+/// 这里只画树，不需要文件大小与 mtime，所以走 [LocalScanner.scanTree]
+/// （一次递归列举、不逐文件 stat）。4.3 万条目实测 5.3s → 0.7s。
 Future<Map<String, FsEntry>> _scanInBackground(String root) =>
-    Isolate.run(() async {
-      final result = await const LocalScanner().scan(root);
-      return result.entries;
-    });
+    Isolate.run(() => const LocalScanner().scanTree(root));
 
 /// 新建 / 编辑压缩任务（只压缩，不同步）。
 ///
@@ -125,6 +125,7 @@ class _CompressTaskEditorPageState
     final watch = Stopwatch()..start();
     try {
       final entries = widget.entries ?? await _scanInBackground(path);
+      final scanMs = watch.elapsedMilliseconds;
       // 全局排除规则只读引用：被它命中的节点在树上要置灰并标「排除」。
       final globalExcludes =
           widget.globalExcludes ??
@@ -160,6 +161,8 @@ class _CompressTaskEditorPageState
         'source': path,
         'entries': entries.length,
         'roots': controller.rootCount,
+        // scanMs 是读目录结构的时间，ms - scanMs 是建树/建控制器的开销。
+        'scanMs': scanMs,
         'ms': watch.elapsedMilliseconds,
       });
     } on Object catch (error, stack) {

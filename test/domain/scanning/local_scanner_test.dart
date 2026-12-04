@@ -46,6 +46,27 @@ void main() {
     expect(result.excludedFiles, 0);
   });
 
+  test('scanTree 只读结构：有目录与文件，但不带大小与 mtime', () async {
+    write('a.txt', bytes: 3);
+    write('sub/b.txt', bytes: 5);
+
+    final entries = await const LocalScanner().scanTree(temp.path);
+
+    expect(entries.keys.toSet(), {'a.txt', 'sub', 'sub/b.txt'});
+    expect(entries['sub']!.isDirectory, isTrue);
+    expect(entries['sub/b.txt']!.isDirectory, isFalse);
+    // 画树用不到大小/时间，也就不去 stat：这是它比 scan() 快一个量级的原因。
+    expect(entries['sub/b.txt']!.size, 0);
+    expect(entries['sub/b.txt']!.modified, isNull);
+  });
+
+  test('scanTree 根目录不存在时报 local.notFound', () async {
+    await expectLater(
+      const LocalScanner().scanTree('${temp.path}/missing'),
+      throwsA(isA<AppError>().having((e) => e.code, 'code', 'local.notFound')),
+    );
+  });
+
   test('prunes excluded directories and filters excluded files', () async {
     write('keep.txt');
     write('cache/hidden.bin');

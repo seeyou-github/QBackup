@@ -40,11 +40,9 @@ class CompressSettingsArgs {
 /// 目录一大（几万个文件、层级又深），扫描就会把主 isolate 占满，
 /// Windows 直接给窗口打上「未响应」。扫描是纯 CPU + IO、结果又是普通对象，
 /// 丢到独立 isolate 里最省事。
+/// 这里同样只画树，走不 stat 的快速扫描（见 [LocalScanner.scanTree]）。
 Future<Map<String, FsEntry>> _scanInBackground(String root) =>
-    Isolate.run(() async {
-      final result = await const LocalScanner().scan(root);
-      return result.entries;
-    });
+    Isolate.run(() => const LocalScanner().scanTree(root));
 
 /// 压缩设置页（设计文档 §9.5）。
 class CompressSettingsPage extends StatefulWidget {
