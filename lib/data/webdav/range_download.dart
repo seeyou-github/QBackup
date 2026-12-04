@@ -52,21 +52,19 @@ class RangeDownloadResult {
   bool get resumed => resumedFrom > 0;
 }
 
-/// 低于这个大小不值得分段：多开几条连接省下的时间，还不够多几次请求的往返。
-const int defaultSegmentThresholdBytes = 32 * 1024 * 1024;
-
-/// 单个分段的默认大小。
-const int defaultSegmentSizeBytes = 16 * 1024 * 1024;
+/// 单个分段的默认大小（10MiB）。
+const int defaultSegmentSizeBytes = 10 * 1024 * 1024;
 
 /// 默认同时下载的分段数。
-const int defaultSegmentConcurrency = 3;
+const int defaultSegmentConcurrency = 4;
 
 /// 带 Range 的断点下载（设计文档 §6.9）。
 ///
 /// 语义：
-/// - 小文件单流：从 `<local>.partial` 的长度处发一个 `Range` 请求，顺序追加；
-/// - 大文件**分段并发**：按固定段长切段，N 条连接同时 `Range` 拉，每段先写
-///   自己的 `<local>.partial.<i>`，全部到齐后按序拼成目标文件；
+/// - 所有 WebDAV 下载都走这里，不按大小挑路线；
+/// - 文件大于一个段就**分段并发**：按固定段长切段，N 条连接同时 `Range` 拉，
+///   每段先写自己的 `<local>.partial.<i>`，全部到齐后按序拼成目标文件；
+/// - 不足一段的小文件自然退化成单流（从 `<local>.partial` 长度处续）；
 /// - 段级续传：临时文件长度正确的段直接跳过，中断后只补没下完的；
 /// - 服务端忽略 Range（返回 200 全量）时退回单流，绝不把全量内容塞进某一段；
 /// - 取消或网络失败保留已下载的段，完整性不符则删除。
@@ -76,14 +74,16 @@ const int defaultSegmentConcurrency = 3;
 /// 都强制追加到文件尾，`setPosition` 形同虚设。分段临时文件绕开了这两个坑。
 class RangeDownloader {
   const RangeDownloader({
-    this.segmentThresholdBytes = defaultSegmentThresholdBytes,
     this.segmentSizeBytes = defaultSegmentSizeBytes,
     this.concurrency = defaultSegmentConcurrency,
   });
 
-  final int segmentThresholdBytes;
   final int segmentSizeBytes;
   final int concurrency;
+
+  /// 生效的段长：非正值退回默认，避免除零/死循环。
+  int get _effectiveSegmentSize =>
+      segmentSizeBytes <= 0 ? defaultSegmentSizeBytes : segmentSizeBytes;
 
   Future<RangeDownloadResult> download({
     required RangeSource source,
@@ -98,11 +98,9 @@ class RangeDownloader {
     await target.parent.create(recursive: true);
 
     final total = expectedSize ?? await source.sizeOf(remotePath);
+    // 段长本身就是门槛：只有一段的文件分段没有意义，直接单流。
     final useSegments =
-        total != null &&
-        concurrency > 1 &&
-        total >= segmentThresholdBytes &&
-        (segmentSizeBytes <= 0 || total > segmentSizeBytes);
+        total != null && concurrency > 1 && total > _effectiveSegmentSize;
 
     if (!useSegments) {
       await _discardSegments(localPath);
@@ -449,9 +447,7 @@ class RangeDownloader {
   }
 
   List<_Segment> _planSegments(int total) {
-    final size = segmentSizeBytes <= 0
-        ? defaultSegmentSizeBytes
-        : segmentSizeBytes;
+    final size = _effectiveSegmentSize;
     final segments = <_Segment>[];
     for (var start = 0, index = 0; start < total; start += size, index++) {
       final end = start + size > total ? total : start + size;
@@ -468,7 +464,7 @@ class RangeDownloader {
   /// 用一个几十字节的布局文件判断，比把段长编进文件名更好清理。
   Future<void> _resetLayoutIfChanged(String localPath, int total) async {
     final layoutFile = File('$localPath.partial.json');
-    final layout = '$total/$segmentSizeBytes';
+    final layout = '$total/$_effectiveSegmentSize';
     if (await layoutFile.exists()) {
       final stored = await layoutFile.readAsString();
       if (stored.trim() == layout) return;

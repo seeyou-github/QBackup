@@ -100,6 +100,5 @@ class TaskServiceImpl implements TaskService {
     'checksum': task.checksum.name,
     'local': '${task.local.kind.name}:${task.local.path}',
     'remote': '${task.remote.kind.name}:${task.remote.path}',
-    'concurrency': '${task.concurrency.upload}/${task.concurrency.download}',
   };
 }

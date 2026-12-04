@@ -10,8 +10,10 @@ import '../app/providers.dart';
 import '../core/errors/auto_retry.dart';
 import '../core/logging/app_logger.dart';
 import '../data/db/app_database.dart';
+import '../data/webdav/range_download.dart';
 import '../data/webdav/webdav_remote_service.dart';
 import '../domain/models/remote_capabilities.dart';
+import '../domain/models/transfer_settings.dart';
 import 'scenario.dart';
 
 /// 命令行模式：`qbackup.exe --cli <command> [--key value ...]`。
@@ -63,13 +65,13 @@ class CliRunner {
                                 [--stop-on-failure]
                                 [--remote <远端id>]
                                 [--chunk-threshold <字节>]
-                                [--resume-threshold <字节>]
+                                [--segment-size <字节>]
 
   --db               用哪份数据库。默认是独立的 cli 库，不碰用户真实任务；
                      测真实 WebDAV 时指向真实库的副本，才能复用已配置的远端。
   --remote           用例里 \${remote} 展开成它；远端 id 不该写死在用例里。
   --chunk-threshold  覆盖分块上传阈值（默认 256MiB），小值便于验证回退路径。
-  --resume-threshold 覆盖 Range 断点下载阈值（默认 256MiB），小值便于测续传。
+  --segment-size     覆盖下载分段长度（默认 10MiB），小值便于验证分段并发。
 
 场景文件是 JSON，按步骤驱动真实业务代码（见 tool/scenarios/）。
 ''');
@@ -92,7 +94,7 @@ class CliRunner {
     final container = await _bootstrap(
       options.value('db'),
       chunkThreshold: _intOption(options, 'chunk-threshold'),
-      resumeThreshold: _intOption(options, 'resume-threshold'),
+      segmentSize: _intOption(options, 'segment-size'),
     );
     final report = <String, Object?>{
       'startedAt': DateTime.now().toIso8601String(),
@@ -220,7 +222,7 @@ class CliRunner {
   static Future<ProviderContainer> _bootstrap(
     String? dbPath, {
     int? chunkThreshold,
-    int? resumeThreshold,
+    int? segmentSize,
   }) async {
     final path = dbPath ?? await _defaultDbPath();
     final file = File(path);
@@ -235,14 +237,17 @@ class CliRunner {
           ref.onDispose(database.close);
           return database;
         }),
-        // 阈值默认 256MiB，真实网络下不可能拿它测续传；这里按需调小。
-        if (chunkThreshold != null || resumeThreshold != null)
+        // 阈值默认 256MiB、段长默认 10MiB，真实网络下拿默认值测不到分块/分段；
+        // 这里按需调小。
+        if (chunkThreshold != null || segmentSize != null)
           webdavRemoteServiceProvider.overrideWith((ref) {
             final service = WebDavRemoteService(
               ref.watch(credentialStoreProvider),
               chunkThresholdBytes: chunkThreshold ?? defaultChunkThresholdBytes,
-              resumeThresholdBytes:
-                  resumeThreshold ?? defaultChunkThresholdBytes,
+              // 段长是全局设置项，CLI 用固定值覆盖，不读写用户的设置表。
+              transferSettings: () => TransferSettings(
+                segmentSizeBytes: segmentSize ?? defaultSegmentSizeBytes,
+              ),
             );
             ref.onDispose(service.close);
             return service;

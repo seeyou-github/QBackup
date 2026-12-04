@@ -298,7 +298,6 @@ class _CompressTaskEditorPageState
         // 压缩任务没有远端目标；这里只把产物目录记在 remote 里保持模型完整，
         // 运行链路完全走 CompressConfig.outputPath。
         remote: LocalTarget(path: config.outputPath),
-        concurrency: _initial?.concurrency ?? const Concurrency(),
         deleteGuardEnabled: _initial?.deleteGuardEnabled ?? true,
         maxDelete: _initial?.maxDelete ?? 500,
         modifyWindow: _initial?.modifyWindow ?? const Duration(seconds: 1),

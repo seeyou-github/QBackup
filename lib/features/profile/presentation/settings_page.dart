@@ -4,12 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/app_info.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/theme/theme_mode_provider.dart';
+import '../../../domain/models/transfer_settings.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../application/log_settings_controller.dart';
+import '../application/transfer_settings_controller.dart';
 
-/// 设置页（「我的 → 设置」）：外观、日志、关于。
+/// 设置页（「我的 → 设置」）：外观、传输、日志、关于。
 ///
-/// 校验与并发已按需求迁到「新建/编辑任务」页，这里不再出现。
+/// 并发与分段参数在这里，与任务解绑：作用范围是所有任务、所有远端。
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -20,6 +22,9 @@ class SettingsPage extends ConsumerWidget {
     final themeController = ref.read(themeModeProvider.notifier);
     final logEnabled = ref.watch(logEnabledProvider).value ?? false;
     final logController = ref.read(logEnabledProvider.notifier);
+    final transfer =
+        ref.watch(transferSettingsProvider).value ?? const TransferSettings();
+    final transferController = ref.read(transferSettingsProvider.notifier);
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.settingsTitle)),
@@ -52,6 +57,78 @@ class SettingsPage extends ConsumerWidget {
                 });
                 themeController.set(selection.first);
               },
+            ),
+          ),
+          const Divider(),
+          _sectionLabel(context, l10n.transferSectionTitle),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Text(
+              l10n.transferSettingsHint,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          _NumberTile(
+            key: const Key('settings-upload-concurrency'),
+            icon: Icons.upload_outlined,
+            title: l10n.uploadConcurrencyTitle,
+            subtitle: l10n.uploadConcurrencyHint,
+            value: transfer.uploadConcurrency,
+            values: _range(
+              TransferSettings.minConcurrency,
+              TransferSettings.maxConcurrency,
+            ),
+            onChanged: (value) => transferController.apply(
+              (current) => current.copyWith(uploadConcurrency: value),
+            ),
+          ),
+          _NumberTile(
+            key: const Key('settings-download-concurrency'),
+            icon: Icons.download_outlined,
+            title: l10n.downloadConcurrencyTitle,
+            subtitle: l10n.downloadConcurrencyHint,
+            value: transfer.downloadConcurrency,
+            values: _range(
+              TransferSettings.minConcurrency,
+              TransferSettings.maxConcurrency,
+            ),
+            onChanged: (value) => transferController.apply(
+              (current) => current.copyWith(downloadConcurrency: value),
+            ),
+          ),
+          _NumberTile(
+            key: const Key('settings-segment-size'),
+            icon: Icons.straighten,
+            title: l10n.segmentSizeTitle,
+            subtitle: l10n.segmentSizeHint,
+            value: transfer.segmentSizeBytes,
+            values: TransferSettings.segmentSizeChoices,
+            format: TransferSettings.formatSegmentSize,
+            onChanged: (value) => transferController.apply(
+              (current) => current.copyWith(segmentSizeBytes: value),
+            ),
+          ),
+          _NumberTile(
+            key: const Key('settings-segment-concurrency'),
+            icon: Icons.multiline_chart,
+            title: l10n.segmentConcurrencyTitle,
+            subtitle: l10n.segmentConcurrencyHint,
+            value: transfer.segmentConcurrency,
+            values: _range(
+              TransferSettings.minSegmentConcurrency,
+              TransferSettings.maxSegmentConcurrency,
+            ),
+            onChanged: (value) => transferController.apply(
+              (current) => current.copyWith(segmentConcurrency: value),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Text(
+              l10n.transferConnectionSummary(
+                transfer.uploadConcurrency * transfer.segmentConcurrency,
+              ),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
           const Divider(),
@@ -117,3 +194,56 @@ Widget _sectionLabel(BuildContext context, String text) => Padding(
   padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
   child: Text(text, style: Theme.of(context).textTheme.labelLarge),
 );
+
+List<int> _range(int min, int max) => [
+  for (var value = min; value <= max; value++) value,
+];
+
+/// 数值型设置项：右侧一个下拉，改完立刻持久化。
+class _NumberTile extends StatelessWidget {
+  const _NumberTile({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.values,
+    required this.onChanged,
+    this.format,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final int value;
+  final List<int> values;
+  final String Function(int value)? format;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    // 当前值不在候选里（手改过数据库）时也要能显示出来，否则下拉会抛断言。
+    final options = values.contains(value)
+        ? values
+        : ([...values, value]..sort());
+    return ListTile(
+      leading: Icon(icon),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      trailing: DropdownButton<int>(
+        value: value,
+        underline: const SizedBox.shrink(),
+        items: [
+          for (final option in options)
+            DropdownMenuItem(
+              value: option,
+              child: Text(format?.call(option) ?? '$option'),
+            ),
+        ],
+        onChanged: (next) {
+          if (next != null && next != value) onChanged(next);
+        },
+      ),
+    );
+  }
+}

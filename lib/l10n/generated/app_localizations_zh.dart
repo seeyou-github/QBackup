@@ -123,6 +123,41 @@ class AppLocalizationsZh extends AppLocalizations {
   String get logSectionTitle => '日志';
 
   @override
+  String get transferSectionTitle => '传输';
+
+  @override
+  String get transferSettingsHint => '对所有任务生效';
+
+  @override
+  String get uploadConcurrencyTitle => '上传并发';
+
+  @override
+  String get uploadConcurrencyHint => '同时上传的文件数，也是分块上传的连接数';
+
+  @override
+  String get downloadConcurrencyTitle => '下载并发';
+
+  @override
+  String get downloadConcurrencyHint => '同时下载的文件数';
+
+  @override
+  String get segmentSizeTitle => '分段大小';
+
+  @override
+  String get segmentSizeHint => '单个文件按此大小切段下载';
+
+  @override
+  String get segmentConcurrencyTitle => '分段并发';
+
+  @override
+  String get segmentConcurrencyHint => '单个文件同时下载的段数';
+
+  @override
+  String transferConnectionSummary(int connections) {
+    return '峰值约 $connections 条连接';
+  }
+
+  @override
   String get exportLogsEmpty => '暂无可导出的日志';
 
   @override
@@ -267,15 +302,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get remoteRequired => '请选择远端设备';
-
-  @override
-  String get concurrencyLabel => '并发';
-
-  @override
-  String get uploadConcurrencyLabel => '上传并发';
-
-  @override
-  String get downloadConcurrencyLabel => '下载并发';
 
   @override
   String get save => '保存';

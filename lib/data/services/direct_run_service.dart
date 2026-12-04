@@ -6,6 +6,7 @@ import '../../domain/models/remote_entry.dart';
 import '../../domain/models/run_item.dart';
 import '../../domain/models/run_record.dart';
 import '../../domain/models/task.dart';
+import '../../domain/models/transfer_settings.dart';
 import '../../domain/planning/diff_planner.dart';
 import '../../domain/retry/retry_policy.dart';
 import '../../domain/rules/exclude_rule_engine.dart';
@@ -40,6 +41,7 @@ class DirectRunService {
     this.readRange,
     this.deviceId = '',
     this.verifyMode = VerifyMode.fast,
+    this.transferSettings = const TransferSettings(),
     this.localScanner = const LocalScanner(),
     this.planner = const DiffPlanner(),
     RetryPolicy Function()? retryFactory,
@@ -65,6 +67,12 @@ class DirectRunService {
 
   /// 校验强度：fast（默认，抽样）或 strict（全量回读）。
   final VerifyMode verifyMode;
+
+  /// 全局传输参数（「我的 → 设置 → 传输」）：文件级并发取这里的值。
+  ///
+  /// 与任务解绑是刻意的：同一个远端被十个任务用十种并发去压，服务端限流
+  /// 了都查不出是谁干的。
+  final TransferSettings transferSettings;
 
   final LocalScanner localScanner;
   final DiffPlanner planner;
@@ -363,8 +371,8 @@ class DirectRunService {
         );
         report();
         final concurrency = task.direction.isRemoteToLocal
-            ? task.concurrency.download
-            : task.concurrency.upload;
+            ? transferSettings.downloadConcurrency
+            : transferSettings.uploadConcurrency;
         final engine = TransferEngine(
           service: service,
           remote: cfg,

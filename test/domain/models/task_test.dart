@@ -15,7 +15,6 @@ Task makeTask({
   LocalRoot local = const LocalRoot.path('D:/Data'),
   CompressConfig? compress,
   RemoteTarget remote = const WebDavTarget(remoteId: 'r1', path: 'backup'),
-  Concurrency concurrency = const Concurrency(),
   bool deleteGuardEnabled = true,
   int maxDelete = 500,
   Duration modifyWindow = const Duration(seconds: 1),
@@ -30,7 +29,6 @@ Task makeTask({
   local: local,
   compress: compress,
   remote: remote,
-  concurrency: concurrency,
   deleteGuardEnabled: deleteGuardEnabled,
   maxDelete: maxDelete,
   modifyWindow: modifyWindow,
@@ -156,14 +154,6 @@ void main() {
         contains('task.maxDelete.range'),
       );
       expect(
-        makeTask(concurrency: const Concurrency(upload: 0)).validate(),
-        contains('task.concurrency.range'),
-      );
-      expect(
-        makeTask(concurrency: const Concurrency(download: 17)).validate(),
-        contains('task.concurrency.range'),
-      );
-      expect(
         makeTask(modifyWindow: const Duration(seconds: -1)).validate(),
         contains('task.modifyWindow.negative'),
       );
@@ -180,7 +170,6 @@ void main() {
         name: '备份 📦 数据',
         direction: SyncDirection.remoteToLocalCopy,
         checksum: ChecksumPolicy.sha256,
-        concurrency: const Concurrency(upload: 5, download: 2),
         deleteGuardEnabled: false,
         maxDelete: 120,
         modifyWindow: const Duration(milliseconds: 2000),

@@ -128,6 +128,42 @@ class AppLocalizationsEn extends AppLocalizations {
   String get logSectionTitle => 'Logging';
 
   @override
+  String get transferSectionTitle => 'Transfer';
+
+  @override
+  String get transferSettingsHint => 'Applies to all tasks';
+
+  @override
+  String get uploadConcurrencyTitle => 'Upload concurrency';
+
+  @override
+  String get uploadConcurrencyHint =>
+      'Files uploaded at once; also the chunked-upload connection count';
+
+  @override
+  String get downloadConcurrencyTitle => 'Download concurrency';
+
+  @override
+  String get downloadConcurrencyHint => 'Files downloaded at once';
+
+  @override
+  String get segmentSizeTitle => 'Segment size';
+
+  @override
+  String get segmentSizeHint => 'Files are downloaded in segments of this size';
+
+  @override
+  String get segmentConcurrencyTitle => 'Segment concurrency';
+
+  @override
+  String get segmentConcurrencyHint => 'Segments downloaded at once per file';
+
+  @override
+  String transferConnectionSummary(int connections) {
+    return 'Up to about $connections connections';
+  }
+
+  @override
   String get exportLogsEmpty => 'No logs to export';
 
   @override
@@ -276,15 +312,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get remoteRequired => 'Choose a remote device';
-
-  @override
-  String get concurrencyLabel => 'Concurrency';
-
-  @override
-  String get uploadConcurrencyLabel => 'Upload';
-
-  @override
-  String get downloadConcurrencyLabel => 'Download';
 
   @override
   String get save => 'Save';

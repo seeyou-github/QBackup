@@ -6,32 +6,25 @@ import '../../domain/models/remote_capabilities.dart';
 ///
 /// 只做解析：输入是 `OPTIONS` 的 `Allow`/`DAV`/`Server` 头与根目录
 /// `PROPFIND` 的原始 XML，输出 [RemoteCapabilities]。不发请求，便于用
-/// fixtures 覆盖 Nextcloud / ownCloud / 坚果云 / mod_dav 等服务器差异。
+/// fixtures 覆盖各家的服务器差异。
+///
+/// 判断只依赖服务端声明的 DAV 扩展，不识别品牌/版本号：靠 `Server` 头里的
+/// 产品名分支，换个发行版或中间加了反向代理就会失效。
 class CapabilityProbe {
   const CapabilityProbe._();
-
-  /// `Nextcloud/27.1.4 (Apache)`、`owncloud/10.11`、`Nextcloud 28.0.1` 等写法。
-  static final RegExp _versionPattern = RegExp(
-    r'(nextcloud|owncloud)[/\s]+v?(\d+(?:\.\d+)*)',
-    caseSensitive: false,
-  );
 
   static RemoteCapabilities parse({
     String allow = '',
     String dav = '',
     String server = '',
     String rootXml = '',
-    int chunkThresholdBytes = defaultChunkThresholdBytes,
   }) {
     final methods = _splitHeader(allow).map((m) => m.toUpperCase()).toSet();
     final davClasses = _splitHeader(dav);
-    final lowerServer = server.toLowerCase();
 
-    final davBasedChunking = davClasses.any(
+    final chunkUpload = davClasses.any(
       (davClass) => davClass.toLowerCase() == 'extended-mkcol',
     );
-    final serverBasedChunking =
-        lowerServer.contains('nextcloud') || lowerServer.contains('owncloud');
 
     final document = _tryParse(rootXml);
     final ocChecksum = document != null && _hasChecksums(document);
@@ -44,7 +37,7 @@ class CapabilityProbe {
 
     return RemoteCapabilities(
       ocChecksum: ocChecksum,
-      nextcloudChunking: davBasedChunking || serverBasedChunking,
+      chunkUpload: chunkUpload,
       // 只有「一个写方法都没有」才算只读。
       //
       // 早先要求 Allow 同时含 PUT 与 MKCOL，实测不成立：TeraCloud 根目录
@@ -55,10 +48,8 @@ class CapabilityProbe {
       canWrite: methods.isEmpty || methods.any(_writeMethods.contains),
       davClasses: davClasses,
       server: server,
-      nextcloudVersion: _versionOf(server),
       quotaAvailableBytes: quotaAvailable,
       quotaUsedBytes: quotaUsed,
-      chunkThresholdBytes: chunkThresholdBytes,
     );
   }
 
@@ -77,12 +68,6 @@ class CapabilityProbe {
     'COPY',
     'PROPPATCH',
   };
-
-  static String? _versionOf(String server) {
-    final match = _versionPattern.firstMatch(server);
-    if (match == null) return null;
-    return match.group(2);
-  }
 
   static XmlDocument? _tryParse(String xml) {
     if (xml.trim().isEmpty) return null;
@@ -103,7 +88,7 @@ class CapabilityProbe {
     return false;
   }
 
-  /// Nextcloud 用 `-3` 表示「未知/不限」，这类值一律按 null 处理。
+  /// 部分服务端用负数表示「未知/不限」，这类值一律按 null 处理。
   static int? _quota(XmlDocument document, String localName) {
     for (final element in document.descendants.whereType<XmlElement>()) {
       if (element.name.local != localName) continue;

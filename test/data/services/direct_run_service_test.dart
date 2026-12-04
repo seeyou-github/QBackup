@@ -143,7 +143,6 @@ Task _task(
   int maxDelete = 500,
   bool deleteGuard = true,
   ChecksumPolicy checksum = ChecksumPolicy.size,
-  Concurrency concurrency = const Concurrency(upload: 2, download: 2),
 }) => Task(
   id: 't1',
   name: '备份',
@@ -152,7 +151,6 @@ Task _task(
   checksum: checksum,
   local: LocalRoot.path(localPath),
   remote: const WebDavTarget(remoteId: 'r1', path: 'backup'),
-  concurrency: concurrency,
   deleteGuardEnabled: deleteGuard,
   maxDelete: maxDelete,
   createdAt: DateTime.utc(2026, 12, 1),
@@ -312,11 +310,7 @@ void main() {
     await write('a.txt', 'aaa');
     await write('b.txt', 'bbb');
     await write('c.txt', 'ccc');
-    final task = _task(
-      dir.path,
-      direction: SyncDirection.localToRemoteCopy,
-      concurrency: const Concurrency(upload: 1, download: 1),
-    );
+    final task = _task(dir.path, direction: SyncDirection.localToRemoteCopy);
 
     await expectLater(
       runner.run(

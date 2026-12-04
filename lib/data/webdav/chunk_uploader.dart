@@ -24,7 +24,7 @@ class ChunkSlice {
   String toString() => 'ChunkSlice($name, +$length)';
 }
 
-/// 分块名宽度：10 位十进制可表示 10GB 偏移，Nextcloud 侧足够。
+/// 分块名宽度：10 位十进制可表示 10GB 偏移，够用。
 const int chunkNameWidth = 10;
 
 /// 一次分块上传的静态计划（可单测，不碰网络）。
@@ -117,14 +117,14 @@ abstract class ChunkSink {
   Future<void> delete(String path);
 }
 
-/// Nextcloud / ownCloud 分块上传（设计文档 §6.4/§6.9）。
+/// WebDAV 分块上传（设计文档 §6.4/§6.9）。
 ///
 /// 流程：`MKCOL <dir>/<name>-chunking-<id>` → 并发 PUT 各块（块名=偏移）→
 /// `MOVE <chunkDir>/.file` 到目标路径完成服务端组装。
 /// 续传靠「先列分块目录、跳过已存在块」实现，中断后重跑不会重传已完成块。
 ///
-/// 块之间是并发的（[concurrency] 条连接同时 PUT）：Nextcloud 的组装顺序只由
-/// 块名决定，与到达顺序无关，所以并发不影响正确性，只是把「单连接带宽」变成
+/// 块之间是并发的（[concurrency] 条连接同时 PUT）：组装顺序只由块名决定，
+/// 与到达顺序无关，所以并发不影响正确性，只是把「单连接带宽」变成
 /// 「N 条连接带宽」。
 class WebDavChunkUploader {
   WebDavChunkUploader({
@@ -190,7 +190,7 @@ class WebDavChunkUploader {
       }
 
       cancel?.throwIfCancelled();
-      // 组装：Nextcloud 用 `.file` 作为「把该目录的块拼成目标文件」的标记。
+      // 组装：`.file` 是「把该目录的块拼成目标文件」的约定标记。
       await sink.move(
         '${plan.chunkDir}/.file',
         remotePath,

@@ -533,7 +533,7 @@ class ScenarioRunner {
       'kind': cfg.kind.name,
       'server': caps.server,
       'canWrite': caps.canWrite,
-      'nextcloudChunking': caps.nextcloudChunking,
+      'chunkUpload': caps.chunkUpload,
       'ocChecksum': caps.ocChecksum,
       'davClasses': caps.davClasses.join(','),
       'quotaAvailableBytes': caps.quotaAvailableBytes ?? -1,

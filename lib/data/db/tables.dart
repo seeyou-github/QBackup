@@ -19,6 +19,12 @@ class TaskRows extends Table {
   TextColumn get remoteKind => text()();
   TextColumn get remoteId => text()();
   TextColumn get remotePath => text()();
+
+  /// 遗留列：并发已迁到「我的 → 设置 → 传输」全局生效，任务上不再有并发。
+  ///
+  /// 列留着不删是因为删列要重跑 `build_runner`（`app_database.g.dart` 是签入
+  /// 的生成物，常规流程不重新生成）。读不再读、写不再写，老库里那点数据
+  /// 不影响任何行为。
   IntColumn get uploadConcurrency => integer().withDefault(const Constant(3))();
   IntColumn get downloadConcurrency =>
       integer().withDefault(const Constant(3))();

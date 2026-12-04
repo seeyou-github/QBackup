@@ -6,6 +6,7 @@ import 'package:qbackup/data/webdav/range_download.dart';
 import 'package:qbackup/data/webdav/webdav_remote_service.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/transfer_settings.dart';
 
 import '../../support/fake_credential_store.dart';
 import '../../support/fake_webdav_server.dart';
@@ -29,17 +30,16 @@ void main() {
   );
 
   WebDavRemoteService service({
-    int resumeThresholdBytes = 1,
-    int segmentThresholdBytes = defaultSegmentThresholdBytes,
     int segmentSizeBytes = defaultSegmentSizeBytes,
-    int downloadConcurrency = 3,
+    int segmentConcurrency = 4,
   }) => WebDavRemoteService(
     credentials,
     allowInsecureHttp: true,
-    resumeThresholdBytes: resumeThresholdBytes,
-    segmentThresholdBytes: segmentThresholdBytes,
-    segmentSizeBytes: segmentSizeBytes,
-    downloadConcurrency: downloadConcurrency,
+    // 并发/段长现在来自全局设置，测试用固定值注入。
+    transferSettings: () => TransferSettings(
+      segmentSizeBytes: segmentSizeBytes,
+      segmentConcurrency: segmentConcurrency,
+    ),
   );
 
   setUp(() async {
@@ -57,7 +57,7 @@ void main() {
     if (await dir.exists()) await dir.delete(recursive: true);
   });
 
-  test('大文件走 Range：已有 .partial 时从断点续传', () async {
+  test('已有 .partial 时从断点续传', () async {
     final local = '${dir.path}/a.bin';
     await File('$local.partial').writeAsBytes(content.sublist(0, 4));
     final dav = service();
@@ -87,7 +87,7 @@ void main() {
   test('分段并发：多段有界 Range 请求拼成完整文件', () async {
     final local = '${dir.path}/a.bin';
     // 10 字节按 4 字节切 → 0-3 / 4-7 / 8-9 三段。
-    final dav = service(segmentThresholdBytes: 8, segmentSizeBytes: 4);
+    final dav = service(segmentSizeBytes: 4);
     addTearDown(dav.close);
 
     final handle = await dav.download(remote(), 'backup/a.bin', local);
@@ -104,9 +104,9 @@ void main() {
     }
   });
 
-  test('小文件走整文件下载，不发 Range', () async {
+  test('不足一段的文件不发 Range，直接整份下', () async {
     final local = '${dir.path}/a.bin';
-    final dav = service(resumeThresholdBytes: 1024);
+    final dav = service();
     addTearDown(dav.close);
 
     final handle = await dav.download(remote(), 'backup/a.bin', local);

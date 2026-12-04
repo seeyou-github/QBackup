@@ -8,6 +8,7 @@ import '../../domain/models/remote.dart';
 import '../../domain/models/remote_capabilities.dart';
 import '../../domain/models/remote_config.dart';
 import '../../domain/models/remote_entry.dart';
+import '../../domain/models/transfer_settings.dart';
 import '../../domain/services/remote_service.dart';
 import '../secure/credential_store.dart';
 import 'chunk_uploader.dart';
@@ -29,13 +30,9 @@ class WebDavRemoteService
     this.httpClientFactory,
     this.chunkThresholdBytes = defaultChunkThresholdBytes,
     this.chunkSizeBytes = RemoteCapabilities.defaultChunkSizeBytes,
-    this.chunkConcurrency = 3,
-    this.downloadConcurrency = 3,
-    this.segmentThresholdBytes = defaultSegmentThresholdBytes,
-    this.segmentSizeBytes = defaultSegmentSizeBytes,
-    this.resumeThresholdBytes = defaultChunkThresholdBytes,
     this.transferIdFactory,
-  });
+    TransferSettings Function()? transferSettings,
+  }) : _transferSettings = transferSettings ?? (() => const TransferSettings());
 
   final CredentialStore _credentials;
   final bool allowInsecureHttp;
@@ -47,18 +44,22 @@ class WebDavRemoteService
   /// 单个分块大小（默认 10MiB）。
   final int chunkSizeBytes;
 
+  /// 全局传输参数（并发/段长）。每次传输时现读，改设置不用重建服务。
+  ///
+  /// 不放进构造函数里存成 int：那样用户改完设置得重启应用才生效，而且服务
+  /// 一旦被重建就会 `close()` 掉在途连接，把正在跑的备份掐断。
+  final TransferSettings Function() _transferSettings;
+
+  TransferSettings get _settings => _transferSettings();
+
   /// 分块上传的并发连接数：单文件也能吃满多条连接的带宽。
-  final int chunkConcurrency;
+  int get chunkConcurrency => _settings.uploadConcurrency;
 
-  /// 分段下载的并发连接数（只对达到 [resumeThresholdBytes] 的大文件生效）。
-  final int downloadConcurrency;
+  /// 单文件内同时下载的分段数。
+  int get downloadConcurrency => _settings.segmentConcurrency;
 
-  /// 分段下载的启用阈值与段长（小阈值便于测试）。
-  final int segmentThresholdBytes;
-  final int segmentSizeBytes;
-
-  /// 启用 Range 断点下载的文件大小阈值（设计文档 §6.9，默认 256MiB）。
-  final int resumeThresholdBytes;
+  /// 分段下载的段长（默认 10MiB）。
+  int get segmentSizeBytes => _settings.segmentSizeBytes;
 
   /// 分块会话标识生成器；测试可注入固定值以验证断点续传。
   final String Function()? transferIdFactory;
@@ -160,12 +161,11 @@ class WebDavRemoteService
       );
     }
 
-    // 大文件优先走 Nextcloud 分块（可断点续传）；探测不到或失败则回退整文件 PUT。
-    if (length > 0) {
+    // 大文件且服务端声明支持分块（`DAV: extended-mkcol`）才走分块，失败回退
+    // 整文件 PUT。判断依据是服务端声明的能力，不看它是哪个品牌的实现。
+    if (length >= chunkThresholdBytes) {
       final capabilities = await client.probeCapabilities();
-      if (capabilities
-          .copyWith(chunkThresholdBytes: chunkThresholdBytes)
-          .shouldChunk(length)) {
+      if (capabilities.chunkUpload) {
         AppLogger.instance.debug('webdav', 'chunk.upload', {
           'path': remotePath,
           'size': length,
@@ -190,14 +190,14 @@ class WebDavRemoteService
               error.category == AppErrorCategory.cancelled) {
             rethrow;
           }
-          // 分块失败（服务端不支持/目录冲突/组装失败）回退整文件流式 PUT。
+          // 分块失败（目录冲突/组装失败/服务端没真的支持）回退整文件流式 PUT。
           AppLogger.instance.warn('webdav', 'chunk.fallback', {
             'path': remotePath,
             'code': error.code ?? '',
           });
         }
-      } else if (length >= chunkThresholdBytes) {
-        // 达到阈值却没走分块：服务端不是 Nextcloud/ownCloud。留一条日志，
+      } else {
+        // 达到阈值却没走分块：服务端没声明 extended-mkcol。留一条日志，
         // 否则「上传了但没分块」在外部完全看不出来。
         AppLogger.instance.debug('webdav', 'chunk.unsupported', {
           'path': remotePath,
@@ -219,6 +219,10 @@ class WebDavRemoteService
       '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}'
       '${Random().nextInt(0x7fffffff).toRadixString(36)}';
 
+  /// 下载：**不分品牌、不设大小门槛**，一律交给 [RangeDownloader]。
+  ///
+  /// 它内部按段长切段并发拉取，文件不足一段时自动退化成单流，服务端不认
+  /// Range 时退化成全量重写——所以「分段」不是一条特殊路线，而是默认路线。
   Future<void> _download(
     RemoteConfig cfg,
     String remotePath,
@@ -226,95 +230,49 @@ class WebDavRemoteService
     void Function(int doneBytes)? onProgress,
   }) async {
     final client = await _clientFor(cfg);
-
-    // 大文件走 Range 断点下载（.partial 续传）；小文件整文件重传更简单可靠。
     final size = await client.sizeOf(remotePath);
-    if (size != null && size >= resumeThresholdBytes) {
-      final RangeDownloadResult result;
-      try {
-        result =
-            await RangeDownloader(
-              concurrency: downloadConcurrency,
-              segmentThresholdBytes: segmentThresholdBytes,
-              segmentSizeBytes: segmentSizeBytes,
-            ).download(
-              source: client,
-              remotePath: remotePath,
-              localPath: localPath,
-              expectedSize: size,
-              onProgress: onProgress,
-            );
-      } on AppError {
-        rethrow;
-      } on Object catch (error, stack) {
-        // 响应流是在 `read()` 返回**之后**才消费的，所以断流不会经过客户端
-        // 的异常映射，会以裸 HttpException 逃出去：既绕过重试策略，又被上层
-        // 记成 internal。这里补上映射，`.partial` 已经由 RangeDownloader 保留。
-        AppLogger.instance.exception(
-          'webdav',
-          'download.streamFailed',
-          error,
-          stack,
-          {'path': remotePath, 'expected': size},
-        );
-        throw AppError(
-          AppErrorCategory.network,
-          code: 'webdav.download',
-          message: error.toString(),
-        );
-      }
-      // 续传与全量重下的**最终字节完全一样**，只有这里能看出到底续没续上。
-      // resumedFrom=0 说明服务端没接受 Range（回了 200），已退化成全量重下。
-      AppLogger.instance.info('webdav', 'download.resume', {
-        'path': remotePath,
-        'resumedFrom': result.resumedFrom,
-        'bytes': result.bytes,
-        'total': result.totalBytes ?? -1,
-      });
-      return;
-    }
-    AppLogger.instance.debug('webdav', 'download.plain', {
-      'path': remotePath,
-      'size': size ?? -1,
-      'threshold': resumeThresholdBytes,
-    });
-
-    final target = File(localPath);
-    final partial = File('$localPath.partial');
+    final RangeDownloadResult result;
     try {
-      await target.parent.create(recursive: true);
-      if (await partial.exists()) await partial.delete();
-    } on FileSystemException catch (error) {
+      result =
+          await RangeDownloader(
+            concurrency: downloadConcurrency,
+            segmentSizeBytes: segmentSizeBytes,
+          ).download(
+            source: client,
+            remotePath: remotePath,
+            localPath: localPath,
+            expectedSize: size,
+            onProgress: onProgress,
+          );
+    } on AppError {
+      rethrow;
+    } on Object catch (error, stack) {
+      // 响应流是在 `read()` 返回**之后**才消费的，所以断流不会经过客户端
+      // 的异常映射，会以裸 HttpException 逃出去：既绕过重试策略，又被上层
+      // 记成 internal。这里补上映射，已下完的段由 RangeDownloader 保留。
+      AppLogger.instance.exception(
+        'webdav',
+        'download.streamFailed',
+        error,
+        stack,
+        {'path': remotePath, 'expected': size ?? -1},
+      );
       throw AppError(
-        AppErrorCategory.disk,
-        code: 'io.local',
+        AppErrorCategory.network,
+        code: 'webdav.download',
         message: error.toString(),
       );
     }
-
-    final sink = partial.openWrite();
-    try {
-      await client.download(remotePath, sink, onProgress: onProgress);
-    } catch (_) {
-      try {
-        await sink.close();
-      } on IOException {
-        // 关闭失败不掩盖原始错误。
-      }
-      await _deleteQuietly(partial);
-      rethrow;
-    }
-    await sink.close();
-    if (await target.exists()) await target.delete();
-    await partial.rename(localPath);
-  }
-
-  Future<void> _deleteQuietly(File file) async {
-    try {
-      if (await file.exists()) await file.delete();
-    } on FileSystemException {
-      // 清理失败不影响主错误。
-    }
+    // 续传与全量重下的**最终字节完全一样**，只有这里能看出到底续没续上。
+    // resumedFrom=0 说明这次是全新开始（或服务端没接受 Range）。
+    AppLogger.instance.info('webdav', 'download.done', {
+      'path': remotePath,
+      'resumedFrom': result.resumedFrom,
+      'bytes': result.bytes,
+      'total': result.totalBytes ?? -1,
+      'segment': segmentSizeBytes,
+      'concurrency': downloadConcurrency,
+    });
   }
 
   Future<WebDavClient> _clientFor(RemoteConfig cfg) async {

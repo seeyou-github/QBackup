@@ -320,6 +320,72 @@ abstract class AppLocalizations {
   /// **'日志'**
   String get logSectionTitle;
 
+  /// No description provided for @transferSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'传输'**
+  String get transferSectionTitle;
+
+  /// No description provided for @transferSettingsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'对所有任务生效'**
+  String get transferSettingsHint;
+
+  /// No description provided for @uploadConcurrencyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'上传并发'**
+  String get uploadConcurrencyTitle;
+
+  /// No description provided for @uploadConcurrencyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'同时上传的文件数，也是分块上传的连接数'**
+  String get uploadConcurrencyHint;
+
+  /// No description provided for @downloadConcurrencyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载并发'**
+  String get downloadConcurrencyTitle;
+
+  /// No description provided for @downloadConcurrencyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'同时下载的文件数'**
+  String get downloadConcurrencyHint;
+
+  /// No description provided for @segmentSizeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'分段大小'**
+  String get segmentSizeTitle;
+
+  /// No description provided for @segmentSizeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'单个文件按此大小切段下载'**
+  String get segmentSizeHint;
+
+  /// No description provided for @segmentConcurrencyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'分段并发'**
+  String get segmentConcurrencyTitle;
+
+  /// No description provided for @segmentConcurrencyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'单个文件同时下载的段数'**
+  String get segmentConcurrencyHint;
+
+  /// No description provided for @transferConnectionSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'峰值约 {connections} 条连接'**
+  String transferConnectionSummary(int connections);
+
   /// No description provided for @exportLogsEmpty.
   ///
   /// In zh, this message translates to:
@@ -601,24 +667,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'请选择远端设备'**
   String get remoteRequired;
-
-  /// No description provided for @concurrencyLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'并发'**
-  String get concurrencyLabel;
-
-  /// No description provided for @uploadConcurrencyLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'上传并发'**
-  String get uploadConcurrencyLabel;
-
-  /// No description provided for @downloadConcurrencyLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'下载并发'**
-  String get downloadConcurrencyLabel;
 
   /// No description provided for @save.
   ///

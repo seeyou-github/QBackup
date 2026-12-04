@@ -224,11 +224,7 @@ void main() {
 
   group('分段并发', () {
     // 10 字节按 4 字节切 → [0,4) [4,8) [8,10)。
-    const segmented = RangeDownloader(
-      segmentThresholdBytes: 8,
-      segmentSizeBytes: 4,
-      concurrency: 2,
-    );
+    const segmented = RangeDownloader(segmentSizeBytes: 4, concurrency: 2);
 
     File segmentFile(int index) => File('$target.partial.$index');
     File layoutFile() => File('$target.partial.json');

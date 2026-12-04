@@ -35,8 +35,6 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
 
   late SyncDirection _direction;
   late ChecksumPolicy _checksum;
-  late int _upload;
-  late int _download;
   String? _remoteId;
   bool _saving = false;
 
@@ -53,10 +51,6 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     _direction = initial?.direction ?? SyncDirection.localToRemoteSync;
     // 默认「文件大小与修改时间」：不读文件内容，最快。选摘要档时才读文件。
     _checksum = initial?.checksum ?? ChecksumPolicy.size;
-    // 新建任务的并发默认取 Concurrency 的出厂值；已保存任务用自身配置。
-    const defaults = Concurrency();
-    _upload = initial?.concurrency.upload ?? defaults.upload;
-    _download = initial?.concurrency.download ?? defaults.download;
     _remoteId = switch (initial?.remote) {
       WebDavTarget(:final remoteId) => remoteId,
       LanTarget(:final deviceId) => deviceId,
@@ -242,34 +236,8 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
               ),
             ),
             const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<int>(
-                    initialValue: _upload,
-                    decoration: InputDecoration(
-                      labelText:
-                          '${l10n.concurrencyLabel} · ${l10n.uploadConcurrencyLabel}',
-                    ),
-                    items: _concurrencyItems(),
-                    onChanged: (value) => setState(() => _upload = value!),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: DropdownButtonFormField<int>(
-                    initialValue: _download,
-                    decoration: InputDecoration(
-                      labelText:
-                          '${l10n.concurrencyLabel} · ${l10n.downloadConcurrencyLabel}',
-                    ),
-                    items: _concurrencyItems(),
-                    onChanged: (value) => setState(() => _download = value!),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
+            // 并发/分段已按需求迁到「我的 → 设置 → 传输」，与任务解绑：
+            // 同一个远端不该被十个任务用十种并发去压。
             FilledButton(
               onPressed: _saving ? null : _save,
               child: Text(l10n.save),
@@ -279,11 +247,6 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
       ),
     );
   }
-
-  List<DropdownMenuItem<int>> _concurrencyItems() => [
-    for (var value = Concurrency.min; value <= Concurrency.max; value++)
-      DropdownMenuItem(value: value, child: Text('$value')),
-  ];
 
   bool get _isLocalTarget => _remoteId == localRemoteId;
 
@@ -426,7 +389,6 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
           ? LocalRoot.saf(localPath)
           : LocalRoot.path(localPath),
       remote: remote,
-      concurrency: Concurrency(upload: _upload, download: _download),
       deleteGuardEnabled: _initial?.deleteGuardEnabled ?? true,
       maxDelete: _initial?.maxDelete ?? 500,
       modifyWindow: _initial?.modifyWindow ?? const Duration(seconds: 1),

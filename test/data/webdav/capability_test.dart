@@ -34,7 +34,7 @@ void main() {
       expect(caps.canWrite, isTrue);
       expect(caps.davClasses, containsAll(<String>['1', '2']));
       expect(caps.server, contains('FakeWebDav'));
-      expect(caps.nextcloudChunking, isFalse);
+      expect(caps.chunkUpload, isFalse);
       expect(caps.ocChecksum, isFalse);
     });
 
@@ -48,14 +48,14 @@ void main() {
       expect(caps.canWrite, isFalse);
     });
 
-    test('detects Nextcloud chunking from Server header', () async {
-      server.serverHeader = 'Nextcloud';
+    test('detects chunk upload from DAV: extended-mkcol', () async {
+      server.davHeader = '1, 2, extended-mkcol';
       final dav = client();
       addTearDown(dav.close);
 
       final caps = await dav.probeCapabilities();
 
-      expect(caps.nextcloudChunking, isTrue);
+      expect(caps.chunkUpload, isTrue);
     });
 
     test('detects OC-Checksum from PROPFIND attribute', () async {

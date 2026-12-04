@@ -46,26 +46,6 @@ class LocalRoot {
   Map<String, dynamic> toJson() => {'kind': kind.name, 'path': path};
 }
 
-class Concurrency {
-  const Concurrency({this.upload = 3, this.download = 3});
-
-  static const min = 1;
-  static const max = 16;
-
-  final int upload;
-  final int download;
-
-  bool get isValid =>
-      upload >= min && upload <= max && download >= min && download <= max;
-
-  factory Concurrency.fromJson(Map<String, dynamic> json) => Concurrency(
-    upload: json['upload'] as int? ?? 3,
-    download: json['download'] as int? ?? 3,
-  );
-
-  Map<String, dynamic> toJson() => {'upload': upload, 'download': download};
-}
-
 class Task {
   const Task({
     required this.id,
@@ -77,7 +57,6 @@ class Task {
     required this.local,
     this.compress,
     required this.remote,
-    this.concurrency = const Concurrency(),
     this.deleteGuardEnabled = true,
     this.maxDelete = 500,
     this.modifyWindow = const Duration(seconds: 1),
@@ -95,7 +74,6 @@ class Task {
   final LocalRoot local;
   final CompressConfig? compress;
   final RemoteTarget remote;
-  final Concurrency concurrency;
   final bool deleteGuardEnabled;
   final int maxDelete;
   final Duration modifyWindow;
@@ -120,7 +98,6 @@ class Task {
     CompressConfig? compress,
     bool clearCompress = false,
     RemoteTarget? remote,
-    Concurrency? concurrency,
     bool? deleteGuardEnabled,
     int? maxDelete,
     Duration? modifyWindow,
@@ -137,7 +114,6 @@ class Task {
     local: local ?? this.local,
     compress: clearCompress ? null : (compress ?? this.compress),
     remote: remote ?? this.remote,
-    concurrency: concurrency ?? this.concurrency,
     deleteGuardEnabled: deleteGuardEnabled ?? this.deleteGuardEnabled,
     maxDelete: maxDelete ?? this.maxDelete,
     modifyWindow: modifyWindow ?? this.modifyWindow,
@@ -194,7 +170,6 @@ class Task {
     }
 
     if (maxDelete < 0) errors.add('task.maxDelete.range');
-    if (!concurrency.isValid) errors.add('task.concurrency.range');
     if (modifyWindow.isNegative) errors.add('task.modifyWindow.negative');
     if (sortOrder.isNaN) errors.add('task.sortOrder.nan');
     return errors;
@@ -224,7 +199,6 @@ class Task {
         ? CompressConfig.fromJson(_mapOf(json['compress']))
         : null,
     remote: RemoteTarget.fromJson(_mapOf(json['remote'])),
-    concurrency: Concurrency.fromJson(_mapOf(json['concurrency'])),
     deleteGuardEnabled: json['deleteGuardEnabled'] as bool? ?? true,
     maxDelete: json['maxDelete'] as int? ?? 500,
     modifyWindow: Duration(
@@ -245,7 +219,6 @@ class Task {
     'local': local.toJson(),
     if (compress != null) 'compress': compress!.toJson(),
     'remote': remote.toJson(),
-    'concurrency': concurrency.toJson(),
     'deleteGuardEnabled': deleteGuardEnabled,
     'maxDelete': maxDelete,
     'modifyWindowMs': modifyWindow.inMilliseconds,

@@ -77,7 +77,6 @@ const _remote = RemoteConfig(
 Task _task(
   String localPath, {
   SyncDirection direction = SyncDirection.localToRemoteCopy,
-  Concurrency concurrency = const Concurrency(upload: 2, download: 2),
 }) => Task(
   id: 't1',
   name: '照片备份',
@@ -85,7 +84,6 @@ Task _task(
   mode: TransferMode.direct,
   local: LocalRoot.path(localPath),
   remote: const WebDavTarget(remoteId: 'r1', path: 'backup'),
-  concurrency: concurrency,
   createdAt: DateTime.utc(2026, 12, 1),
   updatedAt: DateTime.utc(2026, 12, 1),
 );
@@ -160,10 +158,7 @@ void main() {
     await write('a.txt', 'a');
     await write('b.txt', 'b');
     await write('c.txt', 'c');
-    final task = _task(
-      dir.path,
-      concurrency: const Concurrency(upload: 1, download: 1),
-    );
+    final task = _task(dir.path);
     await TaskRepository(db).insert(task);
     final controller = container.read(runControllerProvider.notifier);
 

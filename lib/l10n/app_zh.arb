@@ -37,6 +37,24 @@
   "logSwitchOn": "已开启，写入 {path}",
   "logSwitchOff": "已关闭：不输出日志、不写文件",
   "logSectionTitle": "日志",
+  "transferSectionTitle": "传输",
+  "transferSettingsHint": "对所有任务生效",
+  "uploadConcurrencyTitle": "上传并发",
+  "uploadConcurrencyHint": "同时上传的文件数，也是分块上传的连接数",
+  "downloadConcurrencyTitle": "下载并发",
+  "downloadConcurrencyHint": "同时下载的文件数",
+  "segmentSizeTitle": "分段大小",
+  "segmentSizeHint": "单个文件按此大小切段下载",
+  "segmentConcurrencyTitle": "分段并发",
+  "segmentConcurrencyHint": "单个文件同时下载的段数",
+  "transferConnectionSummary": "峰值约 {connections} 条连接",
+  "@transferConnectionSummary": {
+    "placeholders": {
+      "connections": {
+        "type": "int"
+      }
+    }
+  },
   "@logSwitchOn": {
     "placeholders": {
       "path": {
@@ -105,9 +123,6 @@
   "remotePathLabel": "远端路径",
   "remoteEmptyHint": "还没有远端设备，请先在「我的 → WebDAV 配置」中添加",
   "remoteRequired": "请选择远端设备",
-  "concurrencyLabel": "并发",
-  "uploadConcurrencyLabel": "上传并发",
-  "downloadConcurrencyLabel": "下载并发",
   "save": "保存",
   "close": "关闭",
   "cancel": "取消",

@@ -27,7 +27,6 @@ Task buildTask({
   local: local,
   compress: compress,
   remote: remote,
-  concurrency: const Concurrency(upload: 5, download: 2),
   deleteGuardEnabled: false,
   maxDelete: maxDelete,
   modifyWindow: const Duration(milliseconds: 2000),

@@ -155,12 +155,12 @@ void main() {
   });
 
   test('capabilities probe works through the service', () async {
-    server.serverHeader = 'Nextcloud';
+    server.davHeader = '1, 2, extended-mkcol';
 
     final caps = await service.capabilities(config());
 
     expect(caps.canWrite, isTrue);
-    expect(caps.nextcloudChunking, isTrue);
+    expect(caps.chunkUpload, isTrue);
   });
 
   test('rejects non-WebDAV remotes', () async {

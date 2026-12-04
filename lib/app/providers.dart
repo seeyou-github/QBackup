@@ -32,6 +32,7 @@ import '../domain/run/compress_run.dart';
 import '../domain/services/remote_service.dart';
 import '../domain/services/task_service.dart';
 import '../features/compress_tasks/application/compress_task_detail_controller.dart';
+import '../features/profile/application/transfer_settings_controller.dart';
 import '../features/profile/backup_restore/application/auto_backup_config_controller.dart';
 
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
@@ -125,7 +126,12 @@ final remoteLastSeenProvider = FutureProvider.family<DateTime?, String>(
 );
 
 final webdavRemoteServiceProvider = Provider<WebDavRemoteService>((ref) {
-  final service = WebDavRemoteService(ref.watch(credentialStoreProvider));
+  final service = WebDavRemoteService(
+    ref.watch(credentialStoreProvider),
+    // 现读设置而不是构造时取值：改并发/段长后立刻生效，不用重启应用，
+    // 也不会因为重建服务把在途连接断掉。
+    transferSettings: () => ref.transferSettings,
+  );
   ref.onDispose(service.close);
   return service;
 });

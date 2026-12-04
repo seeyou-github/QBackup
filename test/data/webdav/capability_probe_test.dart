@@ -2,11 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/data/webdav/capability.dart';
 import 'package:qbackup/data/webdav/webdav_client.dart';
-import 'package:qbackup/domain/models/remote_capabilities.dart';
 
 import '../../support/fake_webdav_server.dart';
 
-const _nextcloudRoot =
+const _richRoot =
     '<?xml version="1.0" encoding="utf-8"?>'
     '<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" '
     'xmlns:nc="http://nextcloud.org/ns">'
@@ -32,32 +31,29 @@ const _genericRoot =
 
 void main() {
   group('CapabilityProbe.parse', () {
-    test('Nextcloud：版本、配额、分块与 OC-Checksum 一并识别', () {
+    test('配额、分块与 OC-Checksum 一并识别', () {
       final caps = CapabilityProbe.parse(
         allow: 'OPTIONS, GET, PUT, MKCOL, PROPFIND, MOVE',
         dav: '1, 2, 3, extended-mkcol',
-        server: 'Nextcloud/27.1.4 (Apache/2.4)',
-        rootXml: _nextcloudRoot,
+        server: 'SomeServer/27.1.4 (Apache/2.4)',
+        rootXml: _richRoot,
       );
 
-      expect(caps.nextcloudChunking, isTrue);
-      expect(caps.nextcloudVersion, '27.1.4');
+      expect(caps.chunkUpload, isTrue);
       expect(caps.quotaAvailableBytes, 107374182400);
       expect(caps.quotaUsedBytes, 21474836480);
       expect(caps.ocChecksum, isTrue);
       expect(caps.canWrite, isTrue);
       expect(caps.davClasses, contains('extended-mkcol'));
-      expect(caps.chunkThresholdBytes, defaultChunkThresholdBytes);
     });
 
-    test('ownCloud 大写写法同样识别版本', () {
+    test('DAV 头大小写与顺序不影响判断', () {
       final caps = CapabilityProbe.parse(
-        server: 'ownCloud 10.11.0',
         allow: 'OPTIONS, PUT, MKCOL',
+        dav: '1, 2, Extended-MKCOL',
       );
 
-      expect(caps.nextcloudVersion, '10.11.0');
-      expect(caps.nextcloudChunking, isTrue);
+      expect(caps.chunkUpload, isTrue);
     });
 
     test('通用 mod_dav：无分块、无配额、无服务端哈希', () {
@@ -68,8 +64,7 @@ void main() {
         rootXml: _genericRoot,
       );
 
-      expect(caps.nextcloudChunking, isFalse);
-      expect(caps.nextcloudVersion, isNull);
+      expect(caps.chunkUpload, isFalse);
       expect(caps.quotaAvailableBytes, isNull);
       expect(caps.quotaUsedBytes, isNull);
       // 空的 <oc:checksum/> 不代表支持，必须有值。
@@ -84,7 +79,7 @@ void main() {
         server: 'nginx',
       );
 
-      expect(caps.nextcloudChunking, isFalse);
+      expect(caps.chunkUpload, isFalse);
       expect(caps.canWrite, isTrue);
       expect(caps.ocChecksum, isFalse);
     });
@@ -134,34 +129,14 @@ void main() {
     test('XML 损坏时不影响其它能力，配额按未知处理', () {
       final caps = CapabilityProbe.parse(
         allow: 'OPTIONS, PUT, MKCOL',
-        server: 'Nextcloud/28.0.1',
+        dav: '1, 2, extended-mkcol',
+        server: 'SomeServer/28.0.1',
         rootXml: '<d:multistatus><broken>',
       );
 
-      expect(caps.nextcloudChunking, isTrue);
-      expect(caps.nextcloudVersion, '28.0.1');
+      expect(caps.chunkUpload, isTrue);
       expect(caps.quotaAvailableBytes, isNull);
       expect(caps.ocChecksum, isFalse);
-    });
-
-    test('自定义阈值透传', () {
-      final caps = CapabilityProbe.parse(
-        server: 'Nextcloud/27',
-        chunkThresholdBytes: 1024,
-      );
-      expect(caps.chunkThresholdBytes, 1024);
-    });
-  });
-
-  group('RemoteCapabilities.shouldChunk', () {
-    test('仅 Nextcloud 且达到阈值才分块', () {
-      const caps = RemoteCapabilities(nextcloudChunking: true);
-      expect(caps.shouldChunk(defaultChunkThresholdBytes - 1), isFalse);
-      expect(caps.shouldChunk(defaultChunkThresholdBytes), isTrue);
-
-      const plain = RemoteCapabilities();
-      expect(plain.shouldChunk(defaultChunkThresholdBytes * 10), isFalse);
-      expect(plain.supportsChunking, isFalse);
     });
   });
 
@@ -185,8 +160,8 @@ void main() {
       await server.close();
     });
 
-    test('从 Server 头取版本，从根 PROPFIND 取配额', () async {
-      server.serverHeader = 'Nextcloud/27.1.4 (Apache)';
+    test('从 OPTIONS 取分块能力，从根 PROPFIND 取配额', () async {
+      server.davHeader = '1, 2, extended-mkcol';
       server.quotaAvailableBytes = 5000;
       server.quotaUsedBytes = 1000;
       final dav = client();
@@ -194,10 +169,9 @@ void main() {
 
       final caps = await dav.probeCapabilities();
 
-      expect(caps.nextcloudVersion, '27.1.4');
       expect(caps.quotaAvailableBytes, 5000);
       expect(caps.quotaUsedBytes, 1000);
-      expect(caps.nextcloudChunking, isTrue);
+      expect(caps.chunkUpload, isTrue);
     });
 
     test('能力结果按客户端缓存，refresh 才重新探测', () async {
@@ -205,12 +179,13 @@ void main() {
       addTearDown(dav.close);
 
       final first = await dav.probeCapabilities();
-      server.serverHeader = 'Nextcloud/28.0.0';
+      server.davHeader = '1, 2, extended-mkcol';
       final cached = await dav.probeCapabilities();
       final refreshed = await dav.probeCapabilities(refresh: true);
 
       expect(identical(first, cached), isTrue);
-      expect(refreshed.nextcloudVersion, '28.0.0');
+      expect(cached.chunkUpload, isFalse);
+      expect(refreshed.chunkUpload, isTrue);
     });
 
     test('错误口令在能力探测阶段就暴露 auth', () async {

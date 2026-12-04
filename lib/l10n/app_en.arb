@@ -37,6 +37,24 @@
   "logSwitchOn": "On — writing to {path}",
   "logSwitchOff": "Off — no console output, no file",
   "logSectionTitle": "Logging",
+  "transferSectionTitle": "Transfer",
+  "transferSettingsHint": "Applies to all tasks",
+  "uploadConcurrencyTitle": "Upload concurrency",
+  "uploadConcurrencyHint": "Files uploaded at once; also the chunked-upload connection count",
+  "downloadConcurrencyTitle": "Download concurrency",
+  "downloadConcurrencyHint": "Files downloaded at once",
+  "segmentSizeTitle": "Segment size",
+  "segmentSizeHint": "Files are downloaded in segments of this size",
+  "segmentConcurrencyTitle": "Segment concurrency",
+  "segmentConcurrencyHint": "Segments downloaded at once per file",
+  "transferConnectionSummary": "Up to about {connections} connections",
+  "@transferConnectionSummary": {
+    "placeholders": {
+      "connections": {
+        "type": "int"
+      }
+    }
+  },
   "@logSwitchOn": {
     "placeholders": {
       "path": {
@@ -105,9 +123,6 @@
   "remotePathLabel": "Remote path",
   "remoteEmptyHint": "No remote devices yet. Add one under Profile → WebDAV.",
   "remoteRequired": "Choose a remote device",
-  "concurrencyLabel": "Concurrency",
-  "uploadConcurrencyLabel": "Upload",
-  "downloadConcurrencyLabel": "Download",
   "save": "Save",
   "close": "Close",
   "cancel": "Cancel",

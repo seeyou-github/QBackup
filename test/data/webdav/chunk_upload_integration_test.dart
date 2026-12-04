@@ -53,8 +53,8 @@ void main() {
     if (await dir.exists()) await dir.delete(recursive: true);
   });
 
-  test('Nextcloud 大文件走分块：分块 PUT + MOVE 组装出完整文件', () async {
-    server.serverHeader = 'Nextcloud/27.1.4';
+  test('声明 extended-mkcol 的服务端：分块 PUT + MOVE 组装出完整文件', () async {
+    server.davHeader = '1, 2, extended-mkcol';
     final dav = service();
     addTearDown(dav.close);
 
@@ -80,7 +80,7 @@ void main() {
   });
 
   test('续传：服务端已有分块被跳过，只补缺失块', () async {
-    server.serverHeader = 'Nextcloud/27.1.4';
+    server.davHeader = '1, 2, extended-mkcol';
     // 预置前两块（块名=偏移），模拟上次中断留下的进度。
     server.putDirectory('backup/big.bin-chunking-fixed');
     server.putFile('backup/big.bin-chunking-fixed/0000000000', [0, 1, 2, 3]);
@@ -100,7 +100,7 @@ void main() {
     );
   });
 
-  test('非 Nextcloud：整文件流式 PUT，不建分块目录', () async {
+  test('未声明 extended-mkcol：整文件流式 PUT，不建分块目录', () async {
     final dav = service();
     addTearDown(dav.close);
 
@@ -115,7 +115,7 @@ void main() {
   });
 
   test('文件小于阈值时仍走整文件 PUT', () async {
-    server.serverHeader = 'Nextcloud/27.1.4';
+    server.davHeader = '1, 2, extended-mkcol';
     final dav = service(chunkThresholdBytes: 1024);
     addTearDown(dav.close);
 

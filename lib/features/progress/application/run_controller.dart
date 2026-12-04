@@ -15,12 +15,14 @@ import '../../../domain/models/remote.dart';
 import '../../../domain/models/remote_entry.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../domain/models/task.dart';
+import '../../../domain/models/transfer_settings.dart';
 import '../../../domain/services/remote_service.dart';
 import '../../../domain/planning/compress_planner.dart';
 import '../../../domain/run/compress_run.dart';
 import '../../../domain/run/progress.dart';
 import '../../../domain/scanning/local_scanner.dart';
 import '../../../platform/foreground_service.dart';
+import '../../profile/application/transfer_settings_controller.dart';
 import '../../profile/application/verify_mode_controller.dart';
 
 /// 文件都传完了，只有校验清单没写进去。
@@ -172,7 +174,7 @@ class RunController extends Notifier<RunViewState> {
       await _startCompress(task, password);
       return;
     }
-    final service = _buildService();
+    final service = await _buildService();
     final runId =
         'run-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
     _runId = runId;
@@ -193,7 +195,7 @@ class RunController extends Notifier<RunViewState> {
   /// 继续一次 interrupted 运行：跳过已完成路径，重新扫描未完成部分。
   Future<void> resume(Task task, RunRecord record) async {
     if (state.running) return;
-    final service = _buildService();
+    final service = await _buildService();
     _runId = record.id;
     await _execute(
       service: service,
@@ -365,7 +367,7 @@ class RunController extends Notifier<RunViewState> {
     final task = state.task;
     if (state.running || record == null || task == null) return false;
     if (record.error?.code != manifestErrorCode) return false;
-    final service = _buildService();
+    final service = await _buildService();
     _service = service;
     state = state.copyWith(running: true);
     try {
@@ -508,7 +510,7 @@ class RunController extends Notifier<RunViewState> {
   void _publishQueue() =>
       state = state.copyWith(compressQueue: _queue.values.toList());
 
-  DirectRunService _buildService() {
+  Future<DirectRunService> _buildService() async {
     final service = ref.read(remoteServiceProvider);
     // 删除/移动走「按目标类型路由」的服务，不能绑死 WebDAV——本地设备目标
     // 直接调 WebDAV 实现会抛 remote.notWebdav。
@@ -533,7 +535,18 @@ class RunController extends Notifier<RunViewState> {
       readRange: rangeReader?.readRange,
       deviceId: AppInfo.deviceLabel,
       verifyMode: ref.verifyMode,
+      // 文件级并发取自全局设置（我的 → 设置 → 传输），与任务无关。
+      transferSettings: await _transferSettings(),
     );
+  }
+
+  /// 传输参数：等设置真正读出来再用，避免首帧拿到出厂值。
+  Future<TransferSettings> _transferSettings() async {
+    try {
+      return await ref.read(transferSettingsProvider.future);
+    } on Object {
+      return const TransferSettings();
+    }
   }
 
   Future<void> _execute({
