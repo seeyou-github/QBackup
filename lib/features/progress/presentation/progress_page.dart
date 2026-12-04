@@ -97,6 +97,7 @@ class _ActiveHeader extends ConsumerWidget {
           recordTaskId: state.record?.taskId,
           phase: state.progress?.phase ?? state.record?.phase ?? RunPhase.idle,
           running: state.running,
+          cancelling: state.cancelling,
           status: state.record?.status,
         ),
       ),
@@ -114,7 +115,17 @@ class _ActiveHeader extends ConsumerWidget {
             overflow: TextOverflow.ellipsis,
           ),
         ),
-        if (info.running)
+        // 点了取消到真正停下之间还有一两秒（要等连接断掉），按钮换成这句
+        // 提示，否则看起来像「点了没反应」。
+        if (info.running && info.cancelling)
+          Text(
+            l10n.progressCancelling,
+            key: const Key('progress-cancelling'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          )
+        else if (info.running)
           TextButton(
             onPressed: () => ref.read(runControllerProvider.notifier).cancel(),
             child: Text(l10n.progressCancel),
@@ -229,6 +240,20 @@ class _ActiveError extends ConsumerWidget {
     );
     final errorCode = state.errorCode;
     if (errorCode == null) return const SizedBox.shrink();
+
+    // 取消是用户自己按的，不该用报错的红色——只在日志里留一条「已取消」。
+    if (errorCode == 'run.cancelled') {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text(
+          l10n.runStatusCancelled,
+          key: const Key('progress-cancelled'),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

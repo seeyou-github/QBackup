@@ -341,6 +341,7 @@
   "runStatusCancelled": "已取消",
   "runStatusInterrupted": "已中断",
   "progressCancel": "取消运行",
+  "progressCancelling": "正在取消…",
   "progressSpeed": "{speed}/s",
   "@progressSpeed": {
     "placeholders": {

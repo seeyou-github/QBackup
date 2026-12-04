@@ -654,6 +654,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get progressCancel => 'Cancel run';
 
   @override
+  String get progressCancelling => 'Cancelling…';
+
+  @override
   String progressSpeed(String speed) {
     return '$speed/s';
   }

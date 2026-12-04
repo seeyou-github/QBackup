@@ -637,6 +637,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get progressCancel => '取消运行';
 
   @override
+  String get progressCancelling => '正在取消…';
+
+  @override
   String progressSpeed(String speed) {
     return '$speed/s';
   }

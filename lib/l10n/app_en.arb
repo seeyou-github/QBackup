@@ -341,6 +341,7 @@
   "runStatusCancelled": "Cancelled",
   "runStatusInterrupted": "Interrupted",
   "progressCancel": "Cancel run",
+  "progressCancelling": "Cancelling…",
   "progressSpeed": "{speed}/s",
   "@progressSpeed": {
     "placeholders": {

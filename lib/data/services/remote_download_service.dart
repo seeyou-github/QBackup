@@ -60,7 +60,15 @@ class RemoteDownloadService {
         items.add(RemoteDownloadItem(entry: entry, localPath: localPath));
         return;
       }
-      final children = await service.list(remote, entry.path);
+      final List<RemoteEntry> children;
+      try {
+        children = await service.list(remote, entry.path);
+      } on Object {
+        // 取消时底层连接是被强行断掉的，列举会以网络错误冒出来——那不是失败，
+        // 上层按「已取消」处理就行，别报一个看不懂的 remote.downloadFailed。
+        if (isCancelled?.call() ?? false) return;
+        rethrow;
+      }
       for (final child in children) {
         await walk(child, p.join(localPath, child.name));
       }
@@ -101,10 +109,20 @@ class RemoteDownloadService {
         bytes += item.size;
         onFile?.call(item, true);
       } on AppError catch (error) {
+        // 取消会强行断掉在途连接，正在下的那个文件必然抛网络错误；它不是
+        // 「下载失败」，既不该记进 failed，也不该触发 onFile(false)。
+        if (isCancelled?.call() ?? false) {
+          cancelled = true;
+          break;
+        }
         failed++;
         errorCode ??= error.code ?? 'remote.downloadFailed';
         onFile?.call(item, false);
       } on Object {
+        if (isCancelled?.call() ?? false) {
+          cancelled = true;
+          break;
+        }
         failed++;
         errorCode ??= 'remote.downloadFailed';
         onFile?.call(item, false);

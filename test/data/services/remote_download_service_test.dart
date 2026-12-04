@@ -154,4 +154,58 @@ void main() {
     expect(outcome.errorCode, 'run.cancelled');
     expect(service.downloads, ['src/a.txt']);
   });
+
+  test('取消断连导致的网络错误算「已取消」，不记成失败', () async {
+    var cancelled = false;
+    final aborting = _AbortOnDownloadService(() => cancelled = true);
+    aborting.seed('r1', 'src', [
+      const RemoteEntry(path: 'src/a.txt', isDirectory: false, size: 10),
+    ]);
+    final run = RemoteDownloadService(
+      service: aborting,
+      remote: _remote,
+      targetDir: target.path,
+      isCancelled: () => cancelled,
+    );
+    final items = await run.plan([
+      const RemoteEntry(path: 'src', isDirectory: true),
+    ]);
+    final reported = <String>[];
+
+    final outcome = await run.run(
+      items,
+      onFile: (item, ok) => reported.add('${item.entry.path}:$ok'),
+    );
+
+    // 断开连接后当前文件必然抛网络错误；那是取消的副作用，不是下载失败。
+    expect(outcome.failed, 0);
+    expect(outcome.done, 0);
+    expect(outcome.errorCode, 'run.cancelled');
+    expect(reported, isEmpty);
+  });
+}
+
+/// 下载一开始就把取消位置起来的假服务：模拟「点了取消 → 断连 → 正在下的
+/// 文件抛网络错误」这条时序。
+class _AbortOnDownloadService extends FakeRemoteService {
+  _AbortOnDownloadService(this.onDownload);
+
+  final void Function() onDownload;
+
+  @override
+  Future<TransferHandle> download(
+    RemoteConfig cfg,
+    String remotePath,
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
+    onDownload();
+    return TransferHandle(
+      remotePath: remotePath,
+      localPath: localPath,
+      done: Future.error(
+        const AppError(AppErrorCategory.network, code: 'webdav.download'),
+      ),
+    );
+  }
 }

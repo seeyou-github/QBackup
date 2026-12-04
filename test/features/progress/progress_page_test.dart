@@ -211,6 +211,50 @@ void main() {
     expect(find.text('部分文件下载失败，详见日志'), findsOneWidget);
   });
 
+  testWidgets('点了取消立刻显示「正在取消…」，按钮不再可点', (tester) async {
+    final state = RunViewState(
+      label: 'Test-src',
+      running: true,
+      cancelling: true,
+      progress: const RunProgress(
+        phase: RunPhase.transfer,
+        totalFiles: 3,
+        doneFiles: 1,
+        failedFiles: 0,
+        totalBytes: 300,
+        doneBytes: 100,
+        speed: 20,
+      ),
+    );
+    await pumpPage(tester, _FakeRunController(state));
+
+    // 断连要一两秒才真正停下，这期间必须给反馈，否则看起来像「点了没反应」。
+    expect(find.byKey(const Key('progress-cancelling')), findsOneWidget);
+    expect(find.text('正在取消…'), findsOneWidget);
+    expect(find.text('取消运行'), findsNothing);
+  });
+
+  testWidgets('取消结束后显示「已取消」而不是红色报错', (tester) async {
+    final state = RunViewState(
+      label: 'Test-src',
+      errorCode: 'run.cancelled',
+      progress: const RunProgress(
+        phase: RunPhase.transfer,
+        totalFiles: 3,
+        doneFiles: 1,
+        failedFiles: 0,
+        totalBytes: 300,
+        doneBytes: 100,
+        speed: 0,
+      ),
+    );
+    await pumpPage(tester, _FakeRunController(state));
+
+    expect(find.byKey(const Key('progress-cancelled')), findsOneWidget);
+    expect(find.text('已取消'), findsOneWidget);
+    expect(find.text('错误：run.cancelled'), findsNothing);
+  });
+
   testWidgets('compress queue lists artifacts with percent and status', (
     tester,
   ) async {

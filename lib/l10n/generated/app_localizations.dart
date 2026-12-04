@@ -1268,6 +1268,12 @@ abstract class AppLocalizations {
   /// **'取消运行'**
   String get progressCancel;
 
+  /// No description provided for @progressCancelling.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在取消…'**
+  String get progressCancelling;
+
   /// No description provided for @progressSpeed.
   ///
   /// In zh, this message translates to:

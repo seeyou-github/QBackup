@@ -471,6 +471,44 @@ void main() {
       expect(downloader.downloads, ['src/a.txt']);
     });
 
+    test('取消立刻断掉在途连接并亮出「正在取消」', () async {
+      final abortable = _AbortableDownloadService()..gate = Completer<void>();
+      final own = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          remoteServiceProvider.overrideWithValue(abortable),
+          credentialStoreProvider.overrideWithValue(InMemoryCredentialStore()),
+        ],
+      );
+      addTearDown(own.dispose);
+      final notifier = own.read(runControllerProvider.notifier);
+
+      final running = notifier.startDownload(
+        remote: _remote,
+        entries: entries,
+        targetDir: '${dir.path}/dl-abort',
+        label: '下载 2 项',
+      );
+      await abortable.started.future;
+
+      notifier.cancel();
+      // 只置取消位的话，正在流的文件会一直下完——用户看到的是「点了没反应」。
+      // 所以既要断连接，也要立刻把状态改成「正在取消」。
+      expect(own.read(runControllerProvider).cancelling, isTrue);
+      expect(abortable.aborts, 1);
+      // 连点两下不该重复断连。
+      notifier.cancel();
+      expect(abortable.aborts, 1);
+
+      abortable.gate!.complete();
+      await running;
+
+      final state = own.read(runControllerProvider);
+      expect(state.running, isFalse);
+      expect(state.cancelling, isFalse);
+      expect(state.errorCode, 'run.cancelled');
+    });
+
     test('已有运行在跑时忽略新的下载', () async {
       downloader.gate = Completer<void>();
       final notifier = container.read(runControllerProvider.notifier);
@@ -530,4 +568,13 @@ class _DownloadService extends FakeRemoteService {
           : (waiting?.future ?? Future.value()),
     );
   }
+}
+
+/// 支持「立刻断线」的下载服务：验证取消时控制器真的去断了底层连接。
+class _AbortableDownloadService extends _DownloadService
+    implements RemoteTransferAbort {
+  int aborts = 0;
+
+  @override
+  void abortTransfers() => aborts++;
 }

@@ -82,6 +82,7 @@ class RunViewState {
     this.log = const [],
     this.compressQueue = const [],
     this.running = false,
+    this.cancelling = false,
     this.errorCode,
     this.sessionOnly = false,
   });
@@ -97,6 +98,12 @@ class RunViewState {
   /// 压缩模式的产物队列；直连模式为空。
   final List<CompressQueueItem> compressQueue;
   final bool running;
+
+  /// 已点取消、但还在等最后一个文件/连接收尾。
+  ///
+  /// 断连是异步的：点了取消到真正停下之间可能有一两秒，界面必须立刻给出
+  /// 反馈（按钮变「正在取消…」），否则用户会以为点了没反应。
+  final bool cancelling;
   final String? errorCode;
 
   /// 临时运行：没有任务、没有 RunRecord，只活在本次会话里。
@@ -113,6 +120,7 @@ class RunViewState {
     List<RunLogEvent>? log,
     List<CompressQueueItem>? compressQueue,
     bool? running,
+    bool? cancelling,
     String? errorCode,
     bool? sessionOnly,
   }) => RunViewState(
@@ -123,6 +131,7 @@ class RunViewState {
     log: log ?? this.log,
     compressQueue: compressQueue ?? this.compressQueue,
     running: running ?? this.running,
+    cancelling: cancelling ?? this.cancelling,
     errorCode: errorCode ?? this.errorCode,
     sessionOnly: sessionOnly ?? this.sessionOnly,
   );
@@ -253,6 +262,16 @@ class RunController extends Notifier<RunViewState> {
     _download = download;
     try {
       final items = await download.plan(entries);
+      // 列举途中被取消：连接已被断掉，`plan` 提前返回，别再拿半份清单去下。
+      if (_downloadCancelled) {
+        state = state.copyWith(
+          running: false,
+          cancelling: false,
+          errorCode: 'run.cancelled',
+        );
+        AppLogger.instance.info('run', 'download.cancelled', {'phase': 'plan'});
+        return;
+      }
       aggregator.begin(
         phase: RunPhase.transfer,
         files: items.length,
@@ -297,6 +316,7 @@ class RunController extends Notifier<RunViewState> {
       );
       state = state.copyWith(
         running: false,
+        cancelling: false,
         progress: aggregator.snapshot(),
         errorCode: outcome.errorCode,
       );
@@ -304,14 +324,29 @@ class RunController extends Notifier<RunViewState> {
         'done': outcome.done,
         'failed': outcome.failed,
         'bytes': outcome.bytes,
+        'cancelled': outcome.errorCode == 'run.cancelled',
       });
     } on Object catch (error, stack) {
+      // 取消时连接被强行断掉，抛出来的是网络错误——记成「已取消」而不是失败。
+      if (_downloadCancelled) {
+        state = state.copyWith(
+          running: false,
+          cancelling: false,
+          errorCode: 'run.cancelled',
+        );
+        AppLogger.instance.info('run', 'download.cancelled', {
+          'phase': 'transfer',
+          'error': '$error',
+        });
+        return;
+      }
       AppLogger.instance.exception('run', 'download.failed', error, stack, {
         'remote': remote.name,
         'target': targetDir,
       });
       state = state.copyWith(
         running: false,
+        cancelling: false,
         errorCode: error is AppError ? error.code : 'remote.downloadFailed',
       );
     } finally {
@@ -419,7 +454,7 @@ class RunController extends Notifier<RunViewState> {
         onArtifact: _onArtifactDone,
         onArtifactDeleted: _onArtifactDeleted,
       );
-      state = state.copyWith(record: record, running: false);
+      state = state.copyWith(record: record, running: false, cancelling: false);
     } on Object catch (error, stack) {
       await _failRun(error, stack, task: task, runId: runId);
     } finally {
@@ -518,7 +553,7 @@ class RunController extends Notifier<RunViewState> {
     await _foreground.start(taskName: task.name);
     try {
       final record = await invoke();
-      state = state.copyWith(record: record, running: false);
+      state = state.copyWith(record: record, running: false, cancelling: false);
     } on Object catch (error, stack) {
       // 只捕 AppError 是不够的：任何漏网的 IO/断言异常都会让 running 永远
       // 停在 true，界面就卡在「传输」不动（进度条满格但永远不结束）。
@@ -569,6 +604,7 @@ class RunController extends Notifier<RunViewState> {
     state = state.copyWith(
       record: record,
       running: false,
+      cancelling: false,
       errorCode: appError.code,
     );
   }
@@ -583,15 +619,34 @@ class RunController extends Notifier<RunViewState> {
   void _appendFile(String path, bool ok) => _append(RunLogEvent.file(path, ok));
 
   void cancel() {
-    // 下载没有 runId，靠自己的取消标记；设了标记后下一个文件前就会停下。
+    // 下载没有 runId，靠自己的取消标记；只置标记的话，正在流的那个文件会
+    // 一直下完（大文件可能几分钟），用户看到的就是「点了没反应」。
     if (_download != null) {
+      if (_downloadCancelled) return;
       _downloadCancelled = true;
+      _abortTransfers();
+      state = state.copyWith(cancelling: true);
+      AppLogger.instance.info('run', 'download.cancel', {'label': state.label});
       return;
     }
     final runId = _runId;
     if (runId == null) return;
+    if (state.cancelling) return;
+    // 先亮出「正在取消」，再去断连接：断连到真正停下之间有一两秒空窗。
+    state = state.copyWith(cancelling: true);
     _coordinator?.cancel(runId);
     _service?.cancel(runId);
+  }
+
+  /// 断掉在途 HTTP 连接（WebDAV 支持时才有效）。
+  ///
+  /// 取消令牌只在两个文件之间检查，一个正在流的大文件不会自己停；断开底层
+  /// 连接能让当前传输立刻以网络错误结束。
+  void _abortTransfers() {
+    final service = _download?.service;
+    if (service is RemoteTransferAbort) {
+      (service as RemoteTransferAbort).abortTransfers();
+    }
   }
 
   void _appendPhase(RunPhase phase) {
