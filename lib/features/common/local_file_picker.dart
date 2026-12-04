@@ -19,10 +19,7 @@ abstract class LocalFilePicker {
 class SystemLocalFilePicker implements LocalFilePicker {
   const SystemLocalFilePicker();
 
-  static const _zip = XTypeGroup(
-    label: 'QBackup',
-    extensions: ['zip'],
-  );
+  static const _zip = XTypeGroup(label: 'QBackup', extensions: ['zip']);
 
   @override
   Future<String?> pickSaveFile({
