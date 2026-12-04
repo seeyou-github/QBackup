@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/core/errors/app_error.dart';
+import 'package:qbackup/data/webdav/range_download.dart';
 import 'package:qbackup/data/webdav/webdav_remote_service.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
@@ -27,12 +28,19 @@ void main() {
     ),
   );
 
-  WebDavRemoteService service({int resumeThresholdBytes = 1}) =>
-      WebDavRemoteService(
-        credentials,
-        allowInsecureHttp: true,
-        resumeThresholdBytes: resumeThresholdBytes,
-      );
+  WebDavRemoteService service({
+    int resumeThresholdBytes = 1,
+    int segmentThresholdBytes = defaultSegmentThresholdBytes,
+    int segmentSizeBytes = defaultSegmentSizeBytes,
+    int downloadConcurrency = 3,
+  }) => WebDavRemoteService(
+    credentials,
+    allowInsecureHttp: true,
+    resumeThresholdBytes: resumeThresholdBytes,
+    segmentThresholdBytes: segmentThresholdBytes,
+    segmentSizeBytes: segmentSizeBytes,
+    downloadConcurrency: downloadConcurrency,
+  );
 
   setUp(() async {
     server = await FakeWebDavServer.start();
@@ -74,6 +82,26 @@ void main() {
     await handle.done;
 
     expect(await File(local).readAsBytes(), content);
+  });
+
+  test('分段并发：多段有界 Range 请求拼成完整文件', () async {
+    final local = '${dir.path}/a.bin';
+    // 10 字节按 4 字节切 → 0-3 / 4-7 / 8-9 三段。
+    final dav = service(segmentThresholdBytes: 8, segmentSizeBytes: 4);
+    addTearDown(dav.close);
+
+    final handle = await dav.download(remote(), 'backup/a.bin', local);
+    await handle.done;
+
+    expect(await File(local).readAsBytes(), content);
+    final ranges = server.rangeHeaders.whereType<String>().toList();
+    expect(ranges, hasLength(3));
+    expect(ranges.toSet(), {'bytes=0-3', 'bytes=4-7', 'bytes=8-9'});
+    // 临时段文件与布局标记都清干净。
+    expect(await File('$local.partial.json').exists(), isFalse);
+    for (var index = 0; index < 3; index++) {
+      expect(await File('$local.partial.$index').exists(), isFalse);
+    }
   });
 
   test('小文件走整文件下载，不发 Range', () async {

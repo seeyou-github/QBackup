@@ -504,22 +504,28 @@ class WebDavClient implements ChunkSink, RangeSource {
   @override
   Future<int?> sizeOf(String path) async => (await stat(path))?.size;
 
-  /// Range GET：从 [offset] 起读；服务端忽略 Range 时 [RangeStream.resumed] 为 false。
+  /// Range GET：从 [offset] 起读，[end] 是开区间上界（分段下载用）。
+  ///
+  /// 服务端忽略 Range 时 [RangeStream.resumed] 为 false，拿到的是整份文件。
   @override
-  Future<RangeStream> read(String path, {required int offset}) async {
+  Future<RangeStream> read(String path, {required int offset, int? end}) async {
     return _guard(() async {
+      final bounded = end != null;
+      final rangeHeader = bounded
+          ? 'bytes=$offset-${end - 1}'
+          : (offset > 0 ? 'bytes=$offset-' : null);
       final response = await _send(
         'GET',
         _uri(path),
-        headers: offset > 0
-            ? {
-                HttpHeaders.rangeHeader: 'bytes=$offset-',
+        headers: rangeHeader == null
+            ? null
+            : {
+                HttpHeaders.rangeHeader: rangeHeader,
                 // 带了 Accept-Encoding 时很多服务器（Apache + mod_deflate）
                 // 会直接忽略 Range 回 200 全量，断点续传就永远退化成重下。
                 // Dart 的 HttpClient 默认会加 gzip，这里必须显式关掉。
                 HttpHeaders.acceptEncodingHeader: 'identity',
-              }
-            : null,
+              },
       );
 
       if (response.statusCode == HttpStatus.partialContent) {
@@ -527,6 +533,7 @@ class WebDavClient implements ChunkSink, RangeSource {
         AppLogger.instance.debug('webdav', 'range.accepted', {
           'path': path,
           'offset': offset,
+          'end': end ?? -1,
           'contentRange': contentRange,
         });
         return RangeStream(
@@ -538,11 +545,13 @@ class WebDavClient implements ChunkSink, RangeSource {
       if (response.statusCode != HttpStatus.ok) {
         await _throwFor(response, path);
       }
-      if (offset > 0) {
-        // 服务端忽略 Range 是合法行为，但要留痕：否则「续传没生效」只能靠猜。
+      if (rangeHeader != null) {
+        // 服务端忽略 Range 是合法行为，但要留痕：否则「续传/分段没生效」
+        // 只能靠猜。
         AppLogger.instance.warn('webdav', 'range.ignored', {
           'path': path,
           'offset': offset,
+          'end': end ?? -1,
           'status': response.statusCode,
         });
       }

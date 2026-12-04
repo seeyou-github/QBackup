@@ -30,6 +30,9 @@ class WebDavRemoteService
     this.chunkThresholdBytes = defaultChunkThresholdBytes,
     this.chunkSizeBytes = RemoteCapabilities.defaultChunkSizeBytes,
     this.chunkConcurrency = 3,
+    this.downloadConcurrency = 3,
+    this.segmentThresholdBytes = defaultSegmentThresholdBytes,
+    this.segmentSizeBytes = defaultSegmentSizeBytes,
     this.resumeThresholdBytes = defaultChunkThresholdBytes,
     this.transferIdFactory,
   });
@@ -46,6 +49,13 @@ class WebDavRemoteService
 
   /// 分块上传的并发连接数：单文件也能吃满多条连接的带宽。
   final int chunkConcurrency;
+
+  /// 分段下载的并发连接数（只对达到 [resumeThresholdBytes] 的大文件生效）。
+  final int downloadConcurrency;
+
+  /// 分段下载的启用阈值与段长（小阈值便于测试）。
+  final int segmentThresholdBytes;
+  final int segmentSizeBytes;
 
   /// 启用 Range 断点下载的文件大小阈值（设计文档 §6.9，默认 256MiB）。
   final int resumeThresholdBytes;
@@ -222,13 +232,18 @@ class WebDavRemoteService
     if (size != null && size >= resumeThresholdBytes) {
       final RangeDownloadResult result;
       try {
-        result = await const RangeDownloader().download(
-          source: client,
-          remotePath: remotePath,
-          localPath: localPath,
-          expectedSize: size,
-          onProgress: onProgress,
-        );
+        result =
+            await RangeDownloader(
+              concurrency: downloadConcurrency,
+              segmentThresholdBytes: segmentThresholdBytes,
+              segmentSizeBytes: segmentSizeBytes,
+            ).download(
+              source: client,
+              remotePath: remotePath,
+              localPath: localPath,
+              expectedSize: size,
+              onProgress: onProgress,
+            );
       } on AppError {
         rethrow;
       } on Object catch (error, stack) {

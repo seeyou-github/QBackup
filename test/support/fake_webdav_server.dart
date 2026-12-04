@@ -292,16 +292,22 @@ class FakeWebDavServer {
     final range = request.headers.value(HttpHeaders.rangeHeader);
     rangeHeaders.add(range);
     if (range != null && !ignoreRange) {
-      final match = RegExp(r'bytes=(\d+)-').firstMatch(range);
+      // 两种写法都要认：`bytes=N-`（续传）和 `bytes=N-M`（分段下载）。
+      final match = RegExp(r'bytes=(\d+)-(\d*)').firstMatch(range);
       final start = int.tryParse(match?.group(1) ?? '');
+      final endText = match?.group(2) ?? '';
+      final requestedEnd = endText.isEmpty ? null : int.tryParse(endText);
       if (start != null && start < data.length) {
+        var end = requestedEnd ?? (data.length - 1);
+        if (end >= data.length) end = data.length - 1;
+        if (end < start) end = start;
         response.statusCode = HttpStatus.partialContent;
         response.headers.set(
           HttpHeaders.contentRangeHeader,
-          'bytes $start-${data.length - 1}/${data.length}',
+          'bytes $start-$end/${data.length}',
         );
-        response.headers.contentLength = data.length - start;
-        response.add(data.sublist(start));
+        response.headers.contentLength = end - start + 1;
+        response.add(data.sublist(start, end + 1));
         return;
       }
     }

@@ -25,8 +25,12 @@ abstract class RangeSource {
   /// 远端文件大小；未知返回 null。
   Future<int?> sizeOf(String path);
 
-  /// 从 [offset] 起读取；[offset] 为 0 时按普通 GET 处理。
-  Future<RangeStream> read(String path, {required int offset});
+  /// 从 [offset] 起读取。
+  ///
+  /// [end] 是开区间上界（分段下载用），省略表示一直读到文件尾。服务端忽略
+  /// Range 时 [RangeStream.resumed] 为 false，此时拿到的是**从字节 0 开始
+  /// 的整个文件**，调用方不能当成分段内容写进去。
+  Future<RangeStream> read(String path, {required int offset, int? end});
 }
 
 /// 一次断点下载的结果。
@@ -40,7 +44,7 @@ class RangeDownloadResult {
   /// 最终文件字节数。
   final int bytes;
 
-  /// 本次开始前已存在的 `.partial` 字节数（0 表示全新下载）。
+  /// 本次开始前已落盘的字节数（0 表示全新下载）。
   final int resumedFrom;
 
   final int? totalBytes;
@@ -48,15 +52,38 @@ class RangeDownloadResult {
   bool get resumed => resumedFrom > 0;
 }
 
+/// 低于这个大小不值得分段：多开几条连接省下的时间，还不够多几次请求的往返。
+const int defaultSegmentThresholdBytes = 32 * 1024 * 1024;
+
+/// 单个分段的默认大小。
+const int defaultSegmentSizeBytes = 16 * 1024 * 1024;
+
+/// 默认同时下载的分段数。
+const int defaultSegmentConcurrency = 3;
+
 /// 带 Range 的断点下载（设计文档 §6.9）。
 ///
 /// 语义：
-/// - 写入 `<local>.partial`，完成后原子重命名到目标路径；
-/// - 已有 `.partial` 时用 `Range: bytes=<len>-` 续传；
-/// - 服务端忽略 Range（返回 200 全量）时截断重写，绝不重复追加；
-/// - 取消或网络失败保留 `.partial` 以便下次续传，完整性不符则删除。
+/// - 小文件单流：从 `<local>.partial` 的长度处发一个 `Range` 请求，顺序追加；
+/// - 大文件**分段并发**：按固定段长切段，N 条连接同时 `Range` 拉，每段先写
+///   自己的 `<local>.partial.<i>`，全部到齐后按序拼成目标文件；
+/// - 段级续传：临时文件长度正确的段直接跳过，中断后只补没下完的；
+/// - 服务端忽略 Range（返回 200 全量）时退回单流，绝不把全量内容塞进某一段；
+/// - 取消或网络失败保留已下载的段，完整性不符则删除。
+///
+/// 为什么不用「一个 `.partial` + 多句柄定位写」：Dart 的 `FileMode.writeOnly`
+/// 打开时会截断文件，`FileMode.append` 在 POSIX 上是 `O_APPEND`——每次 write
+/// 都强制追加到文件尾，`setPosition` 形同虚设。分段临时文件绕开了这两个坑。
 class RangeDownloader {
-  const RangeDownloader();
+  const RangeDownloader({
+    this.segmentThresholdBytes = defaultSegmentThresholdBytes,
+    this.segmentSizeBytes = defaultSegmentSizeBytes,
+    this.concurrency = defaultSegmentConcurrency,
+  });
+
+  final int segmentThresholdBytes;
+  final int segmentSizeBytes;
+  final int concurrency;
 
   Future<RangeDownloadResult> download({
     required RangeSource source,
@@ -71,6 +98,46 @@ class RangeDownloader {
     await target.parent.create(recursive: true);
 
     final total = expectedSize ?? await source.sizeOf(remotePath);
+    final useSegments =
+        total != null &&
+        concurrency > 1 &&
+        total >= segmentThresholdBytes &&
+        (segmentSizeBytes <= 0 || total > segmentSizeBytes);
+
+    if (!useSegments) {
+      await _discardSegments(localPath);
+      return _single(
+        source: source,
+        remotePath: remotePath,
+        target: target,
+        partial: partial,
+        total: total,
+        onProgress: onProgress,
+        cancel: cancel,
+      );
+    }
+
+    return _segmented(
+      source: source,
+      remotePath: remotePath,
+      localPath: localPath,
+      target: target,
+      total: total,
+      onProgress: onProgress,
+      cancel: cancel,
+    );
+  }
+
+  /// 单流下载：从 `.partial` 长度处发一个 `Range` 请求，顺序追加。
+  Future<RangeDownloadResult> _single({
+    required RangeSource source,
+    required String remotePath,
+    required File target,
+    required File partial,
+    required int? total,
+    void Function(int doneBytes)? onProgress,
+    CancellationToken? cancel,
+  }) async {
     var existing = await partial.exists() ? await partial.length() : 0;
 
     // 已有的 .partial 比远端还大（远端被替换/大小变小）→ 丢弃重下。
@@ -135,6 +202,303 @@ class RangeDownloader {
     );
   }
 
+  /// 分段并发下载：N 条连接各拉一段，全部到齐后按序拼成目标文件。
+  Future<RangeDownloadResult> _segmented({
+    required RangeSource source,
+    required String remotePath,
+    required String localPath,
+    required File target,
+    required int total,
+    void Function(int doneBytes)? onProgress,
+    CancellationToken? cancel,
+  }) async {
+    final segments = _planSegments(total);
+    await _resetLayoutIfChanged(localPath, total);
+
+    // 段是否已完成只看临时文件长度：不用额外的状态文件，也就不存在
+    // 「状态说完成了、数据其实是空洞」这种不一致。
+    final pending = <_Segment>[];
+    var initialDone = 0;
+    for (final segment in segments) {
+      final file = File(_segmentPath(localPath, segment.index));
+      if (await file.exists() && await file.length() == segment.length) {
+        initialDone += segment.length;
+      } else {
+        pending.add(segment);
+      }
+    }
+    var doneBytes = initialDone;
+    onProgress?.call(doneBytes);
+
+    if (pending.isEmpty) {
+      final merged = await _merge(localPath, segments, target);
+      return RangeDownloadResult(
+        bytes: merged,
+        resumedFrom: initialDone,
+        totalBytes: total,
+      );
+    }
+
+    // 第一段兼作能力探测：服务端不认 Range 会回 200 全量，此时整条分段路线
+    // 都走不通，直接用这条响应退回单流。
+    final head = pending.first;
+    final probe = await source.read(
+      remotePath,
+      offset: head.start,
+      end: head.end,
+    );
+    if (!probe.resumed) {
+      await _discardSegments(localPath);
+      return _writeFull(
+        probe,
+        target: target,
+        partial: File('$localPath.partial'),
+        total: total,
+        onProgress: onProgress,
+        cancel: cancel,
+      );
+    }
+
+    final prefetched = <int, RangeStream>{head.index: probe};
+    var next = 0;
+    Object? failure;
+    StackTrace? failureStack;
+
+    Future<void> worker() async {
+      while (true) {
+        if (failure != null) return;
+        if (cancel?.isCancelled ?? false) {
+          failure = const AppError(
+            AppErrorCategory.cancelled,
+            code: 'run.cancelled',
+          );
+          failureStack = StackTrace.current;
+          return;
+        }
+        final index = next++;
+        if (index >= pending.length) return;
+        final segment = pending[index];
+        try {
+          final response =
+              prefetched.remove(segment.index) ??
+              await source.read(
+                remotePath,
+                offset: segment.start,
+                end: segment.end,
+              );
+          if (!response.resumed) {
+            // 探过第 0 段是 206，后面的段却回了 200：服务端行为不稳定，
+            // 继续写只会把全量内容塞进某一段。放弃并让上层按失败处理。
+            await response.stream.listen(null).cancel();
+            throw AppError(
+              AppErrorCategory.network,
+              code: 'webdav.rangeIgnored',
+              message: 'Server stopped honoring Range at ${segment.start}',
+            );
+          }
+          await _writeSegment(
+            file: File(_segmentPath(localPath, segment.index)),
+            segment: segment,
+            stream: response.stream,
+            cancel: cancel,
+            onBytes: (bytes) {
+              doneBytes += bytes;
+              onProgress?.call(doneBytes);
+            },
+          );
+        } on Object catch (error, stack) {
+          failure ??= error;
+          failureStack ??= stack;
+          return;
+        }
+      }
+    }
+
+    final workers = concurrency < 1 ? 1 : concurrency;
+    await Future.wait([
+      for (var index = 0; index < workers && index < pending.length; index++)
+        worker(),
+    ]);
+
+    final error = failure;
+    if (error != null) {
+      Error.throwWithStackTrace(error, failureStack ?? StackTrace.empty);
+    }
+
+    final merged = await _merge(localPath, segments, target);
+    return RangeDownloadResult(
+      bytes: merged,
+      resumedFrom: initialDone,
+      totalBytes: total,
+    );
+  }
+
+  /// 把一条「服务端不认 Range」的 200 响应整份写进 `.partial`。
+  Future<RangeDownloadResult> _writeFull(
+    RangeStream response, {
+    required File target,
+    required File partial,
+    required int total,
+    void Function(int doneBytes)? onProgress,
+    CancellationToken? cancel,
+  }) async {
+    final sink = partial.openWrite();
+    var done = 0;
+    onProgress?.call(done);
+    try {
+      await for (final chunk in response.stream) {
+        cancel?.throwIfCancelled();
+        sink.add(chunk);
+        done += chunk.length;
+        onProgress?.call(done);
+      }
+      await sink.flush();
+      await sink.close();
+    } on Object {
+      await _closeQuietly(sink);
+      rethrow;
+    }
+
+    if (done != total) {
+      await _deleteQuietly(partial);
+      throw AppError(
+        AppErrorCategory.integrity,
+        code: 'download.sizeMismatch',
+        message: 'Expected $total bytes, got $done',
+      );
+    }
+
+    await _promote(partial, target);
+    return RangeDownloadResult(bytes: done, resumedFrom: 0, totalBytes: total);
+  }
+
+  /// 把一段写进它自己的临时文件；长度不符就整段作废。
+  Future<void> _writeSegment({
+    required File file,
+    required _Segment segment,
+    required Stream<List<int>> stream,
+    required CancellationToken? cancel,
+    required void Function(int bytes) onBytes,
+  }) async {
+    final sink = file.openWrite();
+    var written = 0;
+    try {
+      await for (final chunk in stream) {
+        cancel?.throwIfCancelled();
+        sink.add(chunk);
+        written += chunk.length;
+        onBytes(chunk.length);
+      }
+      await sink.flush();
+      await sink.close();
+    } on Object {
+      await _closeQuietly(sink);
+      // 半截的段留着会被下一轮当成「长度不对」重下，这里直接删掉更干净。
+      await _deleteQuietly(file);
+      rethrow;
+    }
+
+    if (written != segment.length) {
+      await _deleteQuietly(file);
+      throw AppError(
+        AppErrorCategory.integrity,
+        code: 'download.segmentShort',
+        message:
+            'Segment ${segment.index} wrote $written/${segment.length} bytes',
+      );
+    }
+  }
+
+  /// 按序拼接各段到目标文件；每拼完一段就删掉它的临时文件，
+  /// 峰值磁盘占用只多出一个段。
+  Future<int> _merge(
+    String localPath,
+    List<_Segment> segments,
+    File target,
+  ) async {
+    final merged = File('$localPath.partial.seg');
+    if (await merged.exists()) await merged.delete();
+    final sink = merged.openWrite();
+    var total = 0;
+    try {
+      for (final segment in segments) {
+        final file = File(_segmentPath(localPath, segment.index));
+        final length = await file.length();
+        if (length != segment.length) {
+          throw AppError(
+            AppErrorCategory.integrity,
+            code: 'download.segmentShort',
+            message: 'Segment ${segment.index} has $length/${segment.length}',
+          );
+        }
+        await sink.addStream(file.openRead());
+        total += length;
+        await file.delete();
+      }
+      await sink.flush();
+      await sink.close();
+    } on Object {
+      await _closeQuietly(sink);
+      await _deleteQuietly(merged);
+      rethrow;
+    }
+
+    await _promote(merged, target);
+    await _deleteQuietly(File('$localPath.partial.json'));
+    return total;
+  }
+
+  List<_Segment> _planSegments(int total) {
+    final size = segmentSizeBytes <= 0
+        ? defaultSegmentSizeBytes
+        : segmentSizeBytes;
+    final segments = <_Segment>[];
+    for (var start = 0, index = 0; start < total; start += size, index++) {
+      final end = start + size > total ? total : start + size;
+      segments.add(_Segment(index: index, start: start, end: end));
+    }
+    return segments;
+  }
+
+  String _segmentPath(String localPath, int index) =>
+      '$localPath.partial.$index';
+
+  /// 远端文件大小或段长变了（被替换过），上一轮的段全部作废。
+  ///
+  /// 用一个几十字节的布局文件判断，比把段长编进文件名更好清理。
+  Future<void> _resetLayoutIfChanged(String localPath, int total) async {
+    final layoutFile = File('$localPath.partial.json');
+    final layout = '$total/$segmentSizeBytes';
+    if (await layoutFile.exists()) {
+      final stored = await layoutFile.readAsString();
+      if (stored.trim() == layout) return;
+    }
+    await _discardSegments(localPath);
+    await layoutFile.writeAsString(layout);
+  }
+
+  /// 清掉分段下载留下的临时文件与布局标记。
+  ///
+  /// 布局文件是「这个文件走过分段下载」的唯一标记：没有它就什么都不用做，
+  /// 否则每下一个普通文件都要把整个目标目录列一遍。
+  Future<void> _discardSegments(String localPath) async {
+    final layoutFile = File('$localPath.partial.json');
+    if (!await layoutFile.exists()) return;
+    await _deleteQuietly(layoutFile);
+    await _deleteQuietly(File('$localPath.partial.seg'));
+    final dir = Directory(File(localPath).parent.path);
+    final prefix = '${File(localPath).uri.pathSegments.last}.partial.';
+    if (!await dir.exists()) return;
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is! File) continue;
+      final name = entity.uri.pathSegments.last;
+      if (!name.startsWith(prefix)) continue;
+      final suffix = name.substring(prefix.length);
+      if (int.tryParse(suffix) == null) continue;
+      await _deleteQuietly(entity);
+    }
+  }
+
   Future<void> _promote(File partial, File target) async {
     if (await target.exists()) await target.delete();
     await partial.rename(target.path);
@@ -155,4 +519,15 @@ class RangeDownloader {
       // 清理失败不影响主错误。
     }
   }
+}
+
+/// 一个分段：`[start, end)`。
+class _Segment {
+  const _Segment({required this.index, required this.start, required this.end});
+
+  final int index;
+  final int start;
+  final int end;
+
+  int get length => end - start;
 }
