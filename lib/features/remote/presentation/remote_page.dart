@@ -148,7 +148,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   Future<void> _mutate(
     String action,
     Future<void> Function() body, {
-    String? success,
     RemoteLocation? refresh,
   }) async {
     if (_busy) return;
@@ -157,10 +156,8 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     final messenger = ScaffoldMessenger.maybeOf(context);
     try {
       await body();
+      // 成功不弹底部提示：列表/目录树已经反映结果，失败才需要显式告知。
       if (!mounted) return;
-      if (success != null) {
-        messenger?.showSnackBar(SnackBar(content: Text(success)));
-      }
       final location = refresh ?? _location(ref.read(remoteBrowserProvider));
       ref.read(remoteListingCacheProvider).invalidate(location);
       ref.invalidate(remoteListingProvider(location));
@@ -668,7 +665,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
         );
       }
       await mover.move(remote, entry.path, target);
-    }, success: l10n.remoteRenamed(name));
+    });
   }
 
   Future<void> _delete(RemoteConfig remote, List<String> paths) async {
@@ -706,7 +703,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       for (final path in paths) {
         await remover.delete(remote, path);
       }
-    }, success: l10n.remoteDeleted(paths.length));
+    });
     if (!mounted) return;
     ref.read(remoteBrowserProvider.notifier).clearSelection();
   }
@@ -726,9 +723,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       clipboard.paths,
       target,
       move: clipboard.cut,
-      success: clipboard.cut
-          ? l10n.remoteMoved(clipboard.paths.length)
-          : l10n.remoteCopied(clipboard.paths.length),
       sourceDir: clipboard.sourceDir,
     );
     if (clipboard.cut && mounted) {
@@ -741,22 +735,13 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     List<String> paths, {
     required bool move,
   }) async {
-    final l10n = AppLocalizations.of(context)!;
     final target = await RemoteFolderDialog.show(
       context,
       remote: remote,
       initialPath: ref.read(remoteBrowserProvider).path,
     );
     if (target == null || !mounted) return;
-    await _transfer(
-      remote,
-      paths,
-      target,
-      move: move,
-      success: move
-          ? l10n.remoteMoved(paths.length)
-          : l10n.remoteCopied(paths.length),
-    );
+    await _transfer(remote, paths, target, move: move);
     if (!mounted) return;
     ref.read(remoteBrowserProvider.notifier).clearSelection();
   }
@@ -767,7 +752,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     List<String> paths,
     String targetDir, {
     required bool move,
-    required String success,
     String? sourceDir,
   }) async {
     await _mutate('transfer', () async {
@@ -802,7 +786,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
           await copier.copy(remote, path, target);
         }
       }
-    }, success: success);
+    });
     if (sourceDir != null) {
       ref.read(remoteListingCacheProvider).invalidate((
         remoteId: remote.id,
@@ -930,7 +914,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
         final handle = await service.upload(remote, item.local, item.remote);
         await handle.done;
       }
-    }, success: l10n.remoteUploaded(uploads.length));
+    });
   }
 
   void _toast(String message) {
@@ -955,7 +939,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       () => ref
           .read(remoteServiceProvider)
           .mkdir(remote, PathUtils.join(location.path, name)),
-      success: l10n.folderCreated,
     );
   }
 }

@@ -146,14 +146,10 @@ class _ActiveRun extends StatelessWidget {
               final ok = await ref
                   .read(runControllerProvider.notifier)
                   .retryManifest();
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    ok ? l10n.manifestRetryOk : l10n.manifestRetryFailed,
-                  ),
-                ),
-              );
+              if (!context.mounted || ok) return;
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text(l10n.manifestRetryFailed)));
             },
             icon: const Icon(Icons.refresh, size: 16),
             label: Text(l10n.manifestRetryAction),

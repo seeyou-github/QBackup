@@ -459,35 +459,12 @@ class _BodyState extends ConsumerState<_Body> {
     return confirmed ?? false;
   }
 
-  /// 把控制器里的结果翻成一条提示：失败优先，其次成功语义键。
+  /// 只把失败提示出来：成功由页面内容本身（列表/状态）体现，不弹底部条。
   void _report({bool restore = false}) {
     final l10n = AppLocalizations.of(context)!;
     final next = ref.read(backupControllerProvider).value;
-    if (next == null) return;
-    final error = next.errorCode;
-    if (error != null) {
-      _toast(_errorText(l10n, error));
-      return;
-    }
-    if (restore) {
-      final result = next.lastRestore;
-      if (result != null) {
-        final summary = l10n.backupRestoredSummary(
-          result.tasks,
-          result.remotes,
-          result.excludeRules,
-        );
-        final missing = result.remotesMissingCredentials.length;
-        _toast(
-          missing == 0
-              ? '$summary · ${l10n.backupRestoreDone}'
-              : '$summary · ${l10n.backupMissingCredentials(missing)}',
-        );
-        return;
-      }
-    }
-    final notice = next.notice;
-    if (notice != null) _toast(_noticeText(l10n, notice));
+    final error = next?.errorCode;
+    if (error != null) _toast(_errorText(l10n, error));
   }
 
   void _toast(String message) {
@@ -518,11 +495,4 @@ String _errorText(AppLocalizations l10n, String code) => switch (code) {
   'backup.target.missing' => l10n.backupTargetMissing,
   'bundle.password' => l10n.compressPasswordWrong,
   _ => '${l10n.backupFailed} ($code)',
-};
-
-String _noticeText(AppLocalizations l10n, String notice) => switch (notice) {
-  'backup.done' => l10n.backupDone,
-  'restore.done' => l10n.backupRestoreDone,
-  'export.done' => l10n.backupExportDone,
-  _ => notice,
 };
