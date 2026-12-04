@@ -133,14 +133,23 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
     ref.invalidate(tasksProvider);
   }
 
+  /// 点卡片空白区 = 看差异。
+  ///
+  /// 「检测差异」原来只藏在右侧三点菜单里，用户要先点开菜单才知道有这个入口；
+  /// 卡片本体没有别的用途，直接做成差异页入口更顺手。执行/更多按钮各自吃掉
+  /// 自己的点击事件，不会顺带把用户带到差异页。
+  void _openDiff() {
+    AppLogger.instance.info('ui', 'task.diff', {
+      'taskId': task.id,
+      'name': task.name,
+    });
+    context.push('/tasks/diff', extra: task);
+  }
+
   void _onMenuSelected(String value) {
     switch (value) {
       case 'diff':
-        AppLogger.instance.info('ui', 'task.diff', {
-          'taskId': task.id,
-          'name': task.name,
-        });
-        context.push('/tasks/diff', extra: task);
+        _openDiff();
       case 'edit':
         context.push('/tasks/edit', extra: task);
       case 'pin':
@@ -275,102 +284,114 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
           key: Key('task-card-${task.id}'),
           duration: const Duration(milliseconds: 120),
           color: _hovered ? scheme.surfaceContainerHigh : Colors.transparent,
-          padding: const EdgeInsets.fromLTRB(16, 12, 6, 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      task.name,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (task.description.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        task.description,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 12,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
+          child: InkWell(
+            key: Key('task-open-${task.id}'),
+            onTap: _openDiff,
+            // 悬停底色由外层 AnimatedContainer 负责，这里只要水波。
+            hoverColor: Colors.transparent,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 6, 12),
+              child: Row(
                 children: [
-                  Row(
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          task.name,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (task.description.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            task.description,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 12,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (runningThis)
-                        _RunningButton(
-                          key: Key('task-stop-${task.id}'),
-                          fraction: runState.progress?.fraction ?? 0,
-                          label: l10n.taskStop,
-                          onPressed: () {
-                            AppLogger.instance.info('ui', 'task.stop', {
-                              'taskId': task.id,
-                              'runId': runState.record?.id ?? '',
-                            });
-                            ref.read(runControllerProvider.notifier).cancel();
-                          },
-                        )
-                      else
-                        FilledButton(
-                          key: Key('task-run-${task.id}'),
-                          style: FilledButton.styleFrom(
-                            shape: const StadiumBorder(),
-                            padding: const EdgeInsets.symmetric(horizontal: 20),
-                            minimumSize: const Size(0, 34),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            textStyle: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (runningThis)
+                            _RunningButton(
+                              key: Key('task-stop-${task.id}'),
+                              fraction: runState.progress?.fraction ?? 0,
+                              label: l10n.taskStop,
+                              onPressed: () {
+                                AppLogger.instance.info('ui', 'task.stop', {
+                                  'taskId': task.id,
+                                  'runId': runState.record?.id ?? '',
+                                });
+                                ref
+                                    .read(runControllerProvider.notifier)
+                                    .cancel();
+                              },
+                            )
+                          else
+                            FilledButton(
+                              key: Key('task-run-${task.id}'),
+                              style: FilledButton.styleFrom(
+                                shape: const StadiumBorder(),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                ),
+                                minimumSize: const Size(0, 34),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                textStyle: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              onPressed: run,
+                              child: Text(
+                                interrupted ? l10n.resumeRun : l10n.runNow,
+                              ),
+                            ),
+                          Builder(
+                            builder: (buttonContext) => IconButton(
+                              key: Key('task-more-${task.id}'),
+                              tooltip: l10n.taskMore,
+                              icon: const Icon(Icons.more_vert),
+                              iconSize: 20,
+                              visualDensity: VisualDensity.compact,
+                              color: scheme.onSurfaceVariant,
+                              onPressed: () => _openMenu(buttonContext),
                             ),
                           ),
-                          onPressed: run,
-                          child: Text(
-                            interrupted ? l10n.resumeRun : l10n.runNow,
+                        ],
+                      ),
+                      // 执行结果贴在「执行」按钮正下方：用户点完不用切页就知道结果。
+                      if (result != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2, right: 8),
+                          child: _RunResultLabel(
+                            key: Key('task-result-${task.id}'),
+                            result: result,
                           ),
                         ),
-                      Builder(
-                        builder: (buttonContext) => IconButton(
-                          key: Key('task-more-${task.id}'),
-                          tooltip: l10n.taskMore,
-                          icon: const Icon(Icons.more_vert),
-                          iconSize: 20,
-                          visualDensity: VisualDensity.compact,
-                          color: scheme.onSurfaceVariant,
-                          onPressed: () => _openMenu(buttonContext),
-                        ),
-                      ),
                     ],
                   ),
-                  // 执行结果贴在「执行」按钮正下方：用户点完不用切页就知道结果。
-                  if (result != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2, right: 8),
-                      child: _RunResultLabel(
-                        key: Key('task-result-${task.id}'),
-                        result: result,
-                      ),
-                    ),
                 ],
               ),
-            ],
+            ),
           ),
         ),
       ),

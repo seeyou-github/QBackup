@@ -96,6 +96,10 @@ Widget _routerApp({
         path: '/progress',
         builder: (_, _) => const Scaffold(body: Text('progress-page')),
       ),
+      GoRoute(
+        path: '/tasks/diff',
+        builder: (_, _) => const Scaffold(body: Text('diff-page')),
+      ),
     ],
   );
   return ProviderScope(
@@ -274,7 +278,31 @@ void main() {
 
     expect(run.started, ['a']);
     expect(find.text('progress-page'), findsNothing);
+    expect(find.text('diff-page'), findsNothing);
     expect(find.text('执行'), findsOneWidget);
+  });
+
+  testWidgets('点击卡片非按钮区域直接进入检测差异', (tester) async {
+    await tester.pumpWidget(
+      _routerApp(service: FakeTaskService([_task('a', name: '照片备份')])),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('照片备份'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('diff-page'), findsOneWidget);
+  });
+
+  testWidgets('点更多菜单不会顺带进入差异页', (tester) async {
+    await tester.pumpWidget(_app(service: FakeTaskService([_task('a')])));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('task-more-a')));
+    await tester.pumpAndSettle();
+
+    // 菜单在浮层里，卡片本身没被点开（这里没有 router，真跳转会抛异常）。
+    expect(find.text('检测差异'), findsOneWidget);
   });
 
   testWidgets('new task button opens the editor', (tester) async {
