@@ -6,18 +6,11 @@
     { "op": "fs.reset", "path": "${root}" },
     { "op": "fs.mkdir", "path": "${root}/src" },
 
-    { "op": "fs.write", "path": "${root}/src/big1.bin", "bytes": 4194304, "fill": "0123456789abcdef" },
-    { "op": "fs.write", "path": "${root}/src/big2.bin", "bytes": 4194304, "fill": "0123456789abcdef" },
-    { "op": "fs.write", "path": "${root}/src/big3.bin", "bytes": 4194304, "fill": "0123456789abcdef" },
-    { "op": "fs.write", "path": "${root}/src/big4.bin", "bytes": 4194304, "fill": "0123456789abcdef" },
+    { "op": "fs.write", "path": "${root}/src/big1.bin", "bytes": 2097152, "fill": "0123456789abcdef" },
     { "op": "fs.write", "path": "${root}/src/small1.bin", "bytes": 524288, "fill": "0123456789abcdef" },
     { "op": "fs.write", "path": "${root}/src/small2.bin", "bytes": 524288, "fill": "0123456789abcdef" },
     { "op": "fs.write", "path": "${root}/src/small3.bin", "bytes": 524288, "fill": "0123456789abcdef" },
     { "op": "fs.write", "path": "${root}/src/small4.bin", "bytes": 524288, "fill": "0123456789abcdef" },
-    { "op": "fs.write", "path": "${root}/src/small5.bin", "bytes": 524288, "fill": "0123456789abcdef" },
-    { "op": "fs.write", "path": "${root}/src/small6.bin", "bytes": 524288, "fill": "0123456789abcdef" },
-    { "op": "fs.write", "path": "${root}/src/small7.bin", "bytes": 524288, "fill": "0123456789abcdef" },
-    { "op": "fs.write", "path": "${root}/src/small8.bin", "bytes": 524288, "fill": "0123456789abcdef" },
 
     {
       "op": "task.save",
@@ -32,19 +25,19 @@
       }
     },
 
-    { "op": "log", "message": "上传基准：20MB / 12 个文件，1 个串行 vs 4 个并发" },
+    { "op": "log", "message": "上传基准：4MB / 5 个文件，1 个串行 vs 4 个并发（上行慢，只跑 1 轮）" },
     {
       "op": "bench.transfer",
       "id": "wd09-up",
-      "rounds": 2,
+      "rounds": 1,
       "cases": [
         { "name": "串行", "upload": 1, "download": 1, "segment": 1 },
         { "name": "并发4", "upload": 4, "download": 4, "segment": 4 }
       ],
-      "expect": { "direction": "upload", "files": 12 }
+      "expect": { "direction": "upload", "files": 5 }
     },
 
-    { "op": "log", "message": "下载基准：同一批文件，1 并发 vs 4 文件并发 + 4 段并发（段长 1MB）" },
+    { "op": "log", "message": "下载基准：同一批文件，1 并发 vs 4 文件并发 + 4 段并发（段长 256KB）" },
     {
       "op": "task.save",
       "task": {
@@ -60,12 +53,12 @@
     {
       "op": "bench.transfer",
       "id": "wd09-down",
-      "rounds": 3,
+      "rounds": 2,
       "cases": [
-        { "name": "串行", "download": 1, "segment": 1, "segmentSize": 1048576 },
-        { "name": "并发4", "download": 4, "segment": 4, "segmentSize": 1048576 }
+        { "name": "串行", "download": 1, "segment": 1, "segmentSize": 262144 },
+        { "name": "并发4", "download": 4, "segment": 4, "segmentSize": 262144 }
       ],
-      "expect": { "direction": "download", "files": 12 }
+      "expect": { "direction": "download", "files": 5 }
     },
 
     { "op": "dir.expect", "path": "${root}/back", "sameAs": "${root}/src" }

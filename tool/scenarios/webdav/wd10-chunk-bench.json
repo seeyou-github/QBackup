@@ -2,10 +2,10 @@
   "name": "wd10-chunk-bench",
   "root": "D:/Download/Test/webdav/wd10",
   "steps": [
-    { "op": "log", "message": "真实 WebDAV：单文件分块上传的串行 vs 并发（必须带 --chunk-threshold 1048576 --chunk-size 1048576，否则 8MB 不够阈值，走整文件 PUT，测不出差异）" },
+    { "op": "log", "message": "真实 WebDAV：单文件分块上传的串行 vs 并发（必须带 --chunk-threshold 262144 --chunk-size 262144，否则 2MB 不够阈值，走整文件 PUT，测不出差异）" },
     { "op": "fs.reset", "path": "${root}" },
     { "op": "fs.mkdir", "path": "${root}/src" },
-    { "op": "fs.write", "path": "${root}/src/huge.bin", "bytes": 8388608, "fill": "0123456789abcdef" },
+    { "op": "fs.write", "path": "${root}/src/huge.bin", "bytes": 2097152, "fill": "0123456789abcdef" },
 
     {
       "op": "task.save",
@@ -20,11 +20,11 @@
       }
     },
 
-    { "op": "log", "message": "单文件 8MB：块并发 1 vs 4（并发数取「上传并发」，单文件时即块并发）" },
+    { "op": "log", "message": "单文件 2MB（8 块 × 256KB）：块并发 1 vs 4（并发数取「上传并发」，单文件时即块并发）" },
     {
       "op": "bench.transfer",
       "id": "wd10-up",
-      "rounds": 2,
+      "rounds": 1,
       "cases": [
         { "name": "块串行", "upload": 1, "download": 1, "segment": 1 },
         { "name": "块并发4", "upload": 4, "download": 4, "segment": 4 }
@@ -32,6 +32,6 @@
       "expect": { "direction": "upload", "files": 1 }
     },
 
-    { "op": "remote.expect", "id": "wd10-up", "files": ["huge.bin"], "sizes": { "huge.bin": 8388608 } }
+    { "op": "remote.expect", "id": "wd10-up", "files": ["huge.bin"], "sizes": { "huge.bin": 2097152 } }
   ]
 }
