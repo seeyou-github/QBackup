@@ -17,6 +17,7 @@ import 'package:qbackup/domain/models/remote_entry.dart';
 import 'package:qbackup/domain/models/run_record.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
+import 'package:qbackup/domain/models/transfer_settings.dart';
 import 'package:qbackup/domain/retry/retry_policy.dart';
 import 'package:qbackup/domain/run/progress.dart';
 import 'package:qbackup/domain/services/remote_service.dart';
@@ -185,6 +186,12 @@ void main() {
       idFactory: () => 'run-test',
       clock: () => DateTime.utc(2026, 12, 1, 9),
       deviceId: 'test-device',
+      // 串行传输：这些用例断言「完成了哪几个文件」，并发跑会让中断点变得
+      // 不确定（一次跑完两个文件，检查点里就不是「只完成一个」了）。
+      transferSettings: const TransferSettings(
+        uploadConcurrency: 1,
+        downloadConcurrency: 1,
+      ),
     );
     dir = await Directory.systemTemp.createTemp('direct_run');
     await tasks.insert(_task(dir.path));

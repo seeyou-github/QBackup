@@ -200,11 +200,19 @@ class _AbortOnDownloadService extends FakeRemoteService {
     void Function(int doneBytes)? onProgress,
   }) async {
     onDownload();
+    // 不能直接塞 `Future.error(...)`：它在构造时就已经是失败态，而 `run()` 要
+    // 先 `await handle.done` 才会监听，中间隔了 microtask 边界，Dart 会把它当成
+    // 「未处理的异步错误」直接判测试失败。延迟一拍再抛，才是真实时序（连接先
+    // 断开，正在下的那个文件随后报网络错误）。
     return TransferHandle(
       remotePath: remotePath,
       localPath: localPath,
-      done: Future.error(
-        const AppError(AppErrorCategory.network, code: 'webdav.download'),
+      done: Future<void>.delayed(
+        Duration.zero,
+        () => throw const AppError(
+          AppErrorCategory.network,
+          code: 'webdav.download',
+        ),
       ),
     );
   }
