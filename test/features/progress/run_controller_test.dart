@@ -9,6 +9,7 @@ import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/run_repository.dart';
+import 'package:qbackup/data/repos/settings_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
@@ -16,6 +17,7 @@ import 'package:qbackup/domain/models/remote_entry.dart';
 import 'package:qbackup/domain/models/run_record.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
+import 'package:qbackup/domain/models/transfer_settings.dart';
 import 'package:qbackup/domain/services/remote_service.dart';
 import 'package:qbackup/features/progress/application/run_controller.dart';
 
@@ -98,6 +100,10 @@ void main() {
     db = AppDatabase(executor: NativeDatabase.memory());
     service = _TrackingService();
     await RemoteRepository(db).save(_remote);
+    // 串行传输：cancel 用例断言「只完成了 a.txt」，并发会把两个文件一起传完。
+    final settings = SettingsRepository(db);
+    await settings.setString(uploadConcurrencyKey, '1');
+    await settings.setString(downloadConcurrencyKey, '1');
     dir = await Directory.systemTemp.createTemp('run_controller');
     container = ProviderContainer(
       overrides: [

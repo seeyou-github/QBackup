@@ -166,6 +166,9 @@ void main() {
     detail.addListener(() {
       if (!detail.running) return;
       for (final row in detail.plan?.rows ?? const <CompressRow>[]) {
+        // 本轮将被删掉的旧包也在「执行中」存在过，但它跑完就没了；采进来
+        // 会让下面的 lengthSync 撞上「文件已删除」。
+        if (row.action == CompressRowAction.deleteArchive) continue;
         for (final archive in row.archives) {
           if (archive.exists) seen[archive.name] = archive.size;
         }
