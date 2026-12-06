@@ -398,6 +398,48 @@ abstract class AppLocalizations {
   /// **'峰值约 {connections} 条连接'**
   String transferConnectionSummary(int connections);
 
+  /// No description provided for @networkSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'网络'**
+  String get networkSectionTitle;
+
+  /// No description provided for @proxySwitchTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用系统代理'**
+  String get proxySwitchTitle;
+
+  /// No description provided for @proxySwitchOn.
+  ///
+  /// In zh, this message translates to:
+  /// **'已检测到系统代理 {server}，备份与下载都走它'**
+  String proxySwitchOn(String server);
+
+  /// No description provided for @proxySwitchNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'没检测到系统代理，当前直连'**
+  String get proxySwitchNone;
+
+  /// No description provided for @proxySwitchOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'已关闭，所有连接直连'**
+  String get proxySwitchOff;
+
+  /// No description provided for @proxySwitchPac.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统使用 PAC 脚本（{url}），暂不支持自动应用'**
+  String proxySwitchPac(String url);
+
+  /// No description provided for @proxySwitchUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'只有 Windows 能读取系统代理，其它平台直连'**
+  String get proxySwitchUnsupported;
+
   /// No description provided for @exportLogsEmpty.
   ///
   /// In zh, this message translates to:

@@ -57,6 +57,27 @@
       }
     }
   },
+  "networkSectionTitle": "Network",
+  "proxySwitchTitle": "Use system proxy",
+  "proxySwitchOn": "System proxy {server} detected; backups and downloads use it",
+  "proxySwitchNone": "No system proxy detected; connecting directly",
+  "proxySwitchOff": "Off — all connections go direct",
+  "proxySwitchPac": "The system uses a PAC script ({url}); it is not applied automatically",
+  "proxySwitchUnsupported": "Only Windows can read the system proxy; other platforms connect directly",
+  "@proxySwitchOn": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "@proxySwitchPac": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
   "@logSwitchOn": {
     "placeholders": {
       "path": {

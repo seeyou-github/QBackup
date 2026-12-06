@@ -164,6 +164,31 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get networkSectionTitle => '网络';
+
+  @override
+  String get proxySwitchTitle => '使用系统代理';
+
+  @override
+  String proxySwitchOn(String server) {
+    return '已检测到系统代理 $server，备份与下载都走它';
+  }
+
+  @override
+  String get proxySwitchNone => '没检测到系统代理，当前直连';
+
+  @override
+  String get proxySwitchOff => '已关闭，所有连接直连';
+
+  @override
+  String proxySwitchPac(String url) {
+    return '系统使用 PAC 脚本（$url），暂不支持自动应用';
+  }
+
+  @override
+  String get proxySwitchUnsupported => '只有 Windows 能读取系统代理，其它平台直连';
+
+  @override
   String get exportLogsEmpty => '暂无可导出的日志';
 
   @override

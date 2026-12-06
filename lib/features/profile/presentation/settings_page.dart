@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/providers.dart';
 import '../../../core/app_info.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/theme/theme_mode_provider.dart';
@@ -8,6 +11,7 @@ import '../../../core/widgets/app_alert.dart';
 import '../../../domain/models/transfer_settings.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../application/log_settings_controller.dart';
+import '../application/proxy_settings_controller.dart';
 import '../application/transfer_settings_controller.dart';
 
 /// 设置页（「我的 → 设置」）：外观、传输、日志、关于。
@@ -26,6 +30,11 @@ class SettingsPage extends ConsumerWidget {
     final transfer =
         ref.watch(transferSettingsProvider).value ?? const TransferSettings();
     final transferController = ref.read(transferSettingsProvider.notifier);
+    final proxyEnabled = ref.watch(proxySettingsProvider).value ?? true;
+    final proxyController = ref.read(proxySettingsProvider.notifier);
+    // 同步读一次系统代理（注册表 + 1 秒缓存），用来在副标题里告诉用户
+    // 现在到底有没有代理可用——开关开着但没代理，也是一种「直连」。
+    final proxy = ref.watch(systemProxyReaderProvider).read();
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.settingsTitle)),
@@ -138,6 +147,31 @@ class SettingsPage extends ConsumerWidget {
               ),
               style: Theme.of(context).textTheme.bodySmall,
             ),
+          ),
+          const Divider(),
+          _sectionLabel(context, l10n.networkSectionTitle),
+          SwitchListTile(
+            key: const Key('settings-proxy-toggle'),
+            secondary: const Icon(Icons.lan_outlined),
+            title: Text(l10n.proxySwitchTitle),
+            subtitle: Text(
+              !proxyEnabled
+                  ? l10n.proxySwitchOff
+                  : proxy.active
+                  ? l10n.proxySwitchOn(proxy.endpoint ?? '')
+                  : proxy.autoConfigUrl != null
+                  ? l10n.proxySwitchPac(proxy.autoConfigUrl!)
+                  : Platform.isWindows
+                  ? l10n.proxySwitchNone
+                  : l10n.proxySwitchUnsupported,
+            ),
+            value: proxyEnabled,
+            onChanged: (value) {
+              AppLogger.instance.info('ui', 'settings.systemProxy', {
+                'enabled': value,
+              });
+              proxyController.set(value);
+            },
           ),
           const Divider(),
           _sectionLabel(context, l10n.logSectionTitle),

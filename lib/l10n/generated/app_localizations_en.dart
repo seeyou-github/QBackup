@@ -171,6 +171,32 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get networkSectionTitle => 'Network';
+
+  @override
+  String get proxySwitchTitle => 'Use system proxy';
+
+  @override
+  String proxySwitchOn(String server) {
+    return 'System proxy $server detected; backups and downloads use it';
+  }
+
+  @override
+  String get proxySwitchNone => 'No system proxy detected; connecting directly';
+
+  @override
+  String get proxySwitchOff => 'Off — all connections go direct';
+
+  @override
+  String proxySwitchPac(String url) {
+    return 'The system uses a PAC script ($url); it is not applied automatically';
+  }
+
+  @override
+  String get proxySwitchUnsupported =>
+      'Only Windows can read the system proxy; other platforms connect directly';
+
+  @override
   String get exportLogsEmpty => 'No logs to export';
 
   @override

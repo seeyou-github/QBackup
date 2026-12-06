@@ -57,6 +57,27 @@
       }
     }
   },
+  "networkSectionTitle": "网络",
+  "proxySwitchTitle": "使用系统代理",
+  "proxySwitchOn": "已检测到系统代理 {server}，备份与下载都走它",
+  "proxySwitchNone": "没检测到系统代理，当前直连",
+  "proxySwitchOff": "已关闭，所有连接直连",
+  "proxySwitchPac": "系统使用 PAC 脚本（{url}），暂不支持自动应用",
+  "proxySwitchUnsupported": "只有 Windows 能读取系统代理，其它平台直连",
+  "@proxySwitchOn": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "@proxySwitchPac": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
   "@logSwitchOn": {
     "placeholders": {
       "path": {
