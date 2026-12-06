@@ -148,7 +148,6 @@ void main() {
       RunPhase.scan,
       RunPhase.plan,
       RunPhase.transfer,
-      RunPhase.verify,
       RunPhase.finalize,
     ]);
     final done = [
@@ -235,7 +234,6 @@ void main() {
       RunPhase.scan,
       RunPhase.plan,
       RunPhase.transfer,
-      RunPhase.verify,
       RunPhase.finalize,
     ]);
   });

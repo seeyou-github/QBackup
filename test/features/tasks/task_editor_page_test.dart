@@ -86,11 +86,11 @@ Future<void> _pumpEditor(
       ),
     ],
   );
-  // 表单比默认测试视口高（含校验/并发开关），给一块更高的画布避免惰性列表不构建
+  // 表单比默认测试视口高（含压缩/并发等分区），给一块更高的画布避免惰性列表不构建
   tester.view.physicalSize = const Size(900, 1600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  // 编辑页会读「严格校验」开关（Settings 表），需要一份内存库
+  // 编辑页会读全局设置（并发等），需要一份内存库
   final db = AppDatabase(executor: NativeDatabase.memory());
   addTearDown(db.close);
   await tester.pumpWidget(

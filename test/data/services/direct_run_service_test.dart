@@ -10,7 +10,6 @@ import 'package:qbackup/data/repos/run_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/data/services/direct_run_service.dart';
 import 'package:qbackup/data/verify/manifest.dart';
-import 'package:qbackup/data/verify/matrix.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/remote_entry.dart';
@@ -207,29 +206,6 @@ void main() {
     await file.writeAsString(content);
   }
 
-  DirectRunService runnerWithRead(
-    Future<List<int>> Function(
-      RemoteConfig cfg,
-      String path,
-      int offset,
-      int length,
-    )
-    readRange, {
-    VerifyMode mode = VerifyMode.fast,
-  }) => DirectRunService(
-    service: service,
-    remotes: remotes,
-    tasks: tasks,
-    runs: runs,
-    delete: (cfg, path) async => deletes.add(path),
-    readRange: readRange,
-    retryFactory: () => RetryPolicy(sleep: (_) async {}, jitter: () => 1),
-    idFactory: () => 'run-test',
-    clock: () => DateTime.utc(2026, 12, 1, 9),
-    deviceId: 'test-device',
-    verifyMode: mode,
-  );
-
   test('本地→远端首次同步：上传全部文件并成功收尾', () async {
     await write('a.txt', 'abc');
     await write('sub/b.txt', 'hello');
@@ -416,39 +392,24 @@ void main() {
     );
   });
 
-  test('sha256 策略：抽样回读通过后写入哈希清单', () async {
+  test('sha256 策略：上传完不抛异常即成功，并写入哈希清单', () async {
     await write('a.txt', 'abc');
 
-    final record = await runnerWithRead((cfg, path, offset, length) async {
-      expect(path, 'backup/a.txt');
-      return 'abc'.codeUnits;
-    }).run(_task(dir.path, checksum: ChecksumPolicy.sha256));
+    final record = await runner.run(
+      _task(dir.path, checksum: ChecksumPolicy.sha256),
+    );
 
     expect(record.status, RunStatus.success);
     expect(record.error, isNull);
+    // 不再回读：每个文件只上传一次。
+    expect(
+      service.uploads.where((path) => path == 'backup/a.txt'),
+      hasLength(1),
+    );
     expect(service.uploads.toSet(), {
       'backup/a.txt',
       'backup/.qbackup/manifest/t1.manifest.json.gz',
     });
-  });
-
-  test('抽样回读不一致：重传一次仍失败记 integrity 并保留部分完成', () async {
-    await write('a.txt', 'abc');
-
-    final record = await runnerWithRead(
-      (cfg, path, offset, length) async => 'zzz'.codeUnits,
-    ).run(_task(dir.path, checksum: ChecksumPolicy.sha256));
-
-    expect(record.status, RunStatus.partial);
-    expect(record.error!.code, 'integrity.failed');
-    expect(
-      service.uploads.where((path) => path == 'backup/a.txt'),
-      hasLength(2),
-    );
-    expect(
-      service.uploads,
-      isNot(contains('backup/.qbackup/manifest/t1.manifest.json.gz')),
-    );
   });
 
   group('清单 v2', () {
@@ -619,52 +580,6 @@ void main() {
         live.uploads.where((path) => path == 'backup/a.txt'),
         hasLength(1),
       );
-    });
-  });
-
-  group('严格校验', () {
-    test('严格模式下全量回读一致则通过', () async {
-      await write('a.txt', 'abc');
-
-      final record = await runnerWithRead(
-        (cfg, path, offset, length) async {
-          expect(offset, 0);
-          expect(length, 3);
-          return 'abc'.codeUnits;
-        },
-        mode: VerifyMode.strict,
-      ).run(_task(dir.path, checksum: ChecksumPolicy.sha256));
-
-      expect(record.status, RunStatus.success);
-      expect(record.error, isNull);
-    });
-
-    test('严格模式下篡改远端：重传一次后仍失败记 integrity', () async {
-      await write('a.txt', 'abc');
-
-      final record = await runnerWithRead(
-        (cfg, path, offset, length) async => 'zzz'.codeUnits,
-        mode: VerifyMode.strict,
-      ).run(_task(dir.path, checksum: ChecksumPolicy.sha256));
-
-      expect(record.status, RunStatus.partial);
-      expect(record.error!.code, 'integrity.failed');
-      expect(
-        service.uploads.where((path) => path == 'backup/a.txt'),
-        hasLength(2),
-      );
-    });
-
-    test('严格模式对 size 策略也做内容比对', () async {
-      await write('a.txt', 'abc');
-
-      final record = await runnerWithRead(
-        (cfg, path, offset, length) async => 'zzz'.codeUnits,
-        mode: VerifyMode.strict,
-      ).run(_task(dir.path, checksum: ChecksumPolicy.size));
-
-      expect(record.status, RunStatus.partial);
-      expect(record.error!.code, 'integrity.failed');
     });
   });
 }
