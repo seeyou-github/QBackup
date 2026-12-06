@@ -56,9 +56,12 @@ class WebDavRemoteService
   int get chunkConcurrency => _settings.uploadConcurrency;
 
   /// 单文件内同时下载的分段数。
-  int get downloadConcurrency => _settings.segmentConcurrency;
+  ///
+  /// 段长为「不分段」（0）时恒为 1：设置里这一项被灰掉，运行时也不能偷偷生效。
+  int get downloadConcurrency =>
+      segmentSizeBytes > 0 ? _settings.segmentConcurrency : 1;
 
-  /// 分段下载的段长（默认 10MiB）。
+  /// 分段下载的段长；0 表示不分段（整个文件走单流）。
   int get segmentSizeBytes => _settings.segmentSizeBytes;
 
   /// 分块会话标识生成器；测试可注入固定值以验证断点续传。

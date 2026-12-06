@@ -104,7 +104,9 @@ class SettingsPage extends ConsumerWidget {
             subtitle: l10n.segmentSizeHint,
             value: transfer.segmentSizeBytes,
             values: TransferSettings.segmentSizeChoices,
-            format: TransferSettings.formatSegmentSize,
+            format: (bytes) => bytes <= 0
+                ? l10n.segmentSizeOff
+                : TransferSettings.formatSegmentSize(bytes),
             onChanged: (value) => transferController.apply(
               (current) => current.copyWith(segmentSizeBytes: value),
             ),
@@ -113,7 +115,11 @@ class SettingsPage extends ConsumerWidget {
             key: const Key('settings-segment-concurrency'),
             icon: Icons.multiline_chart,
             title: l10n.segmentConcurrencyTitle,
-            subtitle: l10n.segmentConcurrencyHint,
+            // 不分段时这一项没有意义，灰掉并说清楚原因，别让人以为改了没生效。
+            subtitle: transfer.segmentEnabled
+                ? l10n.segmentConcurrencyHint
+                : l10n.segmentConcurrencyDisabledHint,
+            enabled: transfer.segmentEnabled,
             value: transfer.segmentConcurrency,
             values: _range(
               TransferSettings.minSegmentConcurrency,
@@ -127,7 +133,8 @@ class SettingsPage extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: Text(
               l10n.transferConnectionSummary(
-                transfer.uploadConcurrency * transfer.segmentConcurrency,
+                transfer.uploadConcurrency *
+                    (transfer.segmentEnabled ? transfer.segmentConcurrency : 1),
               ),
               style: Theme.of(context).textTheme.bodySmall,
             ),
@@ -208,6 +215,7 @@ class _NumberTile extends StatelessWidget {
     required this.values,
     required this.onChanged,
     this.format,
+    this.enabled = true,
   });
 
   final IconData icon;
@@ -218,6 +226,9 @@ class _NumberTile extends StatelessWidget {
   final String Function(int value)? format;
   final ValueChanged<int> onChanged;
 
+  /// 置灰时只显示当前值，不给下拉——用于「这一项现在不生效」的场景。
+  final bool enabled;
+
   @override
   Widget build(BuildContext context) {
     // 当前值不在候选里（手改过数据库）时也要能显示出来，否则下拉会抛断言。
@@ -225,23 +236,26 @@ class _NumberTile extends StatelessWidget {
         ? values
         : ([...values, value]..sort());
     return ListTile(
+      enabled: enabled,
       leading: Icon(icon),
       title: Text(title),
       subtitle: Text(subtitle),
-      trailing: DropdownButton<int>(
-        value: value,
-        underline: const SizedBox.shrink(),
-        items: [
-          for (final option in options)
-            DropdownMenuItem(
-              value: option,
-              child: Text(format?.call(option) ?? '$option'),
-            ),
-        ],
-        onChanged: (next) {
-          if (next != null && next != value) onChanged(next);
-        },
-      ),
+      trailing: enabled
+          ? DropdownButton<int>(
+              value: value,
+              underline: const SizedBox.shrink(),
+              items: [
+                for (final option in options)
+                  DropdownMenuItem(
+                    value: option,
+                    child: Text(format?.call(option) ?? '$option'),
+                  ),
+              ],
+              onChanged: (next) {
+                if (next != null && next != value) onChanged(next);
+              },
+            )
+          : Text(format?.call(value) ?? '$value'),
     );
   }
 }

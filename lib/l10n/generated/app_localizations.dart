@@ -368,6 +368,12 @@ abstract class AppLocalizations {
   /// **'单个文件按此大小切段下载'**
   String get segmentSizeHint;
 
+  /// No description provided for @segmentSizeOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'不分段'**
+  String get segmentSizeOff;
+
   /// No description provided for @segmentConcurrencyTitle.
   ///
   /// In zh, this message translates to:
@@ -379,6 +385,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'单个文件同时下载的段数'**
   String get segmentConcurrencyHint;
+
+  /// No description provided for @segmentConcurrencyDisabledHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'分段大小选了「不分段」，这一项不生效'**
+  String get segmentConcurrencyDisabledHint;
 
   /// No description provided for @transferConnectionSummary.
   ///

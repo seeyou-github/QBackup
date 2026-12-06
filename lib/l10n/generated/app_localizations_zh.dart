@@ -147,10 +147,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get segmentSizeHint => '单个文件按此大小切段下载';
 
   @override
+  String get segmentSizeOff => '不分段';
+
+  @override
   String get segmentConcurrencyTitle => '分段并发';
 
   @override
   String get segmentConcurrencyHint => '单个文件同时下载的段数';
+
+  @override
+  String get segmentConcurrencyDisabledHint => '分段大小选了「不分段」，这一项不生效';
 
   @override
   String transferConnectionSummary(int connections) {

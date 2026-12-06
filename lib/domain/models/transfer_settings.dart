@@ -8,8 +8,8 @@
 /// - [uploadConcurrency]：同时上传几个文件；分块上传时也是同时 PUT 几个块，
 ///   所以它是「这个方向最多开几条连接」的上限；
 /// - [downloadConcurrency]：同时下载几个文件；
-/// - [segmentSizeBytes]：单个文件下载时按多大切段；
-/// - [segmentConcurrency]：单个文件内同时拉几段。
+/// - [segmentSizeBytes]：单个文件下载时按多大切段；0 表示**不分段**；
+/// - [segmentConcurrency]：单个文件内同时拉几段，不分段时这一项不生效。
 ///
 /// 注意乘数关系：实际连接数 ≈ 文件并发 × 单文件连接数。默认 2×4 = 8 条，
 /// 再高对家用 WebDAV 服务端收益递减，还容易被限流。
@@ -23,7 +23,14 @@ class TransferSettings {
 
   static const int defaultUploadConcurrency = 2;
   static const int defaultDownloadConcurrency = 2;
-  static const int defaultSegmentSizeBytes = 10 * 1024 * 1024;
+
+  /// 「不分段」的哨兵值：段长 0 表示整个文件走单流。
+  ///
+  /// 这也是出厂默认。绝大多数家用 WebDAV 服务端单连接就能跑满带宽，硬切段只会
+  /// 多开连接、多占内存、还更容易撞上服务端限流；需要时用户在设置里手动打开。
+  static const int segmentSizeOff = 0;
+
+  static const int defaultSegmentSizeBytes = segmentSizeOff;
   static const int defaultSegmentConcurrency = 4;
 
   /// 文件级并发的取值范围（与任务编辑页原下拉一致，1~16）。
@@ -34,8 +41,9 @@ class TransferSettings {
   static const int minSegmentConcurrency = 1;
   static const int maxSegmentConcurrency = 8;
 
-  /// 段长的可选项与硬边界。
+  /// 段长的可选项与硬边界；首项 0 = 不分段。
   static const List<int> segmentSizeChoices = [
+    segmentSizeOff,
     1024 * 1024,
     2 * 1024 * 1024,
     5 * 1024 * 1024,
@@ -50,6 +58,9 @@ class TransferSettings {
   final int downloadConcurrency;
   final int segmentSizeBytes;
   final int segmentConcurrency;
+
+  /// 是否启用分段下载；false 时 [segmentConcurrency] 不生效。
+  bool get segmentEnabled => segmentSizeBytes > 0;
 
   TransferSettings copyWith({
     int? uploadConcurrency,
@@ -87,12 +98,7 @@ class TransferSettings {
         minConcurrency,
         maxConcurrency,
       ),
-      segmentSizeBytes: read(
-        segmentSizeKey,
-        defaultSegmentSizeBytes,
-        minSegmentSizeBytes,
-        maxSegmentSizeBytes,
-      ),
+      segmentSizeBytes: _segmentSizeFrom(values[segmentSizeKey]),
       segmentConcurrency: read(
         segmentConcurrencyKey,
         defaultSegmentConcurrency,
@@ -100,6 +106,17 @@ class TransferSettings {
         maxSegmentConcurrency,
       ),
     );
+  }
+
+  /// 段长单独解析：0（不分段）是合法值，不能按「低于下限就回默认」处理。
+  static int _segmentSizeFrom(String? raw) {
+    final parsed = int.tryParse(raw ?? '');
+    if (parsed == null) return defaultSegmentSizeBytes;
+    if (parsed == segmentSizeOff) return segmentSizeOff;
+    if (parsed < minSegmentSizeBytes || parsed > maxSegmentSizeBytes) {
+      return defaultSegmentSizeBytes;
+    }
+    return parsed;
   }
 
   Map<String, String> toMap() => {

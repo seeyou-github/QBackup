@@ -45,8 +45,10 @@
   "downloadConcurrencyHint": "Files downloaded at once",
   "segmentSizeTitle": "Segment size",
   "segmentSizeHint": "Files are downloaded in segments of this size",
+  "segmentSizeOff": "No segmentation",
   "segmentConcurrencyTitle": "Segment concurrency",
   "segmentConcurrencyHint": "Segments downloaded at once per file",
+  "segmentConcurrencyDisabledHint": "Ignored while segment size is \"No segmentation\"",
   "transferConnectionSummary": "Up to about {connections} connections",
   "@transferConnectionSummary": {
     "placeholders": {

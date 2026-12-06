@@ -7,7 +7,9 @@ import 'package:qbackup/core/logging/app_logger.dart';
 import 'package:qbackup/core/theme/theme_mode_provider.dart';
 import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
+import 'package:qbackup/domain/models/transfer_settings.dart';
 import 'package:qbackup/features/profile/application/log_settings_controller.dart';
+import 'package:qbackup/features/profile/application/transfer_settings_controller.dart';
 
 void main() {
   late AppDatabase db;
@@ -71,6 +73,27 @@ void main() {
 
       await container.read(logEnabledProvider.notifier).set(false);
       expect(AppLogger.instance.enabled, isFalse);
+    });
+  });
+
+  group('传输设置', () {
+    test('默认不分段；切到分段再切回，0 能正确落库并读回', () async {
+      final initial = await container.read(transferSettingsProvider.future);
+      expect(initial.segmentSizeBytes, TransferSettings.segmentSizeOff);
+
+      await container
+          .read(transferSettingsProvider.notifier)
+          .apply((value) => value.copyWith(segmentSizeBytes: 2 * 1024 * 1024));
+      final enabled = await container.read(transferSettingsProvider.future);
+      expect(enabled.segmentEnabled, isTrue);
+
+      await container
+          .read(transferSettingsProvider.notifier)
+          .apply((value) => value.copyWith(segmentSizeBytes: 0));
+      final off = await container.read(transferSettingsProvider.future);
+      expect(off.segmentSizeBytes, 0);
+      expect(off.segmentEnabled, isFalse);
+      expect(await SettingsRepository(db).getString(segmentSizeKey), '0');
     });
   });
 }

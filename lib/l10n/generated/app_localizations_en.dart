@@ -153,10 +153,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get segmentSizeHint => 'Files are downloaded in segments of this size';
 
   @override
+  String get segmentSizeOff => 'No segmentation';
+
+  @override
   String get segmentConcurrencyTitle => 'Segment concurrency';
 
   @override
   String get segmentConcurrencyHint => 'Segments downloaded at once per file';
+
+  @override
+  String get segmentConcurrencyDisabledHint =>
+      'Ignored while segment size is \"No segmentation\"';
 
   @override
   String transferConnectionSummary(int connections) {

@@ -9,9 +9,16 @@ import '../domain/models/transfer_settings.dart';
 /// 只给 CLI 用：整个进程只有一个容器、一份配置，可变全局是可控的。
 TransferSettings? cliTransferOverride;
 
-/// 当前生效的传输参数：有覆盖用覆盖，否则出厂值。
+/// CLI 的出厂段长。
+///
+/// 应用的出厂值已经改成「不分段」，但 CLI selftest 要覆盖分段/段级续传路线，
+/// 所以这里仍按 10MiB 切段。`--segment-size` 与场景里的 `segmentSize` 照样能覆盖。
+const int cliDefaultSegmentSizeBytes = 10 * 1024 * 1024;
+
+/// 当前生效的传输参数：有覆盖用覆盖，否则 CLI 出厂值。
 TransferSettings get cliTransferSettings =>
-    cliTransferOverride ?? const TransferSettings();
+    cliTransferOverride ??
+    const TransferSettings(segmentSizeBytes: cliDefaultSegmentSizeBytes);
 
 /// 改覆盖值；传 null 恢复默认。
 void setCliTransferOverride(TransferSettings? value) {

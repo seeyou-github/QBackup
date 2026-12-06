@@ -62,8 +62,9 @@ const int defaultSegmentConcurrency = 4;
 ///
 /// 语义：
 /// - 所有 WebDAV 下载都走这里，不按大小挑路线；
-/// - 文件大于一个段就**分段并发**：按固定段长切段，N 条连接同时 `Range` 拉，
-///   每段先写自己的 `<local>.partial.<i>`，全部到齐后按序拼成目标文件；
+/// - [segmentSizeBytes] 为 0 表示**不分段**：整个文件单流下载，[concurrency] 不生效；
+/// - 段长大于 0 且文件大于一个段才**分段并发**：按固定段长切段，N 条连接同时
+///   `Range` 拉，每段先写自己的 `<local>.partial.<i>`，全部到齐后按序拼成目标文件；
 /// - 不足一段的小文件自然退化成单流（从 `<local>.partial` 长度处续）；
 /// - 段级续传：临时文件长度正确的段直接跳过，中断后只补没下完的；
 /// - 服务端忽略 Range（返回 200 全量）时退回单流，绝不把全量内容塞进某一段；
@@ -82,6 +83,8 @@ class RangeDownloader {
   final int concurrency;
 
   /// 生效的段长：非正值退回默认，避免除零/死循环。
+  ///
+  /// 只在 [segmentSizeBytes] > 0 时才会被调用；非正值在 download() 里直接走单流。
   int get _effectiveSegmentSize =>
       segmentSizeBytes <= 0 ? defaultSegmentSizeBytes : segmentSizeBytes;
 
@@ -99,8 +102,12 @@ class RangeDownloader {
 
     final total = expectedSize ?? await source.sizeOf(remotePath);
     // 段长本身就是门槛：只有一段的文件分段没有意义，直接单流。
+    // 段长为 0（「不分段」）时连门槛都不看，无条件走单流——分段并发也不生效。
     final useSegments =
-        total != null && concurrency > 1 && total > _effectiveSegmentSize;
+        segmentSizeBytes > 0 &&
+        total != null &&
+        concurrency > 1 &&
+        total > _effectiveSegmentSize;
 
     if (!useSegments) {
       await _discardSegments(localPath);

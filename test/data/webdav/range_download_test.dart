@@ -226,6 +226,23 @@ void main() {
     // 10 字节按 4 字节切 → [0,4) [4,8) [8,10)。
     const segmented = RangeDownloader(segmentSizeBytes: 4, concurrency: 2);
 
+    test('段长为 0（不分段）时走单流，分段并发不生效', () async {
+      final source = _FakeSource(expected(10));
+
+      final result = await const RangeDownloader(
+        segmentSizeBytes: 0,
+        concurrency: 4,
+      ).download(source: source, remotePath: 'a.bin', localPath: target);
+
+      expect(await File(target).readAsBytes(), expected(10));
+      // 单流只有一次不带 end 的 Range 请求，也不产生任何分段临时文件。
+      expect(source.reads.length, 1);
+      expect(source.reads.single.end, isNull);
+      expect(await File('$target.partial.0').exists(), isFalse);
+      expect(await File('$target.partial.json').exists(), isFalse);
+      expect(result.bytes, 10);
+    });
+
     File segmentFile(int index) => File('$target.partial.$index');
     File layoutFile() => File('$target.partial.json');
 

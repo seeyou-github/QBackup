@@ -45,8 +45,10 @@
   "downloadConcurrencyHint": "同时下载的文件数",
   "segmentSizeTitle": "分段大小",
   "segmentSizeHint": "单个文件按此大小切段下载",
+  "segmentSizeOff": "不分段",
   "segmentConcurrencyTitle": "分段并发",
   "segmentConcurrencyHint": "单个文件同时下载的段数",
+  "segmentConcurrencyDisabledHint": "分段大小选了「不分段」，这一项不生效",
   "transferConnectionSummary": "峰值约 {connections} 条连接",
   "@transferConnectionSummary": {
     "placeholders": {
