@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -139,11 +140,15 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('zh'),
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: CompressTaskDetailPage(task: _task(), controller: controller),
+      // 页面是 ConsumerStatefulWidget：即便注入了控制器，它挂载时也要找
+      // ProviderScope，缺了会在 didChangeDependencies 里抛 No ProviderScope。
+      ProviderScope(
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: CompressTaskDetailPage(task: _task(), controller: controller),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -262,11 +267,13 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('zh'),
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: CompressTaskDetailPage(task: _task(), controller: controller),
+      ProviderScope(
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: CompressTaskDetailPage(task: _task(), controller: controller),
+        ),
       ),
     );
     await tester.pump();
@@ -322,7 +329,6 @@ void main() {
 
   testWidgets('进页面先摆出一级子文件夹（操作列扫描中），扫完就地换状态', (tester) async {
     final scanGate = Completer<void>();
-    final pendingHashes = <String, Completer<void>>{};
     final controller = CompressTaskDetailController(
       task: _task(),
       snapshotStore: _MemoryStore(null),
@@ -336,23 +342,21 @@ void main() {
         return _entries();
       },
       archiveStats: (_, _) async => const {},
-      hasher: (path, _) async {
-        final gate = Completer<void>();
-        pendingHashes[path] = gate;
-        await gate.future;
-        return 'h';
-      },
+      // 首轮没有快照，摘要不该被读；给个立刻返回的实现兜底，避免走 isolate。
+      hasher: (_, _) async => 'h',
     );
 
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('zh'),
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: CompressTaskDetailPage(task: _task(), controller: controller),
+      ProviderScope(
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: CompressTaskDetailPage(task: _task(), controller: controller),
+        ),
       ),
     );
     await tester.pump();
@@ -370,33 +374,11 @@ void main() {
     expect(find.text('新增'), findsNothing);
 
     scanGate.complete();
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < 40 && controller.loading; i++) {
       await tester.pump();
     }
-    // 逐根比对：第一根还在等摘要，三行都还是占位行，行不消失也不重排。
-    expect(find.text('扫描中…'), findsNWidgets(3));
-
-    pendingHashes['/data/src/Docs/a.txt']!.complete();
-    for (var i = 0; i < 3; i++) {
-      await tester.pump();
-    }
-    // Docs 比完：只有这一行变成「新增」，其余还在扫描中。
-    expect(find.text('新增'), findsOneWidget);
-    expect(find.text('扫描中…'), findsNWidgets(2));
-    expect(find.byKey(const Key('compress-row-scanning-Docs')), findsNothing);
-
-    for (var round = 0; round < 4 && controller.loading; round++) {
-      final gates = [
-        for (final gate in pendingHashes.values)
-          if (!gate.isCompleted) gate,
-      ];
-      for (final gate in gates) {
-        gate.complete();
-      }
-      for (var i = 0; i < 3; i++) {
-        await tester.pump();
-      }
-    }
+    // 首轮没有快照：每个文件都算新增，不必读摘要，三行会一起从占位变真实状态。
+    // （「逐根跳、一根一根换状态」由上一个用例用非空快照覆盖。）
     expect(controller.loading, isFalse);
     expect(find.text('扫描中…'), findsNothing);
     expect(find.text('新增'), findsNWidgets(3));

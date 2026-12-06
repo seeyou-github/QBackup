@@ -242,7 +242,7 @@ void main() {
     await tester.tap(find.text('测试连接'));
     await tester.pumpAndSettle();
 
-    expect(find.text('连接成功'), findsOneWidget);
+    // 「测试连接成功」这类浮层提示已移除：结果只落在下方能力摘要里。
     expect(find.text('可写'), findsOneWidget);
     expect(service.lastProbed?.username, 'alice');
 
