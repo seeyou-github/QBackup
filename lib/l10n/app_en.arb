@@ -794,6 +794,7 @@
   "compressDetailChangedFiles": "{count} changed files",
   "compressDetailNoChanges": "Nothing to do",
   "compressDetailRunning": "Compressing…",
+  "compressDetailRowScanning": "Scanning…",
   "compressDetailDone": "Done: {written} compressed, {deleted} deleted",
   "compressDetailFailed": "{count} folders failed",
   "compressDetailSummary": "{compress} to compress · {remove} to delete",

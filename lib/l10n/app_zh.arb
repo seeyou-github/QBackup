@@ -821,6 +821,7 @@
   "compressDetailChangedFiles": "变动文件 {count} 个",
   "compressDetailNoChanges": "没有需要处理的变动",
   "compressDetailRunning": "正在压缩…",
+  "compressDetailRowScanning": "扫描中…",
   "compressDetailDone": "完成：压缩 {written} 个，删除 {deleted} 个",
   "compressDetailFailed": "{count} 个文件夹处理失败",
   "compressDetailSummary": "待压缩 {compress} · 待删除 {remove}",

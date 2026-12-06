@@ -2630,6 +2630,12 @@ abstract class AppLocalizations {
   /// **'正在压缩…'**
   String get compressDetailRunning;
 
+  /// No description provided for @compressDetailRowScanning.
+  ///
+  /// In zh, this message translates to:
+  /// **'扫描中…'**
+  String get compressDetailRowScanning;
+
   /// No description provided for @compressDetailDone.
   ///
   /// In zh, this message translates to:
