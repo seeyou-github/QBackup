@@ -128,6 +128,21 @@ void main() {
     );
   });
 
+  test('listTopLevelDirs 只保留一级子目录，散文件不算', () async {
+    write('b.txt', bytes: 3);
+    write('a/deep/one.bin', bytes: 7);
+    write('c/two.txt');
+
+    final dirs = await const LocalScanner().listTopLevelDirs(temp.path);
+
+    // b.txt 是根目录下的散文件：压缩任务按文件夹分组，它不进表。
+    expect(dirs, ['a', 'c']);
+    expect(
+      await const LocalScanner().listTopLevelDirs('${temp.path}/missing'),
+      isEmpty,
+    );
+  });
+
   test('prunes excluded directories and filters excluded files', () async {
     write('keep.txt');
     write('cache/hidden.bin');

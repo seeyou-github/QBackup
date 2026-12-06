@@ -160,6 +160,30 @@ class LocalScanner {
     return names..sort();
   }
 
+  /// 只列一级**子目录**名（排好序）。
+  ///
+  /// 压缩任务按一级文件夹分组，根目录下的散文件不进表；[listTopLevels] 会
+  /// 把它们一起返回，调用方还得逐个 stat 判断类型，这里顺带过滤掉。
+  Future<List<String>> listTopLevelDirs(String root) async {
+    final directory = Directory(root);
+    if (!await directory.exists()) return const [];
+    final rootPrefix = root.replaceAll(RegExp(r'[\\/]+$'), '');
+    final names = <String>[];
+    try {
+      await for (final child in directory.list(followLinks: false)) {
+        if (child is! Directory) continue;
+        final relPath = PathUtils.normalize(
+          child.path.substring(rootPrefix.length),
+        );
+        if (relPath.isEmpty) continue;
+        names.add(relPath);
+      }
+    } on FileSystemException {
+      return const [];
+    }
+    return names..sort();
+  }
+
   /// 并行扫描：一级子目录摊到多个 isolate 上，各自用**同步** IO 遍历子树。
   ///
   /// 详情页比对需要每个文件的大小与修改时间，没法像 [scanTree] 那样跳过
