@@ -257,9 +257,12 @@ class _DownloadTile extends ConsumerWidget {
     final parts = <String>[];
     final total = progress?.totalFiles ?? task.totalFiles;
     final done = progress?.doneFiles ?? task.doneFiles;
-    parts.add(
-      total > 0 ? l10n.progressFiles(done, total) : l10n.progressListing,
-    );
+    if (total > 0) {
+      parts.add(l10n.progressFiles(done, total));
+    } else if (task.active) {
+      // 还没列举出文件清单：给一句「正在列举」，别显示 0/0。
+      parts.add(l10n.progressListing);
+    }
     final bytes = progress?.totalBytes ?? task.totalBytes;
     final doneBytes = progress?.doneBytes ?? task.doneBytes;
     if (bytes > 0) {
