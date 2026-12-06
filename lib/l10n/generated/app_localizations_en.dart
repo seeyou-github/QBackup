@@ -1453,6 +1453,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compressDetailRowScanning => 'Scanning…';
 
   @override
+  String get compressDetailRowPending => 'Queued';
+
+  @override
   String compressDetailDone(int written, int deleted) {
     return 'Done: $written compressed, $deleted deleted';
   }

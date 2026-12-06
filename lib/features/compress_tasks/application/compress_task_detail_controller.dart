@@ -102,6 +102,9 @@ class CompressTaskDetailController extends ChangeNotifier {
   int _total = 0;
   String _currentLabel = '';
   String? _currentRoot;
+
+  /// 正在扫描的那个根；为空表示此刻没有根在扫（排队中的行显示「待扫描」）。
+  String? _scanningRoot;
   final Map<String, CompressItemResult> _results = {};
   bool _disposed = false;
 
@@ -126,6 +129,9 @@ class CompressTaskDetailController extends ChangeNotifier {
   int get loadingDone => _loadingDone;
   int get loadingTotal => _loadingTotal;
   String get currentLabel => _currentLabel;
+
+  /// 此刻正在扫的根；界面据此只给这一行写「扫描中…」，其余排队行写「待扫描」。
+  String? get scanningRoot => _scanningRoot;
 
   /// 比对进度 0~1；总数未知时为 null（表示不确定）。
   double? get loadingProgress => _loadingTotal <= 0
@@ -175,6 +181,7 @@ class CompressTaskDetailController extends ChangeNotifier {
     _loadingDone = 0;
     _loadingTotal = 0;
     _currentRoot = null;
+    _scanningRoot = null;
     _currentLabel = '';
     _notify();
     try {
@@ -217,6 +224,11 @@ class CompressTaskDetailController extends ChangeNotifier {
       final archives = await archivesFuture;
       final hashWatch = Stopwatch()..start();
       for (final root in roots) {
+        // 只有当前这一根是「扫描中…」，排在后面的都是「待扫描」。
+        _scanningRoot = root;
+        _currentRoot = null;
+        _notify();
+
         // 逐根扫描：第 1 个根扫完就出第 1 行，第 2 个根不用等第 1 个的摘要。
         Map<String, FsEntry> rootEntries = const {};
         try {
@@ -259,6 +271,7 @@ class CompressTaskDetailController extends ChangeNotifier {
           _rows[root] = row;
         }
         _loadingDone++;
+        _scanningRoot = null;
         _currentRoot = root;
         // 只把这一行换掉并通知一次：列表不重建、页面不重进。
         _publishPlan(_scannedFiles);
@@ -300,6 +313,7 @@ class CompressTaskDetailController extends ChangeNotifier {
     } finally {
       _loading = false;
       _currentRoot = null;
+      _scanningRoot = null;
       _notify();
     }
   }

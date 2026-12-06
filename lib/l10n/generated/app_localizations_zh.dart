@@ -1419,6 +1419,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compressDetailRowScanning => '扫描中…';
 
   @override
+  String get compressDetailRowPending => '待扫描';
+
+  @override
   String compressDetailDone(int written, int deleted) {
     return '完成：压缩 $written 个，删除 $deleted 个';
   }

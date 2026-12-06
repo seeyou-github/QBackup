@@ -2678,6 +2678,12 @@ abstract class AppLocalizations {
   /// **'扫描中…'**
   String get compressDetailRowScanning;
 
+  /// No description provided for @compressDetailRowPending.
+  ///
+  /// In zh, this message translates to:
+  /// **'待扫描'**
+  String get compressDetailRowPending;
+
   /// No description provided for @compressDetailDone.
   ///
   /// In zh, this message translates to:

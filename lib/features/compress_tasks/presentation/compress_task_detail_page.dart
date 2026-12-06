@@ -255,7 +255,12 @@ class _CompressTaskDetailPageState
                           final root = controller.order[index];
                           final row = controller.rowOf(root);
                           if (row == null) {
-                            return _pendingRow(l10n, root, index);
+                            return _pendingRow(
+                              l10n,
+                              root,
+                              index,
+                              scanning: controller.scanningRoot == root,
+                            );
                           }
                           return _buildRow(l10n, controller, row, index);
                         },
@@ -279,7 +284,12 @@ class _CompressTaskDetailPageState
   ///
   /// 布局与 [_buildRow] 完全一致（同样的列宽、padding、分隔线），所以这一行
   /// 拿到结果时只是内容变了，不会跳高跳低、也不会把下面的行顶动。
-  Widget _pendingRow(AppLocalizations l10n, String root, int index) {
+  Widget _pendingRow(
+    AppLocalizations l10n,
+    String root,
+    int index, {
+    required bool scanning,
+  }) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final compact = _compact;
@@ -332,8 +342,16 @@ class _CompressTaskDetailPageState
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    l10n.compressDetailRowScanning,
-                    key: Key('compress-row-scanning-$root'),
+                    // 只有正在扫的那一行写「扫描中…」，排在后面的写「待扫描」：
+                    // 否则一整列「扫描中…」会让人以为同时在扫 6 个文件夹。
+                    scanning
+                        ? l10n.compressDetailRowScanning
+                        : l10n.compressDetailRowPending,
+                    key: Key(
+                      scanning
+                          ? 'compress-row-scanning-$root'
+                          : 'compress-row-pending-$root',
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(

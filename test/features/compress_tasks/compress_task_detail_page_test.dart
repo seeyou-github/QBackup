@@ -303,8 +303,12 @@ void main() {
       await tester.pump();
     }
     expect(find.text('正在与快照对比 0/3'), findsOneWidget);
-    // 一行都还没比完：三行都以「扫描中」占位出现，没有真实状态。
-    expect(find.text('扫描中…'), findsNWidgets(3));
+    // 一行都还没比完。只有排第一的 Docs 真在扫，后两行排队 → 「待扫描」。
+    expect(find.text('扫描中…'), findsOneWidget);
+    expect(find.text('待扫描'), findsNWidgets(2));
+    expect(find.byKey(const Key('compress-row-scanning-Docs')), findsOneWidget);
+    expect(find.byKey(const Key('compress-row-pending-New')), findsOneWidget);
+    expect(find.byKey(const Key('compress-row-pending-Pics')), findsOneWidget);
 
     // 第一个文件夹比完：这一行就地换成真实状态，计数同步前进。
     pendingHashes['/data/src/Docs/a.txt']!.complete();
@@ -314,7 +318,9 @@ void main() {
     expect(find.textContaining('正在与快照对比 1/3'), findsOneWidget);
     expect(find.byKey(const Key('compress-row-Docs')), findsOneWidget);
     expect(find.byKey(const Key('compress-row-scanning-Docs')), findsNothing);
-    expect(find.byKey(const Key('compress-row-scanning-Pics')), findsOneWidget);
+    // 轮到第二个根 New 在扫，Pics 仍排队。
+    expect(find.byKey(const Key('compress-row-scanning-New')), findsOneWidget);
+    expect(find.byKey(const Key('compress-row-pending-Pics')), findsOneWidget);
 
     // 放掉剩余哈希，收尾后进度条消失、三行都在。
     for (var round = 0; round < 4 && controller.loading; round++) {
@@ -375,12 +381,16 @@ void main() {
       await tester.pump();
     }
 
-    // 目录还没扫完，但一级子文件夹已经成行，操作列写「扫描中…」。
-    for (final root in ['Docs', 'Pics', 'New']) {
+    // 目录还没扫完，但一级子文件夹已经成行：只有第一根写「扫描中…」，
+    // 后面排队的写「待扫描」——不能整列都显示扫描中。
+    for (final root in ['Docs', 'New', 'Pics']) {
       expect(find.byKey(Key('compress-row-$root')), findsOneWidget);
-      expect(find.byKey(Key('compress-row-scanning-$root')), findsOneWidget);
     }
-    expect(find.text('扫描中…'), findsNWidgets(3));
+    expect(find.byKey(const Key('compress-row-scanning-Docs')), findsOneWidget);
+    expect(find.byKey(const Key('compress-row-pending-New')), findsOneWidget);
+    expect(find.byKey(const Key('compress-row-pending-Pics')), findsOneWidget);
+    expect(find.text('扫描中…'), findsOneWidget);
+    expect(find.text('待扫描'), findsNWidgets(2));
     expect(find.text('新增'), findsNothing);
 
     scanGate.complete();
@@ -391,6 +401,7 @@ void main() {
     // （「逐根跳、一根一根换状态」由上一个用例用非空快照覆盖。）
     expect(controller.loading, isFalse);
     expect(find.text('扫描中…'), findsNothing);
+    expect(find.text('待扫描'), findsNothing);
     expect(find.text('新增'), findsNWidgets(3));
     expect(find.text('待压缩 3 · 待删除 0'), findsOneWidget);
     controller.dispose();

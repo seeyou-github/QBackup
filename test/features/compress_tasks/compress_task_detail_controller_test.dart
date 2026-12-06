@@ -157,8 +157,11 @@ void main() {
     for (final root in detail.order) {
       expect(detail.rowOf(root), isNull, reason: root);
     }
-    // 占位行不算工作：这时计划里没有任何行，执行按钮也不会亮。
-    expect(detail.plan!.rows, isEmpty);
+    // 占位行不算工作：这时还没有计划（页面上不会先闪「待压缩 0」），
+    // 执行按钮也不会亮。
+    expect(detail.plan, isNull);
+    // 扫描器卡在第一根上：只有它在「扫描中」，其余排队。
+    expect(detail.scanningRoot, 'Docs');
 
     scanGate.complete();
     await loading;

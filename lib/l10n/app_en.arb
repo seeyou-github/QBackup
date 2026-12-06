@@ -823,6 +823,7 @@
   "compressDetailNoChanges": "Nothing to do",
   "compressDetailRunning": "Compressing…",
   "compressDetailRowScanning": "Scanning…",
+  "compressDetailRowPending": "Queued",
   "compressDetailDone": "Done: {written} compressed, {deleted} deleted",
   "compressDetailFailed": "{count} folders failed",
   "compressDetailSummary": "{compress} to compress · {remove} to delete",
