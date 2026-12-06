@@ -5,8 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/format/byte_format.dart';
 import '../../../core/widgets/app_alert.dart';
+import '../../../domain/models/download_task.dart';
 import '../../../domain/models/run_record.dart';
+import '../../../domain/run/progress.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../application/download_tasks_controller.dart';
 import '../application/run_controller.dart';
 import 'run_detail_dialog.dart';
 import 'run_labels.dart';
@@ -22,6 +25,11 @@ class ProgressPage extends ConsumerWidget {
     final hasActive = ref.watch(runControllerProvider.select(_hasActiveRun));
     final history = ref.watch(runHistoryProvider);
     final tasks = ref.watch(tasksProvider);
+    // 下载任务只看列表本身：进度跳动只改各自的实时进度，不会换这份 list，
+    // 所以整页不会跟着抖（行内的进度由 _DownloadTile 自己订阅）。
+    final downloads = ref.watch(
+      downloadTasksProvider.select((state) => state.tasks),
+    );
     final taskNames = switch (tasks) {
       AsyncData(:final value) => {for (final task in value) task.id: task.name},
       _ => <String, String>{},
@@ -29,7 +37,7 @@ class ProgressPage extends ConsumerWidget {
     final records = history.asData?.value ?? const <RunRecord>[];
 
     // 没有正在进行的任务、也没有历史记录时整页留白：空状态不摆文字提示。
-    if (!hasActive && records.isEmpty) {
+    if (!hasActive && records.isEmpty && downloads.isEmpty) {
       return const Scaffold(backgroundColor: Colors.transparent);
     }
 
@@ -44,6 +52,13 @@ class ProgressPage extends ConsumerWidget {
               child: Padding(padding: EdgeInsets.all(16), child: _ActiveRun()),
             ),
           if (hasActive) const SizedBox(height: 24),
+          if (downloads.isNotEmpty) ...[
+            _SectionTitle(
+              title: AppLocalizations.of(context)!.progressDownloads,
+            ),
+            for (final task in downloads) _DownloadTile(taskId: task.id),
+            if (records.isNotEmpty) const SizedBox(height: 8),
+          ],
           if (records.isNotEmpty) ...[
             for (final record in records)
               _HistoryTile(record: record, taskName: taskNames[record.taskId]),
@@ -54,13 +69,239 @@ class ProgressPage extends ConsumerWidget {
   }
 }
 
-/// 远端下载没有 RunRecord（sessionOnly），跑完后靠 label 把结果卡片留住，
-/// 直到下次运行覆盖；它不写 runs 表，所以软件退出后下载任务就消失了。
+/// 任务运行卡片是否还有内容可显示。
+///
+/// 下载已经不走这里了（见 [DownloadTasksController]）：它有自己的一条条记录，
+/// 所以这里只要看「在跑 / 有结果 / 出错」。
 bool _hasActiveRun(RunViewState state) =>
-    state.running ||
-    state.record != null ||
-    state.errorCode != null ||
-    state.label != null;
+    state.running || state.record != null || state.errorCode != null;
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle({required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Text(
+        title,
+        style: theme.textTheme.titleSmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
+/// 一条下载任务：左名称/明细，右「结果 + 时间」两行；在跑时下面带进度与取消。
+///
+/// 下载没有日志下拉框：它的信息（文件数、大小、状态）都在这一行里，日志只会
+/// 把用户的视线从进度上带走。
+class _DownloadTile extends ConsumerWidget {
+  const _DownloadTile({required this.taskId});
+
+  final String taskId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final state = ref.watch(downloadTasksProvider);
+    DownloadTask? task;
+    for (final value in state.tasks) {
+      if (value.id == taskId) {
+        task = value;
+        break;
+      }
+    }
+    // 列表刚被删掉（理论上不会）：这一帧直接不占位。
+    if (task == null) return const SizedBox.shrink();
+
+    final progress = state.progress[taskId];
+    final cancelling = state.cancelling.contains(taskId);
+    final active = task.active;
+    final status = _downloadStatusColor(theme, task.status);
+    final detail = _detail(l10n, task, progress);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(
+                  _downloadIcon(task.status),
+                  size: 18,
+                  color: status,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      task.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      detail,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              // 右上方是「执行结果」，下面一行是结束（或开始）时间。
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    cancelling && active
+                        ? l10n.progressCancelling
+                        : downloadStatusLabel(l10n, task.status),
+                    key: Key('download-status-$taskId'),
+                    style: theme.textTheme.labelMedium?.copyWith(color: status),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    DateFormat('yyyy-MM-dd HH:mm')
+                        .format(task.displayTime.toLocal()),
+                    key: Key('download-time-$taskId'),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          if (active) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: LinearProgressIndicator(
+                      value: progress?.fraction ?? task.fraction,
+                      minHeight: 4,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  l10n.progressPercent(
+                    ((progress?.fraction ?? task.fraction) * 100).round(),
+                  ),
+                  style: theme.textTheme.labelSmall,
+                ),
+                const SizedBox(width: 4),
+                TextButton(
+                  key: Key('download-cancel-$taskId'),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 28),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: cancelling
+                      ? null
+                      : () => ref
+                            .read(downloadTasksProvider.notifier)
+                            .cancel(taskId),
+                  child: Text(l10n.cancel),
+                ),
+              ],
+            ),
+          ],
+          if (!active &&
+              task.status != DownloadTaskStatus.cancelled &&
+              task.errorCode != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              l10n.progressError(task.errorCode!),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// 明细行：跑着给文件数/大小/网速/剩余；跑完给文件数/大小/失败数。
+  String _detail(
+    AppLocalizations l10n,
+    DownloadTask task,
+    RunProgress? progress,
+  ) {
+    final parts = <String>[];
+    final total = progress?.totalFiles ?? task.totalFiles;
+    final done = progress?.doneFiles ?? task.doneFiles;
+    parts.add(
+      total > 0 ? l10n.progressFiles(done, total) : l10n.progressListing,
+    );
+    final bytes = progress?.totalBytes ?? task.totalBytes;
+    final doneBytes = progress?.doneBytes ?? task.doneBytes;
+    if (bytes > 0) {
+      parts.add(
+        l10n.progressTransferSize(formatBytes(doneBytes), formatBytes(bytes)),
+      );
+    }
+    if (task.active && progress != null) {
+      if (progress.speed > 0) {
+        parts.add(l10n.progressSpeedNow(formatSpeed(progress.speed)));
+      }
+      final eta = progress.eta;
+      parts.add(
+        eta == null
+            ? l10n.progressEtaUnknown
+            : l10n.progressEta(formatDuration(eta)),
+      );
+    } else if (task.failedFiles > 0) {
+      parts.add(l10n.progressDownloadFailedFiles(task.failedFiles));
+    }
+    return parts.join(' · ');
+  }
+}
+
+IconData _downloadIcon(DownloadTaskStatus status) => switch (status) {
+  DownloadTaskStatus.running => Icons.downloading_outlined,
+  DownloadTaskStatus.success => Icons.check_circle_outline,
+  DownloadTaskStatus.partial => Icons.error_outline,
+  DownloadTaskStatus.failed => Icons.error_outline,
+  DownloadTaskStatus.cancelled => Icons.cancel_outlined,
+  DownloadTaskStatus.interrupted => Icons.pause_circle_outline,
+};
+
+Color _downloadStatusColor(ThemeData theme, DownloadTaskStatus status) =>
+    switch (status) {
+      DownloadTaskStatus.running => theme.colorScheme.primary,
+      DownloadTaskStatus.success => Colors.green.shade700,
+      DownloadTaskStatus.partial => Colors.orange.shade700,
+      DownloadTaskStatus.failed => theme.colorScheme.error,
+      DownloadTaskStatus.cancelled => theme.colorScheme.outline,
+      DownloadTaskStatus.interrupted => Colors.orange.shade700,
+    };
 
 /// 活跃运行卡片：外壳只负责排版，每一块自己订阅需要的状态。
 class _ActiveRun extends StatelessWidget {
@@ -94,7 +335,6 @@ class _ActiveHeader extends ConsumerWidget {
       runControllerProvider.select(
         (state) => (
           taskName: state.task?.name,
-          label: state.label,
           recordTaskId: state.record?.taskId,
           phase: state.progress?.phase ?? state.record?.phase ?? RunPhase.idle,
           running: state.running,
@@ -103,7 +343,7 @@ class _ActiveHeader extends ConsumerWidget {
         ),
       ),
     );
-    final name = info.taskName ?? info.recordTaskId ?? info.label ?? '';
+    final name = info.taskName ?? info.recordTaskId ?? '';
     final status = info.status;
 
     return Row(
@@ -485,7 +725,7 @@ class _HistoryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final parts = <String>[statusLabel(l10n, record.status)];
+    final parts = <String>[];
     if (record.plannedFiles > 0) {
       parts.add(l10n.progressFiles(record.doneFiles, record.plannedFiles));
     }
@@ -494,6 +734,7 @@ class _HistoryTile extends StatelessWidget {
     if (finishedAt != null) {
       parts.add(formatDuration(finishedAt.difference(record.startedAt)));
     }
+    final color = _statusColor(theme, record.status);
     return InkWell(
       onTap: () =>
           RunDetailDialog.show(context, record: record, taskName: taskName),
@@ -503,7 +744,7 @@ class _HistoryTile extends StatelessWidget {
           record.status == RunStatus.success
               ? Icons.check_circle_outline
               : Icons.history,
-          color: _statusColor(theme, record.status),
+          color: color,
         ),
         title: Text(
           taskName ?? record.taskId,
@@ -511,11 +752,27 @@ class _HistoryTile extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
         ),
         subtitle: Text(parts.join(' · ')),
-        trailing: Text(
-          DateFormat('MM-dd HH:mm').format(record.startedAt.toLocal()),
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
+        // 右侧两行：上面是执行结果（含「已取消」），下面是日期和时间。
+        trailing: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              statusLabel(l10n, record.status),
+              key: Key('run-status-${record.id}'),
+              style: theme.textTheme.labelMedium?.copyWith(color: color),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              DateFormat('yyyy-MM-dd HH:mm')
+                  .format((finishedAt ?? record.startedAt).toLocal()),
+              key: Key('run-time-${record.id}'),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
         ),
       ),
     );

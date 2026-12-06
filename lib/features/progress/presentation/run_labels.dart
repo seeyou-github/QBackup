@@ -1,3 +1,4 @@
+import '../../../domain/models/download_task.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../l10n/generated/app_localizations.dart';
 
@@ -21,6 +22,17 @@ String statusLabel(AppLocalizations l10n, RunStatus status) => switch (status) {
   RunStatus.cancelled => l10n.runStatusCancelled,
   RunStatus.interrupted => l10n.runStatusInterrupted,
 };
+
+/// 下载任务的状态文案；沿用运行记录那一套（成功/部分完成/失败/已取消/已中断）。
+String downloadStatusLabel(AppLocalizations l10n, DownloadTaskStatus status) =>
+    switch (status) {
+      DownloadTaskStatus.running => l10n.runStatusRunning,
+      DownloadTaskStatus.success => l10n.runStatusSuccess,
+      DownloadTaskStatus.partial => l10n.runStatusPartial,
+      DownloadTaskStatus.failed => l10n.runStatusFailed,
+      DownloadTaskStatus.cancelled => l10n.runStatusCancelled,
+      DownloadTaskStatus.interrupted => l10n.runStatusInterrupted,
+    };
 
 /// mm:ss（超过一小时显示 h:mm:ss）。
 String formatDuration(Duration duration) {

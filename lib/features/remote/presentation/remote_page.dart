@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -24,7 +25,7 @@ import '../../../domain/services/remote_service.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../common/path_picker.dart';
 import '../../common/remote_folder_dialog.dart';
-import '../../progress/application/run_controller.dart';
+import '../../progress/application/download_tasks_controller.dart';
 import '../application/download_dir_store.dart';
 import '../application/remote_browser.dart';
 
@@ -816,17 +817,18 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     if (picked == null || !mounted) return;
     await store.remember(picked);
     if (!mounted) return;
-    // 下载交给运行控制器：进度页里能看到文件数/速度，Android 还会挂前台通知，
-    // 切页或熄屏都不会中断。
-    await ref
-        .read(runControllerProvider.notifier)
-        .startDownload(
-          remote: remote,
-          entries: [entry],
-          targetDir: picked,
-          label: entry.name,
-        );
-    // 成功静默：进度页里已经能看到这条下载，不再弹提示。
+    // 下载交给下载任务链：进度页里一条条留着（重启后还在），Android 还会挂
+    // 前台通知，切页或熄屏都不会中断。这里不等它跑完，页面立刻能继续操作。
+    unawaited(
+      ref
+          .read(downloadTasksProvider.notifier)
+          .start(
+            remote: remote,
+            entries: [entry],
+            targetDir: picked,
+            label: entry.name,
+          ),
+    );
   }
 
   Future<String?> _defaultDownloadDir() async {

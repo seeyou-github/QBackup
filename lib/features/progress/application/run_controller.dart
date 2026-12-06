@@ -9,10 +9,7 @@ import '../../../core/logging/app_logger.dart';
 import '../../../data/archive/archive_engine.dart';
 import '../../../data/services/compress_run_coordinator.dart';
 import '../../../data/services/direct_run_service.dart';
-import '../../../data/services/remote_download_service.dart';
 import '../../../domain/models/archive.dart';
-import '../../../domain/models/remote.dart';
-import '../../../domain/models/remote_entry.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/models/transfer_settings.dart';
@@ -78,7 +75,6 @@ class CompressQueueItem {
 class RunViewState {
   const RunViewState({
     this.task,
-    this.label,
     this.record,
     this.progress,
     this.log = const [],
@@ -86,13 +82,9 @@ class RunViewState {
     this.running = false,
     this.cancelling = false,
     this.errorCode,
-    this.sessionOnly = false,
   });
 
   final Task? task;
-
-  /// 不是任务驱动的运行（例如远端页的下载）时展示的标题。
-  final String? label;
   final RunRecord? record;
   final RunProgress? progress;
   final List<RunLogEvent> log;
@@ -108,15 +100,8 @@ class RunViewState {
   final bool cancelling;
   final String? errorCode;
 
-  /// 临时运行：没有任务、没有 RunRecord，只活在本次会话里。
-  ///
-  /// 目前只有远端页的「下载」用得上。它不写 runs 表，所以软件退出后不会留下
-  /// 任何记录；[ProgressPage] 据此把它排除在「最近运行」历史之外。
-  final bool sessionOnly;
-
   RunViewState copyWith({
     Task? task,
-    String? label,
     RunRecord? record,
     RunProgress? progress,
     List<RunLogEvent>? log,
@@ -124,10 +109,8 @@ class RunViewState {
     bool? running,
     bool? cancelling,
     String? errorCode,
-    bool? sessionOnly,
   }) => RunViewState(
     task: task ?? this.task,
-    label: label ?? this.label,
     record: record ?? this.record,
     progress: progress ?? this.progress,
     log: log ?? this.log,
@@ -135,7 +118,6 @@ class RunViewState {
     running: running ?? this.running,
     cancelling: cancelling ?? this.cancelling,
     errorCode: errorCode ?? this.errorCode,
-    sessionOnly: sessionOnly ?? this.sessionOnly,
   );
 }
 
@@ -148,8 +130,6 @@ final runControllerProvider = NotifierProvider<RunController, RunViewState>(
 class RunController extends Notifier<RunViewState> {
   DirectRunService? _service;
   CompressRunCoordinator? _coordinator;
-  RemoteDownloadService? _download;
-  bool _downloadCancelled = false;
   final ForegroundService _foreground = ForegroundService();
   final Map<String, CompressQueueItem> _queue = {};
   String? _runId;
@@ -218,144 +198,6 @@ class RunController extends Notifier<RunViewState> {
     state = state.copyWith(record: await repos.find(record.id));
     ref.invalidate(latestRunProvider(record.taskId));
     ref.invalidate(runHistoryProvider);
-  }
-
-  /// 远端页的「下载」：把远端条目下到本地目录，并在进度页里显示。
-  ///
-  /// 没有任务、没有 RunRecord，进度只按文件数/字节数走；期间同样起前台服务，
-  /// Android 熄屏后不会被系统掐掉。
-  Future<void> startDownload({
-    required RemoteConfig remote,
-    required List<RemoteEntry> entries,
-    required String targetDir,
-    required String label,
-  }) async {
-    if (state.running) {
-      AppLogger.instance.warn('run', 'download.skipped', {
-        'runningTaskId': state.task?.id ?? '',
-        'label': state.label ?? '',
-      });
-      return;
-    }
-    _downloadCancelled = false;
-    _lastPhase = RunPhase.transfer;
-    // sessionOnly：下载不建 RunRecord、不写 runs 表，结果只留在本次会话的
-    // 运行态里。软件退出后卡片自然消失，下次启动不会看到「上次下载」。
-    state = RunViewState(
-      label: label,
-      running: true,
-      sessionOnly: true,
-      log: const [RunLogEvent.phase(RunPhase.transfer)],
-    );
-    AppLogger.instance.info('run', 'download.start', {
-      'remote': remote.name,
-      'target': targetDir,
-      'entries': entries.length,
-    });
-    _foreground.onCancel(cancel);
-    await _foreground.start(taskName: label);
-    final aggregator = ProgressAggregator()..setPhase(RunPhase.transfer);
-    final download = RemoteDownloadService(
-      service: ref.read(remoteServiceProvider),
-      remote: remote,
-      targetDir: targetDir,
-      isCancelled: () => _downloadCancelled,
-    );
-    _download = download;
-    try {
-      final items = await download.plan(entries);
-      // 列举途中被取消：连接已被断掉，`plan` 提前返回，别再拿半份清单去下。
-      if (_downloadCancelled) {
-        state = state.copyWith(
-          running: false,
-          cancelling: false,
-          errorCode: 'run.cancelled',
-        );
-        AppLogger.instance.info('run', 'download.cancelled', {'phase': 'plan'});
-        return;
-      }
-      aggregator.begin(
-        phase: RunPhase.transfer,
-        files: items.length,
-        bytes: items.fold(0, (sum, item) => sum + item.size),
-      );
-      _onProgress(aggregator.snapshot());
-      // 与直连运行同一套口径：已完成文件的字节 + 各在途文件的累计字节，
-      // 用绝对值收口，避免重试回退时重复计数。
-      var completedBytes = 0;
-      final inflight = <String, int>{};
-      var lastBytesPublish = DateTime.fromMillisecondsSinceEpoch(0);
-      void publishBytes() => aggregator.setDoneBytes(
-        completedBytes + inflight.values.fold<int>(0, (sum, v) => sum + v),
-      );
-      final outcome = await download.run(
-        items,
-        onFile: (item, ok) {
-          inflight.remove(item.entry.path);
-          if (ok) {
-            completedBytes += item.size;
-            aggregator.fileDone();
-          } else {
-            aggregator.fileFailed();
-          }
-          publishBytes();
-          _onProgress(aggregator.snapshot());
-          _appendFile(item.entry.path, ok);
-        },
-        onBytes: (item, done) {
-          if (done <= 0) return;
-          inflight[item.entry.path] = done;
-          publishBytes();
-          // 下载是逐文件串行的，分块回调仍可能很密：200ms 汇总一次足够。
-          final now = DateTime.now();
-          if (now.difference(lastBytesPublish) <
-              const Duration(milliseconds: 200)) {
-            return;
-          }
-          lastBytesPublish = now;
-          _onProgress(aggregator.snapshot());
-        },
-      );
-      state = state.copyWith(
-        running: false,
-        cancelling: false,
-        progress: aggregator.snapshot(),
-        errorCode: outcome.errorCode,
-      );
-      AppLogger.instance.info('run', 'download.done', {
-        'done': outcome.done,
-        'failed': outcome.failed,
-        'bytes': outcome.bytes,
-        'cancelled': outcome.errorCode == 'run.cancelled',
-      });
-    } on Object catch (error, stack) {
-      // 取消时连接被强行断掉，抛出来的是网络错误——记成「已取消」而不是失败。
-      if (_downloadCancelled) {
-        state = state.copyWith(
-          running: false,
-          cancelling: false,
-          errorCode: 'run.cancelled',
-        );
-        AppLogger.instance.info('run', 'download.cancelled', {
-          'phase': 'transfer',
-          'error': '$error',
-        });
-        return;
-      }
-      AppLogger.instance.exception('run', 'download.failed', error, stack, {
-        'remote': remote.name,
-        'target': targetDir,
-      });
-      state = state.copyWith(
-        running: false,
-        cancelling: false,
-        errorCode: error is AppError ? error.code : 'remote.downloadFailed',
-      );
-    } finally {
-      _download = null;
-      _foreground.onCancel(null);
-      await _foreground.stop();
-    }
   }
 
   /// 文件都传完了、只有校验清单没写进去时，只补写清单。
@@ -632,16 +474,6 @@ class RunController extends Notifier<RunViewState> {
   void _appendFile(String path, bool ok) => _append(RunLogEvent.file(path, ok));
 
   void cancel() {
-    // 下载没有 runId，靠自己的取消标记；只置标记的话，正在流的那个文件会
-    // 一直下完（大文件可能几分钟），用户看到的就是「点了没反应」。
-    if (_download != null) {
-      if (_downloadCancelled) return;
-      _downloadCancelled = true;
-      _abortTransfers();
-      state = state.copyWith(cancelling: true);
-      AppLogger.instance.info('run', 'download.cancel', {'label': state.label});
-      return;
-    }
     final runId = _runId;
     if (runId == null) return;
     if (state.cancelling) return;
@@ -649,17 +481,6 @@ class RunController extends Notifier<RunViewState> {
     state = state.copyWith(cancelling: true);
     _coordinator?.cancel(runId);
     _service?.cancel(runId);
-  }
-
-  /// 断掉在途 HTTP 连接（WebDAV 支持时才有效）。
-  ///
-  /// 取消令牌只在两个文件之间检查，一个正在流的大文件不会自己停；断开底层
-  /// 连接能让当前传输立刻以网络错误结束。
-  void _abortTransfers() {
-    final service = _download?.service;
-    if (service is RemoteTransferAbort) {
-      (service as RemoteTransferAbort).abortTransfers();
-    }
   }
 
   void _appendPhase(RunPhase phase) {
