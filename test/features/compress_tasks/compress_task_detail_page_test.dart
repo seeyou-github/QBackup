@@ -65,6 +65,16 @@ Map<String, FsEntry> _entries({int docSize = 5}) {
   };
 }
 
+/// 假扫描器：[_entries] 是整棵树的快照，按一级子目录切片，模拟「只扫某个根」。
+Map<String, FsEntry> _under(String root) {
+  final prefix = '$root/';
+  return {
+    for (final entry in _entries().entries)
+      if (entry.key.startsWith(prefix))
+        entry.key.substring(prefix.length): entry.value,
+  };
+}
+
 CompressTaskSnapshot _snapshot() => CompressTaskSnapshot(
   checksumPolicy: 'md5',
   files: {
@@ -125,7 +135,7 @@ CompressTaskDetailController _controller({
   // 列一级子项必须注入：默认实现走真实 dart:io，而 testWidgets 的 FakeAsync
   // 里真实 IO 不会完成，测试会一直等到 10 分钟超时。
   topLevels: (_) async => const ['Docs', 'Pics', 'New', 'Gone'],
-  scan: (_) async => _entries(),
+  scan: (root) async => _under(root),
   archiveStats: (_, _) async => archives,
   hasher: (_, _) async => 'hash',
 );
@@ -250,9 +260,9 @@ void main() {
         store: _MemoryStore(null),
       ),
       topLevels: (_) async => const ['Docs', 'Pics', 'New'],
-      scan: (_) async {
+      scan: (root) async {
         await scanGate.future;
-        return _entries();
+        return _under(root);
       },
       archiveStats: (_, _) async => const {},
       hasher: (path, _) async {
@@ -282,10 +292,10 @@ void main() {
       await tester.pump();
     }
 
-    // 扫描阶段就有反馈，而且悬浮在底部，不是等全部算完才出现。
+    // 底部悬浮进度一开始就在，报的是逐根比对进度（不再有「扫描源目录」阶段）。
     final label = find.byKey(const Key('compress-detail-progress-label'));
     expect(label, findsOneWidget);
-    expect(find.text('正在扫描源目录…'), findsOneWidget);
+    expect(find.text('正在与快照对比 0/3'), findsOneWidget);
     expect(tester.getBottomLeft(label).dy, greaterThan(800));
 
     scanGate.complete();
@@ -337,9 +347,9 @@ void main() {
         store: _MemoryStore(null),
       ),
       topLevels: (_) async => const ['Docs', 'Pics', 'New'],
-      scan: (_) async {
+      scan: (root) async {
         await scanGate.future;
-        return _entries();
+        return _under(root);
       },
       archiveStats: (_, _) async => const {},
       // 首轮没有快照，摘要不该被读；给个立刻返回的实现兜底，避免走 isolate。
@@ -383,6 +393,42 @@ void main() {
     expect(find.text('扫描中…'), findsNothing);
     expect(find.text('新增'), findsNWidgets(3));
     expect(find.text('待压缩 3 · 待删除 0'), findsOneWidget);
+    controller.dispose();
+  });
+
+  testWidgets('一级子文件夹套排除规则：被排除的根不出现、也不显示扫描中', (tester) async {
+    final when = DateTime.utc(2026, 1, 1);
+    final controller = CompressTaskDetailController(
+      task: _task(),
+      snapshotStore: _MemoryStore(null),
+      runService: LocalCompressRunService(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: _MemoryStore(null),
+      ),
+      // 全局规则把 ADB 整块排除。
+      globalExcludes: const ExcludeRuleSet(dirs: ['ADB']),
+      topLevels: (_) async => const ['ADB', 'Docs', 'New', 'Pics'],
+      scan: (root) async => root == 'ADB'
+          ? {
+              'adb.txt': FsEntry(
+                path: 'adb.txt',
+                isDirectory: false,
+                size: 1,
+                modified: when,
+              ),
+            }
+          : _under(root),
+      archiveStats: (_, _) async => const {},
+      hasher: (_, _) async => 'h',
+    );
+    await controller.load();
+    await pump(tester, controller);
+
+    // 被排除的根连「扫描中…」都不该出现：用户会以为它要产出压缩包。
+    expect(controller.order, ['Docs', 'New', 'Pics']);
+    expect(find.byKey(const Key('compress-row-ADB')), findsNothing);
+    expect(find.text('扫描中…'), findsNothing);
+    expect(find.byKey(const Key('compress-row-Docs')), findsOneWidget);
     controller.dispose();
   });
 

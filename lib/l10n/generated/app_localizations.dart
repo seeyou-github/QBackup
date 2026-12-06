@@ -2708,12 +2708,6 @@ abstract class AppLocalizations {
   /// **'点右上角「编辑」，选择要压缩的文件夹。'**
   String get compressDetailEmptyBody;
 
-  /// No description provided for @compressDetailScanning.
-  ///
-  /// In zh, this message translates to:
-  /// **'正在扫描源目录…'**
-  String get compressDetailScanning;
-
   /// No description provided for @compressDetailFirstRun.
   ///
   /// In zh, this message translates to:

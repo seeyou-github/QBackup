@@ -855,7 +855,6 @@
   "compressDetailSummary": "待压缩 {compress} · 待删除 {remove}",
   "compressDetailEmptyTitle": "这个任务还没有可压缩的文件夹",
   "compressDetailEmptyBody": "点右上角「编辑」，选择要压缩的文件夹。",
-  "compressDetailScanning": "正在与快照比对…",
   "compressDetailFirstRun": "首次压缩：还没有历史快照，全部重新压缩。",
   "compressDetailArchiveMissingHint": "压缩包不在保存文件夹里",
   "compressRunCancelled": "已取消",
@@ -905,7 +904,6 @@
   "editSyncTask": "编辑同步任务",
   "checksumSizeHint": "只比较文件大小与修改时间，不读取文件内容；内容变了但大小和时间都没变时检测不到。",
   "compressArchiveNone": "无",
-  "compressDetailScanning": "正在扫描源目录…",
   "compressDetailCompared": "已完成 {name}",
   "@compressDetailCompared": {
     "placeholders": {

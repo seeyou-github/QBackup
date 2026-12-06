@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 
+import '../../../core/errors/app_error.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../data/local/compress_archive_stats.dart';
 import '../../../data/local/compress_task_snapshot_store.dart';
@@ -10,6 +12,8 @@ import '../../../domain/models/compress_task_snapshot.dart';
 import '../../../domain/models/fs_entry.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/compress_task_planner.dart';
+import '../../../domain/rules/exclude_rule_engine.dart';
+import '../../../domain/rules/path_utils.dart';
 import '../../../domain/rules/rule_codec.dart';
 import '../../../domain/scanning/local_scanner.dart';
 
@@ -31,9 +35,9 @@ typedef CompressTopLevels = Future<List<String>> Function(String root);
 Future<Map<String, FsEntry>> scanInParallel(String root) async =>
     (await const LocalScanner().scanParallel(root)).entries;
 
-/// 详情页的默认一级列举：只 list 一次目录，毫秒级。
-Future<List<String>> listTopLevels(String root) async =>
-    const LocalScanner().listTopLevels(root);
+/// 详情页的默认一级列举：只 list 一次目录（毫秒级），只要子目录。
+Future<List<String>> listTopLevelDirs(String root) async =>
+    const LocalScanner().listTopLevelDirs(root);
 
 /// 压缩任务详情页的状态机。
 ///
@@ -58,7 +62,7 @@ class CompressTaskDetailController extends ChangeNotifier {
     )?
     batchHasher,
   }) : _scan = scan ?? scanInParallel,
-       _topLevels = topLevels ?? listTopLevels,
+       _topLevels = topLevels ?? listTopLevelDirs,
        _hash = hasher ?? hashFileInIsolate,
        _batchHash = batchHasher ?? (hasher == null ? hashFilesInIsolate : null);
 
@@ -91,6 +95,9 @@ class CompressTaskDetailController extends ChangeNotifier {
   List<String> _order = const [];
   int _loadingDone = 0;
   int _loadingTotal = 0;
+
+  /// 已经扫过的文件数；逐根累加，避免每次都去数一遍全部 entries。
+  int _scannedFiles = 0;
   int _completed = 0;
   int _total = 0;
   String _currentLabel = '';
@@ -119,9 +126,6 @@ class CompressTaskDetailController extends ChangeNotifier {
   int get loadingDone => _loadingDone;
   int get loadingTotal => _loadingTotal;
   String get currentLabel => _currentLabel;
-
-  /// 还在扫描源目录（比对总数未知），界面用不确定进度条。
-  bool get scanning => _loading && _loadingTotal <= 0;
 
   /// 比对进度 0~1；总数未知时为 null（表示不确定）。
   double? get loadingProgress => _loadingTotal <= 0
@@ -153,6 +157,11 @@ class CompressTaskDetailController extends ChangeNotifier {
   /// 页面不等全部算完才显示：先只 list 一次目录，把一级子项当「扫描中」的
   /// 占位行立起来；整棵树扫完后按根逐个比对，每算完一个根就**就地**替换那
   /// 一行（列表本身不重建、也不重进页面），大目录也不会停在空表上。
+  /// 扫描源目录、读快照，再**按一级子文件夹逐个扫描、逐个比对**。
+  ///
+  /// 页面不等任何一个文件夹：先只 list 一次目录，套上排除规则后把占位行立
+  /// 起来（操作列「扫描中…」）；随后按顺序扫，第 1 个文件夹算完就替换它那一
+  /// 行，不等第 2 个。大目录也不会停在空表上，更不会「全部扫完才一起变色」。
   Future<void> load() async {
     final config = task.compress;
     if (config == null) {
@@ -162,7 +171,7 @@ class CompressTaskDetailController extends ChangeNotifier {
     }
     _loading = true;
     _errorCode = null;
-    // 重新检测时先清掉上一轮的 x/y，否则界面会拿着旧总数显示「扫描中 8/8」。
+    // 重新检测时先清掉上一轮的 x/y，否则界面会拿着旧总数显示「对比 8/8」。
     _loadingDone = 0;
     _loadingTotal = 0;
     _currentRoot = null;
@@ -175,59 +184,84 @@ class CompressTaskDetailController extends ChangeNotifier {
       snapshotWatch.stop();
       _snapshot = snapshot;
 
-      // 扫描源目录、读取压缩包状态、列一级子项互不依赖：同时开跑，别串成三段等。
-      final scanWatch = Stopwatch()..start();
+      final source = task.local.path;
+      // 压缩包状态只读一次：它是整个保存文件夹的 stat，逐根重复读没意义，
+      // 让它在后台跑，等第一个根扫完时大概率已经就绪。
       final statsWatch = Stopwatch()..start();
-      final entriesFuture = _scan(task.local.path).whenComplete(scanWatch.stop);
       final archivesFuture = (archiveStats ?? _readArchiveStats)(
         config,
         snapshot,
       ).whenComplete(statsWatch.stop);
-      // 先等「列目录」这一下（毫秒级）：占位行立刻出现，用户不用盯着空表。
-      _publishPendingRoots(await _safeTopLevels(task.local.path), snapshot);
-      final settled = await Future.wait<Object>([
-        entriesFuture,
-        archivesFuture,
-      ]);
-      final entries = settled[0] as Map<String, FsEntry>;
-      final archives = settled[1] as Map<String, ArchiveStat>;
 
-      _entries = entries;
-      final session = CompressTaskSession(
-        planner: planner,
-        config: config,
-        checksum: task.checksum,
-        entries: entries,
-        previous: snapshot,
-        archives: archives,
-        globalExcludes: globalExcludes,
-      );
-      // 扫完了才知道哪些根真的会进表：清掉多余的占位行，行序也以这里为准。
-      _order = session.roots;
-      _rows.removeWhere((root, _) => !session.roots.contains(root));
-      _loadingTotal = session.roots.length;
+      // 先只列一级子目录（毫秒级），套排除规则后立刻立起占位行。
+      final listed = await _safeTopLevels(source);
+      final tops = listed.isEmpty && _rows.isNotEmpty
+          ? _rows.keys.toList()
+          : listed;
+      final roots = _pendingRoots(tops, config, snapshot);
+      _order = roots;
+      _rows.removeWhere((root, _) => !roots.contains(root));
+      _loadingTotal = roots.length;
       _loadingDone = 0;
-      // 先把已知的行放出来，页面不用等第一轮哈希。
-      _publishPlan(session.scannedFiles);
+      _entries = const {};
+      _scannedFiles = 0;
+      // 行还没算出来，先不建计划：页面上不显示「待压缩 0」这种假摘要。
+      _plan = null;
       _notify();
+      // 没有可压缩的文件夹：给一张空计划，页面据此显示空态，也别再等归档状态。
+      if (roots.isEmpty) {
+        _publishPlan(0);
+        return;
+      }
 
-      final root = task.local.path.replaceAll(RegExp(r'[\\/]+$'), '');
+      final archives = await archivesFuture;
       final hashWatch = Stopwatch()..start();
-      for (final rootRelPath in session.roots) {
-        final checksums = await _hashRoot(
-          root,
-          session.hashTargetsFor(rootRelPath),
+      for (final root in roots) {
+        // 逐根扫描：第 1 个根扫完就出第 1 行，第 2 个根不用等第 1 个的摘要。
+        Map<String, FsEntry> rootEntries = const {};
+        try {
+          rootEntries = await _scanRoot(root);
+        } on AppError catch (error) {
+          // 目录已经被删、但快照里还留着包：不是错误，这一行会算成
+          // 「文件夹删除」并给出清包动作。
+          if (error.code == 'local.notFound') {
+            AppLogger.instance.info('compress', 'task.rootMissing', {
+              'taskId': task.id,
+              'root': root,
+            });
+          } else {
+            _logScanFailure(root, error, StackTrace.current);
+          }
+        } on Object catch (error, stack) {
+          // 单个根扫不动（权限/文件被占用）不该让整页失败：记一笔、这一行
+          // 就不出结果，其余行照常。
+          _logScanFailure(root, error, stack);
+        }
+        _entries = {..._entries, ...rootEntries};
+        _scannedFiles += rootEntries.values
+            .where((entry) => !entry.isDirectory)
+            .length;
+
+        final session = CompressTaskSession(
+          planner: planner,
+          config: config,
+          checksum: task.checksum,
+          entries: rootEntries,
+          previous: snapshot,
+          archives: archives,
+          globalExcludes: globalExcludes,
         );
-        final row = session.rowFor(rootRelPath, checksums);
+        final checksums = await _hashRoot(source, session.hashTargetsFor(root));
+        final row = session.rowFor(root, checksums);
         if (row == null) {
-          _rows.remove(rootRelPath);
+          _rows.remove(root);
         } else {
-          _rows[rootRelPath] = row;
+          _rows[root] = row;
         }
         _loadingDone++;
-        _currentRoot = rootRelPath;
-        // 只替换这一行并刷新一次通知：界面按 key 就地重建该行。
-        _publishPlan(session.scannedFiles);
+        _currentRoot = root;
+        // 只把这一行换掉并通知一次：列表不重建、页面不重进。
+        _publishPlan(_scannedFiles);
         _notify();
       }
       hashWatch.stop();
@@ -243,7 +277,6 @@ class CompressTaskDetailController extends ChangeNotifier {
         'firstRun': snapshot == null,
         // 耗时拆开记：慢的时候一眼能看出卡在扫描、压缩包还是哈希。
         'snapshotMs': snapshotWatch.elapsedMilliseconds,
-        'scanMs': scanWatch.elapsedMilliseconds,
         'archiveMs': statsWatch.elapsedMilliseconds,
         'hashMs': hashWatch.elapsedMilliseconds,
         'totalMs': total.elapsedMilliseconds,
@@ -263,7 +296,7 @@ class CompressTaskDetailController extends ChangeNotifier {
           if (_rows.containsKey(root)) root,
       ];
       _publishPlan(_plan?.scannedFiles ?? 0);
-      if (_plan!.rows.isEmpty) _plan = null;
+      if (_plan?.rows.isEmpty ?? true) _plan = null;
     } finally {
       _loading = false;
       _currentRoot = null;
@@ -292,20 +325,73 @@ class CompressTaskDetailController extends ChangeNotifier {
     }
   }
 
-  /// 先用一级子项把行序立起来（还没有比对结果 → 界面显示「扫描中…」）。
+  /// 进页面时要显示的根：磁盘一级子目录（套排除规则后）∪ 快照里还有包的根。
   ///
-  /// 磁盘上的根 + 上一轮已有的行 + 快照里还有包的根（目录被删的那种）都算；
-  /// 扫完后 [load] 会用 session 的根重建这张表，多余的自然消失。
-  void _publishPendingRoots(List<String> tops, CompressTaskSnapshot? snapshot) {
-    final all = <String>{...tops, ..._rows.keys};
+  /// 排除规则必须在这里就生效：被排除的文件夹连「扫描中…」都不该出现，
+  /// 否则用户会以为它会产出压缩包。
+  List<String> _pendingRoots(
+    List<String> tops,
+    CompressConfig config,
+    CompressTaskSnapshot? snapshot,
+  ) {
+    final engine = ExcludeRuleEngine(
+      global: globalExcludes,
+      task: config.exclude,
+    );
+    final selected = <String>{
+      for (final root in config.roots)
+        if (root.selected) PathUtils.normalize(root.relPath),
+    };
+    // 只有存在被取消勾选的根时才按勾选过滤，否则磁盘上新出现的一级目录会被
+    // 误判成「已移出范围」（判定口径与 CompressTaskSession 保持一致）。
+    final respectsSelection = config.roots.any((root) => !root.selected);
+    bool keep(String root) {
+      if (respectsSelection && !selected.contains(root)) return false;
+      return !engine.evaluate(root, isDir: true).excluded;
+    }
+
+    final result = <String>{
+      for (final top in tops)
+        if (!top.contains('/') && keep(top)) top,
+    };
+    // 目录已经被删、但快照里还有包：也要进表，好让用户看到「文件夹删除」
+    // 并顺手把旧包清掉。
     for (final archive
         in snapshot?.archives.values ?? const <SnapshotArchive>[]) {
-      if (archive.rootRelPath.isNotEmpty) all.add(archive.rootRelPath);
+      final root = archive.rootRelPath;
+      if (root.isEmpty || root.contains('/')) continue;
+      if (keep(root)) result.add(root);
     }
-    if (all.isEmpty) return;
-    _order = all.toList()..sort();
-    _publishPlan(_plan?.scannedFiles ?? 0);
-    _notify();
+    return result.toList()..sort();
+  }
+
+  void _logScanFailure(String root, Object error, StackTrace stack) {
+    AppLogger.instance.exception(
+      'compress',
+      'task.scanRootFailed',
+      error,
+      stack,
+      {'taskId': task.id, 'root': root},
+    );
+  }
+
+  /// 扫描一个一级子文件夹，并把路径补回一级前缀。
+  ///
+  /// [_scan] 拿到的是子目录，返回的键相对该子目录；统一成「相对源目录」，
+  /// 后面的计划器、执行器、摘要读取都只认这一种口径。
+  Future<Map<String, FsEntry>> _scanRoot(String root) async {
+    final entries = await _scan(p.join(task.local.path, root));
+    return {
+      // 用 map 的键（相对该子目录的路径）而不是 FsEntry.path：两者约定一致，
+      // 以键为准时注入的扫描器只要把键命名对就行。
+      for (final entry in entries.entries)
+        '$root/${entry.key}': FsEntry(
+          path: '$root/${entry.key}',
+          isDirectory: entry.value.isDirectory,
+          size: entry.value.size,
+          modified: entry.value.modified,
+        ),
+    };
   }
 
   /// 按计划执行：需要压缩的重压、文件夹没了的删包。

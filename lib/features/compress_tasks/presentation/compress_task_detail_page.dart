@@ -745,14 +745,12 @@ class _FloatingProgress extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final running = controller.running;
-    final scanning = !running && controller.scanning;
+    // 不再有「整树扫描」阶段：逐根扫、逐根出结果，底部只报比对进度。
     final label = running
         ? [
             l10n.compressDetailRunning,
             if (controller.currentLabel.isNotEmpty) controller.currentLabel,
           ].join(' · ')
-        : scanning
-        ? l10n.compressDetailScanning
         : [
             l10n.compressDetailComparing(
               controller.loadingDone,

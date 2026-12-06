@@ -828,7 +828,6 @@
   "compressDetailSummary": "{compress} to compress · {remove} to delete",
   "compressDetailEmptyTitle": "This task has no folders to compress",
   "compressDetailEmptyBody": "Tap Edit and choose the folders to compress.",
-  "compressDetailScanning": "Scanning source…",
   "compressDetailCompared": "Done: {name}",
   "@compressDetailCompared": {
     "placeholders": {

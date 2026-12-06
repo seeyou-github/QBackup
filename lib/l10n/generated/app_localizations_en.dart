@@ -1475,9 +1475,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tap Edit and choose the folders to compress.';
 
   @override
-  String get compressDetailScanning => 'Scanning source…';
-
-  @override
   String get compressDetailFirstRun =>
       'First run: no snapshot yet, everything is compressed.';
 

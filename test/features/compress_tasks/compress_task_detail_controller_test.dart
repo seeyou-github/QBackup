@@ -216,7 +216,9 @@ void main() {
       hasher: hashFile,
     );
     await detail.load();
-    expect(scans, 1);
+    // 逐根扫描：每个一级子文件夹一次，扫完各自的行就出来了。
+    final scansAfterLoad = scans;
+    expect(scansAfterLoad, greaterThanOrEqualTo(1));
 
     var relabeledLoading = false;
     detail.addListener(() {
@@ -231,7 +233,7 @@ void main() {
     expect(outcome, isNotNull);
     expect(outcome!.ok, isTrue);
     // 关键：点这一行的「压缩」不会再把源目录重扫一遍。
-    expect(scans, 1);
+    expect(scans, scansAfterLoad);
     expect(relabeledLoading, isFalse);
 
     final row = detail.rowOf('Docs')!;
