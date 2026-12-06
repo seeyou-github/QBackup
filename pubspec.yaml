@@ -45,6 +45,9 @@ dependencies:
   xml: ^6.5.0
   crypto: ^3.0.6
 
+  # 读 Windows 系统代理（Internet 选项）要走 advapi32 的 RegGetValueW。
+  ffi: ^2.0.0
+
   # WebDAV 口令等敏感信息只存系统安全存储（设计文档 §6.4/§9.9）。
   flutter_secure_storage: ^9.2.0
 
