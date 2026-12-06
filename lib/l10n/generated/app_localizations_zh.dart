@@ -1474,6 +1474,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String compressEncryptedSuffixHint(String plain) {
-    return '填了密码提示就用「_提示内容」，否则用「$plain」';
+    return '填了密码提示就用「_【提示内容】」，否则用「$plain」';
   }
 }

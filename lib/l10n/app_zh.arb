@@ -897,7 +897,7 @@
   "compressHotSuffixLabel": "高频文件压缩包后缀",
   "compressHotSuffixHint": "默认 {suffix}",
   "compressEncryptedSuffixLabel": "加密压缩包后缀",
-  "compressEncryptedSuffixHint": "填了密码提示就用「_提示内容」，否则用「{plain}」",
+  "compressEncryptedSuffixHint": "填了密码提示就用「_【提示内容】」，否则用「{plain}」",
   "@compressHotSuffixHint": {
     "placeholders": {
       "suffix": {

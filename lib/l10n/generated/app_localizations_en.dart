@@ -1512,6 +1512,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String compressEncryptedSuffixHint(String plain) {
-    return 'Uses \"_<hint>\" when a hint is set, otherwise \"$plain\"';
+    return 'Uses \"_【<hint>】\" when a hint is set, otherwise \"$plain\"';
   }
 }

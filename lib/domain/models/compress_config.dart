@@ -8,15 +8,19 @@ import '../rules/rule_codec.dart';
 const defaultHighFreqSuffix = '_Data';
 const defaultEncryptedSuffix = '_【加密】';
 
-/// 加密后缀跟着密码提示走：填了提示就用「_<提示内容>」（如提示 `123` → `_123`），
-/// 没填才退回「_【加密】」。
+/// 加密后缀跟着密码提示走：填了提示就用「_【<提示内容>】」（如提示 `123` →
+/// `_【123】`），没填才退回「_【加密】」。
 ///
-/// 提示本来就是给用户认包的线索，直接落在文件名上比一句固定的「密码提示」有用。
+/// 提示本来就是给用户认包的线索，直接落在文件名上比一句固定的「密码提示」有用；
+/// 外面那层「_【】」是包名和后缀之间的固定分隔，一眼能看出这是加密包。
 String defaultEncryptedSuffixFor(String? hint) {
-  // 提示是自由文本，可能带路径分隔符；后缀里出现分隔符会让配置校验失败，
-  // 自动填进去的值必须先是合法后缀。
-  final text = (hint ?? '').trim().replaceAll(RegExp(r'[\\/]+'), '-');
-  return text.isEmpty ? defaultEncryptedSuffix : '_$text';
+  // 提示是自由文本，可能带路径分隔符或方括号：前者会让配置校验失败，后者会把
+  // 外面那层「_【】」套成两层。自动填进去的值必须先是合法后缀。
+  final text = (hint ?? '')
+      .trim()
+      .replaceAll(RegExp(r'[\\/]+'), '-')
+      .replaceAll(RegExp(r'[【】]'), '');
+  return text.isEmpty ? defaultEncryptedSuffix : '_【$text】';
 }
 
 enum ZipEncryptScope { none, normal, highFreq, all }

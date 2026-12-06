@@ -75,6 +75,13 @@ class _CompressTaskEditorPageState
   String? _scanError;
   CompressConfig? _draft;
 
+  /// 用户是否手改过「加密压缩包后缀」。
+  ///
+  /// 没手改过时它跟着密码提示实时变（提示 `123` → `_【123】`）；一旦手改就锁住，
+  /// 再改提示也不覆盖——这条判断原来只在控制器里，但新建任务在选目录之前还没有
+  /// 控制器，光靠控制器盖不住那段空窗期。
+  bool _encryptedSuffixTouched = false;
+
   Task? get _initial => widget.initial;
 
   @override
@@ -145,6 +152,9 @@ class _CompressTaskEditorPageState
       // 树的展开状态在页面里，星标/加密范围/排除规则的变化在控制器里；
       // 不订阅通知就会出现「点了星标但不显示高频」这种假死。
       controller.addListener(_rebuild);
+      // 新建任务时控制器是从空 draft 建出来的，而密码/提示/后缀往往在选目录之前
+      // 就已经填好了；不回灌的话，一次扫描会把它们全清空。
+      if (draft == null) _replayInto(controller);
       _passwordField.text = controller.passwordText;
       _passwordHintField.text = controller.passwordHint;
       _hotSuffixField.text = controller.highFreqSuffix;
@@ -184,6 +194,25 @@ class _CompressTaskEditorPageState
 
   void _rebuild() {
     if (mounted) setState(() {});
+  }
+
+  /// 把页面上已经填好的密码/提示/后缀回灌给刚建好的控制器。
+  ///
+  /// 只在「新建任务 + draft 为空」时调用：编辑任务时字段是由控制器填出来的，
+  /// 反过来覆盖会把已经存下的密码哈希抹掉。
+  void _replayInto(CompressTaskEditorController controller) {
+    if (_passwordField.text.isNotEmpty) {
+      controller.setPasswordText(_passwordField.text);
+    }
+    if (_passwordHintField.text.isNotEmpty) {
+      controller.setPasswordHint(_passwordHintField.text);
+    }
+    if (_hotSuffixField.text.isNotEmpty) {
+      controller.setHighFreqSuffix(_hotSuffixField.text);
+    }
+    if (_encryptedSuffixField.text.isNotEmpty) {
+      controller.setEncryptedSuffix(_encryptedSuffixField.text);
+    }
   }
 
   Future<void> _pickSource() async {
@@ -728,9 +757,12 @@ class _CompressTaskEditorPageState
           ),
           onChanged: (value) {
             controller?.setPasswordHint(value);
-            // 后缀随提示自动切换；用户手改过的值控制器会保留，这里读回来即可。
-            final suffix = controller?.encryptedSuffix;
-            if (suffix != null) _encryptedSuffixField.text = suffix;
+            // 后缀实时跟着提示走；控制器还没建好（新建任务还没选目录、扫描中）
+            // 时按同一套规则自己算，否则这一格会一直停在 _【加密】。
+            // 用户手改过后缀就不再覆盖。
+            if (_encryptedSuffixTouched) return;
+            _encryptedSuffixField.text =
+                controller?.encryptedSuffix ?? defaultEncryptedSuffixFor(value);
           },
         ),
         const SizedBox(height: 10),
@@ -751,7 +783,10 @@ class _CompressTaskEditorPageState
             labelText: l10n.compressEncryptedSuffixLabel,
             hintText: l10n.compressEncryptedSuffixHint(defaultEncryptedSuffix),
           ),
-          onChanged: (value) => controller?.setEncryptedSuffix(value),
+          onChanged: (value) {
+            _encryptedSuffixTouched = true;
+            controller?.setEncryptedSuffix(value);
+          },
         ),
       ],
     );

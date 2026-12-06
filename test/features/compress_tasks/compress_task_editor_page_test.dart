@@ -269,8 +269,8 @@ void main() {
       '家里的 NAS',
     );
     await tester.pumpAndSettle();
-    // 填了提示，加密后缀直接用提示内容。
-    expect(textOf('compress-task-encrypted-suffix'), '_家里的 NAS');
+    // 填了提示，加密后缀把提示内容包进「_【】」。
+    expect(textOf('compress-task-encrypted-suffix'), '_【家里的 NAS】');
 
     await tester.enterText(
       find.byKey(const Key('compress-task-hot-suffix')),
@@ -283,6 +283,33 @@ void main() {
 
     final config = service.created.single.compress!;
     expect(config.highFreq.suffix, '_Hot');
-    expect(config.encryptedSuffix, '_家里的 NAS');
+    expect(config.encryptedSuffix, '_【家里的 NAS】');
+  });
+
+  testWidgets('还没选源目录时，加密后缀也实时跟着密码提示走', (tester) async {
+    await _pump(tester);
+
+    String textOf(String key) =>
+        tester.widget<TextField>(find.byKey(Key(key))).controller!.text;
+
+    // 这时候控制器还没建出来（没选源目录），后缀照样得跟着提示实时变。
+    await tester.enterText(
+      find.byKey(const Key('compress-task-password-hint')),
+      '123',
+    );
+    await tester.pumpAndSettle();
+    expect(textOf('compress-task-encrypted-suffix'), '_【123】');
+
+    // 手改过后缀就锁住，再改提示不再覆盖。
+    await tester.enterText(
+      find.byKey(const Key('compress-task-encrypted-suffix')),
+      '_Locked',
+    );
+    await tester.enterText(
+      find.byKey(const Key('compress-task-password-hint')),
+      '456',
+    );
+    await tester.pumpAndSettle();
+    expect(textOf('compress-task-encrypted-suffix'), '_Locked');
   });
 }

@@ -2777,7 +2777,7 @@ abstract class AppLocalizations {
   /// No description provided for @compressEncryptedSuffixHint.
   ///
   /// In zh, this message translates to:
-  /// **'填了密码提示就用「_提示内容」，否则用「{plain}」'**
+  /// **'填了密码提示就用「_【提示内容】」，否则用「{plain}」'**
   String compressEncryptedSuffixHint(String plain);
 }
 

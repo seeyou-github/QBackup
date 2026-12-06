@@ -43,13 +43,17 @@ void main() {
       expect(defaultEncryptedSuffixFor('   '), defaultEncryptedSuffix);
     });
 
-    test('有提示时直接用提示内容做后缀', () {
-      expect(defaultEncryptedSuffixFor('123'), '_123');
-      expect(defaultEncryptedSuffixFor('  家里的 NAS '), '_家里的 NAS');
+    test('有提示时把提示内容包进 _【】 里', () {
+      expect(defaultEncryptedSuffixFor('123'), '_【123】');
+      expect(defaultEncryptedSuffixFor('  家里的 NAS '), '_【家里的 NAS】');
     });
 
     test('提示里的路径分隔符会被替换，避免生成非法后缀', () {
-      expect(defaultEncryptedSuffixFor('a/b\\c'), '_a-b-c');
+      expect(defaultEncryptedSuffixFor('a/b\\c'), '_【a-b-c】');
+    });
+
+    test('提示里自带的方括号会被剥掉，避免套成两层', () {
+      expect(defaultEncryptedSuffixFor('【重要】'), '_【重要】');
     });
   });
 

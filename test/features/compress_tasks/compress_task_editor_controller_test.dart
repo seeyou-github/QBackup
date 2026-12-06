@@ -163,18 +163,18 @@ void main() {
     expect(config.encryptedSuffix, '_Secret');
   });
 
-  test('填了密码提示后加密后缀直接用提示内容，清空再变回', () {
+  test('填了密码提示后加密后缀用 _【提示内容】，清空再变回', () {
     final controller = fresh();
     controller.setPasswordText('secret1234');
     controller.setPasswordHint('家里的 NAS');
 
-    // 提示就是给人认包的线索，直接落在后缀上（_<提示>），不是一句固定的
-    // 「_【密码提示】」。
-    expect(controller.encryptedSuffix, '_家里的 NAS');
+    // 提示就是给人认包的线索，包进「_【】」直接落在后缀上，比一句固定的
+    // 「_【密码提示】」有用。
+    expect(controller.encryptedSuffix, '_【家里的 NAS】');
 
     // 改提示时后缀跟着走，不会停在旧提示上。
     controller.setPasswordHint('123');
-    expect(controller.encryptedSuffix, '_123');
+    expect(controller.encryptedSuffix, '_【123】');
 
     controller.setPasswordHint('');
     expect(controller.encryptedSuffix, '_【加密】');
