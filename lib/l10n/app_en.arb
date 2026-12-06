@@ -429,6 +429,16 @@
   "progressQueueFailed": "Failed",
   "progressQueueDeleted": "Cleaned",
   "progressLog": "Log",
+  "progressDownloads": "Downloads",
+  "progressListing": "Listing files…",
+  "progressDownloadFailedFiles": "{count} files failed",
+  "@progressDownloadFailedFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "progressLogPhase": "Phase: {phase}",
   "@progressLogPhase": {
     "placeholders": {

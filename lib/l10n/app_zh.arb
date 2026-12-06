@@ -429,6 +429,16 @@
   "progressQueueFailed": "失败",
   "progressQueueDeleted": "已清理",
   "progressLog": "日志",
+  "progressDownloads": "下载任务",
+  "progressListing": "正在列举文件…",
+  "progressDownloadFailedFiles": "{count} 个文件失败",
+  "@progressDownloadFailedFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "progressLogPhase": "阶段：{phase}",
   "@progressLogPhase": {
     "placeholders": {

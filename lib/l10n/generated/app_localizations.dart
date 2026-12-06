@@ -1424,6 +1424,24 @@ abstract class AppLocalizations {
   /// **'日志'**
   String get progressLog;
 
+  /// No description provided for @progressDownloads.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载任务'**
+  String get progressDownloads;
+
+  /// No description provided for @progressListing.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在列举文件…'**
+  String get progressListing;
+
+  /// No description provided for @progressDownloadFailedFiles.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个文件失败'**
+  String progressDownloadFailedFiles(int count);
+
   /// No description provided for @progressLogPhase.
   ///
   /// In zh, this message translates to:

@@ -731,6 +731,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get progressLog => '日志';
 
   @override
+  String get progressDownloads => '下载任务';
+
+  @override
+  String get progressListing => '正在列举文件…';
+
+  @override
+  String progressDownloadFailedFiles(int count) {
+    return '$count 个文件失败';
+  }
+
+  @override
   String progressLogPhase(String phase) {
     return '阶段：$phase';
   }

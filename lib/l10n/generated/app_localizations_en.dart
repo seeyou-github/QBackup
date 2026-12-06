@@ -750,6 +750,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get progressLog => 'Log';
 
   @override
+  String get progressDownloads => 'Downloads';
+
+  @override
+  String get progressListing => 'Listing files…';
+
+  @override
+  String progressDownloadFailedFiles(int count) {
+    return '$count files failed';
+  }
+
+  @override
   String progressLogPhase(String phase) {
     return 'Phase: $phase';
   }
