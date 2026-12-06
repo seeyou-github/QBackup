@@ -185,7 +185,7 @@ void main() {
     expect(find.text('Test-src'), findsOneWidget);
     // 右上方是执行结果，下一行是日期和时间。
     expect(find.byKey(const Key('download-status-dl-run')), findsOneWidget);
-    expect(find.text('运行中'), findsOneWidget);
+    expect(find.text('下载中'), findsOneWidget);
     expect(
       find.text(DateFormat('yyyy-MM-dd HH:mm').format(started.toLocal())),
       findsOneWidget,

@@ -734,6 +734,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get progressDownloads => '下载任务';
 
   @override
+  String get downloadStatusRunning => '下载中';
+
+  @override
   String get progressListing => '正在列举文件…';
 
   @override

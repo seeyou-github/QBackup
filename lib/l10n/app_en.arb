@@ -430,6 +430,7 @@
   "progressQueueDeleted": "Cleaned",
   "progressLog": "Log",
   "progressDownloads": "Downloads",
+  "downloadStatusRunning": "Downloading",
   "progressListing": "Listing files…",
   "progressDownloadFailedFiles": "{count} files failed",
   "@progressDownloadFailedFiles": {

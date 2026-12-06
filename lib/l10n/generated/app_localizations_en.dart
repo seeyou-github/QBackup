@@ -753,6 +753,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get progressDownloads => 'Downloads';
 
   @override
+  String get downloadStatusRunning => 'Downloading';
+
+  @override
   String get progressListing => 'Listing files…';
 
   @override

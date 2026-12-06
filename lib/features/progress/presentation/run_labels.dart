@@ -26,7 +26,7 @@ String statusLabel(AppLocalizations l10n, RunStatus status) => switch (status) {
 /// 下载任务的状态文案；沿用运行记录那一套（成功/部分完成/失败/已取消/已中断）。
 String downloadStatusLabel(AppLocalizations l10n, DownloadTaskStatus status) =>
     switch (status) {
-      DownloadTaskStatus.running => l10n.runStatusRunning,
+      DownloadTaskStatus.running => l10n.downloadStatusRunning,
       DownloadTaskStatus.success => l10n.runStatusSuccess,
       DownloadTaskStatus.partial => l10n.runStatusPartial,
       DownloadTaskStatus.failed => l10n.runStatusFailed,

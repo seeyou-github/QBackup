@@ -1430,6 +1430,12 @@ abstract class AppLocalizations {
   /// **'下载任务'**
   String get progressDownloads;
 
+  /// No description provided for @downloadStatusRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载中'**
+  String get downloadStatusRunning;
+
   /// No description provided for @progressListing.
   ///
   /// In zh, this message translates to:
