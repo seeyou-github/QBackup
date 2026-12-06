@@ -3,6 +3,7 @@ import 'dart:isolate';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/logging/app_logger.dart';
+import '../../../core/widgets/app_alert.dart';
 import '../../../core/widgets/rule_list_section.dart';
 import '../../../domain/models/compress_config.dart';
 import '../../../domain/models/fs_entry.dart';
@@ -153,8 +154,11 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
         'errors': errors.join('; '),
         'output': controller.outputPath,
       });
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(_errorText(l10n, errors))));
+      showAppAlert(
+        context,
+        _errorText(l10n, errors),
+        kind: AppAlertKind.warning,
+      );
       return;
     }
     final config = controller.build();
@@ -383,8 +387,11 @@ class _CompressSettingsPageState extends State<CompressSettingsPage> {
       }
     } on PathPickerUnavailable {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.pathPickerUnavailable)));
+      showAppAlert(
+        context,
+        l10n.pathPickerUnavailable,
+        kind: AppAlertKind.warning,
+      );
     }
   }
 

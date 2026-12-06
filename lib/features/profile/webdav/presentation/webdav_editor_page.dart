@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../app/providers.dart';
 import '../../../../core/errors/app_error.dart';
 import '../../../../core/logging/app_logger.dart';
+import '../../../../core/widgets/app_alert.dart';
 import '../../../../data/webdav/webdav_client.dart';
 import '../../../../domain/models/remote.dart';
 import '../../../../domain/models/remote_capabilities.dart';
@@ -93,7 +94,6 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
     });
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final l10n = AppLocalizations.of(context)!;
-    final messenger = ScaffoldMessenger.maybeOf(context);
     setState(() => _busy = true);
     try {
       if (_password.text.isNotEmpty) {
@@ -110,9 +110,7 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
         'code': error.code ?? '',
         'url': _url.text.trim(),
       });
-      messenger?.showSnackBar(
-        SnackBar(content: Text(l10n.saveFailed(error.code ?? ''))),
-      );
+      if (mounted) showAppAlert(context, l10n.saveFailed(error.code ?? ''));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -121,7 +119,6 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
   Future<void> _testConnection() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final l10n = AppLocalizations.of(context)!;
-    final messenger = ScaffoldMessenger.maybeOf(context);
     setState(() {
       _busy = true;
       _caps = null;
@@ -149,8 +146,8 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
         'ocChecksum': caps.ocChecksum,
       });
       if (!mounted) return;
+      // 成功静默：下面的能力摘要卡片已经把探测结果摆出来了。
       setState(() => _caps = caps);
-      messenger?.showSnackBar(SnackBar(content: Text(l10n.testSuccess)));
     } on AppError catch (error, stack) {
       final code = error.code ?? '';
       final detail = error.message?.trim() ?? '';
@@ -159,15 +156,14 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
         'username': _username.text.trim(),
         'code': code,
       });
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(
-            detail.isEmpty
-                ? l10n.testFailedDetail(code)
-                : l10n.testFailedWithDetail(code, detail),
-          ),
-        ),
-      );
+      if (mounted) {
+        showAppAlert(
+          context,
+          detail.isEmpty
+              ? l10n.testFailedDetail(code)
+              : l10n.testFailedWithDetail(code, detail),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

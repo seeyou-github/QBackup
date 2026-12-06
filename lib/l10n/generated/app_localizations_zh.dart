@@ -313,6 +313,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cancel => '取消';
 
   @override
+  String get alertOk => '确定';
+
+  @override
+  String get alertErrorTitle => '错误';
+
+  @override
+  String get alertNoticeTitle => '提示';
+
+  @override
   String get detectChanges => '检测差异';
 
   @override
@@ -423,9 +432,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get testConnection => '测试连接';
-
-  @override
-  String get testSuccess => '连接成功';
 
   @override
   String testFailedDetail(String code) {
@@ -910,9 +916,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String remoteDownloaded(String path) {
     return '已下载到 $path';
   }
-
-  @override
-  String get remoteDownloadStarted => '已开始下载，可在进度页查看进度';
 
   @override
   String get remoteClipboardEmpty => '剪贴板为空';

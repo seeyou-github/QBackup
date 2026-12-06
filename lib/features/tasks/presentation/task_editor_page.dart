@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/logging/app_logger.dart';
+import '../../../core/widgets/app_alert.dart';
 import '../../../data/services/target_resolver.dart';
 import '../../../data/verify/matrix.dart';
 import '../../../domain/models/remote.dart';
@@ -335,9 +336,9 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     }
   }
 
-  void _notify(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+  /// 校验/前置条件类提示走对话框，默认按「提示」样式，失败传 [AppAlertKind.error]。
+  void _notify(String message, {AppAlertKind kind = AppAlertKind.warning}) {
+    showAppAlert(context, message, kind: kind);
   }
 
   Future<void> _save() async {
@@ -418,9 +419,7 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
         'remote': '${draft.remote.kind.name}:${draft.remote.path}',
       });
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.saveFailed(error.code ?? ''))),
-        );
+        _notify(l10n.saveFailed(error.code ?? ''), kind: AppAlertKind.error);
       }
     } on Object catch (error, stack) {
       AppLogger.instance.exception('ui', 'task.save.crashed', error, stack);

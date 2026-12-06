@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
 import '../../../../core/errors/app_error.dart';
+import '../../../../core/widgets/app_alert.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/rule_list_section.dart';
 import '../../../../domain/rules/rule_codec.dart';
@@ -165,14 +166,13 @@ class _RulesView extends ConsumerWidget {
     ExcludeRuleSet next,
   ) async {
     final container = ProviderScope.containerOf(context, listen: false);
-    final messenger = ScaffoldMessenger.maybeOf(context);
     final l10n = AppLocalizations.of(context)!;
     try {
       await ref.read(excludeRepositoryProvider).replaceAll(next);
     } on AppError catch (error) {
-      messenger?.showSnackBar(
-        SnackBar(content: Text(l10n.saveFailed(error.code ?? ''))),
-      );
+      if (context.mounted) {
+        showAppAlert(context, l10n.saveFailed(error.code ?? ''));
+      }
     }
     container.invalidate(globalExcludesProvider);
   }

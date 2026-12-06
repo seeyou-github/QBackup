@@ -6,6 +6,7 @@ import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/widgets/action_menu.dart';
+import '../../../core/widgets/app_alert.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../domain/models/task.dart';
 import '../../../l10n/generated/app_localizations.dart';
@@ -116,11 +117,7 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
       final store = await ref.read(compressTaskSnapshotStoreProvider.future);
       await store.delete(task.id);
     } on AppError catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.saveFailed(error.code ?? ''))),
-        );
-      }
+      if (mounted) showAppAlert(context, l10n.saveFailed(error.code ?? ''));
     }
     // 置顶/删除都要失效上游：列表是 tasksProvider 的派生结果。
     ref.invalidate(tasksProvider);

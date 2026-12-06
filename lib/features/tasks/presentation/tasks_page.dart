@@ -7,6 +7,7 @@ import '../../../core/errors/app_error.dart';
 import '../../../core/format/byte_format.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/widgets/action_menu.dart';
+import '../../../core/widgets/app_alert.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../domain/models/task.dart';
@@ -124,11 +125,7 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
     try {
       await ref.read(taskServiceProvider).delete(task.id);
     } on AppError catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.saveFailed(error.code ?? ''))),
-        );
-      }
+      if (mounted) showAppAlert(context, l10n.saveFailed(error.code ?? ''));
     }
     ref.invalidate(tasksProvider);
   }
@@ -570,7 +567,6 @@ bool _ensureIdle(
     'runningTaskId': state.task?.id ?? '',
     'phase': state.progress?.phase.name ?? '',
   });
-  ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(l10n.taskAlreadyRunning)));
+  showAppAlert(context, l10n.taskAlreadyRunning, kind: AppAlertKind.warning);
   return false;
 }

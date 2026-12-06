@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/app_info.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/theme/theme_mode_provider.dart';
+import '../../../core/widgets/app_alert.dart';
 import '../../../domain/models/transfer_settings.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../application/log_settings_controller.dart';
@@ -157,14 +158,11 @@ class SettingsPage extends ConsumerWidget {
               if (!context.mounted) {
                 return;
               }
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    path == null
-                        ? l10n.exportLogsEmpty
-                        : l10n.logExported(path),
-                  ),
-                ),
+              // 导出结果带着落盘路径，用户得知道文件去哪了，所以走对话框。
+              showAppAlert(
+                context,
+                path == null ? l10n.exportLogsEmpty : l10n.logExported(path),
+                kind: path == null ? AppAlertKind.warning : AppAlertKind.info,
               );
             },
           ),

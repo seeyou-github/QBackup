@@ -13,6 +13,7 @@ import '../../../core/errors/app_error.dart';
 import '../../../core/format/byte_format.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/widgets/action_menu.dart';
+import '../../../core/widgets/app_alert.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/labeled_action_button.dart';
 import '../../../domain/models/remote.dart';
@@ -153,10 +154,9 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     if (_busy) return;
     setState(() => _busy = true);
     final l10n = AppLocalizations.of(context)!;
-    final messenger = ScaffoldMessenger.maybeOf(context);
     try {
       await body();
-      // 成功不弹底部提示：列表/目录树已经反映结果，失败才需要显式告知。
+      // 成功静默：列表/目录树已经反映结果，失败才需要显式告知。
       if (!mounted) return;
       final location = refresh ?? _location(ref.read(remoteBrowserProvider));
       ref.read(remoteListingCacheProvider).invalidate(location);
@@ -169,14 +169,12 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
         stack,
         {'code': error.code ?? ''},
       );
-      messenger?.showSnackBar(
-        SnackBar(content: Text(l10n.remoteActionFailed(error.code ?? ''))),
-      );
+      if (mounted) {
+        showAppAlert(context, l10n.remoteActionFailed(error.code ?? ''));
+      }
     } on Object catch (error, stack) {
       AppLogger.instance.exception('ui', 'remote.$action.failed', error, stack);
-      messenger?.showSnackBar(
-        SnackBar(content: Text(l10n.remoteActionFailed('$error'))),
-      );
+      if (mounted) showAppAlert(context, l10n.remoteActionFailed('$error'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -634,8 +632,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       return;
     }
     final l10n = AppLocalizations.of(context)!;
-    ScaffoldMessenger.maybeOf(context)
-        ?.showSnackBar(SnackBar(content: Text(l10n.comingSoon)));
+    _alert(l10n.comingSoon, kind: AppAlertKind.info);
   }
 
   // -------------------------------------------------------------- 操作
@@ -713,8 +710,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     final browser = ref.read(remoteBrowserProvider);
     final clipboard = browser.clipboard;
     if (clipboard == null || clipboard.remoteId != remote.id) {
-      ScaffoldMessenger.maybeOf(context)
-          ?.showSnackBar(SnackBar(content: Text(l10n.remoteClipboardEmpty)));
+      _alert(l10n.remoteClipboardEmpty, kind: AppAlertKind.warning);
       return;
     }
     final target = browser.path;
@@ -812,7 +808,9 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
             confirmButtonText: l10n.remoteDownloadPickDir,
           );
     } on PathPickerUnavailable {
-      if (mounted) _toast(l10n.pathPickerUnavailable);
+      if (mounted) {
+        _alert(l10n.pathPickerUnavailable, kind: AppAlertKind.warning);
+      }
       return;
     }
     if (picked == null || !mounted) return;
@@ -828,8 +826,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
           targetDir: picked,
           label: entry.name,
         );
-    if (!mounted) return;
-    _toast(l10n.remoteDownloadStarted);
+    // 成功静默：进度页里已经能看到这条下载，不再弹提示。
   }
 
   Future<String?> _defaultDownloadDir() async {
@@ -879,7 +876,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     if (choice == 'files') {
       final picked = await openFiles();
       if (picked.isEmpty) {
-        _toast(l10n.remoteUploadEmpty);
+        _alert(l10n.remoteUploadEmpty, kind: AppAlertKind.warning);
         return;
       }
       for (final file in picked) {
@@ -903,7 +900,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
         ));
       }
       if (uploads.isEmpty) {
-        _toast(l10n.remoteUploadEmpty);
+        _alert(l10n.remoteUploadEmpty, kind: AppAlertKind.warning);
         return;
       }
     }
@@ -917,9 +914,9 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     });
   }
 
-  void _toast(String message) {
-    ScaffoldMessenger.maybeOf(context)
-        ?.showSnackBar(SnackBar(content: Text(message)));
+  /// 提示统一走对话框：本项目不用底部浮层。
+  void _alert(String message, {AppAlertKind kind = AppAlertKind.error}) {
+    showAppAlert(context, message, kind: kind);
   }
 
   Future<void> _createFolder(

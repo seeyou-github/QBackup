@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers.dart';
 import '../../../../core/format/byte_format.dart';
+import '../../../../core/widgets/app_alert.dart';
 import '../../../../data/backup/webdav_backup.dart';
 import '../../../../domain/backup/auto_backup_config.dart';
 import '../../../../domain/models/remote.dart';
@@ -178,7 +179,7 @@ class _BodyState extends ConsumerState<_Body> {
       if (candidate.id == remoteId) remote = candidate;
     }
     if (remote == null) {
-      _toast(l10n.backupTargetMissing);
+      _alert(l10n.backupTargetMissing, kind: AppAlertKind.warning);
       return;
     }
     // 复用任务编辑页的远端目录选择器，两处选目录长得一样。
@@ -473,17 +474,16 @@ class _BodyState extends ConsumerState<_Body> {
     return confirmed ?? false;
   }
 
-  /// 只把失败提示出来：成功由页面内容本身（列表/状态）体现，不弹底部条。
+  /// 只把失败提示出来：成功由页面内容本身（列表/状态）体现，不弹任何提示。
   void _report() {
     final l10n = AppLocalizations.of(context)!;
     final next = ref.read(backupControllerProvider).value;
     final error = next?.errorCode;
-    if (error != null) _toast(_errorText(l10n, error));
+    if (error != null) _alert(_errorText(l10n, error));
   }
 
-  void _toast(String message) {
-    ScaffoldMessenger.maybeOf(context)
-        ?.showSnackBar(SnackBar(content: Text(message)));
+  void _alert(String message, {AppAlertKind kind = AppAlertKind.error}) {
+    showAppAlert(context, message, kind: kind);
   }
 }
 

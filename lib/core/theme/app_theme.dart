@@ -25,9 +25,6 @@ class AppTheme {
           color: scheme.onSurface,
         ),
       ),
-      snackBarTheme: const SnackBarThemeData(
-        behavior: SnackBarBehavior.floating,
-      ),
       // 输入框/下拉框/路径选择框统一成「矩形底色 + 1px 描边」。
       // 之前用的是 M3 默认的下划线样式，在深色底上几乎看不出可编辑区域，
       // 一堆字段连在一起像纯文本。

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../app/providers.dart';
 import '../../../../core/errors/app_error.dart';
+import '../../../../core/widgets/app_alert.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../domain/models/remote.dart';
 import '../../../../domain/models/remote_config.dart';
@@ -99,7 +100,6 @@ class _RemoteTile extends ConsumerWidget {
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
     final l10n = AppLocalizations.of(context)!;
     final container = ProviderScope.containerOf(context, listen: false);
-    final messenger = ScaffoldMessenger.maybeOf(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -124,9 +124,9 @@ class _RemoteTile extends ConsumerWidget {
       await ref.read(credentialStoreProvider).delete(_passwordRef);
       await ref.read(remoteHealthProvider).clear(remote.id);
     } on AppError catch (error) {
-      messenger?.showSnackBar(
-        SnackBar(content: Text(l10n.saveFailed(error.code ?? ''))),
-      );
+      if (context.mounted) {
+        showAppAlert(context, l10n.saveFailed(error.code ?? ''));
+      }
     }
     container.invalidate(remotesProvider);
     container.invalidate(remoteLastSeenProvider(remote.id));

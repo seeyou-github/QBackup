@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/providers.dart';
 import '../../core/errors/app_error.dart';
 import '../../core/logging/app_logger.dart';
+import '../../core/widgets/app_alert.dart';
 import '../../domain/models/remote.dart';
 import '../../domain/models/remote_entry.dart';
 import '../../domain/rules/path_utils.dart';
@@ -107,13 +108,19 @@ class _RemoteFolderDialogState extends ConsumerState<RemoteFolderDialog> {
     if (name == null || !mounted) return;
     final folder = name.trim();
     if (folder.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.remoteNewFolderEmpty)));
+      showAppAlert(
+        context,
+        l10n.remoteNewFolderEmpty,
+        kind: AppAlertKind.warning,
+      );
       return;
     }
     if (folder.contains('/') || folder.contains('\\')) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.remoteNewFolderInvalid)));
+      showAppAlert(
+        context,
+        l10n.remoteNewFolderInvalid,
+        kind: AppAlertKind.warning,
+      );
       return;
     }
     final target = _path.isEmpty ? folder : '$_path/$folder';
@@ -128,12 +135,9 @@ class _RemoteFolderDialogState extends ConsumerState<RemoteFolderDialog> {
       await _load();
     } on AppError catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${l10n.remoteNewFolderFailed}：${error.code ?? error.message ?? ''}',
-          ),
-        ),
+      showAppAlert(
+        context,
+        '${l10n.remoteNewFolderFailed}：${error.code ?? error.message ?? ''}',
       );
     }
   }

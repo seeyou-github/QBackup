@@ -323,6 +323,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cancel => 'Cancel';
 
   @override
+  String get alertOk => 'OK';
+
+  @override
+  String get alertErrorTitle => 'Error';
+
+  @override
+  String get alertNoticeTitle => 'Notice';
+
+  @override
   String get detectChanges => 'Compare';
 
   @override
@@ -438,9 +447,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get testConnection => 'Test connection';
-
-  @override
-  String get testSuccess => 'Connection succeeded';
 
   @override
   String testFailedDetail(String code) {
@@ -929,10 +935,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String remoteDownloaded(String path) {
     return 'Downloaded to $path';
   }
-
-  @override
-  String get remoteDownloadStarted =>
-      'Download started, track it on the progress page';
 
   @override
   String get remoteClipboardEmpty => 'Clipboard is empty';

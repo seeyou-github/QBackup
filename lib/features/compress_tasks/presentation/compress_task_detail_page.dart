@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/providers.dart';
 import '../../../core/format/byte_format.dart';
 import '../../../core/logging/app_logger.dart';
+import '../../../core/widgets/app_alert.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/compress_task_planner.dart';
@@ -98,10 +99,7 @@ class _CompressTaskDetailPageState
         stack,
         {'path': path},
       );
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.compressOpenFailed)));
-      }
+      if (mounted) showAppAlert(context, l10n.compressOpenFailed);
     }
   }
 
@@ -122,11 +120,9 @@ class _CompressTaskDetailPageState
     }
     final l10n = AppLocalizations.of(context)!;
     final outcome = await controller.run(password: password, only: only);
-    // 成功不弹底部提示（状态已经直接落在表格里）；失败必须让人看见。
+    // 成功静默（状态已经直接落在表格里）；失败必须让人看见。
     if (!mounted || outcome == null || outcome.ok) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(l10n.compressDetailFailed(outcome.failed.length))),
-    );
+    showAppAlert(context, l10n.compressDetailFailed(outcome.failed.length));
   }
 
   /// 窄屏（手机）上顶栏放不下四个带文字的按钮，退化成图标 + tooltip。

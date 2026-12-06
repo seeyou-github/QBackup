@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/format/byte_format.dart';
+import '../../../core/widgets/app_alert.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../application/run_controller.dart';
@@ -278,9 +279,7 @@ class _ActiveError extends ConsumerWidget {
                   .read(runControllerProvider.notifier)
                   .retryManifest();
               if (!context.mounted || ok) return;
-              ScaffoldMessenger.of(
-                context,
-              ).showSnackBar(SnackBar(content: Text(l10n.manifestRetryFailed)));
+              showAppAlert(context, l10n.manifestRetryFailed);
             },
             icon: const Icon(Icons.refresh, size: 16),
             label: Text(l10n.manifestRetryAction),

@@ -686,6 +686,24 @@ abstract class AppLocalizations {
   /// **'取消'**
   String get cancel;
 
+  /// No description provided for @alertOk.
+  ///
+  /// In zh, this message translates to:
+  /// **'确定'**
+  String get alertOk;
+
+  /// No description provided for @alertErrorTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'错误'**
+  String get alertErrorTitle;
+
+  /// No description provided for @alertNoticeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'提示'**
+  String get alertNoticeTitle;
+
   /// No description provided for @detectChanges.
   ///
   /// In zh, this message translates to:
@@ -895,12 +913,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'测试连接'**
   String get testConnection;
-
-  /// No description provided for @testSuccess.
-  ///
-  /// In zh, this message translates to:
-  /// **'连接成功'**
-  String get testSuccess;
 
   /// No description provided for @testFailedDetail.
   ///
@@ -1729,12 +1741,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已下载到 {path}'**
   String remoteDownloaded(String path);
-
-  /// No description provided for @remoteDownloadStarted.
-  ///
-  /// In zh, this message translates to:
-  /// **'已开始下载，可在进度页查看进度'**
-  String get remoteDownloadStarted;
 
   /// No description provided for @remoteClipboardEmpty.
   ///

@@ -126,6 +126,9 @@
   "save": "Save",
   "close": "Close",
   "cancel": "Cancel",
+  "alertOk": "OK",
+  "alertErrorTitle": "Error",
+  "alertNoticeTitle": "Notice",
   "detectChanges": "Compare",
   "runNow": "Run",
   "taskResultSuccess": "Run succeeded",
@@ -182,7 +185,6 @@
   "remotePasswordKeepHint": "Leave blank to keep the stored password",
   "remotePasswordStoreHint": "Stored in system secure storage",
   "testConnection": "Test connection",
-  "testSuccess": "Connection succeeded",
   "testFailedDetail": "Connection failed ({code})",
   "@testFailedDetail": {
     "placeholders": {
@@ -574,7 +576,6 @@
     }
   },
   "remoteDownloaded": "Downloaded to {path}",
-  "remoteDownloadStarted": "Download started, track it on the progress page",
   "@remoteDownloaded": {
     "placeholders": {
       "path": {

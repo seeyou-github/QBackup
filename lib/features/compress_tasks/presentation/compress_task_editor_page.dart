@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/logging/app_logger.dart';
+import '../../../core/widgets/app_alert.dart';
 import '../../../core/widgets/rule_list_section.dart';
 import '../../../domain/models/compress_config.dart';
 import '../../../domain/models/fs_entry.dart';
@@ -239,9 +240,9 @@ class _CompressTaskEditorPageState
     }
   }
 
-  void _notify(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+  /// 校验/前置条件类提示走对话框，默认按「提示」样式，失败传 [AppAlertKind.error]。
+  void _notify(String message, {AppAlertKind kind = AppAlertKind.warning}) {
+    showAppAlert(context, message, kind: kind);
   }
 
   String _errorText(AppLocalizations l10n, List<String> errors) {
@@ -323,7 +324,9 @@ class _CompressTaskEditorPageState
         stack,
         {'code': error.code ?? '', 'name': _name.text},
       );
-      if (mounted) _notify(l10n.saveFailed(error.code ?? ''));
+      if (mounted) {
+        _notify(l10n.saveFailed(error.code ?? ''), kind: AppAlertKind.error);
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
