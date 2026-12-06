@@ -66,14 +66,21 @@ Map<String, FsEntry> _entries({int docSize = 5}) {
 }
 
 /// 假扫描器：[_entries] 是整棵树的快照，按一级子目录切片，模拟「只扫某个根」。
-Map<String, FsEntry> _under(String root) {
-  final prefix = '$root/';
+///
+/// 控制器传进来的是拼好的绝对路径（`/data/src/Docs`），而 [_entries] 的键是
+/// 相对源目录的（`Docs/a.txt`）：先取最后一段当初级名，否则前缀永远对不上，
+/// 每个根都会扫出空表、整张表一行都不剩。
+Map<String, FsEntry> _under(String dir) {
+  final prefix = '${_rootName(dir)}/';
   return {
     for (final entry in _entries().entries)
       if (entry.key.startsWith(prefix))
         entry.key.substring(prefix.length): entry.value,
   };
 }
+
+/// 假扫描器拿到的绝对路径（`/data/src/Docs`）→ 一级子目录名（`Docs`）。
+String _rootName(String dir) => dir.replaceAll('\\', '/').split('/').last;
 
 CompressTaskSnapshot _snapshot() => CompressTaskSnapshot(
   checksumPolicy: 'md5',
@@ -419,7 +426,7 @@ void main() {
       // 全局规则把 ADB 整块排除。
       globalExcludes: const ExcludeRuleSet(dirs: ['ADB']),
       topLevels: (_) async => const ['ADB', 'Docs', 'New', 'Pics'],
-      scan: (root) async => root == 'ADB'
+      scan: (root) async => _rootName(root) == 'ADB'
           ? {
               'adb.txt': FsEntry(
                 path: 'adb.txt',
