@@ -39,8 +39,8 @@ Future<List<String>> listTopLevels(String root) async =>
 ///
 /// 负责三件容易写错的事，所以干脆都收在这里、便于单测：
 /// 1. 打开页面时「扫描 + 读快照 + 读压缩包实际大小/校验值」→ 生成表格；
-/// 2. 执行时逐行调用 [LocalCompressRunService]，并把每行结果反馈给界面；
-/// 3. 执行完重新比对一次，让表回到「真实状态」。
+/// 2. 执行时逐行调用 [LocalCompressRunService]，并把每行结果**就地**写回表格；
+/// 3. 执行完只把快照读回内存，不重扫源目录——表格状态已经由执行结果确定。
 class CompressTaskDetailController extends ChangeNotifier {
   CompressTaskDetailController({
     required this.task,
@@ -311,7 +311,8 @@ class CompressTaskDetailController extends ChangeNotifier {
   /// 按计划执行：需要压缩的重压、文件夹没了的删包。
   ///
   /// 传 [only] 时只处理这一行（表格里每行的「压缩 / 删除压缩包」按钮），
-  /// 其余行保持原状。
+  /// 其余行保持原状。每行的结果直接写回表格，**不触发整树重扫**；执行器
+  /// 逐行落盘的快照会读回内存，供下一次比对/执行使用。
   Future<CompressTaskRunResult?> run({
     String? password,
     CompressRow? only,
@@ -366,19 +367,14 @@ class CompressTaskDetailController extends ChangeNotifier {
         },
         onItem: (index, result) {
           _results[result.rootRelPath] = result;
-          // 已完成的行先就地更新，别让用户盯着「待压缩」等整轮重检。
+          // 结果直接写回这一行：不再整树重扫，表里立刻就是「压好了」。
           if (result.ok) {
             if (result.action == CompressRowAction.deleteArchive) {
-              _rows.remove(result.rootRelPath);
-              _order = [
-                for (final root in _order)
-                  if (root != result.rootRelPath) root,
-              ];
+              _dropDeletedRow(result);
             } else {
               final row = _rows[result.rootRelPath];
-              // 刚压出来的包直接用执行结果里的真实大小填进去：收尾的全量重检
-              // 要重扫源目录、可能还要重算摘要，慢的时候能拖上好几秒，期间
-              // 「输出压缩包」列一直空着会让人以为没压成功。
+              // 刚压出来的包直接用执行结果里的真实大小填进去，「输出压缩包」
+              // 列在这一行压完的瞬间就对上了，不用等任何后续扫描。
               final produced = [
                 for (final archive in result.archives)
                   CompressRowArchive(
@@ -423,10 +419,45 @@ class CompressTaskDetailController extends ChangeNotifier {
       _notify();
     }
 
-    // 执行完必须重新比对：删包/压包都会改变压缩包的实际状态，
-    // 拿旧计划继续显示会出现「已经压好了还写着待压缩」。
-    await load();
+    // 收尾只把执行器逐行落盘的快照读回来（一次 JSON 读，不扫源目录）：
+    // 表格里的状态已经由 onItem 就地写好了，重扫整棵树只会让界面白等几秒；
+    // 但快照必须跟上，否则下一次比对会拿着旧快照把刚压好的行重压一遍。
+    await _reloadSnapshot();
     return outcome;
+  }
+
+  /// 删包成功的那一行从表里去掉；有包没删掉（被占用等）时保留原状。
+  ///
+  /// 以前收尾会整树重扫，删不掉的行自然又会出现；现在不重扫了，只能靠执行
+  /// 结果自己核对：该删的都删了才敢让这行消失，否则用户会以为文件夹已经
+  /// 清干净、实际包还躺在保存文件夹里。
+  void _dropDeletedRow(CompressItemResult result) {
+    final row = _rows[result.rootRelPath];
+    final expected = <String>{
+      for (final archive in row?.archives ?? const <CompressRowArchive>[])
+        if (archive.exists) archive.name,
+      ...?row?.staleArchives,
+    };
+    if (expected.difference(result.deleted.toSet()).isNotEmpty) return;
+    _rows.remove(result.rootRelPath);
+    _order = [
+      for (final root in _order)
+        if (root != result.rootRelPath) root,
+    ];
+    _publishPlan(_plan?.scannedFiles ?? 0);
+  }
+
+  /// 执行后同步快照到内存：只读快照文件，不碰源目录。
+  Future<void> _reloadSnapshot() async {
+    try {
+      final saved = await snapshotStore.load(task.id);
+      if (saved != null) _snapshot = saved;
+    } on Object catch (error) {
+      AppLogger.instance.warn('compress', 'task.snapshotReloadFailed', {
+        'taskId': task.id,
+        'message': '$error',
+      });
+    }
   }
 
   /// 算一个根下需要摘要的文件，键是相对路径。

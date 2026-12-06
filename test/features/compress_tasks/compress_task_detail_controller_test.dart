@@ -193,9 +193,63 @@ void main() {
     expect(snapshot.archives.containsKey('Gone.zip'), isFalse);
     expect(snapshot.files.keys, isNot(contains('Gone/g.txt')));
 
-    // 执行完自动重扫：表里不应再有待处理项。
+    // 表里的状态由执行结果逐行写回，不应再有待处理项。
     expect(detail.plan!.hasWork, isFalse);
     expect(detail.completed, 4);
+    detail.dispose();
+  });
+
+  test('单行压缩后不重扫整棵树，只把新包与快照更新掉', () async {
+    var scans = 0;
+    final detail = CompressTaskDetailController(
+      task: task,
+      snapshotStore: store,
+      runService: LocalCompressRunService(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: store,
+      ),
+      globalExcludes: const ExcludeRuleSet(),
+      scan: (path) async {
+        scans++;
+        return (await const LocalScanner().scan(path)).entries;
+      },
+      hasher: hashFile,
+    );
+    await detail.load();
+    expect(scans, 1);
+
+    var relabeledLoading = false;
+    detail.addListener(() {
+      if (detail.loading) relabeledLoading = true;
+    });
+
+    final docs = detail.plan!.rows.firstWhere(
+      (row) => row.rootRelPath == 'Docs',
+    );
+    final outcome = await detail.run(only: docs);
+
+    expect(outcome, isNotNull);
+    expect(outcome!.ok, isTrue);
+    // 关键：点这一行的「压缩」不会再把源目录重扫一遍。
+    expect(scans, 1);
+    expect(relabeledLoading, isFalse);
+
+    final row = detail.rowOf('Docs')!;
+    expect(row.status, CompressRowStatus.unchanged);
+    expect(row.action, CompressRowAction.none);
+    expect(row.archives.single.name, 'Docs.zip');
+    expect(
+      row.archives.single.size,
+      File('${root.path}/out/Docs.zip').lengthSync(),
+    );
+    // 其它行原样保留，仍旧待压缩。
+    expect(detail.plan!.compressCount, 2);
+
+    // 快照已跟上：下次打开详情页不会把刚压好的 Docs 判成「要重压」。
+    final again = controller();
+    await again.load();
+    expect(again.rowOf('Docs')!.status, CompressRowStatus.unchanged);
+    again.dispose();
     detail.dispose();
   });
 
@@ -203,8 +257,8 @@ void main() {
     final detail = controller();
     await detail.load();
 
-    // 只在「执行中」采样：收尾的全量重检（loading）阶段不算，这样能证明
-    // 输出列是在压缩完成的那一刻更新的，而不是等重检跑完。
+    // 只在「执行中」采样：压缩完成的那一刻输出列就该是真实包了，
+    // 不该等任何收尾动作。
     final seen = <String, int>{};
     detail.addListener(() {
       if (!detail.running) return;
