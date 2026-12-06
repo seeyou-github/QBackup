@@ -36,7 +36,6 @@ import '../domain/run/compress_run.dart';
 import '../domain/scanning/local_scanner.dart';
 import '../domain/services/remote_service.dart';
 import '../domain/services/task_service.dart';
-import '../features/profile/application/verify_mode_controller.dart';
 import '../features/remote/application/remote_browser.dart';
 import 'bench_context.dart';
 
@@ -1377,13 +1376,6 @@ class ScenarioRunner {
     final mover = service is RemoteFileMover
         ? service as RemoteFileMover
         : null;
-    final rangeReader = service is RemoteRangeReader
-        ? service as RemoteRangeReader
-        : null;
-    final raw = await container
-        .read(settingsRepositoryProvider)
-        .getString(verifyModeSettingKey);
-
     final direct = DirectRunService(
       service: service,
       remotes: container.read(remoteRepositoryProvider),
@@ -1391,9 +1383,7 @@ class ScenarioRunner {
       runs: container.read(runRepositoryProvider),
       delete: remover?.delete,
       move: mover?.move,
-      readRange: rangeReader?.readRange,
       deviceId: AppInfo.deviceLabel,
-      verifyMode: parseVerifyMode(raw),
       transferSettings: cliTransferSettings,
     );
 
@@ -1562,15 +1552,6 @@ class ScenarioRunner {
     final mover = service is RemoteFileMover
         ? service as RemoteFileMover
         : null;
-    final rangeReader = service is RemoteRangeReader
-        ? service as RemoteRangeReader
-        : null;
-
-    final raw = await container
-        .read(settingsRepositoryProvider)
-        .getString(verifyModeSettingKey);
-    final verifyMode = parseVerifyMode(raw);
-
     RunRecord record;
     var finished = false;
     Future<void>? watcher;
@@ -1610,9 +1591,7 @@ class ScenarioRunner {
           runs: runs,
           delete: remover?.delete,
           move: mover?.move,
-          readRange: rangeReader?.readRange,
           deviceId: AppInfo.deviceLabel,
-          verifyMode: verifyMode,
           // 场景可以用 transfer.set 临时改并发（基准用例靠它对比串行/并发）。
           transferSettings: cliTransferSettings,
         );

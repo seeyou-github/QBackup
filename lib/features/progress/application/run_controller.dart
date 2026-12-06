@@ -20,7 +20,6 @@ import '../../../domain/run/progress.dart';
 import '../../../domain/scanning/local_scanner.dart';
 import '../../../platform/foreground_service.dart';
 import '../../profile/application/transfer_settings_controller.dart';
-import '../../profile/application/verify_mode_controller.dart';
 
 /// 文件都传完了，只有校验清单没写进去。
 ///
@@ -362,9 +361,6 @@ class RunController extends Notifier<RunViewState> {
     final mover = service is RemoteFileMover
         ? service as RemoteFileMover
         : null;
-    final rangeReader = service is RemoteRangeReader
-        ? service as RemoteRangeReader
-        : null;
     return DirectRunService(
       service: service,
       remotes: ref.read(remoteRepositoryProvider),
@@ -373,10 +369,7 @@ class RunController extends Notifier<RunViewState> {
       delete: remover?.delete,
       // 清单靠 MOVE 原子替换；不给 move 会退化成直接覆盖正式文件。
       move: mover?.move,
-      // L3 抽样回读需要 Range 读取能力；本地目标没有，退化成整文件回读。
-      readRange: rangeReader?.readRange,
       deviceId: AppInfo.deviceLabel,
-      verifyMode: ref.verifyMode,
       // 文件级并发取自全局设置（我的 → 设置 → 传输），与任务无关。
       transferSettings: await _transferSettings(),
     );

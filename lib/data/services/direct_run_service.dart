@@ -1,8 +1,6 @@
 import '../../core/errors/app_error.dart';
 import '../../core/logging/app_logger.dart';
 import '../../domain/models/fs_entry.dart';
-import '../../domain/models/remote.dart';
-import '../../domain/models/remote_entry.dart';
 import '../../domain/models/run_item.dart';
 import '../../domain/models/run_record.dart';
 import '../../domain/models/task.dart';
@@ -10,7 +8,6 @@ import '../../domain/models/transfer_settings.dart';
 import '../../domain/planning/diff_planner.dart';
 import '../../domain/retry/retry_policy.dart';
 import '../../domain/rules/exclude_rule_engine.dart';
-import '../../domain/rules/path_utils.dart';
 import '../../domain/run/cancellation.dart';
 import '../../domain/run/checkpoint.dart';
 import '../../domain/run/progress.dart';
@@ -24,7 +21,6 @@ import '../repos/task_repository.dart';
 import '../verify/hash.dart';
 import '../verify/manifest.dart';
 import '../verify/manifest_store.dart';
-import '../verify/verify_service.dart';
 import '../webdav/remote_scanner.dart';
 import '../webdav/transfer_engine.dart';
 
@@ -38,9 +34,7 @@ class DirectRunService {
     required this.runs,
     this.delete,
     this.move,
-    this.readRange,
     this.deviceId = '',
-    this.verifyMode = VerifyMode.fast,
     this.transferSettings = const TransferSettings(),
     this.localScanner = const LocalScanner(),
     this.planner = const DiffPlanner(),
@@ -60,13 +54,11 @@ class DirectRunService {
   final RunRepository runs;
   final RemoteDelete? delete;
   final ManifestMove? move;
-  final ReadRange? readRange;
 
   /// 写入远端清单的 `deviceId`（仅用于诊断是哪台设备写的，不参与决策）。
   final String deviceId;
 
   /// 校验强度：fast（默认，抽样）或 strict（全量回读）。
-  final VerifyMode verifyMode;
 
   /// 全局传输参数（「我的 → 设置 → 传输」）：文件级并发取这里的值。
   ///
@@ -468,14 +460,18 @@ class DirectRunService {
         }
         await flushQueue;
         machine.transferOk();
-        record = record.copyWith(phase: RunPhase.verify);
+        // 不再有独立的校验阶段：只要上传过程中服务器没抛异常就算成功。
+        // 清单照样写（它是下次增量判断的基准），但不再回读、不再按 size/哈希
+        // 反查远端，也不再因为「比对不一致」重传。
+        machine.verifyOk();
+        record = record.copyWith(phase: RunPhase.finalize);
         await runs.update(record);
-        phase(RunPhase.verify);
+        phase(RunPhase.finalize);
 
-        final verifyError = await _verifyPhase(
+        final manifestError = await _persistManifest(
+          store: manifestStore,
+          previous: previousManifest,
           task: task,
-          cfg: cfg,
-          remoteRoot: task.remote.path,
           uploads: [
             for (final op in transfers)
               if (op.type == TransferOpType.upload) op,
@@ -484,16 +480,10 @@ class DirectRunService {
             for (final op in plan.operations)
               if (op.type == TransferOpType.deleteRemote) op.path,
           },
-          remoteEntries: remoteScan.entries,
-          store: manifestStore,
-          previous: previousManifest,
         );
-        if (verifyError != null && record.error == null) {
-          record = record.copyWith(error: verifyError);
-          aggregator.fileFailed();
+        if (manifestError != null && record.error == null) {
+          record = record.copyWith(error: manifestError);
         }
-
-        machine.verifyOk();
       } else {
         record = record.copyWith(skippedFiles: plan.unchanged);
         await runs.update(record);
@@ -632,113 +622,6 @@ class DirectRunService {
     );
   }
 
-  /// 校验阶段（设计文档 §6.6）：按 [VerifyMatrix] 选级别（size / 服务端哈希 /
-  /// 抽样回读 / 严格全量回读）；失败项整文件重传一次，仍失败记 integrity
-  /// 错误并保留旧清单。
-  Future<AppErrorSummary?> _verifyPhase({
-    required Task task,
-    required RemoteConfig cfg,
-    required String remoteRoot,
-    required List<TransferOp> uploads,
-    Set<String> removed = const {},
-    required Map<String, RemoteEntry> remoteEntries,
-    required ManifestStore store,
-    required VerifyManifest? previous,
-  }) async {
-    // 只有删除、没有上传时也要写清单：否则下次运行仍拿旧条目当基准，
-    // 把「源端已删」的路径当成未变。
-    if (uploads.isEmpty) {
-      if (removed.isEmpty) return null;
-      return _persistManifest(
-        store: store,
-        previous: previous,
-        task: task,
-        uploads: const [],
-        removed: removed,
-      );
-    }
-
-    // 扫描发生在传输之前，直接拿它比 size/哈希会把「刚覆盖的文件」和旧条目
-    // 比出假不一致。上传后按受影响目录重新列一次，成本是每目录一次 PROPFIND。
-    final freshEntries = await _refreshEntries(
-      cfg: cfg,
-      remoteRoot: remoteRoot,
-      uploads: uploads,
-      scanned: remoteEntries,
-    );
-
-    final read =
-        readRange ??
-        (service is RemoteRangeReader
-            ? (service as RemoteRangeReader).readRange
-            : null);
-    final verifier = VerifyService(
-      remote: cfg,
-      policy: task.checksum,
-      readRange: read,
-      mode: verifyMode,
-    );
-
-    List<VerifyTarget> targetsOf(Iterable<TransferOp> ops) => [
-      for (final op in ops)
-        VerifyTarget(
-          path: op.path,
-          localPath: _localPathFor(task.local.path, op.path),
-          remotePath: PathUtils.join(remoteRoot, op.path),
-          size: op.source?.size ?? 0,
-          remoteEntry: freshEntries[op.path],
-        ),
-    ];
-
-    var report = await verifier.verify(targetsOf(uploads));
-    // 校验强度只在设置里，跑完看不出来到底做了多深；这里记一条，
-    // 真实网络下「严格模式到底有没有全量回读」才有据可查。
-    AppLogger.instance.info('run', 'verify', {
-      'mode': verifyMode.name,
-      'policy': task.checksum.name,
-      'files': uploads.length,
-      'ok': report.ok,
-    });
-    if (!report.ok) {
-      final bad = {for (final mismatch in report.mismatches) mismatch.path};
-      final retried = [
-        for (final op in uploads)
-          if (bad.contains(op.path)) op,
-      ];
-      final retry = _retryFactory();
-      for (final op in retried) {
-        try {
-          await retry.execute((_) async {
-            final handle = await service.upload(
-              cfg,
-              _localPathFor(task.local.path, op.path),
-              PathUtils.join(remoteRoot, op.path),
-            );
-            await handle.done;
-            return true;
-          });
-        } on AppError {
-          // 重传失败同样按 integrity 处理，不中止收尾。
-        }
-      }
-      report = await verifier.verify(targetsOf(retried));
-    }
-    if (!report.ok) {
-      return AppErrorSummary(
-        code: 'integrity.failed',
-        message: '${report.mismatches.length} file(s) failed verification',
-      );
-    }
-
-    return _persistManifest(
-      store: store,
-      previous: previous,
-      task: task,
-      uploads: uploads,
-      removed: removed,
-    );
-  }
-
   /// 清单写入包装：清单只是派生元数据，写不进去不该把文件传输判失败，
   /// 所以收成 [AppErrorSummary] 往上抛，由运行层记录。
   Future<AppErrorSummary?> _persistManifest({
@@ -748,6 +631,8 @@ class DirectRunService {
     required List<TransferOp> uploads,
     Set<String> removed = const {},
   }) async {
+    // 这次什么都没写也没删：不用为了「写一份空清单」多发一次远端 PUT。
+    if (uploads.isEmpty && removed.isEmpty) return null;
     try {
       await _writeManifest(
         task: task,
@@ -844,48 +729,6 @@ class DirectRunService {
       });
       return null;
     }
-  }
-
-  /// 上传后刷新受影响目录的远端条目（按父目录去重，每目录一次 PROPFIND）。
-  /// 刷新失败时保留扫描时的旧条目，让校验退化为 unchecked 而不是误报。
-  Future<Map<String, RemoteEntry>> _refreshEntries({
-    required RemoteConfig cfg,
-    required String remoteRoot,
-    required List<TransferOp> uploads,
-    required Map<String, RemoteEntry> scanned,
-  }) async {
-    final dirs = {for (final op in uploads) _parentOf(op.path)};
-    if (dirs.isEmpty) return scanned;
-    final prefix = PathUtils.normalize(remoteRoot);
-    final fresh = <String, RemoteEntry>{...scanned};
-    for (final dir in dirs) {
-      try {
-        final entries = await service.list(cfg, PathUtils.join(prefix, dir));
-        for (final entry in entries) {
-          if (entry.isDirectory) continue;
-          final rel = _relativeTo(prefix, PathUtils.normalize(entry.path));
-          if (rel.isEmpty) continue;
-          fresh[rel] = entry;
-        }
-      } on AppError {
-        // 单目录刷新失败不影响整体校验。
-      }
-    }
-    return fresh;
-  }
-
-  String _parentOf(String path) {
-    final segments = PathUtils.segments(path);
-    if (segments.isEmpty) return '';
-    segments.removeLast();
-    return segments.join('/');
-  }
-
-  String _relativeTo(String prefix, String path) {
-    if (prefix.isEmpty) return path;
-    if (path == prefix) return '';
-    if (path.startsWith('$prefix/')) return path.substring(prefix.length + 1);
-    return path;
   }
 
   String _localPathFor(String root, String relPath) {
