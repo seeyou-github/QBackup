@@ -22,11 +22,18 @@ typedef CompressArchiveStats = Future<Map<String, ArchiveStat>> Function(
 /// 扫描源目录；默认走多 isolate 并行扫描，避免大目录把界面卡住。
 typedef CompressScan = Future<Map<String, FsEntry>> Function(String root);
 
+/// 只列一级子项（不递归、不 stat）：进页面时先摆占位行，别等整棵树扫完。
+typedef CompressTopLevels = Future<List<String>> Function(String root);
+
 /// 详情页的默认扫描：一级子目录摊到多个 isolate 上并行 stat。
 ///
 /// 以前是「一个 isolate 里顺序 stat」，3.4 万文件约 5.2s；并行后约 0.9s。
 Future<Map<String, FsEntry>> scanInParallel(String root) async =>
     (await const LocalScanner().scanParallel(root)).entries;
+
+/// 详情页的默认一级列举：只 list 一次目录，毫秒级。
+Future<List<String>> listTopLevels(String root) async =>
+    const LocalScanner().listTopLevels(root);
 
 /// 压缩任务详情页的状态机。
 ///
@@ -42,6 +49,7 @@ class CompressTaskDetailController extends ChangeNotifier {
     this.globalExcludes,
     this.planner = const CompressTaskPlanner(),
     CompressScan? scan,
+    CompressTopLevels? topLevels,
     this.archiveStats,
     Future<String> Function(String path, ChecksumPolicy policy)? hasher,
     Future<Map<String, String>> Function(
@@ -50,6 +58,7 @@ class CompressTaskDetailController extends ChangeNotifier {
     )?
     batchHasher,
   }) : _scan = scan ?? scanInParallel,
+       _topLevels = topLevels ?? listTopLevels,
        _hash = hasher ?? hashFileInIsolate,
        _batchHash = batchHasher ?? (hasher == null ? hashFilesInIsolate : null);
 
@@ -59,6 +68,7 @@ class CompressTaskDetailController extends ChangeNotifier {
   final ExcludeRuleSet? globalExcludes;
   final CompressTaskPlanner planner;
   final CompressScan _scan;
+  final CompressTopLevels _topLevels;
 
   /// 压缩包实际状态的读取器；为空时读磁盘。
   final CompressArchiveStats? archiveStats;
@@ -95,6 +105,12 @@ class CompressTaskDetailController extends ChangeNotifier {
   CompressTaskSnapshot? get snapshot => _snapshot;
   Map<String, FsEntry> get entries => _entries;
   Map<String, CompressItemResult> get results => Map.unmodifiable(_results);
+
+  /// 表格要显示的行序（含还没比对完的占位行），按名称排序。
+  List<String> get order => _order;
+
+  /// 某一行的比对结果；为空表示这一根还在扫描/比对中，界面显示「扫描中…」。
+  CompressRow? rowOf(String rootRelPath) => _rows[rootRelPath];
 
   int get completed => _completed;
   int get total => _total;
@@ -134,8 +150,9 @@ class CompressTaskDetailController extends ChangeNotifier {
 
   /// 扫描源目录、读快照，再**按一级子文件夹逐个比对**。
   ///
-  /// 页面不等全部算完才显示：先立起表头，每算完一个根就追加一行，
-  /// 这样大目录也不会停在「加载中」。
+  /// 页面不等全部算完才显示：先只 list 一次目录，把一级子项当「扫描中」的
+  /// 占位行立起来；整棵树扫完后按根逐个比对，每算完一个根就**就地**替换那
+  /// 一行（列表本身不重建、也不重进页面），大目录也不会停在空表上。
   Future<void> load() async {
     final config = task.compress;
     if (config == null) {
@@ -156,8 +173,9 @@ class CompressTaskDetailController extends ChangeNotifier {
       final snapshotWatch = Stopwatch()..start();
       final snapshot = await snapshotStore.load(task.id);
       snapshotWatch.stop();
+      _snapshot = snapshot;
 
-      // 扫描源目录与读取压缩包状态互不依赖：同时开跑，别串成两段等。
+      // 扫描源目录、读取压缩包状态、列一级子项互不依赖：同时开跑，别串成三段等。
       final scanWatch = Stopwatch()..start();
       final statsWatch = Stopwatch()..start();
       final entriesFuture = _scan(task.local.path).whenComplete(scanWatch.stop);
@@ -165,6 +183,8 @@ class CompressTaskDetailController extends ChangeNotifier {
         config,
         snapshot,
       ).whenComplete(statsWatch.stop);
+      // 先等「列目录」这一下（毫秒级）：占位行立刻出现，用户不用盯着空表。
+      _publishPendingRoots(await _safeTopLevels(task.local.path), snapshot);
       final settled = await Future.wait<Object>([
         entriesFuture,
         archivesFuture,
@@ -172,7 +192,6 @@ class CompressTaskDetailController extends ChangeNotifier {
       final entries = settled[0] as Map<String, FsEntry>;
       final archives = settled[1] as Map<String, ArchiveStat>;
 
-      _snapshot = snapshot;
       _entries = entries;
       final session = CompressTaskSession(
         planner: planner,
@@ -183,6 +202,7 @@ class CompressTaskDetailController extends ChangeNotifier {
         archives: archives,
         globalExcludes: globalExcludes,
       );
+      // 扫完了才知道哪些根真的会进表：清掉多余的占位行，行序也以这里为准。
       _order = session.roots;
       _rows.removeWhere((root, _) => !session.roots.contains(root));
       _loadingTotal = session.roots.length;
@@ -206,6 +226,7 @@ class CompressTaskDetailController extends ChangeNotifier {
         }
         _loadingDone++;
         _currentRoot = rootRelPath;
+        // 只替换这一行并刷新一次通知：界面按 key 就地重建该行。
         _publishPlan(session.scannedFiles);
         _notify();
       }
@@ -236,6 +257,13 @@ class CompressTaskDetailController extends ChangeNotifier {
         {'taskId': task.id},
       );
       _errorCode = '$error';
+      // 出了错就别把「扫描中」的占位行留在表里：它们再也等不到结果。
+      _order = [
+        for (final root in _order)
+          if (_rows.containsKey(root)) root,
+      ];
+      _publishPlan(_plan?.scannedFiles ?? 0);
+      if (_plan!.rows.isEmpty) _plan = null;
     } finally {
       _loading = false;
       _currentRoot = null;
@@ -251,6 +279,35 @@ class CompressTaskDetailController extends ChangeNotifier {
     );
   }
 
+  /// 列一级子项失败不升级成页面错误：扫描本身会抛真正的错。
+  Future<List<String>> _safeTopLevels(String root) async {
+    try {
+      return await _topLevels(root);
+    } on Object catch (error) {
+      AppLogger.instance.warn('compress', 'task.listTopLevelsFailed', {
+        'taskId': task.id,
+        'message': '$error',
+      });
+      return const [];
+    }
+  }
+
+  /// 先用一级子项把行序立起来（还没有比对结果 → 界面显示「扫描中…」）。
+  ///
+  /// 磁盘上的根 + 上一轮已有的行 + 快照里还有包的根（目录被删的那种）都算；
+  /// 扫完后 [load] 会用 session 的根重建这张表，多余的自然消失。
+  void _publishPendingRoots(List<String> tops, CompressTaskSnapshot? snapshot) {
+    final all = <String>{...tops, ..._rows.keys};
+    for (final archive
+        in snapshot?.archives.values ?? const <SnapshotArchive>[]) {
+      if (archive.rootRelPath.isNotEmpty) all.add(archive.rootRelPath);
+    }
+    if (all.isEmpty) return;
+    _order = all.toList()..sort();
+    _publishPlan(_plan?.scannedFiles ?? 0);
+    _notify();
+  }
+
   /// 按计划执行：需要压缩的重压、文件夹没了的删包。
   ///
   /// 传 [only] 时只处理这一行（表格里每行的「压缩 / 删除压缩包」按钮），
@@ -261,7 +318,8 @@ class CompressTaskDetailController extends ChangeNotifier {
   }) async {
     final plan = _plan;
     final config = task.compress;
-    if (plan == null || config == null || _running) return null;
+    // 比对还没跑完时计划是残缺的（只有已算完的行），不能拿它去压缩。
+    if (plan == null || config == null || _running || _loading) return null;
     if (!plan.hasWork) return null;
     final effective = only == null
         ? plan

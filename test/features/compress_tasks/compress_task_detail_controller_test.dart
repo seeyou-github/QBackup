@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -124,6 +125,48 @@ void main() {
     // 逐根比对：每一行都算过一遍，进度要正好收尾。
     expect(detail.loadingTotal, detail.plan!.rows.length);
     expect(detail.loadingDone, detail.loadingTotal);
+    detail.dispose();
+  });
+
+  test('进页面先摆出占位行：一级子项先成形，扫完再逐根填状态', () async {
+    final scanGate = Completer<void>();
+    final detail = CompressTaskDetailController(
+      task: task,
+      snapshotStore: store,
+      runService: LocalCompressRunService(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: store,
+      ),
+      globalExcludes: const ExcludeRuleSet(),
+      // 列目录是毫秒级的：不等整棵树扫完，先把行序立起来。
+      topLevels: (_) async => const ['Docs', 'Pics', 'New'],
+      scan: (path) async {
+        await scanGate.future;
+        return (await const LocalScanner().scan(path)).entries;
+      },
+      hasher: hashFile,
+    );
+
+    final loading = detail.load();
+    for (var i = 0; i < 100 && detail.order.isEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+    // 磁盘上的三个根 + 快照里还有包的 Gone，一起先占位。
+    expect(detail.order, ['Docs', 'Gone', 'New', 'Pics']);
+    expect(detail.loading, isTrue);
+    for (final root in detail.order) {
+      expect(detail.rowOf(root), isNull, reason: root);
+    }
+    // 占位行不算工作：这时计划里没有任何行，执行按钮也不会亮。
+    expect(detail.plan!.rows, isEmpty);
+
+    scanGate.complete();
+    await loading;
+
+    for (final root in detail.order) {
+      expect(detail.rowOf(root), isNotNull, reason: root);
+    }
+    expect(detail.plan!.rows.length, detail.order.length);
     detail.dispose();
   });
 

@@ -314,6 +314,90 @@ void main() {
     controller.dispose();
   });
 
+  testWidgets('进页面先摆出一级子文件夹（操作列扫描中），扫完就地换状态', (tester) async {
+    final scanGate = Completer<void>();
+    final pendingHashes = <String, Completer<void>>{};
+    final controller = CompressTaskDetailController(
+      task: _task(),
+      snapshotStore: _MemoryStore(null),
+      runService: LocalCompressRunService(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: _MemoryStore(null),
+      ),
+      topLevels: (_) async => const ['Docs', 'Pics', 'New'],
+      scan: (_) async {
+        await scanGate.future;
+        return _entries();
+      },
+      archiveStats: (_, _) async => const {},
+      hasher: (path, _) async {
+        final gate = Completer<void>();
+        pendingHashes[path] = gate;
+        await gate.future;
+        return 'h';
+      },
+    );
+
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: CompressTaskDetailPage(task: _task(), controller: controller),
+      ),
+    );
+    await tester.pump();
+    unawaited(controller.load());
+    for (var i = 0; i < 3; i++) {
+      await tester.pump();
+    }
+
+    // 目录还没扫完，但一级子文件夹已经成行，操作列写「扫描中…」。
+    for (final root in ['Docs', 'Pics', 'New']) {
+      expect(find.byKey(Key('compress-row-$root')), findsOneWidget);
+      expect(find.byKey(Key('compress-row-scanning-$root')), findsOneWidget);
+    }
+    expect(find.text('扫描中…'), findsNWidgets(3));
+    expect(find.text('新增'), findsNothing);
+
+    scanGate.complete();
+    for (var i = 0; i < 3; i++) {
+      await tester.pump();
+    }
+    // 逐根比对：第一根还在等摘要，三行都还是占位行，行不消失也不重排。
+    expect(find.text('扫描中…'), findsNWidgets(3));
+
+    pendingHashes['/data/src/Docs/a.txt']!.complete();
+    for (var i = 0; i < 3; i++) {
+      await tester.pump();
+    }
+    // Docs 比完：只有这一行变成「新增」，其余还在扫描中。
+    expect(find.text('新增'), findsOneWidget);
+    expect(find.text('扫描中…'), findsNWidgets(2));
+    expect(find.byKey(const Key('compress-row-scanning-Docs')), findsNothing);
+
+    for (var round = 0; round < 4 && controller.loading; round++) {
+      final gates = [
+        for (final gate in pendingHashes.values)
+          if (!gate.isCompleted) gate,
+      ];
+      for (final gate in gates) {
+        gate.complete();
+      }
+      for (var i = 0; i < 3; i++) {
+        await tester.pump();
+      }
+    }
+    expect(controller.loading, isFalse);
+    expect(find.text('扫描中…'), findsNothing);
+    expect(find.text('新增'), findsNWidgets(3));
+    expect(find.text('待压缩 3 · 待删除 0'), findsOneWidget);
+    controller.dispose();
+  });
+
   testWidgets('没有可压缩的文件夹时给出空态', (tester) async {
     final controller = CompressTaskDetailController(
       task: _task(),

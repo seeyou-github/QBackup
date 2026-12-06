@@ -248,13 +248,17 @@ class _CompressTaskDetailPageState
                       child: ListView.builder(
                         // 底部留出悬浮进度条的高度，最后一行不会被挡住。
                         padding: const EdgeInsets.only(bottom: 96),
-                        itemCount: plan?.rows.length ?? 0,
-                        itemBuilder: (context, index) => _buildRow(
-                          l10n,
-                          controller,
-                          plan!.rows[index],
-                          index,
-                        ),
+                        // 行序来自控制器：还没比对完的根也在里面，先占位显示
+                        // 「扫描中…」，等它自己的结果出来再就地替换这一行。
+                        itemCount: controller.order.length,
+                        itemBuilder: (context, index) {
+                          final root = controller.order[index];
+                          final row = controller.rowOf(root);
+                          if (row == null) {
+                            return _pendingRow(l10n, root, index);
+                          }
+                          return _buildRow(l10n, controller, row, index);
+                        },
                       ),
                     ),
                   ],
@@ -267,6 +271,81 @@ class _CompressTaskDetailPageState
             bottom: 12,
             child: _FloatingProgress(controller: controller, l10n: l10n),
           ),
+      ],
+    );
+  }
+
+  /// 还没比对完的那一行：只占位显示名字，操作列写「扫描中…」。
+  ///
+  /// 布局与 [_buildRow] 完全一致（同样的列宽、padding、分隔线），所以这一行
+  /// 拿到结果时只是内容变了，不会跳高跳低、也不会把下面的行顶动。
+  Widget _pendingRow(AppLocalizations l10n, String root, int index) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final compact = _compact;
+    final statusWidth = compact ? 92.0 : 116.0;
+    final actionWidth = compact ? 88.0 : 112.0;
+
+    return Column(
+      key: Key('compress-row-$root'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SizedBox(
+                width: compact ? 28 : 44,
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.chevron_right,
+                      size: 16,
+                      color: scheme.onSurfaceVariant.withAlpha(90),
+                    ),
+                    if (!compact) ...[
+                      const SizedBox(width: 2),
+                      Text(
+                        '${index + 1}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Expanded(
+                flex: 3,
+                child: Text(
+                  root,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ),
+              const Expanded(flex: 3, child: SizedBox.shrink()),
+              SizedBox(width: statusWidth, child: const SizedBox.shrink()),
+              SizedBox(
+                width: actionWidth,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    l10n.compressDetailRowScanning,
+                    key: Key('compress-row-scanning-$root'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
       ],
     );
   }
