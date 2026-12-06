@@ -16,6 +16,7 @@
   "themeSystem": "跟随系统",
   "themeLight": "浅色",
   "themeDark": "深色",
+  "themeModeTitle": "主题模式",
   "globalExcludes": "全局排除",
   "globalExcludesHint": "全局规则优先于任务级规则",
   "excludesDirsTitle": "文件夹规则",

@@ -194,6 +194,12 @@ abstract class AppLocalizations {
   /// **'深色'**
   String get themeDark;
 
+  /// No description provided for @themeModeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'主题模式'**
+  String get themeModeTitle;
+
   /// No description provided for @globalExcludes.
   ///
   /// In zh, this message translates to:

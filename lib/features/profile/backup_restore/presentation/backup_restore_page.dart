@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/providers.dart';
 import '../../../../core/format/byte_format.dart';
 import '../../../../core/widgets/app_alert.dart';
+import '../../../../core/widgets/settings_section_card.dart';
 import '../../../../data/backup/webdav_backup.dart';
 import '../../../../domain/backup/auto_backup_config.dart';
 import '../../../../domain/models/remote.dart';
@@ -90,49 +91,39 @@ class _BodyState extends ConsumerState<_Body> {
       padding: const EdgeInsets.only(bottom: 32),
       children: [
         if (widget.state.busy) const LinearProgressIndicator(minHeight: 2),
-        _targetSection(context, l10n, config, remotes),
-        const Divider(height: 24),
-        _restoreRow(context, l10n),
-        const Divider(height: 24),
-        SwitchListTile(
-          secondary: const Icon(Icons.schedule_outlined),
-          title: Text(l10n.backupAutoTitle),
-          subtitle: Text(l10n.backupAutoHint),
-          value: config.enabled,
-          onChanged: (value) =>
-              ref.read(autoBackupConfigProvider.notifier).setEnabled(value),
+        _targetSection(l10n, remotes),
+        _actionsSection(context, l10n),
+        SettingsSectionCard(
+          title: l10n.backupAutoTitle,
+          children: [
+            SwitchListTile(
+              secondary: const Icon(Icons.schedule_outlined),
+              title: Text(l10n.backupAutoHint),
+              value: config.enabled,
+              onChanged: (value) =>
+                  ref.read(autoBackupConfigProvider.notifier).setEnabled(value),
+            ),
+          ],
         ),
-        const Divider(height: 24),
-        _localRow(context, l10n),
       ],
     );
   }
 
   // ---------------------------------------------------------------- 备份目标
 
-  Widget _targetSection(
-    BuildContext context,
-    AppLocalizations l10n,
-    AutoBackupConfig config,
-    List<RemoteConfig> remotes,
-  ) {
+  Widget _targetSection(AppLocalizations l10n, List<RemoteConfig> remotes) {
     final webdavRemotes = [
       for (final remote in remotes)
         if (remote.kind == RemoteKind.webdav) remote,
     ];
     // 配置里存的设备可能已被删除，此时下拉框不能保留一个不存在的值。
     final known = webdavRemotes.any((remote) => remote.id == _remoteId);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            l10n.backupTargetTitle,
-            style: Theme.of(context).textTheme.labelLarge,
-          ),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
+    return SettingsSectionCard(
+      title: l10n.backupTargetTitle,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: DropdownButtonFormField<String>(
             key: const Key('backup-target-remote'),
             initialValue: known ? _remoteId : null,
             decoration: InputDecoration(labelText: l10n.backupTargetRemote),
@@ -145,8 +136,10 @@ class _BodyState extends ConsumerState<_Body> {
               _saveTarget();
             },
           ),
-          const SizedBox(height: 12),
-          TextFormField(
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: TextFormField(
             key: const Key('backup-target-path'),
             controller: _path,
             readOnly: true,
@@ -156,8 +149,10 @@ class _BodyState extends ConsumerState<_Body> {
               suffixIcon: const Icon(Icons.folder_open, size: 18),
             ),
           ),
-          const SizedBox(height: 12),
-          TextFormField(
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: TextFormField(
             key: const Key('backup-target-keep'),
             controller: _keep,
             keyboardType: TextInputType.number,
@@ -165,8 +160,8 @@ class _BodyState extends ConsumerState<_Body> {
             onChanged: (_) => _scheduleKeepSave(),
             onFieldSubmitted: (_) => _saveTarget(),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -230,76 +225,51 @@ class _BodyState extends ConsumerState<_Body> {
 
   // ------------------------------------------------------------ 备份 / 还原
 
-  Widget _restoreRow(BuildContext context, AppLocalizations l10n) {
+  /// 手动备份/还原操作放同一组，跟自动备份分开。
+  Widget _actionsSection(BuildContext context, AppLocalizations l10n) {
     final busy = widget.state.busy;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        children: [
-          Expanded(
-            child: _actionButton(
-              key: 'backup-now',
-              icon: Icons.cloud_upload_outlined,
-              label: l10n.backupNow,
-              onPressed: busy ? null : _backupNow,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: _actionButton(
-              key: 'backup-restore',
-              icon: Icons.cloud_download_outlined,
-              label: l10n.backupRestoreFromRemote,
-              onPressed: busy ? null : _restoreFromRemote,
-            ),
-          ),
-        ],
-      ),
+    return SettingsSectionCard(
+      title: l10n.backupRestore,
+      children: [
+        _actionTile(
+          key: 'backup-now',
+          icon: Icons.cloud_upload_outlined,
+          label: l10n.backupNow,
+          onTap: busy ? null : _backupNow,
+        ),
+        _actionTile(
+          key: 'backup-restore',
+          icon: Icons.cloud_download_outlined,
+          label: l10n.backupRestoreFromRemote,
+          onTap: busy ? null : _restoreFromRemote,
+        ),
+        _actionTile(
+          key: 'backup-export',
+          icon: Icons.download_outlined,
+          label: l10n.backupExportLocal,
+          onTap: busy ? null : _exportLocal,
+        ),
+        _actionTile(
+          key: 'backup-import',
+          icon: Icons.file_open_outlined,
+          label: l10n.backupImportLocal,
+          onTap: busy ? null : _importLocal,
+        ),
+      ],
     );
   }
 
-  Widget _localRow(BuildContext context, AppLocalizations l10n) {
-    final busy = widget.state.busy;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        children: [
-          Expanded(
-            child: _actionButton(
-              key: 'backup-export',
-              icon: Icons.download_outlined,
-              label: l10n.backupExportLocal,
-              onPressed: busy ? null : _exportLocal,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: _actionButton(
-              key: 'backup-import',
-              icon: Icons.file_open_outlined,
-              label: l10n.backupImportLocal,
-              onPressed: busy ? null : _importLocal,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _actionButton({
+  Widget _actionTile({
     required String key,
     required IconData icon,
     required String label,
-    required VoidCallback? onPressed,
-  }) => OutlinedButton.icon(
+    required VoidCallback? onTap,
+  }) => ListTile(
     key: Key(key),
-    onPressed: onPressed,
-    icon: Icon(icon, size: 18),
-    label: Text(label),
-    style: OutlinedButton.styleFrom(
-      minimumSize: const Size(0, 42),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-    ),
+    leading: Icon(icon, size: 22),
+    title: Text(label),
+    trailing: const Icon(Icons.chevron_right, size: 18),
+    onTap: onTap,
   );
 
   Future<void> _backupNow() async {

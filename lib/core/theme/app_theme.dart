@@ -8,6 +8,15 @@ class AppTheme {
   static ThemeData get light => _build(Brightness.light);
   static ThemeData get dark => _build(Brightness.dark);
 
+  /// 分组卡片底色：从当前页面底色（scheme.surface）往上浮一层。
+  ///
+  /// 深色往白色混一点，浅色取 M3 的近白容器色；两种主题下卡片都比页面
+  /// 底色亮一档，但不会亮到刺眼。
+  static Color elevatedSurface(ColorScheme scheme) =>
+      scheme.brightness == Brightness.dark
+      ? Color.lerp(scheme.surface, Colors.white, 0.06) ?? scheme.surface
+      : scheme.surfaceContainerLowest;
+
   static ThemeData _build(Brightness brightness) {
     final scheme = ColorScheme.fromSeed(
       seedColor: seed,

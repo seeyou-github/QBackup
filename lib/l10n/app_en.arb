@@ -16,6 +16,7 @@
   "themeSystem": "System",
   "themeLight": "Light",
   "themeDark": "Dark",
+  "themeModeTitle": "Theme mode",
   "globalExcludes": "Global excludes",
   "globalExcludesHint": "Global rules take precedence over task rules",
   "excludesDirsTitle": "Folder rules",
