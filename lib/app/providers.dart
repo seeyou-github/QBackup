@@ -9,6 +9,7 @@ import '../data/archive/archive_engine.dart';
 import '../data/backup/local_bundle_store.dart';
 import '../data/db/app_database.dart';
 import '../data/local/compress_task_snapshot_store.dart';
+import '../data/local/download_task_store.dart';
 import '../data/local/local_remote_service.dart';
 import '../data/repos/exclude_repository.dart';
 import '../data/repos/remote_health.dart';
@@ -176,6 +177,17 @@ final localCompressRunServiceProvider = FutureProvider<LocalCompressRunService>(
   },
   retry: noAutoRetry,
 );
+
+/// 远端下载的任务记录：`downloads/tasks.json`，永久保留（最多 100 条）。
+///
+/// 下载不写 runs 表（没有 Task、清单、校验），但用户要能在进度页里回看，
+/// 所以单独落一份轻量记录。
+final downloadTaskStoreProvider = FutureProvider<DownloadTaskStore>((
+  ref,
+) async {
+  final support = await getApplicationSupportDirectory();
+  return DownloadTaskStore(p.join(support.path, 'downloads', 'tasks.json'));
+}, retry: noAutoRetry);
 
 /// 源目录扫描：默认后台 isolate，测试可替换成同步实现。
 final compressScanProvider = Provider<CompressScan>((ref) => scanInParallel);
