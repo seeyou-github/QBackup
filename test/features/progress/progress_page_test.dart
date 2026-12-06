@@ -1,16 +1,19 @@
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/run_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
+import 'package:qbackup/domain/models/download_task.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/run_record.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/run/progress.dart';
+import 'package:qbackup/features/progress/application/download_tasks_controller.dart';
 import 'package:qbackup/features/progress/application/run_controller.dart';
 import 'package:qbackup/features/progress/presentation/progress_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
@@ -37,6 +40,19 @@ class _FakeRunController extends RunController {
   }
 }
 
+class _FakeDownloadTasksController extends DownloadTasksController {
+  _FakeDownloadTasksController(this._initial);
+
+  final DownloadTasksState _initial;
+  final List<String> cancelled = [];
+
+  @override
+  DownloadTasksState build() => _initial;
+
+  @override
+  void cancel(String id) => cancelled.add(id);
+}
+
 Task _task() => Task(
   id: 't1',
   name: '照片备份',
@@ -55,7 +71,11 @@ void main() {
   });
   tearDown(() => db.close());
 
-  Future<void> pumpPage(WidgetTester tester, _FakeRunController fake) async {
+  Future<void> pumpPage(
+    WidgetTester tester,
+    _FakeRunController fake, {
+    _FakeDownloadTasksController? downloads,
+  }) async {
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -65,6 +85,13 @@ void main() {
         overrides: [
           appDatabaseProvider.overrideWithValue(db),
           runControllerProvider.overrideWith(() => fake),
+          downloadTasksProvider.overrideWith(
+            () =>
+                downloads ??
+                _FakeDownloadTasksController(
+                  const DownloadTasksState(loaded: true),
+                ),
+          ),
         ],
         child: MaterialApp(
           home: const ProgressPage(),
@@ -120,38 +147,132 @@ void main() {
     expect(fake.cancelCalls, 1);
   });
 
-  testWidgets('远端下载在进度页显示标题、文件数与结果', (tester) async {
-    final state = RunViewState(
-      label: 'Test-src',
-      running: true,
-      progress: const RunProgress(
-        phase: RunPhase.transfer,
-        totalFiles: 3,
-        doneFiles: 1,
-        failedFiles: 0,
-        totalBytes: 300,
-        doneBytes: 100,
-        speed: 20,
+  testWidgets('下载任务单独成行：进度、状态与时间，且没有日志下拉框', (tester) async {
+    final started = DateTime.utc(2026, 12, 6, 2, 30);
+    final downloads = _FakeDownloadTasksController(
+      DownloadTasksState(
+        tasks: [
+          DownloadTask(
+            id: 'dl-run',
+            label: 'Test-src',
+            status: DownloadTaskStatus.running,
+            startedAt: started,
+            totalFiles: 3,
+            totalBytes: 300,
+          ),
+        ],
+        progress: const {
+          'dl-run': RunProgress(
+            phase: RunPhase.transfer,
+            totalFiles: 3,
+            doneFiles: 1,
+            failedFiles: 0,
+            totalBytes: 300,
+            doneBytes: 100,
+            speed: 20,
+          ),
+        },
+        loaded: true,
       ),
-      log: const [
-        RunLogEvent.phase(RunPhase.transfer),
-        RunLogEvent.file('Test-src/a.txt', true),
-      ],
     );
-    await pumpPage(tester, _FakeRunController(state));
+    await pumpPage(
+      tester,
+      _FakeRunController(const RunViewState()),
+      downloads: downloads,
+    );
 
-    // 没有 Task / RunRecord 时用 label 当标题。
-    expect(find.text('Test-src · 传输'), findsOneWidget);
-    expect(find.text('1/3 个文件'), findsOneWidget);
-    // 下载同样给大小/百分比/网速/剩余时间。
-    expect(find.text('100 B / 300 B'), findsOneWidget);
-    expect(find.text('网速 20 B/s'), findsOneWidget);
-    expect(find.text('剩余 00:10'), findsOneWidget);
+    expect(find.text('下载任务'), findsOneWidget);
+    expect(find.text('Test-src'), findsOneWidget);
+    // 右上方是执行结果，下一行是日期和时间。
+    expect(find.byKey(const Key('download-status-dl-run')), findsOneWidget);
+    expect(find.text('运行中'), findsOneWidget);
+    expect(
+      find.text(DateFormat('yyyy-MM-dd HH:mm').format(started.toLocal())),
+      findsOneWidget,
+    );
+    // 明细：文件数、大小、网速、剩余时间。
+    expect(find.textContaining('1/3 个文件'), findsOneWidget);
+    expect(find.textContaining('100 B / 300 B'), findsOneWidget);
+    expect(find.textContaining('网速 20 B/s'), findsOneWidget);
+    expect(find.textContaining('剩余 00:10'), findsOneWidget);
+
+    // 下载没有日志下拉框。
+    expect(find.text('日志'), findsNothing);
+    expect(find.byType(ExpansionTile), findsNothing);
+
+    await tester.tap(find.byKey(const Key('download-cancel-dl-run')));
+    expect(downloads.cancelled, ['dl-run']);
+  });
+
+  testWidgets('下载下完：状态写「成功」，时间用结束时间', (tester) async {
+    final started = DateTime.utc(2026, 12, 6, 2, 30);
+    final finished = started.add(const Duration(minutes: 2));
+    await pumpPage(
+      tester,
+      _FakeRunController(const RunViewState()),
+      downloads: _FakeDownloadTasksController(
+        DownloadTasksState(
+          tasks: [
+            DownloadTask(
+              id: 'dl-done',
+              label: 'Photos',
+              status: DownloadTaskStatus.success,
+              startedAt: started,
+              finishedAt: finished,
+              totalFiles: 2,
+              doneFiles: 2,
+              totalBytes: 2048,
+              doneBytes: 2048,
+            ),
+          ],
+          loaded: true,
+        ),
+      ),
+    );
+
+    expect(find.text('成功'), findsOneWidget);
+    expect(find.textContaining('2/2 个文件'), findsOneWidget);
+    expect(
+      find.text(DateFormat('yyyy-MM-dd HH:mm').format(finished.toLocal())),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('download-cancel-dl-done')), findsNothing);
+  });
+
+  testWidgets('下载失败：状态写「失败」并带上失败文件数', (tester) async {
+    await pumpPage(
+      tester,
+      _FakeRunController(const RunViewState()),
+      downloads: _FakeDownloadTasksController(
+        DownloadTasksState(
+          tasks: [
+            DownloadTask(
+              id: 'dl-fail',
+              label: 'Test-src',
+              status: DownloadTaskStatus.failed,
+              startedAt: DateTime.utc(2026, 12, 6, 2, 30),
+              finishedAt: DateTime.utc(2026, 12, 6, 2, 31),
+              totalFiles: 2,
+              doneFiles: 0,
+              failedFiles: 2,
+              totalBytes: 200,
+              doneBytes: 0,
+              errorCode: 'remote.downloadFailed',
+            ),
+          ],
+          loaded: true,
+        ),
+      ),
+    );
+
+    expect(find.text('失败'), findsOneWidget);
+    expect(find.textContaining('2 个文件失败'), findsOneWidget);
+    expect(find.textContaining('remote.downloadFailed'), findsOneWidget);
   });
 
   testWidgets('速度未知时剩余时间给出占位而不是空着', (tester) async {
     final state = RunViewState(
-      label: 'Test-src',
+      task: _task(),
       running: true,
       progress: const RunProgress(
         phase: RunPhase.transfer,
@@ -192,28 +313,9 @@ void main() {
     expect(find.text('2/5 个文件'), findsOneWidget);
   });
 
-  testWidgets('下载失败时给出人话提示而不是原始错误码', (tester) async {
-    final state = RunViewState(
-      label: 'Test-src',
-      errorCode: 'remote.downloadFailed',
-      progress: const RunProgress(
-        phase: RunPhase.transfer,
-        totalFiles: 2,
-        doneFiles: 1,
-        failedFiles: 1,
-        totalBytes: 200,
-        doneBytes: 100,
-        speed: 0,
-      ),
-    );
-    await pumpPage(tester, _FakeRunController(state));
-
-    expect(find.text('部分文件下载失败，详见日志'), findsOneWidget);
-  });
-
   testWidgets('点了取消立刻显示「正在取消…」，按钮不再可点', (tester) async {
     final state = RunViewState(
-      label: 'Test-src',
+      task: _task(),
       running: true,
       cancelling: true,
       progress: const RunProgress(
@@ -236,7 +338,7 @@ void main() {
 
   testWidgets('取消结束后显示「已取消」而不是红色报错', (tester) async {
     final state = RunViewState(
-      label: 'Test-src',
+      task: _task(),
       errorCode: 'run.cancelled',
       progress: const RunProgress(
         phase: RunPhase.transfer,
@@ -358,6 +460,10 @@ void main() {
 
     expect(find.text('照片备份'), findsOneWidget);
     expect(find.textContaining('3/3 个文件'), findsOneWidget);
+    // 右侧两行：执行结果在上，日期时间在下。
+    expect(find.byKey(const Key('run-status-run-old')), findsOneWidget);
+    expect(find.text('成功'), findsOneWidget);
+    expect(find.byKey(const Key('run-time-run-old')), findsOneWidget);
   });
 
   testWidgets('tapping a recent run opens the detail sheet', (tester) async {

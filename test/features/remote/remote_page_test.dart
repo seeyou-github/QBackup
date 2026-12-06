@@ -14,8 +14,10 @@ import 'package:qbackup/data/repos/settings_repository.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/remote_entry.dart';
+import 'package:qbackup/data/local/download_task_store.dart';
+import 'package:qbackup/domain/models/download_task.dart';
 import 'package:qbackup/features/common/path_picker.dart';
-import 'package:qbackup/features/progress/application/run_controller.dart';
+import 'package:qbackup/features/progress/application/download_tasks_controller.dart';
 import 'package:qbackup/features/remote/application/download_dir_store.dart';
 import 'package:qbackup/features/remote/presentation/remote_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
@@ -38,6 +40,19 @@ class _MemoryDownloadDirStore extends DownloadDirStore {
     if (trimmed.isEmpty) return;
     value = trimmed;
   }
+}
+
+/// 内存版下载记录：widget 测试里不做文件读写。
+class _MemoryDownloadTaskStore extends DownloadTaskStore {
+  _MemoryDownloadTaskStore() : super('');
+
+  List<DownloadTask> saved = [];
+
+  @override
+  Future<List<DownloadTask>> load() async => saved;
+
+  @override
+  Future<void> save(List<DownloadTask> tasks) async => saved = [...tasks];
 }
 
 /// 记录「初始目录」的假目录选择器，用来验证记住上次路径这件事。
@@ -344,7 +359,7 @@ void main() {
     expect(service.listCalls, hasLength(3));
   });
 
-  testWidgets('下载：选目录 → 记住路径 → 交给运行控制器（进度页可见）', (tester) async {
+  testWidgets('下载：选目录 → 记住路径 → 作为下载任务留着（多条不覆盖）', (tester) async {
     await _saveRemote(db, 'r1', 'NAS');
     service.seed('r1', '', [
       const RemoteEntry(path: 'a.txt', isDirectory: false, size: 12),
@@ -359,6 +374,9 @@ void main() {
       overrides: [
         pathPickerProvider.overrideWithValue(picker),
         downloadDirStoreProvider.overrideWithValue(dirStore),
+        downloadTaskStoreProvider.overrideWith(
+          (ref) async => _MemoryDownloadTaskStore(),
+        ),
       ],
     );
     final container = ProviderScope.containerOf(
@@ -383,17 +401,19 @@ void main() {
     expect(picker.initials, ['/previous/place']);
     // 选完立刻记住新目录。
     expect(dirStore.value, downloadDir.path);
-    // 下载交给运行控制器：进度页才有东西可显示。
-    final state = container.read(runControllerProvider);
-    expect(state.label, 'a.txt');
-    expect(state.running, isFalse);
-    expect(state.progress!.totalFiles, 1);
-    expect(state.progress!.doneFiles, 1);
-    expect(find.text('已开始下载，可在进度页查看进度'), findsOneWidget);
+    // 下载交给下载任务链：进度页里能看到这一条，而且它落了记录。
+    final tasks = container.read(downloadTasksProvider).tasks;
+    expect(tasks.single.label, 'a.txt');
+    expect(tasks.single.status, DownloadTaskStatus.success);
+    expect(tasks.single.doneFiles, 1);
 
     await download();
 
     // 第二次选择框的初始目录就是上次选的那个。
     expect(picker.initials, ['/previous/place', downloadDir.path]);
+    // 第二条下载追加进列表，第一条不会被覆盖。
+    final after = container.read(downloadTasksProvider).tasks;
+    expect(after, hasLength(2));
+    expect(after.last.label, 'a.txt');
   });
 }
