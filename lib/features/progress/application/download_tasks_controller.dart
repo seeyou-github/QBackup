@@ -276,6 +276,11 @@ class DownloadTasksController extends Notifier<DownloadTasksState> {
       'status': status.name,
       'error': errorCode ?? '',
     });
+    // 收尾了就别再挂着「正在取消」：行已经定性为已取消/失败，按钮也不该
+    // 一直显示「取消中」。
+    if (state.cancelling.contains(id)) {
+      _publish(cancelling: {...state.cancelling}..remove(id));
+    }
     await _persist();
   }
 
