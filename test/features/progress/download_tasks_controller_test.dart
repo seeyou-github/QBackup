@@ -161,9 +161,9 @@ void main() {
     final first = start('a.txt');
     await downloader.started.future;
     final second = start('b.txt');
-    // 让第二条也进入下载态。
-    for (var i = 0; i < 10; i++) {
-      await Future<void>.delayed(Duration.zero);
+    // 让第二条也进入下载态（真实文件 I/O，得给它一点真实时间）。
+    for (var i = 0; i < 100 && state().progress.length < 2; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
     }
 
     expect(state().tasks, hasLength(2));
@@ -256,8 +256,8 @@ void main() {
     addTearDown(own.dispose);
 
     // 读取是异步的：等列表落地。
-    for (var i = 0; i < 20 && !own.read(downloadTasksProvider).loaded; i++) {
-      await Future<void>.delayed(Duration.zero);
+    for (var i = 0; i < 100 && !own.read(downloadTasksProvider).loaded; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
     }
 
     final tasks = own.read(downloadTasksProvider).tasks;
