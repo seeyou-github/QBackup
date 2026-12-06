@@ -33,8 +33,10 @@ import '../domain/run/compress_run.dart';
 import '../domain/services/remote_service.dart';
 import '../domain/services/task_service.dart';
 import '../features/compress_tasks/application/compress_task_detail_controller.dart';
+import '../features/profile/application/proxy_settings_controller.dart';
 import '../features/profile/application/transfer_settings_controller.dart';
 import '../features/profile/backup_restore/application/auto_backup_config_controller.dart';
+import '../platform/system_proxy.dart';
 
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
   final database = AppDatabase();
@@ -126,12 +128,26 @@ final remoteLastSeenProvider = FutureProvider.family<DateTime?, String>(
   retry: noAutoRetry,
 );
 
+/// 系统代理读取器（Windows 读「Internet 选项」）。
+///
+/// 做成单个 Provider 是为了共享缓存：`findProxy` 每个请求都同步问一次，
+/// 没有缓存的话一次备份里的几千个请求就要读几千次注册表。
+final systemProxyReaderProvider = Provider<SystemProxyReader>(
+  (ref) => SystemProxyReader(),
+);
+
 final webdavRemoteServiceProvider = Provider<WebDavRemoteService>((ref) {
+  final proxyReader = ref.watch(systemProxyReaderProvider);
   final service = WebDavRemoteService(
     ref.watch(credentialStoreProvider),
     // 现读设置而不是构造时取值：改并发/段长后立刻生效，不用重启应用，
     // 也不会因为重建服务把在途连接断掉。
     transferSettings: () => ref.transferSettings,
+    // 默认走系统代理；开关与系统代理都在每个请求时现读，中途改设置也立刻生效。
+    httpClientFactory: () => createHttpClient(
+      useSystemProxy: () => ref.systemProxyEnabled,
+      reader: proxyReader,
+    ),
   );
   ref.onDispose(service.close);
   return service;

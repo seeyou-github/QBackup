@@ -7,6 +7,7 @@ import '../../core/errors/app_error.dart';
 import '../../core/logging/app_logger.dart';
 import '../../domain/models/remote_capabilities.dart';
 import '../../domain/models/remote_entry.dart';
+import '../../platform/system_proxy.dart';
 import 'capability.dart';
 import 'chunk_uploader.dart';
 import 'propfind.dart';
@@ -56,7 +57,8 @@ class WebDavConfig {
 
 class WebDavClient implements ChunkSink, RangeSource {
   WebDavClient(this.config, {HttpClient? httpClient})
-    : _http = httpClient ?? HttpClient() {
+    // 默认跟系统代理走：Windows 上开着代理软件的用户，直连多半是连不上的。
+    : _http = httpClient ?? createHttpClient() {
     _base = config.baseUrl;
     _http.connectionTimeout = config.connectTimeout;
     _http.idleTimeout = config.idleTimeout;

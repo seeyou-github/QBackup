@@ -75,7 +75,8 @@ class WebDavRemoteService
 
   /// 临时探测：直接使用给定配置构建一次性客户端，不缓存、不落盘。
   Future<RemoteCapabilities> probeDirect(WebDavConfig config) async {
-    final client = WebDavClient(config);
+    // 「测试连接」也要走系统代理，否则取消勾选的用户测出来永远是失败。
+    final client = WebDavClient(config, httpClient: httpClientFactory?.call());
     try {
       return await client.probeCapabilities();
     } finally {
