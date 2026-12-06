@@ -347,4 +347,31 @@ void main() {
       expect(await layoutFile().exists(), isTrue);
     });
   });
+
+  group('discardDownloadPartials', () {
+    test('单流、分段、布局与拼接中间文件一起清掉', () async {
+      await File('$target.partial').writeAsBytes([1, 2]);
+      await File('$target.partial.0').writeAsBytes([3]);
+      await File('$target.partial.12').writeAsBytes([4]);
+      await File('$target.partial.json').writeAsString('10/4');
+      await File('$target.partial.seg').writeAsBytes([5]);
+      // 同前缀但不是数字段的文件、别的文件的残留，都不能误删。
+      await File('$target.partial.bak').writeAsString('keep');
+      await File('${dir.path}/other.bin.partial').writeAsBytes([6]);
+
+      await discardDownloadPartials(target);
+
+      expect(await File('$target.partial').exists(), isFalse);
+      expect(await File('$target.partial.0').exists(), isFalse);
+      expect(await File('$target.partial.12').exists(), isFalse);
+      expect(await File('$target.partial.json').exists(), isFalse);
+      expect(await File('$target.partial.seg').exists(), isFalse);
+      expect(await File('$target.partial.bak').exists(), isTrue);
+      expect(await File('${dir.path}/other.bin.partial').exists(), isTrue);
+    });
+
+    test('目录都不存在时也不抛错', () async {
+      await discardDownloadPartials('${dir.path}/missing/sub/file.bin');
+    });
+  });
 }

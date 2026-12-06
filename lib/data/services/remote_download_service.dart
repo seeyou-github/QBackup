@@ -6,6 +6,7 @@ import '../../core/errors/app_error.dart';
 import '../../domain/models/remote.dart';
 import '../../domain/models/remote_entry.dart';
 import '../../domain/services/remote_service.dart';
+import '../webdav/range_download.dart';
 
 /// 一个待下载项：远端条目 + 落到本地的绝对路径。
 class RemoteDownloadItem {
@@ -113,6 +114,9 @@ class RemoteDownloadService {
         // 「下载失败」，既不该记进 failed，也不该触发 onFile(false)。
         if (isCancelled?.call() ?? false) {
           cancelled = true;
+          // 手动取消＝这次不要了：半成品（.partial）留在用户目录里只会占空间。
+          // 网络失败/进程被杀则保留，靠它续传。
+          await discardDownloadPartials(item.localPath);
           break;
         }
         failed++;
@@ -121,6 +125,7 @@ class RemoteDownloadService {
       } on Object {
         if (isCancelled?.call() ?? false) {
           cancelled = true;
+          await discardDownloadPartials(item.localPath);
           break;
         }
         failed++;

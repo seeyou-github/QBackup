@@ -524,6 +524,40 @@ class RangeDownloader {
   }
 }
 
+/// 清掉某个目标文件的下载残留：`.partial`、`.partial.<i>`、`.partial.json`、
+/// `.partial.seg`。
+///
+/// **只在用户手动取消时调用**：网络失败、进程被杀都要靠这些断点续传，删了
+/// 下次就得从 0 重下。手动取消的语义是「这次不要了」，留个几百 MB 的半成品
+/// 在用户目录里反而更糟。
+Future<void> discardDownloadPartials(String localPath) async {
+  final target = File(localPath);
+  // 单流用的 `.partial`，以及分段拼接的中间文件与布局标记。
+  await _deleteQuietlyPath('$localPath.partial');
+  await _deleteQuietlyPath('$localPath.partial.seg');
+  await _deleteQuietlyPath('$localPath.partial.json');
+  final dir = target.parent;
+  if (!await dir.exists()) return;
+  final prefix = '${target.uri.pathSegments.last}.partial.';
+  await for (final entity in dir.list(followLinks: false)) {
+    if (entity is! File) continue;
+    final child = entity.uri.pathSegments.last;
+    if (!child.startsWith(prefix)) continue;
+    // `.partial.json` / `.partial.seg` 上面已经删过，这里只认数字段。
+    if (int.tryParse(child.substring(prefix.length)) == null) continue;
+    await _deleteQuietlyPath(entity.path);
+  }
+}
+
+Future<void> _deleteQuietlyPath(String path) async {
+  try {
+    final file = File(path);
+    if (await file.exists()) await file.delete();
+  } on FileSystemException {
+    // 清理失败不影响主流程：用户至少已经取消成功。
+  }
+}
+
 /// 一个分段：`[start, end)`。
 class _Segment {
   const _Segment({required this.index, required this.start, required this.end});

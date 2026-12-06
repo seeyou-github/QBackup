@@ -182,6 +182,13 @@ void main() {
     expect(outcome.done, 0);
     expect(outcome.errorCode, 'run.cancelled');
     expect(reported, isEmpty);
+    // 手动取消＝这次不要了：已经写了一半的 .partial 不能留在用户目录里。
+    expect(
+      await File(
+        [target.path, 'src', 'a.txt.partial'].join(Platform.pathSeparator),
+      ).exists(),
+      isFalse,
+    );
   });
 }
 
@@ -200,6 +207,9 @@ class _AbortOnDownloadService extends FakeRemoteService {
     void Function(int doneBytes)? onProgress,
   }) async {
     onDownload();
+    // 模拟「已经下了一半」：取消时这些字节必须跟着一起清掉，否则用户目录里
+    // 会留一堆 .partial。
+    await File('$localPath.partial').writeAsBytes([1, 2, 3]);
     // 不能直接塞 `Future.error(...)`：它在构造时就已经是失败态，而 `run()` 要
     // 先 `await handle.done` 才会监听，中间隔了 microtask 边界，Dart 会把它当成
     // 「未处理的异步错误」直接判测试失败。延迟一拍再抛，才是真实时序（连接先
