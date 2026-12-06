@@ -148,7 +148,13 @@ void main() {
     );
 
     final loading = detail.load();
-    for (var i = 0; i < 100 && detail.order.isEmpty; i++) {
+    // 行序先成形；「正在扫哪一根」要等归档状态读完、真正进循环才置位，
+    // 所以两个条件都要等到，否则会抢在 scanningRoot 赋值前断言。
+    for (
+      var i = 0;
+      i < 200 && (detail.order.isEmpty || detail.scanningRoot == null);
+      i++
+    ) {
       await Future<void>.delayed(const Duration(milliseconds: 2));
     }
     // 磁盘上的三个根 + 快照里还有包的 Gone，一起先占位。
