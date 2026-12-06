@@ -111,6 +111,23 @@ void main() {
     );
   });
 
+  test('listTopLevels 只列一级子项，按名称排序，不递归不 stat', () async {
+    write('b.txt', bytes: 3);
+    write('a/deep/one.bin', bytes: 7);
+    write('c/two.txt');
+
+    final levels = await const LocalScanner().listTopLevels(temp.path);
+
+    expect(levels, ['a', 'b.txt', 'c']);
+  });
+
+  test('listTopLevels 根目录不存在时返回空，不抛错', () async {
+    expect(
+      await const LocalScanner().listTopLevels('${temp.path}/missing'),
+      isEmpty,
+    );
+  });
+
   test('prunes excluded directories and filters excluded files', () async {
     write('keep.txt');
     write('cache/hidden.bin');

@@ -135,6 +135,31 @@ class LocalScanner {
     return entries;
   }
 
+  /// 只列一级子项（不递归、不 `stat()`），返回按名称排好序的相对路径。
+  ///
+  /// 详情页进页面时要先摆出「待扫描」的占位行，等不及整棵树扫完；Windows 上
+  /// 列一个目录是毫秒级，而逐文件 `stat()` 才是慢的那一环。列不出来（目录
+  /// 不存在/没权限）时返回空——真正的错误交给 [scanParallel] 抛，别在这里
+  /// 把「拿不到占位行」升级成页面错误。
+  Future<List<String>> listTopLevels(String root) async {
+    final directory = Directory(root);
+    if (!await directory.exists()) return const [];
+    final rootPrefix = root.replaceAll(RegExp(r'[\\/]+$'), '');
+    final names = <String>[];
+    try {
+      await for (final child in directory.list(followLinks: false)) {
+        final relPath = PathUtils.normalize(
+          child.path.substring(rootPrefix.length),
+        );
+        if (relPath.isEmpty) continue;
+        names.add(relPath);
+      }
+    } on FileSystemException {
+      return const [];
+    }
+    return names..sort();
+  }
+
   /// 并行扫描：一级子目录摊到多个 isolate 上，各自用**同步** IO 遍历子树。
   ///
   /// 详情页比对需要每个文件的大小与修改时间，没法像 [scanTree] 那样跳过
