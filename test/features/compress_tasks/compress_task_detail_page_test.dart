@@ -121,6 +121,9 @@ CompressTaskDetailController _controller({
     store: _MemoryStore(null),
   ),
   globalExcludes: const ExcludeRuleSet(),
+  // 列一级子项必须注入：默认实现走真实 dart:io，而 testWidgets 的 FakeAsync
+  // 里真实 IO 不会完成，测试会一直等到 10 分钟超时。
+  topLevels: (_) async => const ['Docs', 'Pics', 'New', 'Gone'],
   scan: (_) async => _entries(),
   archiveStats: (_, _) async => archives,
   hasher: (_, _) async => 'hash',
@@ -241,6 +244,7 @@ void main() {
         engine: DartArchiveEngine(useIsolate: false),
         store: _MemoryStore(null),
       ),
+      topLevels: (_) async => const ['Docs', 'Pics', 'New'],
       scan: (_) async {
         await scanGate.future;
         return _entries();
@@ -282,16 +286,18 @@ void main() {
       await tester.pump();
     }
     expect(find.text('正在与快照对比 0/3'), findsOneWidget);
-    expect(find.byKey(const Key('compress-row-Docs')), findsNothing);
+    // 一行都还没比完：三行都以「扫描中」占位出现，没有真实状态。
+    expect(find.text('扫描中…'), findsNWidgets(3));
 
-    // 第一个文件夹比完：行立刻出现，计数同步前进。
+    // 第一个文件夹比完：这一行就地换成真实状态，计数同步前进。
     pendingHashes['/data/src/Docs/a.txt']!.complete();
     for (var i = 0; i < 3; i++) {
       await tester.pump();
     }
     expect(find.textContaining('正在与快照对比 1/3'), findsOneWidget);
     expect(find.byKey(const Key('compress-row-Docs')), findsOneWidget);
-    expect(find.byKey(const Key('compress-row-Pics')), findsNothing);
+    expect(find.byKey(const Key('compress-row-scanning-Docs')), findsNothing);
+    expect(find.byKey(const Key('compress-row-scanning-Pics')), findsOneWidget);
 
     // 放掉剩余哈希，收尾后进度条消失、三行都在。
     for (var round = 0; round < 4 && controller.loading; round++) {
@@ -406,6 +412,7 @@ void main() {
         engine: DartArchiveEngine(useIsolate: false),
         store: _MemoryStore(null),
       ),
+      topLevels: (_) async => const ['Docs', 'Pics'],
       scan: (_) async => const {},
       archiveStats: (_, _) async => const {},
       hasher: (_, _) async => 'h',
