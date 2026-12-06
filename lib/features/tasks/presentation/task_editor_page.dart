@@ -7,14 +7,12 @@ import '../../../core/errors/app_error.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/widgets/app_alert.dart';
 import '../../../data/services/target_resolver.dart';
-import '../../../data/verify/matrix.dart';
 import '../../../domain/models/remote.dart';
 import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/sync_direction.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/rules/path_utils.dart';
 import '../../../l10n/generated/app_localizations.dart';
-import '../../profile/application/verify_mode_controller.dart';
 import '../../common/path_picker.dart';
 import 'task_labels.dart';
 
@@ -73,7 +71,6 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final remotesAsync = ref.watch(remotesProvider);
-    final verifyMode = ref.watch(verifyModeProvider).value ?? VerifyMode.fast;
 
     return Scaffold(
       appBar: AppBar(
@@ -128,18 +125,6 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
-            // 校验与并发从「我的」迁到这里：跟着任务一起配，改完就能看到效果。
-            SwitchListTile(
-              key: const Key('task-verify-strict'),
-              contentPadding: EdgeInsets.zero,
-              secondary: const Icon(Icons.verified_outlined),
-              title: Text(l10n.verifyStrictTitle),
-              subtitle: Text(l10n.verifyStrictHint),
-              value: verifyMode == VerifyMode.strict,
-              onChanged: (on) => ref
-                  .read(verifyModeProvider.notifier)
-                  .set(on ? VerifyMode.strict : VerifyMode.fast),
-            ),
             const SizedBox(height: 16),
             DropdownButtonFormField<SyncDirection>(
               initialValue: _direction,

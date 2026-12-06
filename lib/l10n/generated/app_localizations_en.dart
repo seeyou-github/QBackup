@@ -1160,19 +1160,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compressTaskExcludes => 'Task-level excludes';
 
   @override
-  String get verifyStrictTitle => 'Strict verification';
-
-  @override
-  String get verifyStrictHint =>
-      'Read back every uploaded file in full; most reliable, much slower';
-
-  @override
-  String get verifyFast => 'Sampled';
-
-  @override
-  String get verifyStrict => 'Strict';
-
-  @override
   String get backupTargetTitle => 'Backup target';
 
   @override

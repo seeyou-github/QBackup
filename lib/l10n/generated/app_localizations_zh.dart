@@ -1136,18 +1136,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compressTaskExcludes => '任务级排除';
 
   @override
-  String get verifyStrictTitle => '严格校验';
-
-  @override
-  String get verifyStrictHint => '逐个文件全量回读比对，最可靠但明显更慢';
-
-  @override
-  String get verifyFast => '抽样校验';
-
-  @override
-  String get verifyStrict => '严格校验';
-
-  @override
   String get backupTargetTitle => '备份目标';
 
   @override

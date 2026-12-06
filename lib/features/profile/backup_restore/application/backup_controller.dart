@@ -8,7 +8,6 @@ import '../../../../domain/backup/auto_backup_config.dart';
 import '../../../../domain/backup/bundle.dart';
 import '../../../../domain/models/remote.dart';
 import '../../../../domain/services/remote_service.dart';
-import '../../../profile/application/verify_mode_controller.dart';
 
 /// 页面状态：远端历史 + 本地导出列表 + 忙碌标记 + 最近一次提示。
 class BackupPageState {
@@ -205,7 +204,6 @@ class BackupController extends AsyncNotifier<BackupPageState> {
     ref.invalidate(remotesProvider);
     ref.invalidate(globalExcludesProvider);
     ref.invalidate(autoBackupConfigProvider);
-    ref.invalidate(verifyModeProvider);
     ref.invalidate(remoteLastSeenProvider);
   }
 
