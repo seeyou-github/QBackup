@@ -98,7 +98,9 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
   /// 不走老压缩管线：老管线按自己的口径把一级子文件夹全压一遍，写的是另一
   /// 份产物清单，压完再进详情页看到的还是「已变更」。
   Future<void> _run() async {
-    if (!_ensureIdle()) return;
+    // 并发检查统一在 [ensureRunIdle] 里做：同步/直连在跑、或另一个压缩任务
+    // 在跑，都挡下来。
+    if (!ensureRunIdle(context, ref, task)) return;
     await ref
         .read(compressTaskRunnerProvider.notifier)
         .run(
@@ -111,25 +113,6 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
             return grant.password;
           },
         );
-  }
-
-  /// 已经有任务在跑时再点「执行」不能静默丢弃。
-  ///
-  /// 两个来源都要挡：同步/直连的运行（[ensureRunIdle]），以及另一个压缩
-  /// 任务（同一个压缩执行器同时只能跑一条）。
-  bool _ensureIdle() {
-    if (!ensureRunIdle(context, ref, task)) return false;
-    if (!ref.read(compressTaskRunnerProvider).busy) return true;
-    AppLogger.instance.warn('ui', 'compressTask.runBlocked', {
-      'taskId': task.id,
-      'runningTaskId': ref.read(compressTaskRunnerProvider).taskId ?? '',
-    });
-    showAppAlert(
-      context,
-      AppLocalizations.of(context)!.taskAlreadyRunning,
-      kind: AppAlertKind.warning,
-    );
-    return false;
   }
 
   Future<void> _pin() async {

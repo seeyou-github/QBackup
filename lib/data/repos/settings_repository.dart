@@ -9,8 +9,12 @@ class SettingsRepository {
 
   final JsonFileStore _file;
 
-  Future<String?> getString(String key) async =>
-      (await _file.read())[key] as String?;
+  /// 取一个字符串设置；键不存在、或值不是字符串（用户手工改了配置文件）
+  /// 都按「没设过」处理，不当成错误冒到界面上。
+  Future<String?> getString(String key) async {
+    final value = (await _file.read())[key];
+    return value is String ? value : null;
+  }
 
   Future<void> setString(String key, String value) =>
       _file.update((data) => data[key] = value);

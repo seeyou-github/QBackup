@@ -929,9 +929,11 @@ class _CompressRunJournal {
       }
       return;
     }
-    // 失败：这一行本该产出的包都记成失败，用户在历史里能看到哪个包没压成。
+    // 失败：这一行**本次要重建**的包都记成失败，用户在历史里能看到哪个包没压成。
+    // 只记要重建的：同一根下没变的那一半（比如高频变了、普通包没变）本次根本
+    // 没碰，记成失败会把失败数算高。
     for (final artifact
-        in previous?.artifacts ?? const <CompressArtifactInfo>[]) {
+        in previous?.rebuildArtifacts ?? const <CompressArtifactInfo>[]) {
       _add(
         name: artifact.name,
         action: _existed(previous, artifact.name)

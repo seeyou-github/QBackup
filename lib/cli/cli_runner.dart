@@ -233,6 +233,13 @@ class CliRunner {
     );
     await root.create(recursive: true);
     AppPaths.overrideRoot(root);
+    // 根换完再开日志：日志目录跟着 CLI 的数据根走（`temp/logs`），不会写进
+    // 用户真实安装目录。开不起来也照跑——场景结果本来就走控制台/报告文件。
+    try {
+      await AppLogger.instance.init(enabled: true);
+    } on Object {
+      // 忽略：没日志不影响用例执行。
+    }
 
     final container = ProviderContainer(
       retry: noAutoRetry,

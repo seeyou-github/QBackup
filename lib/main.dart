@@ -27,12 +27,9 @@ Future<void> main(List<String> args) async {
   // 命令行模式：不建界面、不跑 runApp，执行完直接退出。
   // Windows runner 只在收到 ready（或超时兜底）后才显示窗口，这条路径全程无窗口。
   if (args.contains('--cli')) {
-    // 日志目录建不出来也不能让 CLI 直接起不来：没日志照样跑。
-    try {
-      await AppLogger.instance.init(enabled: true);
-    } on Object {
-      // 忽略：下面写 CLI 结果照样能输出到控制台。
-    }
+    // 日志不在这里开：CLI 的数据根（含日志目录）要等 `--db` 解析完才定，
+    // 提前开就会写进用户真实安装目录的 `AppData/temp/logs`。CliRunner 在
+    // 换完根之后自己 init 一次（见 CliRunner._bootstrap）。
     AppLogger.instance.info('cli', 'start', {'args': args.join(' ')});
     var code = 70;
     try {
@@ -56,9 +53,9 @@ Future<void> main(List<String> args) async {
   // 「窗口透明 → 一片白 → 才出现控件」。
   _installErrorHandlers();
 
-  // 打开数据库是首帧之后最贵的一步（后台 isolate + 建连接 + 版本校验）。
-  // 在 runApp 之前先起个头，让它和首帧的构建/光栅化重叠：等界面真要查任务时
-  // 连接多半已经就绪，用户面前的转圈能少转一截。
+  // 首帧之后最贵的一步是「第一次碰配置文件」：读盘 + JSON 解析，后面所有
+  // 页面都等它。在 runApp 之前先起个头，让它和首帧的构建/光栅化重叠：等界面
+  // 真要用设置时，配置多半已经在内存里了，用户面前的转圈能少一截。
   final prewarmedLogEnabled = _prewarmSettings(container);
 
   runApp(
@@ -67,9 +64,9 @@ Future<void> main(List<String> args) async {
   unawaited(_bootstrap(container, prewarmedLogEnabled, startedAt));
 }
 
-/// 预热：打开数据库并读一次设置（日志开关）。
+/// 预热：先读一次配置文件（`config/settings.json`），把日志开关一起取回来。
 ///
-/// 只需要「把数据库打开」这个副作用——顺手读的设置正好是日志开关，省一次查询。
+/// 只需要「读盘 + 解析」这个副作用——顺手读的设置正好是日志开关，省一次查询。
 /// 任何失败都按「日志关闭」处理，绝不拦启动。
 Future<bool> _prewarmSettings(ProviderContainer container) async {
   try {

@@ -9,6 +9,7 @@ import '../../domain/security/zip_password.dart';
 import '../../domain/models/task.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../compress_settings/presentation/password_prompt_dialog.dart';
+import '../compress_tasks/application/compress_task_runner.dart';
 import '../progress/application/run_controller.dart';
 import '../tasks/application/task_run_result.dart';
 
@@ -81,18 +82,35 @@ Future<TaskRunResult?> runTaskFromCard(
 /// 之前 `RunController.start` 在 `state.running` 为真时直接 return，界面上
 /// 什么都没发生：任务列表没记录、目标目录没产物、日志里也查不到线索。
 /// 现在至少弹个提示，并在日志里记下被谁挡住了。
+///
+/// **两条链路都要挡**：同步/直连走 [runControllerProvider]，压缩走
+/// [compressTaskRunnerProvider]。以前只有压缩那边两边都查，于是压缩跑着的时候
+/// 还能再起一个同步任务——两个运行同时写运行历史、抢同一条进度卡片。这里收
+/// 成一个判断，两个页面共用。
 bool ensureRunIdle(BuildContext context, WidgetRef ref, Task task) {
-  final state = ref.read(runControllerProvider);
-  if (!state.running) return true;
-  AppLogger.instance.warn('ui', 'task.run.blocked', {
-    'taskId': task.id,
-    'name': task.name,
-    'runningTaskId': state.task?.id ?? '',
-    'phase': state.progress?.phase.name ?? '',
-  });
-  final l10n = AppLocalizations.of(context)!;
-  showAppAlert(context, l10n.taskAlreadyRunning, kind: AppAlertKind.warning);
-  return false;
+  final running = ref.read(runControllerProvider);
+  if (running.running) {
+    AppLogger.instance.warn('ui', 'task.run.blocked', {
+      'taskId': task.id,
+      'name': task.name,
+      'runningTaskId': running.task?.id ?? '',
+      'phase': running.progress?.phase.name ?? '',
+    });
+    final l10n = AppLocalizations.of(context)!;
+    showAppAlert(context, l10n.taskAlreadyRunning, kind: AppAlertKind.warning);
+    return false;
+  }
+  final compress = ref.read(compressTaskRunnerProvider);
+  if (compress.busy) {
+    AppLogger.instance.warn('ui', 'compressTask.runBlocked', {
+      'taskId': task.id,
+      'runningTaskId': compress.taskId ?? '',
+    });
+    final l10n = AppLocalizations.of(context)!;
+    showAppAlert(context, l10n.taskAlreadyRunning, kind: AppAlertKind.warning);
+    return false;
+  }
+  return true;
 }
 
 /// 把运行收尾后的状态收敛成卡片上的一句话结论。

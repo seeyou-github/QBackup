@@ -42,6 +42,12 @@ class TaskRunResults extends Notifier<Map<String, TaskRunResult>> {
     if (!state.containsKey(taskId)) return;
     state = {...state}..remove(taskId);
   }
+
+  /// 清空全部结果（进度页「清空」时用：历史都没了，卡片上不该还挂着结论）。
+  void clearAll() {
+    if (state.isEmpty) return;
+    state = const {};
+  }
 }
 
 final taskRunResultsProvider =

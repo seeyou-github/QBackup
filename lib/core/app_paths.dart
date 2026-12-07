@@ -9,10 +9,12 @@ import 'package:path_provider/path_provider.dart';
 ///
 /// ```
 /// <exe 所在目录>/AppData/
-///   config/            settings.json（设置 / 窗口尺寸 / 远端 / 任务 / 排除规则）
+///   config/            settings.json（设置 / 远端 / 任务 / 排除规则）
 ///                      ——整份参与备份还原
-///   config/db/         SQLite 数据库
-///   temp/              日志、下载记录等不参与备份还原的中间产物
+///   config/window.json 窗口尺寸。只由 Windows runner 读写（见 runner/utils.cpp），
+///                      Dart 侧不碰：两处都改同一份文件早晚会盖掉对方的改动。
+///   config/db/         压缩任务快照库（compress.sqlite），备份时按任务导出成 JSON
+///   temp/              日志、运行记录、下载记录等不参与备份还原的中间产物
 /// ```
 ///
 /// 除了用户自己在对话框里选的路径，应用**不往别处写任何文件**。
@@ -45,7 +47,10 @@ class AppPaths {
   /// `config/`：唯一的配置文件 `settings.json` 与快照库子目录。
   static Future<Directory> config() => _sub(_configName);
 
-  /// `config/db/`：数据库文件单独一层，备份时能整目录带走。
+  /// `config/db/`：快照库单独一层。
+  ///
+  /// 备份**不是**整目录带走：包里存的是按任务导出的快照 JSON（`compress_snapshot.json`），
+  /// SQLite 文件只在本机用。
   static Future<Directory> database() async =>
       _ensure(p.join((await root()).path, _configName, _dbName));
 
@@ -110,12 +115,19 @@ class AppPaths {
 
   /// 建目录并真写一个探针文件：只看 `create` 成功不算数，
   /// 有些位置能建目录却写不进文件。
+  ///
+  /// 探针删不掉**不算**写不进去：两个实例同时启动时，另一个进程可能刚把同名
+  /// 探针删掉，这里再删就会抛「文件不存在」——那种情况下目录本身是可写的。
   static Future<bool> _writable(Directory dir) async {
     try {
       await dir.create(recursive: true);
       final probe = File(p.join(dir.path, '.write-probe'));
       await probe.writeAsString('ok', flush: true);
-      await probe.delete();
+      try {
+        await probe.delete();
+      } on FileSystemException {
+        // 已被别的实例删掉：目录照样可写。
+      }
       return true;
     } on Object {
       return false;
