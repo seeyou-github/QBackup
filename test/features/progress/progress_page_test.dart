@@ -16,6 +16,7 @@ import 'package:qbackup/domain/run/progress.dart';
 import 'package:qbackup/features/progress/application/download_tasks_controller.dart';
 import 'package:qbackup/features/progress/application/run_controller.dart';
 import 'package:qbackup/features/progress/presentation/progress_page.dart';
+import 'package:qbackup/features/compress_tasks/application/compress_task_runner.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/localization_delegates.dart';
@@ -53,6 +54,20 @@ class _FakeDownloadTasksController extends DownloadTasksController {
   void cancel(String id) => cancelled.add(id);
 }
 
+/// 压缩任务执行器的替身：只提供一份运行态，取消时记一笔。
+class _FakeCompressRunner extends CompressTaskRunner {
+  _FakeCompressRunner(this._initial);
+
+  final CompressTaskRunState _initial;
+  int cancelCalls = 0;
+
+  @override
+  CompressTaskRunState build() => _initial;
+
+  @override
+  void cancel() => cancelCalls++;
+}
+
 Task _task({
   TransferMode mode = TransferMode.direct,
   String id = 't1',
@@ -81,6 +96,7 @@ void main() {
     WidgetTester tester,
     _FakeRunController fake, {
     _FakeDownloadTasksController? downloads,
+    _FakeCompressRunner? compressRunner,
   }) async {
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1;
@@ -91,6 +107,11 @@ void main() {
         overrides: [
           appDatabaseProvider.overrideWithValue(db),
           runControllerProvider.overrideWith(() => fake),
+          compressTaskRunnerProvider.overrideWith(
+            () =>
+                compressRunner ??
+                _FakeCompressRunner(const CompressTaskRunState()),
+          ),
           downloadTasksProvider.overrideWith(
             () =>
                 downloads ??
@@ -178,6 +199,58 @@ void main() {
 
     expect(find.text('照片备份 · 传输'), findsOneWidget);
     expect(find.text('日志'), findsNothing);
+  });
+
+  testWidgets('压缩任务在进度页显示整条任务的总进度', (tester) async {
+    final runner = _FakeCompressRunner(
+      const CompressTaskRunState(
+        taskId: 'c1',
+        taskName: '压缩任务',
+        running: true,
+        phase: CompressRunPhase.executing,
+        progress: 0.4,
+        done: 2,
+        total: 5,
+        doneBytes: 2048,
+      ),
+    );
+    await pumpPage(
+      tester,
+      _FakeRunController(const RunViewState()),
+      compressRunner: runner,
+    );
+
+    // 标题 = 任务名 · 阶段；下面是整条任务的百分比、已处理项数与已产出字节。
+    expect(find.text('压缩任务 · 压缩'), findsOneWidget);
+    expect(find.text('40%'), findsOneWidget);
+    expect(find.text('2/5 项'), findsOneWidget);
+    expect(find.text('2.0 KB'), findsOneWidget);
+    expect(find.byKey(const Key('progress-compress-bar')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('progress-compress-cancel')));
+    expect(runner.cancelCalls, 1);
+  });
+
+  testWidgets('压缩任务比对阶段报「扫描」，进度按已比对项走', (tester) async {
+    final runner = _FakeCompressRunner(
+      const CompressTaskRunState(
+        taskId: 'c1',
+        taskName: '压缩任务',
+        running: true,
+        progress: 0.5,
+        done: 1,
+        total: 2,
+      ),
+    );
+    await pumpPage(
+      tester,
+      _FakeRunController(const RunViewState()),
+      compressRunner: runner,
+    );
+
+    expect(find.text('压缩任务 · 扫描'), findsOneWidget);
+    expect(find.text('50%'), findsOneWidget);
+    expect(find.text('1/2 项'), findsOneWidget);
   });
 
   testWidgets('下载任务单独成行：进度、状态与时间，且没有日志下拉框', (tester) async {

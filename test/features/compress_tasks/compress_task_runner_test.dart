@@ -300,6 +300,27 @@ void main() {
     expect(container.read(compressTaskRunnerProvider).busy, isFalse);
   });
 
+  test('运行中发布整条任务的总进度，收尾后回到空闲', () async {
+    scanGate = Completer<void>();
+    scanStarted = Completer<void>();
+    final runner = container.read(compressTaskRunnerProvider.notifier);
+
+    final running = runner.run(task);
+    await scanStarted!.future;
+    // 比对阶段：进度按「已比对项/总项」报，界面据此显示扫描阶段。
+    final inspecting = container.read(compressTaskRunnerProvider);
+    expect(inspecting.running, isTrue);
+    expect(inspecting.taskName, task.name);
+    expect(inspecting.phase, CompressRunPhase.inspecting);
+    expect(inspecting.total, greaterThan(0));
+    expect(inspecting.done, 0);
+
+    scanGate!.complete();
+    await running;
+    // 跑完不再对外报运行态：卡片上的按钮要能再点。
+    expect(container.read(compressTaskRunnerProvider).running, isFalse);
+  });
+
   test('同一时间只允许一条压缩任务在跑', () async {
     scanGate = Completer<void>();
     scanStarted = Completer<void>();

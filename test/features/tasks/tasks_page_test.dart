@@ -282,6 +282,31 @@ void main() {
     expect(find.text('执行'), findsOneWidget);
   });
 
+  testWidgets('运行中只在执行按钮下方写「执行中…」', (tester) async {
+    final task = _task('a');
+    final run = _FakeRunController(
+      view: RunViewState(task: task, running: true),
+    );
+    await tester.pumpWidget(
+      _routerApp(service: FakeTaskService([task]), runController: run),
+    );
+    await tester.pumpAndSettle();
+
+    // 按钮变成「停止」，下方只有一句「执行中…」。
+    expect(find.byKey(const Key('task-stop-a')), findsOneWidget);
+    expect(find.byKey(const Key('task-running-a')), findsOneWidget);
+    expect(find.text('执行中…'), findsOneWidget);
+    // 卡片上不再摆进度控件：进度、网速、剩余时间都在进度页顶部那张卡上。
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('task-running-a'))).dy,
+      greaterThan(
+        tester.getBottomLeft(find.byKey(const Key('task-stop-a'))).dy,
+      ),
+    );
+  });
+
   testWidgets('点击卡片非按钮区域直接进入检测差异', (tester) async {
     await tester.pumpWidget(
       _routerApp(service: FakeTaskService([_task('a', name: '照片备份')])),

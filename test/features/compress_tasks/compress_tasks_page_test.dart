@@ -148,13 +148,16 @@ void main() {
     );
   });
 
-  testWidgets('点执行会启动任务，并在按钮下方显示进度', (tester) async {
+  testWidgets('点执行会启动任务，按钮下方只写「执行中…」', (tester) async {
     final service = FakeTaskService([_compressTask('c1')]);
     final runs = _FakeRunner((self, task) {
       self.state = CompressTaskRunState(
         taskId: task.id,
+        taskName: task.name,
         running: true,
         progress: 0.25,
+        done: 1,
+        total: 4,
       );
       return null;
     });
@@ -164,10 +167,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(runs.runCalls, 1);
-    // 运行中：按钮变成「停止」，下面挂进度条与百分比。
+    // 运行中：按钮变成「停止」，下面只写一句「执行中…」。
     expect(find.byKey(const Key('compress-task-stop-c1')), findsOneWidget);
-    expect(find.byKey(const Key('compress-task-percent-c1')), findsOneWidget);
-    expect(find.text('25%'), findsOneWidget);
+    expect(find.byKey(const Key('compress-task-running-c1')), findsOneWidget);
+    expect(find.text('执行中…'), findsOneWidget);
+    // 卡片上不再摆进度条与百分比：那些在进度页顶部那张卡上。
+    expect(find.byKey(const Key('compress-task-percent-c1')), findsNothing);
+    expect(find.text('25%'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.byKey(const Key('compress-task-result-c1')), findsNothing);
 
     await tester.tap(find.byKey(const Key('compress-task-stop-c1')));
