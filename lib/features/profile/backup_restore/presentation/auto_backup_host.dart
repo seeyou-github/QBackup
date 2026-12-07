@@ -82,6 +82,11 @@ class _AutoBackupHostState extends ConsumerState<AutoBackupHost> {
         await store.prune(keep: config.keep);
       },
     );
+    // 上面几个 await 期间页面可能已经销毁：别再挂定时器。
+    if (!mounted) {
+      scheduler.dispose();
+      return;
+    }
     _scheduler = scheduler;
 
     // 配置是 `config/*.json` 文件，没有表更新事件可订阅。改成低频轮询：
