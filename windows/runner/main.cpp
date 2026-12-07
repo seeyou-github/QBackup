@@ -20,6 +20,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   flutter::DartProject project(L"data");
 
+  // Windows 上的 Impeller 还在打磨：首帧要现场编译渲染管线，冷启动明显更慢，
+  // 还伴随闪烁/黑屏（flutter#188635、#191050、#191069）。参考 PiliPlus 的做法
+  // 关掉它，退回 Skia——首帧快、显示稳定。
+  project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
+
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
 
