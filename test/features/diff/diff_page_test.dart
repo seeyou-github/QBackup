@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/core/errors/app_error.dart';
@@ -14,6 +15,7 @@ import 'package:qbackup/domain/models/remote_entry.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/features/diff/presentation/diff_page.dart';
+import 'package:qbackup/features/progress/application/run_controller.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/fake_remote_service.dart';
@@ -43,6 +45,19 @@ Task _task(
   createdAt: DateTime.utc(2026, 12, 1),
   updatedAt: DateTime.utc(2026, 12, 1),
 );
+
+/// 只记录 start 调用、不真的跑一次同步的运行控制器。
+class _RecordingRunController extends RunController {
+  final started = <String>[];
+
+  @override
+  RunViewState build() => const RunViewState();
+
+  @override
+  Future<void> start(Task task, {String? password}) async {
+    started.add(task.id);
+  }
+}
 
 void main() {
   late AppDatabase db;
@@ -302,5 +317,119 @@ void main() {
 
     expect(find.text('new.txt'), findsOneWidget);
     expect(find.text('已是最新'), findsNothing);
+  });
+
+  /// 点执行后跳到进度页时，压在「任务」分支上的详情页必须一起关掉，
+  /// 否则用户切回「任务」tab 又会回到这张差异页。
+  testWidgets('点执行后跳进度页，并关掉压在任务分支上的详情页', (tester) async {
+    await write(tester, 'new.txt', 'content');
+    service.seed('r1', 'backup', const []);
+    final task = _task(dir.path);
+    final run = _RecordingRunController();
+
+    // 复刻 app 的分壳结构：tasks 分支里 tasks → diff 两级，progress 是另一个
+    // 分支。这样 pop 只作用于 tasks 分支栈，go('/progress') 切换分支——
+    // 正是「详情页没被关掉」这个 bug 能复现的前提。
+    // 用 shell builder 拿到导航壳引用，测试末尾据此切回任务分支。
+    StatefulNavigationShell? navigationShell;
+    final router = GoRouter(
+      initialLocation: '/tasks',
+      routes: [
+        StatefulShellRoute.indexedStack(
+          builder: (context, state, navShell) {
+            navigationShell = navShell;
+            return navShell;
+          },
+          branches: [
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/tasks',
+                  builder: (_, _) => const Scaffold(body: Text('tasks-list')),
+                  routes: [
+                    GoRoute(
+                      path: 'diff',
+                      builder: (_, state) =>
+                          DiffPage(task: state.extra as Task),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/progress',
+                  builder: (_, _) =>
+                      const Scaffold(body: Text('progress-page')),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+
+    tester.view.physicalSize = const Size(900, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          remoteServiceProvider.overrideWithValue(service),
+          runControllerProvider.overrideWith(() => run),
+        ],
+        child: MaterialApp.router(
+          routerConfig: router,
+          locale: const Locale('zh'),
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+        ),
+      ),
+    );
+    // 路由转场动画在 fake-async 下不会自行收敛，统一用定时 pump 推进，
+    // 不用 pumpAndSettle（会超时）。
+    Future<void> advance() async {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    for (var i = 0; i < 6; i++) {
+      await advance();
+    }
+
+    // 模拟从任务卡片 push 进详情页。
+    router.push('/tasks/diff', extra: task);
+    for (var i = 0; i < 6; i++) {
+      await advance();
+    }
+    // 差异扫描含真实文件 IO：轮询到「开始执行」出现为止。
+    for (var i = 0; i < 200 && find.text('开始执行').evaluate().isEmpty; i++) {
+      await advance();
+    }
+    expect(find.text('差异：照片备份'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(of: find.byType(AppBar), matching: find.text('开始执行')),
+    );
+    for (var i = 0; i < 6; i++) {
+      await advance();
+    }
+
+    expect(run.started, [task.id]);
+    expect(router.state.uri.path, '/progress');
+
+    // 切回任务分支：应该看到列表页，而不是又回到差异页。
+    navigationShell!.goBranch(0);
+    for (var i = 0; i < 6; i++) {
+      await advance();
+    }
+    expect(find.text('tasks-list'), findsOneWidget);
+    expect(find.text('差异：照片备份'), findsNothing);
   });
 }

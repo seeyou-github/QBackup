@@ -47,7 +47,12 @@ class _CompressDiffBodyState extends ConsumerState<CompressDiffBody> {
           .read(runControllerProvider.notifier)
           .start(widget.task, password: password),
     );
-    if (mounted) context.go('/progress');
+    if (!mounted) return;
+    // 与同步差异页一致：先把压在「任务」分支上的详情页弹掉再切到进度页，
+    // 否则切回「任务」时又回到这张详情页。pop 后 context 会失效，用 router 引用。
+    final router = GoRouter.of(context);
+    if (router.canPop()) router.pop();
+    router.go('/progress');
   }
 
   @override

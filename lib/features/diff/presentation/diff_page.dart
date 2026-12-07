@@ -38,7 +38,12 @@ class _DiffPageState extends ConsumerState<DiffPage> {
       'mode': widget.task.mode.name,
     });
     unawaited(ref.read(runControllerProvider.notifier).start(widget.task));
-    context.go('/progress');
+    // 详情页是压在「任务」分支上的子路由；直接 go('/progress') 只会切换分支，
+    // 这个栈还留着，切回「任务」时又回到详情页。先把详情页弹掉再切分支。
+    // 用 router 引用而非 context：pop 之后本页会被 dispose，context 随即失效。
+    final router = GoRouter.of(context);
+    if (router.canPop()) router.pop();
+    router.go('/progress');
   }
 
   @override
