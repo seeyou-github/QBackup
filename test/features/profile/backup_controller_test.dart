@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:qbackup/app/providers.dart';
-import 'package:qbackup/data/backup/local_bundle_store.dart';
 import 'package:qbackup/data/repos/exclude_repository.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
@@ -94,24 +94,16 @@ Task _task({String id = 't1', String name = '照片备份'}) => Task(
 
 void main() {
   late _FakeStore remote;
-  late Directory localDir;
   late ProviderContainer container;
 
   setUp(() async {
     await resetTmpConfig();
     remote = _FakeStore();
-    localDir = await Directory.systemTemp.createTemp('backup_ctrl');
     await RemoteRepository(tmpRemotes()).save(_remote);
     container = ProviderContainer(
-      overrides: [
-        remoteServiceProvider.overrideWithValue(remote),
-        localBundleStoreProvider.overrideWith(
-          (ref) async => LocalBundleStore(directory: localDir),
-        ),
-      ],
+      overrides: [remoteServiceProvider.overrideWithValue(remote)],
     );
     addTearDown(container.dispose);
-    addTearDown(() => localDir.delete(recursive: true));
   });
 
   Future<void> configureTarget() async {
@@ -172,16 +164,23 @@ void main() {
     expect((await ExcludeRepository(tmpExcludes()).load()).isEmpty, isTrue);
   });
 
-  test('导出到本地后可再从本地导入', () async {
+  test('导出到用户选定的文件后可再从该文件导入', () async {
     await TaskRepository(tmpTasks()).insert(_task());
     await configureTarget();
     await container.read(backupControllerProvider.future);
 
-    await container.read(backupControllerProvider.notifier).exportLocal();
+    // 落点由「另存为」决定：这里用临时目录里的一个路径代替。
+    final dir = await Directory.systemTemp.createTemp('backup_export');
+    addTearDown(() => dir.delete(recursive: true));
+    final path = p.join(dir.path, 'windows_2026-12-02_09-30-15.zip');
+
+    await container
+        .read(backupControllerProvider.notifier)
+        .exportLocal(path: path);
 
     var state = container.read(backupControllerProvider).value!;
     expect(state.notice, 'export.done');
-    expect(state.localEntries, hasLength(1));
+    expect(await File(path).exists(), isTrue);
 
     for (final task in await TaskRepository(tmpTasks()).list()) {
       await TaskRepository(tmpTasks()).delete(task.id);
@@ -189,7 +188,7 @@ void main() {
 
     await container
         .read(backupControllerProvider.notifier)
-        .importLocal(state.localEntries.single);
+        .importLocalPath(path);
 
     state = container.read(backupControllerProvider).value!;
     expect(state.lastRestore!.tasks, 1);

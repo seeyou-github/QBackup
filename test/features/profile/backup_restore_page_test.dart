@@ -30,23 +30,16 @@ const _remote = RemoteConfig(
   webdav: WebDavRemoteConfig(url: 'https://nas.example.com/dav/'),
 );
 
-/// 不碰磁盘的本地包目录：页面加载时会列一次，走真实文件系统在 widget 测试里
-/// 会让 AsyncNotifier 一直挂在 loading。
+/// 不碰磁盘的本地包存储：页面不再列目录，只留导出桩。
 class _FakeLocalStore extends LocalBundleStore {
-  _FakeLocalStore() : super(directory: Directory.systemTemp);
-
-  @override
-  Future<List<BackupEntry>> list() async => const [];
-
-  @override
-  Future<void> delete(BackupEntry entry) async {}
+  const _FakeLocalStore();
 
   @override
   Future<BackupEntry> export(
     BackupBundle bundle, {
+    required String path,
     String? password,
-    String? path,
-  }) async => BackupEntry(name: 'local.zip', path: path ?? '/tmp/local.zip');
+  }) async => BackupEntry(name: 'local.zip', path: path);
 }
 
 /// 记录对话框调用次数；返回 null 表示用户取消，不触发真实读写。
@@ -152,7 +145,7 @@ void main() {
     container = ProviderContainer(
       overrides: [
         remoteServiceProvider.overrideWithValue(remote),
-        localBundleStoreProvider.overrideWith((ref) async => _FakeLocalStore()),
+        localBundleStoreProvider.overrideWithValue(const _FakeLocalStore()),
         localFilePickerProvider.overrideWithValue(picker),
       ],
     );

@@ -56,13 +56,6 @@ class AppPaths {
   static Future<Directory> logs() async =>
       _ensure(p.join((await temp()).path, 'logs'));
 
-  /// `temp/exports/`：备份包导出/导入对话框的起始位置。
-  ///
-  /// 真正落盘的位置由用户在「另存为」里自己选；这里只是让对话框每次都从
-  /// 一个应用自己的目录打开，不去系统下载目录里建 `QBackup` 文件夹。
-  static Future<Directory> exports() async =>
-      _ensure(p.join((await temp()).path, 'exports'));
-
   /// config 下的一个文件路径（父目录会先建好）。
   static Future<String> configFile(String name) async =>
       p.join((await config()).path, name);

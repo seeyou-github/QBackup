@@ -21,60 +21,48 @@ BackupBundle _bundle({DateTime? at, String platform = 'windows'}) =>
     );
 
 void main() {
+  const store = LocalBundleStore();
   late Directory dir;
-  late LocalBundleStore store;
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('qbackup_bundle_local');
-    store = LocalBundleStore(directory: dir);
   });
 
   tearDown(() async {
     if (await dir.exists()) await dir.delete(recursive: true);
   });
 
-  test('导出用本地安全名落盘：冒号换成短横', () async {
-    final entry = await store.export(_bundle());
+  String target([String name = 'windows_2026-12-02_09-30-15.zip']) =>
+      p.join(dir.path, name);
 
-    // Windows 文件名不允许冒号，导出到本地必须是安全名。
+  test('导出到用户选定的路径', () async {
+    final entry = await store.export(_bundle(), path: target());
+
     expect(entry.name, 'windows_2026-12-02_09-30-15.zip');
-    expect(p.basename(entry.path), entry.name);
+    expect(entry.path, target());
     expect(await File(entry.path).exists(), isTrue);
     expect(entry.size, greaterThan(0));
     expect(entry.platform, 'windows');
   });
 
-  test('list 只返回能识别的备份包，最新的在前', () async {
-    await store.export(_bundle(at: DateTime(2026, 12, 1, 8)));
-    await store.export(_bundle(at: DateTime(2026, 12, 2, 8)));
-    // 干扰项：不是 zip，或者是 zip 但不是本应用的备份包。
-    await File(p.join(dir.path, 'notes.txt')).writeAsString('x');
-    await File(p.join(dir.path, 'windows_broken.zip')).writeAsString('x');
-
-    final entries = await store.list();
-
-    expect(entries.map((entry) => entry.name), [
-      'windows_2026-12-02_08-00-00.zip',
-      'windows_2026-12-01_08-00-00.zip',
-    ]);
-  });
-
   test('导出后能原样读回', () async {
-    await store.export(_bundle());
-    final entry = (await store.list()).single;
+    await store.export(_bundle(), path: target());
 
-    final restored = await store.read(entry);
+    final restored = await store.readPath(target());
 
     expect(restored.settings, {'verify.mode': 'fast'});
     expect(restored.manifest.platform, 'windows');
   });
 
   test('带口令导出的包，口令不对解不开', () async {
-    final entry = await store.export(_bundle(), password: 'p@ss');
+    await store.export(_bundle(), path: target(), password: 'p@ss');
 
-    expect((await store.read(entry, password: 'p@ss')).settings, isNotEmpty);
+    expect(
+      (await store.readPath(target(), password: 'p@ss')).settings,
+      isNotEmpty,
+    );
     await expectLater(
-      store.read(entry, password: 'wrong'),
+      store.readPath(target(), password: 'wrong'),
       throwsA(
         isA<AppError>().having(
           (error) => error.code,
@@ -85,22 +73,9 @@ void main() {
     );
   });
 
-  test('目录里没有包时 list 返回空而不是报错', () async {
-    final missing = LocalBundleStore(
-      directory: Directory(p.join(dir.path, 'not-created')),
-    );
-
-    expect(await missing.list(), isEmpty);
-  });
-
   test('读一个已经不存在的包，明确报 backup.file.missing', () async {
-    const entry = BackupEntry(
-      name: 'windows_2026-12-02_09-30-15.zip',
-      path: '/nowhere/windows_2026-12-02_09-30-15.zip',
-    );
-
     await expectLater(
-      store.read(entry),
+      store.readPath(target('nope.zip')),
       throwsA(
         isA<AppError>().having(
           (error) => error.code,
@@ -111,13 +86,14 @@ void main() {
     );
   });
 
-  test('delete 删掉导出的包', () async {
-    final entry = await store.export(_bundle());
+  test('目标目录不存在时直接失败，不替用户建目录', () async {
+    final missing = p.join(dir.path, 'not-created', 'bundle.zip');
 
-    await store.delete(entry);
-
-    expect(await File(entry.path).exists(), isFalse);
-    expect(await store.list(), isEmpty);
+    await expectLater(
+      store.export(_bundle(), path: missing),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(await Directory(p.join(dir.path, 'not-created')).exists(), isFalse);
   });
 
   test('本地名与远端名可以互相解析，导入不受短横影响', () {

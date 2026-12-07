@@ -1,5 +1,6 @@
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 
 /// 本机文件对话框：备份包导出/导入用。
 ///
@@ -27,7 +28,7 @@ class SystemLocalFilePicker implements LocalFilePicker {
     String? suggestedName,
   }) async {
     final location = await getSaveLocation(
-      initialDirectory: _dir(initialDirectory),
+      initialDirectory: await _initial(initialDirectory),
       suggestedName: suggestedName,
       acceptedTypeGroups: const [_zip],
       confirmButtonText: '保存',
@@ -38,16 +39,25 @@ class SystemLocalFilePicker implements LocalFilePicker {
   @override
   Future<String?> pickOpenFile({String? initialDirectory}) async {
     final file = await openFile(
-      initialDirectory: _dir(initialDirectory),
+      initialDirectory: await _initial(initialDirectory),
       acceptedTypeGroups: const [_zip],
       confirmButtonText: '打开',
     );
     return file?.path;
   }
 
-  String? _dir(String? path) {
+  /// 起始目录：没指定就用系统「下载」目录。
+  ///
+  /// 只读路径，**不创建目录**——应用不往用户目录里写任何东西。
+  Future<String?> _initial(String? path) async {
     final trimmed = (path ?? '').trim();
-    return trimmed.isEmpty ? null : trimmed;
+    if (trimmed.isNotEmpty) return trimmed;
+    try {
+      return (await getDownloadsDirectory())?.path;
+    } on Object {
+      // 拿不到下载目录就交给系统默认位置。
+      return null;
+    }
   }
 }
 

@@ -9,11 +9,10 @@ import '../../../../domain/backup/bundle.dart';
 import '../../../../domain/models/remote.dart';
 import '../../../../domain/services/remote_service.dart';
 
-/// 页面状态：远端历史 + 本地导出列表 + 忙碌标记 + 最近一次提示。
+/// 页面状态：远端历史 + 忙碌标记 + 最近一次提示。
 class BackupPageState {
   const BackupPageState({
     this.remoteEntries = const [],
-    this.localEntries = const [],
     this.busy = false,
     this.errorCode,
     this.notice,
@@ -21,7 +20,6 @@ class BackupPageState {
   });
 
   final List<BackupEntry> remoteEntries;
-  final List<BackupEntry> localEntries;
   final bool busy;
 
   /// 失败时的 `AppError.code`，页面据此选文案。
@@ -33,7 +31,6 @@ class BackupPageState {
 
   BackupPageState copyWith({
     List<BackupEntry>? remoteEntries,
-    List<BackupEntry>? localEntries,
     bool? busy,
     String? errorCode,
     bool clearError = false,
@@ -42,7 +39,6 @@ class BackupPageState {
     RestoreResult? lastRestore,
   }) => BackupPageState(
     remoteEntries: remoteEntries ?? this.remoteEntries,
-    localEntries: localEntries ?? this.localEntries,
     busy: busy ?? this.busy,
     errorCode: clearError ? null : (errorCode ?? this.errorCode),
     notice: clearNotice ? null : (notice ?? this.notice),
@@ -86,14 +82,6 @@ class BackupController extends AsyncNotifier<BackupPageState> {
     try {
       return await store.list();
     } on AppError {
-      return const [];
-    }
-  }
-
-  Future<List<BackupEntry>> _localEntries() async {
-    try {
-      return await (await ref.read(localBundleStoreProvider.future)).list();
-    } on Object {
       return const [];
     }
   }
@@ -145,7 +133,6 @@ class BackupController extends AsyncNotifier<BackupPageState> {
     await store.prune(keep: (await _config).keep);
     return BackupPageState(
       remoteEntries: await store.list(),
-      localEntries: await _localEntries(),
       notice: 'backup.done',
     );
   });
@@ -160,17 +147,10 @@ class BackupController extends AsyncNotifier<BackupPageState> {
         return _restoreFrom(() => store.download(entry, password: password));
       });
 
-  /// 从本地导出的包还原。
-  Future<void> importLocal(BackupEntry entry, {String? password}) =>
-      _guard(() async {
-        final local = await ref.read(localBundleStoreProvider.future);
-        return _restoreFrom(() => local.read(entry, password: password));
-      });
-
   /// 从用户选定的文件还原（系统「打开文件」）。
   Future<void> importLocalPath(String path, {String? password}) =>
       _guard(() async {
-        final local = await ref.read(localBundleStoreProvider.future);
+        final local = ref.read(localBundleStoreProvider);
         return _restoreFrom(() => local.readPath(path, password: password));
       });
 
@@ -186,7 +166,6 @@ class BackupController extends AsyncNotifier<BackupPageState> {
       await _refreshDerived();
       return BackupPageState(
         remoteEntries: await _remoteEntries(),
-        localEntries: await _localEntries(),
         notice: 'restore.done',
         lastRestore: result,
         errorCode: snapshot.isEmpty && result.tasks == 0
@@ -213,39 +192,25 @@ class BackupController extends AsyncNotifier<BackupPageState> {
       return const BackupPageState(errorCode: 'backup.target.missing');
     }
     await store.delete(entry);
-    return BackupPageState(
-      remoteEntries: await store.list(),
-      localEntries: await _localEntries(),
-    );
+    return BackupPageState(remoteEntries: await store.list());
   });
 
-  Future<void> deleteLocal(BackupEntry entry) => _guard(() async {
-    final local = await ref.read(localBundleStoreProvider.future);
-    await local.delete(entry);
-    return BackupPageState(
-      remoteEntries: await _remoteEntries(),
-      localEntries: await local.list(),
-    );
-  });
-
-  /// 一键导出到用户选定的本地文件（系统「另存为」）。
-  Future<void> exportLocal({String? password, String? path}) =>
+  /// 导出到用户在「另存为」里选定的文件。
+  ///
+  /// [path] 由调用方从系统对话框取；应用没有默认导出目录。
+  Future<void> exportLocal({required String path, String? password}) =>
       _guard(() async {
-        final local = await ref.read(localBundleStoreProvider.future);
+        final local = ref.read(localBundleStoreProvider);
         final bundle = await ref.read(backupServiceProvider).collect();
-        await local.export(bundle, password: password, path: path);
+        await local.export(bundle, path: path, password: password);
         return BackupPageState(
           remoteEntries: await _remoteEntries(),
-          localEntries: await local.list(),
           notice: 'export.done',
         );
       });
 
   Future<void> refresh() => _guard(
-    () async => BackupPageState(
-      remoteEntries: await _remoteEntries(),
-      localEntries: await _localEntries(),
-    ),
+    () async => BackupPageState(remoteEntries: await _remoteEntries()),
   );
 
   /// 统一包一层：置忙 → 执行 → 落状态；[AppError] 转成页面可读的错误码。

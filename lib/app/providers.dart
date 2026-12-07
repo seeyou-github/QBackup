@@ -244,10 +244,10 @@ final backupServiceProvider = Provider<BackupService>(
   ),
 );
 
-/// 本地导出目录（Windows 下载目录 / Android 外部目录）。
-final localBundleStoreProvider = FutureProvider<LocalBundleStore>((ref) async {
-  return LocalBundleStore(directory: await LocalBundleStore.resolveDefault());
-}, retry: noAutoRetry);
+/// 本地备份包读写：位置由用户在系统对话框里选，没有默认目录。
+final localBundleStoreProvider = Provider<LocalBundleStore>(
+  (ref) => const LocalBundleStore(),
+);
 
 /// 自动备份状态（上次上传时间 + 摘要）。
 final autoBackupStateStoreProvider = Provider<AutoBackupStateStore>(

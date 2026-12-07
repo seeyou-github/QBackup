@@ -284,9 +284,8 @@ class _BodyState extends ConsumerState<_Body> {
     _report();
   }
 
-  /// 一键备份到本地：先让用户用系统对话框选保存位置，再写包。
+  /// 一键备份到本地：只由系统「另存为」决定落点，应用没有默认导出目录。
   Future<void> _exportLocal() async {
-    final store = await ref.read(localBundleStoreProvider.future);
     final suggested = WebDavBackupStore.localNameFor(
       WebDavBackupStore.fileNameFor(
         platform: Platform.operatingSystem,
@@ -295,10 +294,7 @@ class _BodyState extends ConsumerState<_Body> {
     );
     final path = await ref
         .read(localFilePickerProvider)
-        .pickSaveFile(
-          initialDirectory: store.directory.path,
-          suggestedName: suggested,
-        );
+        .pickSaveFile(suggestedName: suggested);
     if (path == null || !mounted) return;
     final controller = ref.read(backupControllerProvider.notifier);
     await controller.exportLocal(path: path);
@@ -337,10 +333,7 @@ class _BodyState extends ConsumerState<_Body> {
   /// 一键还原：用系统「打开文件」对话框选任意位置的备份包。
   Future<void> _importLocal() async {
     final l10n = AppLocalizations.of(context)!;
-    final store = await ref.read(localBundleStoreProvider.future);
-    final path = await ref
-        .read(localFilePickerProvider)
-        .pickOpenFile(initialDirectory: store.directory.path);
+    final path = await ref.read(localFilePickerProvider).pickOpenFile();
     if (path == null || !mounted) return;
     if (!await _confirmRestore(l10n)) return;
     await ref.read(backupControllerProvider.notifier).importLocalPath(path);
