@@ -189,7 +189,9 @@ class CompressSnapshotDatabase {
         var written = 0;
         for (final row in rows) {
           _bind(insert, taskId, root, row);
-          if (++written % _chunk == 0) await Future<void>.delayed(Duration.zero);
+          if (++written % _chunk == 0) {
+            await Future<void>.delayed(Duration.zero);
+          }
         }
       } finally {
         insert.close();
