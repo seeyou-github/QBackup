@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../app/providers.dart';
 import '../../../../core/errors/app_error.dart';
 import '../../../../core/logging/app_logger.dart';
+import '../../../../core/security/local_field_codec.dart';
 import '../../../../core/widgets/app_alert.dart';
 import '../../../../data/webdav/webdav_client.dart';
 import '../../../../domain/models/remote.dart';
@@ -74,7 +75,7 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
     return null;
   }
 
-  RemoteConfig _buildRemote() => RemoteConfig(
+  RemoteConfig _buildRemote({String passwordSealed = ''}) => RemoteConfig(
     id: _id,
     name: _name.text.trim(),
     kind: RemoteKind.webdav,
@@ -82,8 +83,17 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
       url: _url.text.trim(),
       username: _username.text.trim(),
       passwordRef: _passwordRef,
+      passwordSealed: passwordSealed,
     ),
   );
+
+  /// 保存时用哪份密文：输入框填了就重新密封；没填就沿用原来的。
+  ///
+  /// 没填表示「不改口令」——不能悄悄把它清空，否则用户只是改个名字，口令就没了。
+  String _sealedPasswordOnSave() {
+    if (_password.text.isNotEmpty) return sealField(_password.text);
+    return widget.initial?.webdav?.passwordSealed ?? '';
+  }
 
   Future<void> _save() async {
     AppLogger.instance.info('ui', 'remote.save.tap', {
@@ -97,11 +107,15 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
     setState(() => _busy = true);
     try {
       if (_password.text.isNotEmpty) {
+        // 系统安全存储里继续留一份：老版本的读取路径还在用它，删掉会让
+        // 降级版本打不开。
         await ref
             .read(credentialStoreProvider)
             .write(_passwordRef, _password.text);
       }
-      await ref.read(remoteRepositoryProvider).save(_buildRemote());
+      await ref
+          .read(remoteRepositoryProvider)
+          .save(_buildRemote(passwordSealed: _sealedPasswordOnSave()));
       ref.invalidate(remotesProvider);
       AppLogger.instance.info('ui', 'remote.saved', {'remoteId': _id});
       if (mounted) context.pop();
@@ -125,9 +139,10 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
     });
     try {
       final stored = await ref.read(credentialStoreProvider).read(_passwordRef);
+      final saved = widget.initial?.webdav?.password ?? '';
       final password = _password.text.isNotEmpty
           ? _password.text
-          : stored ?? '';
+          : (saved.isNotEmpty ? saved : stored ?? '');
       final caps = await ref
           .read(webdavRemoteServiceProvider)
           .probeDirect(

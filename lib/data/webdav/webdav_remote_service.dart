@@ -288,9 +288,13 @@ class WebDavRemoteService
         message: 'Remote ${cfg.id} is not WebDAV',
       );
     }
-    final password = webdav.passwordRef.isEmpty
-        ? ''
-        : (await _credentials.read(webdav.passwordRef)) ?? '';
+    // 口令优先用配置里随包走的那份密文；老配置没有密文时回退系统安全存储。
+    final inline = webdav.password;
+    final password = inline.isNotEmpty
+        ? inline
+        : (webdav.passwordRef.isEmpty
+              ? ''
+              : (await _credentials.read(webdav.passwordRef)) ?? '');
     final signature = [
       webdav.url,
       webdav.username,

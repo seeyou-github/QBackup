@@ -1,12 +1,19 @@
+import '../../core/security/local_field_codec.dart';
 import 'remote_config.dart';
 
-/// WebDAV 远端的非敏感配置；口令以 [passwordRef] 指向系统安全存储。
+/// WebDAV 远端的配置。
+///
+/// 口令有两处可选来源，读取顺序见 [password]：
+/// - [passwordSealed]：密文，随 config_json 和备份包一起走，换机器还原后仍可用；
+/// - [passwordRef]：早期版本留下的引用键，真正的口令在系统安全存储里（按机器加密，
+///   换机就解不开）。只为兼容旧数据保留。
 class WebDavRemoteConfig {
   const WebDavRemoteConfig({
     required this.url,
     this.vendor,
     this.username = '',
     this.passwordRef = '',
+    this.passwordSealed = '',
     this.insecureTls = false,
     this.allowInsecureHttp = false,
   });
@@ -14,9 +21,28 @@ class WebDavRemoteConfig {
   final String url;
   final String? vendor;
   final String username;
+
+  /// 口令引用键（历史字段，见类文档）。
   final String passwordRef;
+
+  /// 口令密文，`qb1:` 前缀；空串表示没存过。原样落库、原样进备份包。
+  final String passwordSealed;
   final bool insecureTls;
   final bool allowInsecureHttp;
+
+  /// 解密后的口令（只在内存里）；没存过密文时为空，调用方应回退到 [passwordRef]。
+  String get password => unsealField(passwordSealed);
+
+  /// 带上新密文的一份副本；[sealed] 由 `sealField` 产出。
+  WebDavRemoteConfig withSealedPassword(String sealed) => WebDavRemoteConfig(
+    url: url,
+    vendor: vendor,
+    username: username,
+    passwordRef: passwordRef,
+    passwordSealed: sealed,
+    insecureTls: insecureTls,
+    allowInsecureHttp: allowInsecureHttp,
+  );
 
   factory WebDavRemoteConfig.fromJson(Map<String, dynamic> json) =>
       WebDavRemoteConfig(
@@ -24,6 +50,7 @@ class WebDavRemoteConfig {
         vendor: json['vendor'] as String?,
         username: json['username'] as String? ?? '',
         passwordRef: json['passwordRef'] as String? ?? '',
+        passwordSealed: json['password'] as String? ?? '',
         insecureTls: json['insecureTls'] as bool? ?? false,
         allowInsecureHttp: json['allowInsecureHttp'] as bool? ?? false,
       );
@@ -33,6 +60,8 @@ class WebDavRemoteConfig {
     if (vendor != null) 'vendor': vendor,
     'username': username,
     'passwordRef': passwordRef,
+    // 只在有密文时出现：老配置序列化后仍是原来的样子，不用无谓地改库。
+    if (passwordSealed.isNotEmpty) 'password': passwordSealed,
     'insecureTls': insecureTls,
     'allowInsecureHttp': allowInsecureHttp,
   };
@@ -139,6 +168,16 @@ class RemoteConfig {
     if (lan != null) 'lan': lan!.toJson(),
     if (local != null) 'local': local!.toJson(),
   };
+
+  /// 换上一份新的 WebDAV 口令密文（其它字段原样保留）。
+  RemoteConfig withWebDavPasswordSealed(String sealed) => RemoteConfig(
+    id: id,
+    name: name,
+    kind: kind,
+    webdav: webdav?.withSealedPassword(sealed),
+    lan: lan,
+    local: local,
+  );
 
   List<String> validate() {
     final errors = <String>[];
