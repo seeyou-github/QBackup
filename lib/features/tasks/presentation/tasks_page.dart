@@ -302,28 +302,26 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (runningThis)
-                            Consumer(
-                              builder: (context, ref, _) {
-                                final fraction = ref.watch(
-                                  runControllerProvider.select(
-                                    (state) => state.progress?.fraction ?? 0,
-                                  ),
-                                );
-                                return _RunningButton(
-                                  key: Key('task-stop-${task.id}'),
-                                  fraction: fraction,
-                                  label: l10n.taskStop,
-                                  onPressed: () {
-                                    AppLogger.instance.info('ui', 'task.stop', {
-                                      'taskId': task.id,
-                                      'runId': runInfo.recordId ?? '',
-                                    });
-                                    ref
-                                        .read(runControllerProvider.notifier)
-                                        .cancel();
-                                  },
-                                );
+                            FilledButton.tonal(
+                              key: Key('task-stop-${task.id}'),
+                              style: _runningButtonStyle,
+                              onPressed: () {
+                                AppLogger.instance.info('ui', 'task.stop', {
+                                  'taskId': task.id,
+                                  'runId': runInfo.recordId ?? '',
+                                });
+                                ref
+                                    .read(runControllerProvider.notifier)
+                                    .cancel();
                               },
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.stop, size: 16),
+                                  const SizedBox(width: 6),
+                                  Text(l10n.taskStop),
+                                ],
+                              ),
                             )
                           else
                             FilledButton(
@@ -358,6 +356,20 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
                           ),
                         ],
                       ),
+                      // 卡片上只留一句「执行中…」：进度条、百分比、网速与剩余
+                      // 时间都在进度页顶部那张卡上（那里显示的是整条任务的总进度）。
+                      if (runningThis)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6, right: 10),
+                          child: Text(
+                            l10n.taskRunning,
+                            key: Key('task-running-${task.id}'),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 12,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
                       // 执行结果贴在「执行」按钮正下方：用户点完不用切页就知道结果。
                       if (result != null)
                         Padding(
@@ -379,50 +391,11 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
   }
 }
 
-/// 运行中的「执行」按钮：环形进度 + 停止。
-///
-/// 之前运行中仍然显示「执行」，点下去只弹一句「已有任务在运行」——按钮本身
-/// 就是死路。现在它变成任务自己的停止入口，环上的进度也顺带说明在跑什么。
-class _RunningButton extends StatelessWidget {
-  const _RunningButton({
-    super.key,
-    required this.fraction,
-    required this.label,
-    required this.onPressed,
-  });
-
-  final double fraction;
-  final String label;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return FilledButton.tonal(
-      style: FilledButton.styleFrom(
-        shape: const StadiumBorder(),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        minimumSize: const Size(0, 34),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-      ),
-      onPressed: onPressed,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 14,
-            height: 14,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              value: fraction > 0 ? fraction.clamp(0.0, 1.0) : null,
-              color: theme.colorScheme.primary,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(label),
-        ],
-      ),
-    );
-  }
-}
+/// 运行中「停止」按钮的样式：和「执行」那个胶囊按钮同尺寸，只是底色淡一档。
+ButtonStyle get _runningButtonStyle => FilledButton.styleFrom(
+  shape: const StadiumBorder(),
+  padding: const EdgeInsets.symmetric(horizontal: 16),
+  minimumSize: const Size(0, 34),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+);

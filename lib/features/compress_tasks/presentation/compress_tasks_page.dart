@@ -22,7 +22,8 @@ import '../application/compress_task_runner.dart';
 /// 执行和进详情页点执行，产出的包、留下的状态完全一致。
 ///
 /// 「到底哪些文件夹变了」的逐行明细仍然只有详情页给得出（那里有整张表），
-/// 卡片这边点完就地报进度与结论，不必先逼人进详情页。
+/// 卡片这边点完只在按钮下方写一句「执行中…」；跑到哪儿了、还剩多少，去进度页
+/// 顶部那张卡上看（那里显示的是整条任务的总进度）。
 class CompressTasksPage extends ConsumerWidget {
   const CompressTasksPage({super.key});
 
@@ -214,8 +215,7 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    // 同同步页：这里只订阅「谁在跑」，不订阅进度本身，列表不会因为别处进度跳一下
-    // 就整列重画。运行中的百分比由下面那个小的 Consumer 单独订阅。
+    // 这里只订阅「谁在跑」：卡片不显示进度，进度在进度页顶部那张卡上。
     final runInfo = ref.watch(
       compressTaskRunnerProvider.select(
         (state) => (
@@ -323,12 +323,19 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
                         ),
                       ],
                     ),
-                    // 进度与结论都贴在「执行」按钮正下方：点完不用切页就知道跑到
-                    // 哪儿了、成没成。
+                    // 卡片上只留一句「执行中…」：进度条与百分比都在进度页顶部
+                    // 那张卡上显示，列表不必跟着每一跳重画。
                     if (runningThis)
                       Padding(
                         padding: const EdgeInsets.only(top: 6, right: 10),
-                        child: _RunProgress(taskId: task.id),
+                        child: Text(
+                          l10n.taskRunning,
+                          key: Key('compress-task-running-${task.id}'),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontSize: 12,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
                       ),
                     if (result != null)
                       Padding(
@@ -345,46 +352,6 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// 卡片上的实时进度：一条细进度条 + 百分比。
-///
-/// 单独一个 Consumer：只有真正在跑的那条任务会订阅进度，别的卡片不跟着重建。
-class _RunProgress extends ConsumerWidget {
-  const _RunProgress({required this.taskId});
-
-  final String taskId;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final progress = ref.watch(
-      compressTaskRunnerProvider.select((state) => state.progress),
-    );
-    final fraction = progress ?? 0;
-    final percent = (fraction * 100).round();
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          width: 96,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: LinearProgressIndicator(
-              value: fraction > 0 ? fraction.clamp(0.0, 1.0) : null,
-              minHeight: 4,
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          '$percent%',
-          key: Key('compress-task-percent-$taskId'),
-          style: theme.textTheme.labelSmall,
-        ),
-      ],
     );
   }
 }
