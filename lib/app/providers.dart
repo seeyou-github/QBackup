@@ -170,13 +170,15 @@ final compressSnapshotStoreProvider = FutureProvider<CompressSnapshotStore>((
   return FileCompressSnapshotStore(p.join(config.path, 'compress'));
 }, retry: noAutoRetry);
 
-/// 压缩任务快照：`<taskId>.ctask.json`，记录源文件与压缩包两边的校验值。
+/// 压缩任务快照：`config/db/compress.sqlite`，按一级文件夹行级读写。
+///
+/// 一个任务可能有 11 万个文件条目，整份 JSON 每次重写会产生几百 MB 写入，
+/// 所以换成按 root 整块替换的 SQLite 表。
 final compressTaskSnapshotStoreProvider =
     FutureProvider<CompressTaskSnapshotStore>((ref) async {
-      final config = await AppPaths.config();
-      return CompressTaskSnapshotStore(
-        p.join(config.path, 'compress', 'tasks'),
-      );
+      final store = await CompressTaskSnapshotStore.open();
+      ref.onDispose(store.close);
+      return store;
     }, retry: noAutoRetry);
 
 /// 压缩任务执行器：只压缩/删包，不上传。

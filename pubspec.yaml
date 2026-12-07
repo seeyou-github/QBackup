@@ -53,6 +53,9 @@ dependencies:
   drift: ^2.20.0
   sqlite3_flutter_libs: ^0.5.0
 
+  # 压缩任务快照：11 万文件的规模不适合整份 JSON，直接走原生 SQLite 行级读写。
+  sqlite3: ^3.9.2
+
   # 压缩引擎（设计文档 §6.7）：流式 zip、AES-256（WinZip AE-1）、ZIP64。
   archive: ^4.7.1
 

@@ -118,7 +118,7 @@ class LocalCompressRunService {
             case CompressRowAction.deleteArchive:
               final deleted = await _deleteArchives(config, row);
               current = _removeRoot(current, row.rootRelPath);
-              await store.save(task.id, current);
+              await store.save(task.id, current, root: row.rootRelPath);
               final result = CompressItemResult(
                 rootRelPath: row.rootRelPath,
                 action: row.action,
@@ -140,8 +140,9 @@ class LocalCompressRunService {
                 onArchiveProgress: onArchiveProgress,
               );
               current = outcome.snapshot;
-              // 每完成一行就落盘：快照是「哪些行已经处理过」的唯一依据。
-              await store.save(task.id, current);
+              // 只写这一行涉及的文件夹：整份重写会让 11 万条的快照每行写一次，
+              // 一次执行就是几百 MB 的磁盘写入。
+              await store.save(task.id, current, root: row.rootRelPath);
               results.add(outcome.result);
               onItem?.call(index, outcome.result);
             case CompressRowAction.copyFile:
@@ -154,7 +155,7 @@ class LocalCompressRunService {
                 cancel: cancel,
               );
               current = outcome.snapshot;
-              await store.save(task.id, current);
+              await store.save(task.id, current, root: row.rootRelPath);
               results.add(outcome.result);
               onItem?.call(index, outcome.result);
           }

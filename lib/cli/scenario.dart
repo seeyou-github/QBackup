@@ -260,6 +260,12 @@ class ScenarioRunner {
 
   Future<Map<String, Object?>> _fsReset(Map<String, Object?> step) async {
     final dir = Directory(_path(step['path']));
+    // 快照库可能就开在这个目录下（`.compress-state`）：不先关连接，
+    // Windows 上有打开句柄的目录删不掉。
+    if (_store != null) {
+      _store!.close();
+      _store = null;
+    }
     if (await dir.exists()) await dir.delete(recursive: true);
     await dir.create(recursive: true);
     return {'path': dir.path};
@@ -949,10 +955,14 @@ class ScenarioRunner {
 
   // ------------------------------------------------------------ 压缩任务
 
-  /// 压缩任务快照目录固定落在用例根目录下，`fs.reset` 一并清掉，
+  /// 压缩任务快照库固定落在用例根目录下，`fs.reset` 一并清掉，
   /// 用例重复跑的结果才一致（不会因为上次的快照把「新增」当成「无变化」）。
-  CompressTaskSnapshotStore get _compressStore =>
-      CompressTaskSnapshotStore(p.join(root, '.compress-state'));
+  CompressTaskSnapshotStore? _store;
+
+  Future<CompressTaskSnapshotStore> get _compressStore async =>
+      _store ??= await CompressTaskSnapshotStore.open(
+        p.join(root, '.compress-state', 'compress.sqlite'),
+      );
 
   Future<Task> _taskById(Object? value) async {
     final id = (value as String? ?? '').trim();
@@ -984,7 +994,7 @@ class ScenarioRunner {
         message: '任务 ${task.id} 没有压缩配置',
       );
     }
-    final store = _compressStore;
+    final store = await _compressStore;
     final snapshot = await store.load(task.id);
     final entries = (await const LocalScanner().scan(task.local.path)).entries;
     const planner = CompressTaskPlanner();
@@ -1124,7 +1134,7 @@ class ScenarioRunner {
     final inspection = await _inspectCompress(task);
     final service = LocalCompressRunService(
       engine: DartArchiveEngine(),
-      store: _compressStore,
+      store: await _compressStore,
     );
     final result = await service.run(
       task: task,

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:qbackup/data/archive/archive_engine.dart';
+import 'package:qbackup/data/local/compress_snapshot_database.dart';
 import 'package:qbackup/data/local/compress_task_snapshot_store.dart';
 import 'package:qbackup/data/services/local_compress_run_service.dart';
 import 'package:qbackup/domain/models/compress_config.dart';
@@ -21,9 +22,9 @@ import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/localization_delegates.dart';
 
-/// 内存快照：widget 测试的 fake async 里不适合做文件读写。
+/// 内存快照：widget 测试的 fake async 里不适合做真实库读写。
 class _MemoryStore extends CompressTaskSnapshotStore {
-  _MemoryStore(this.snapshot) : super('');
+  _MemoryStore(this.snapshot) : super(CompressSnapshotDatabase.inMemory());
 
   CompressTaskSnapshot? snapshot;
 
@@ -31,7 +32,11 @@ class _MemoryStore extends CompressTaskSnapshotStore {
   Future<CompressTaskSnapshot?> load(String taskId) async => snapshot;
 
   @override
-  Future<void> save(String taskId, CompressTaskSnapshot value) async {
+  Future<void> save(
+    String taskId,
+    CompressTaskSnapshot value, {
+    String? root,
+  }) async {
     snapshot = value;
   }
 }

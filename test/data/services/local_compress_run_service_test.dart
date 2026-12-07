@@ -92,7 +92,9 @@ void main() {
     await Directory('${root.path}/out').create(recursive: true);
 
     engine = _RecordingEngine(DartArchiveEngine(useIsolate: false));
-    store = CompressTaskSnapshotStore('${root.path}/state');
+    store = await CompressTaskSnapshotStore.open(
+      '${root.path}/state/compress.sqlite',
+    );
     service = LocalCompressRunService(engine: engine, store: store);
 
     task = Task(

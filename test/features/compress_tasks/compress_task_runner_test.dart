@@ -63,7 +63,9 @@ void main() {
     await File('${root.path}/out/Docs.zip').writeAsString('x');
     await File('${root.path}/out/Pics.zip').writeAsString(picsZipContent);
 
-    store = CompressTaskSnapshotStore('${root.path}/state');
+    store = await CompressTaskSnapshotStore.open(
+      '${root.path}/state/compress.sqlite',
+    );
     final picsFile = File('${root.path}/src/Pics/p.txt');
     final picsZip = File('${root.path}/out/Pics.zip');
     final picsZipStat = await picsZip.stat();

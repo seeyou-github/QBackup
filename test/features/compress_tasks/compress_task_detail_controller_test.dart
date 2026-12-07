@@ -59,7 +59,9 @@ void main() {
     await File('${root.path}/out/Docs.zip').writeAsString('x');
     await File('${root.path}/out/Gone.zip').writeAsString('x');
 
-    store = CompressTaskSnapshotStore('${root.path}/state');
+    store = await CompressTaskSnapshotStore.open(
+      '${root.path}/state/compress.sqlite',
+    );
     await store.save(
       't1',
       const CompressTaskSnapshot(
@@ -260,7 +262,9 @@ void main() {
     await normalZip.writeAsString(normalZipBytes);
     await hotZip.writeAsString('x');
 
-    final hotStore = CompressTaskSnapshotStore('${dir.path}/state');
+    final hotStore = await CompressTaskSnapshotStore.open(
+      '${dir.path}/state/compress.sqlite',
+    );
     await hotStore.save(
       't1',
       CompressTaskSnapshot(
@@ -555,7 +559,9 @@ void main() {
       await File('${dir.path}/src/note.txt').writeAsString('note');
       await File('${dir.path}/src/pack.zip').writeAsString('zip-bytes');
 
-      looseStore = CompressTaskSnapshotStore('${dir.path}/state');
+      looseStore = await CompressTaskSnapshotStore.open(
+        '${dir.path}/state/compress.sqlite',
+      );
       runService = LocalCompressRunService(
         engine: DartArchiveEngine(useIsolate: false),
         store: looseStore,
