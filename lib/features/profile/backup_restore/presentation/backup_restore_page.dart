@@ -61,9 +61,6 @@ class _BodyState extends ConsumerState<_Body> {
   Timer? _keepDebounce;
   bool _saving = false;
 
-  AutoBackupConfig get _config =>
-      ref.watch(autoBackupConfigProvider).value ?? const AutoBackupConfig();
-
   @override
   void dispose() {
     _keepDebounce?.cancel();
@@ -83,8 +80,11 @@ class _BodyState extends ConsumerState<_Body> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final config = _config;
-    _seed(config);
+    final configAsync = ref.watch(autoBackupConfigProvider);
+    final config = configAsync.value ?? const AutoBackupConfig();
+    // 只在配置真的读到之后回填：页面现在不再等任何 IO，首帧拿到的可能还是
+    // 加载中的占位默认值，拿它顶上去就等于把用户的真实配置冲掉。
+    if (configAsync.hasValue) _seed(config);
     final remotes = ref.watch(remotesProvider).value ?? const [];
 
     return ListView(
@@ -201,7 +201,10 @@ class _BodyState extends ConsumerState<_Body> {
   Future<void> _saveTarget() async {
     if (!mounted || _saving) return;
     _keepDebounce?.cancel();
-    final config = _config;
+    // 配置还没读到时不动手：否则会拿占位的默认值覆盖用户已有的设置。
+    final loaded = ref.read(autoBackupConfigProvider);
+    if (!loaded.hasValue) return;
+    final config = loaded.value!;
     final keep =
         int.tryParse(_keep.text.trim()) ?? AutoBackupConfig.defaultKeep;
     final path = _path.text.trim();

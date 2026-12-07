@@ -69,16 +69,16 @@ final backupControllerProvider =
 
 /// 备份/还原页的编排：汇总 → 打包 → 上传；下载 → 校验 → 预快照 → 事务写入。
 class BackupController extends AsyncNotifier<BackupPageState> {
+  /// 进页面不做任何 IO。
+  ///
+  /// 页面主体（备份目标、四个操作、「自动备份」开关）都不依赖远端/本地清单：
+  /// 那两份列表只在「从 WebDAV 还原」弹清单时才用，而那时候 [refresh] 会先拉一次。
+  /// 之前这里在 `build()` 里直接列远端目录，等于开门先等一个 WebDAV PROPFIND
+  /// （实测 0.7~0.9 秒），整页就卡在转圈上——纯属白等。
+  ///
+  /// 同步返回而不是 `async`：否则首帧仍会经过一次 AsyncLoading。
   @override
-  Future<BackupPageState> build() async => _load();
-
-  Future<BackupPageState> _load() async {
-    final state = const BackupPageState();
-    return state.copyWith(
-      remoteEntries: await _remoteEntries(),
-      localEntries: await _localEntries(),
-    );
-  }
+  BackupPageState build() => const BackupPageState();
 
   Future<List<BackupEntry>> _remoteEntries() async {
     final store = await _remoteStore();
