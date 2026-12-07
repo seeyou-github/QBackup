@@ -5,8 +5,11 @@ class AppTheme {
 
   static const seed = Color(0xFF3D6BFF);
 
-  static ThemeData get light => _build(Brightness.light);
-  static ThemeData get dark => _build(Brightness.dark);
+  // 主题算一次就缓存：`ColorScheme.fromSeed` 要现算一整套 HCT 调色板，
+  // 每取一次多花十几毫秒。原来是 getter，`QBackupApp.build` 每次重建都重算
+  // 浅色+深色两套——首帧、主题落地各一遍，白白拖慢启动。
+  static final ThemeData light = _build(Brightness.light);
+  static final ThemeData dark = _build(Brightness.dark);
 
   /// 分组卡片底色：从当前页面底色（scheme.surface）往上浮一层。
   ///
