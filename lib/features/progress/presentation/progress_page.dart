@@ -20,10 +20,19 @@ class ProgressPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // 只订阅「有没有活跃运行」这一位：进度每变一次就整页重建的话，下面的历史
-    // 列表、日志展开区都会被无谓地重画。各块自己按需订阅（见 _ActiveRun 的
-    // 子组件），刷新范围才收得住。
-    final hasActive = ref.watch(runControllerProvider.select(_hasActiveRun));
+    // 只订阅「顶部卡片还要不要显示」需要的几位：进度每变一次就整页重建的话，
+    // 下面的历史列表、日志展开区都会被无谓地重画。各块自己按需订阅（见
+    // _ActiveRun 的子组件），刷新范围才收得住。
+    final active = ref.watch(
+      runControllerProvider.select(
+        (state) => (
+          running: state.running,
+          recordId: state.record?.id,
+          status: state.record?.status,
+          errorCode: state.errorCode,
+        ),
+      ),
+    );
     final history = ref.watch(runHistoryProvider);
     final tasks = ref.watch(tasksProvider);
     // 下载任务只看列表本身：进度跳动只改各自的实时进度，不会换这份 list，
@@ -45,6 +54,23 @@ class ProgressPage extends ConsumerWidget {
       _ => <String>{},
     };
     final records = history.asData?.value ?? const <RunRecord>[];
+
+    // 跑完、结果只是「成功 / 已取消」、而且历史列表里已经有这条记录时，顶部
+    // 那张卡片就不再显示：下面已经有一条一模一样的记录，再顶一张 100% 的进度
+    // 条纯属重复。失败 / 部分完成 / 已中断仍要留着——失败原因和「补写清单」
+    // 入口只在这张卡片上。
+    final settled =
+        !active.running &&
+        (active.errorCode == null || active.errorCode == 'run.cancelled') &&
+        (active.status == RunStatus.success ||
+            active.status == RunStatus.cancelled);
+    final duplicated =
+        settled &&
+        active.recordId != null &&
+        records.any((record) => record.id == active.recordId);
+    final hasActive =
+        !duplicated &&
+        (active.running || active.recordId != null || active.errorCode != null);
 
     // 没有正在进行的任务、也没有历史记录时整页留白：空状态不摆文字提示。
     if (!hasActive && records.isEmpty && downloads.isEmpty) {
@@ -82,13 +108,6 @@ class ProgressPage extends ConsumerWidget {
     );
   }
 }
-
-/// 任务运行卡片是否还有内容可显示。
-///
-/// 下载已经不走这里了（见 [DownloadTasksController]）：它有自己的一条条记录，
-/// 所以这里只要看「在跑 / 有结果 / 出错」。
-bool _hasActiveRun(RunViewState state) =>
-    state.running || state.record != null || state.errorCode != null;
 
 class _SectionTitle extends StatelessWidget {
   const _SectionTitle({required this.title});

@@ -638,19 +638,62 @@ void main() {
     expect(find.text('还没有运行记录'), findsNothing);
   });
 
-  testWidgets('清单写失败时进度页留一个补写入口', (tester) async {
-    final fake = _FakeRunController(
-      RunViewState(
-        task: _task(),
-        errorCode: manifestErrorCode,
-        record: RunRecord(
-          id: 'run-manifest',
-          taskId: 't1',
-          status: RunStatus.partial,
-          phase: RunPhase.finalize,
-          startedAt: DateTime.utc(2026, 12, 1),
+  testWidgets('成功后不再重复顶一张 100% 的进度卡片，只在历史里留一条', (tester) async {
+    await TaskRepository(db).insert(_task());
+    final started = DateTime.utc(2026, 12, 7, 12, 16);
+    final record = RunRecord(
+      id: 'run-done',
+      taskId: 't1',
+      status: RunStatus.success,
+      phase: RunPhase.finalize,
+      startedAt: started,
+      finishedAt: started,
+      plannedFiles: 14,
+      doneFiles: 14,
+      doneBytes: 768000,
+    );
+    await RunRepository(db).save(record);
+
+    await pumpPage(
+      tester,
+      _FakeRunController(
+        RunViewState(
+          task: _task(),
+          record: record,
+          progress: const RunProgress(
+            phase: RunPhase.finalize,
+            totalFiles: 14,
+            doneFiles: 14,
+            failedFiles: 0,
+            totalBytes: 750,
+            doneBytes: 750,
+            speed: 0,
+          ),
         ),
       ),
+    );
+
+    // 顶部那张「照片备份 · 收尾 + 100%」的卡片撤掉：历史里已经有一条一样的，
+    // 上下两处重复没有意义。
+    expect(find.textContaining('· 收尾'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.text('照片备份'), findsOneWidget);
+    expect(find.byKey(const Key('run-status-run-done')), findsOneWidget);
+  });
+
+  testWidgets('清单写失败时进度页留一个补写入口', (tester) async {
+    final record = RunRecord(
+      id: 'run-manifest',
+      taskId: 't1',
+      status: RunStatus.partial,
+      phase: RunPhase.finalize,
+      startedAt: DateTime.utc(2026, 12, 1),
+    );
+    // 历史里也有这条：失败/部分完成不参与「去重」，卡片必须留着，否则
+    // 「补写清单」这个入口就没地方点了。
+    await RunRepository(db).save(record);
+    final fake = _FakeRunController(
+      RunViewState(task: _task(), errorCode: manifestErrorCode, record: record),
     );
 
     await pumpPage(tester, fake);
