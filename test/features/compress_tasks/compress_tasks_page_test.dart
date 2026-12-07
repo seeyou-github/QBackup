@@ -45,10 +45,10 @@ Task _compressTask(String id, {String name = '压缩任务'}) => Task(
   updatedAt: DateTime.utc(2026, 1, 1),
 );
 
-/// 假的压缩执行器：只验证「点了执行会启动」，以及卡片上进度/结论怎么显示。
+/// 假的压缩执行器：只验证「点了执行会启动」，以及卡片上「执行中…」/结论怎么显示。
 ///
 /// 真实实现会去扫目录、比对快照（见 compress_task_runner_test），页面测试
-/// 只关心接线：按钮 → runner → 卡片上的进度/结论。
+/// 只关心接线：按钮 → runner → 卡片上的运行态/结论。
 class _FakeRunner extends CompressTaskRunner {
   _FakeRunner(this.onRun);
 
