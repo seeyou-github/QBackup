@@ -7,6 +7,7 @@ import '../../../core/format/byte_format.dart';
 import '../../../core/widgets/app_alert.dart';
 import '../../../domain/models/download_task.dart';
 import '../../../domain/models/run_record.dart';
+import '../../../domain/models/sync_direction.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/run/progress.dart';
 import '../../../l10n/generated/app_localizations.dart';
@@ -14,6 +15,19 @@ import '../application/download_tasks_controller.dart';
 import '../application/run_controller.dart';
 import 'run_detail_dialog.dart';
 import 'run_labels.dart';
+
+/// 历史记录的任务类型：左侧展示成标签，取代原来的绿色对勾。
+enum _TaskType { compress, sync, upload, download }
+
+_TaskType _taskTypeOf(Task task) {
+  if (task.isCompress) return _TaskType.compress;
+  return switch (task.direction) {
+    SyncDirection.localToRemoteSync ||
+    SyncDirection.remoteToLocalSync => _TaskType.sync,
+    SyncDirection.localToRemoteCopy => _TaskType.upload,
+    SyncDirection.remoteToLocalCopy => _TaskType.download,
+  };
+}
 
 class ProgressPage extends ConsumerWidget {
   const ProgressPage({super.key});
@@ -44,14 +58,13 @@ class ProgressPage extends ConsumerWidget {
       AsyncData(:final value) => {for (final task in value) task.id: task.name},
       _ => <String, String>{},
     };
-    // 压缩任务的历史按「压缩包」计数，同步/直连按「文件」计数：同一个列表里
-    // 两种单位不能混着写，所以把模式也一起带下去。
-    final compressTasks = switch (tasks) {
+    // 历史行左侧的类型标签 + 压缩任务按「压缩包」计数都用这一份：
+    // 同步 / 上传 / 下载按任务方向分，压缩单独一类。
+    final taskKinds = switch (tasks) {
       AsyncData(:final value) => {
-        for (final task in value)
-          if (task.isCompress) task.id,
+        for (final task in value) task.id: _taskTypeOf(task),
       },
-      _ => <String>{},
+      _ => <String, _TaskType>{},
     };
     final records = history.asData?.value ?? const <RunRecord>[];
 
@@ -100,7 +113,7 @@ class ProgressPage extends ConsumerWidget {
               _HistoryTile(
                 record: record,
                 taskName: taskNames[record.taskId],
-                isCompress: compressTasks.contains(record.taskId),
+                type: taskKinds[record.taskId],
               ),
           ],
         ],
@@ -756,18 +769,60 @@ class _StatusBadge extends StatelessWidget {
   }
 }
 
+/// 历史行左侧的任务类型标签：压缩 / 同步 / 上传 / 下载。
+///
+/// 四种任务的文案直接借侧边栏与远端页已有的词，不另造一套。
+class _TaskTypeTag extends StatelessWidget {
+  const _TaskTypeTag({required this.type});
+
+  final _TaskType? type;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final label = switch (type) {
+      _TaskType.compress => l10n.navCompress,
+      _TaskType.sync => l10n.navTasks,
+      _TaskType.upload => l10n.remoteUpload,
+      _TaskType.download => l10n.remoteDownload,
+      null => '',
+    };
+    // 任务已经删掉时无从判断类型：留同宽占位，标题不会左右跳。
+    if (label.isEmpty) return const SizedBox(width: 48);
+    return SizedBox(
+      width: 48,
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _HistoryTile extends StatelessWidget {
-  const _HistoryTile({
-    required this.record,
-    this.taskName,
-    this.isCompress = false,
-  });
+  const _HistoryTile({required this.record, this.taskName, this.type});
 
   final RunRecord record;
   final String? taskName;
 
-  /// 压缩任务：明细单位是「压缩包」，点开的详情也只列压缩包的增删改。
-  final bool isCompress;
+  /// 任务类型：左侧标签、计数单位与点开的详情都看它；任务已删除时为 null。
+  final _TaskType? type;
+
+  bool get isCompress => type == _TaskType.compress;
 
   @override
   Widget build(BuildContext context) {
@@ -796,14 +851,9 @@ class _HistoryTile extends StatelessWidget {
       ),
       child: ListTile(
         contentPadding: EdgeInsets.zero,
-        leading: Icon(
-          record.status == RunStatus.success
-              ? Icons.check_circle_outline
-              : isCompress
-              ? Icons.folder_zip_outlined
-              : Icons.history,
-          color: color,
-        ),
+        // 左侧原来是「成功 = 绿色对勾」，现在改成任务类型标签：右侧本来就
+        // 有执行结果，左侧再重复一次状态没意义。
+        leading: _TaskTypeTag(type: type),
         title: Text(
           taskName ?? record.taskId,
           maxLines: 1,

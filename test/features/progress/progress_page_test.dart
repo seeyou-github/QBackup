@@ -53,10 +53,15 @@ class _FakeDownloadTasksController extends DownloadTasksController {
   void cancel(String id) => cancelled.add(id);
 }
 
-Task _task({TransferMode mode = TransferMode.direct}) => Task(
-  id: 't1',
-  name: '照片备份',
-  direction: SyncDirection.localToRemoteSync,
+Task _task({
+  TransferMode mode = TransferMode.direct,
+  String id = 't1',
+  String name = '照片备份',
+  SyncDirection direction = SyncDirection.localToRemoteSync,
+}) => Task(
+  id: id,
+  name: name,
+  direction: direction,
   mode: mode,
   local: const LocalRoot.path('/data'),
   remote: const WebDavTarget(remoteId: 'r1', path: 'backup'),
@@ -466,6 +471,51 @@ void main() {
 
     expect(find.text('成功'), findsOneWidget);
     expect(find.text('取消运行'), findsNothing);
+  });
+
+  testWidgets('历史行左侧显示任务类型标签，不再显示绿色对勾', (tester) async {
+    final tasks = [
+      _task(id: 'compress', name: '压缩任务', mode: TransferMode.compress),
+      _task(
+        id: 'sync',
+        name: '同步任务',
+        direction: SyncDirection.localToRemoteSync,
+      ),
+      _task(
+        id: 'upload',
+        name: '上传任务',
+        direction: SyncDirection.localToRemoteCopy,
+      ),
+      _task(
+        id: 'download',
+        name: '下载任务',
+        direction: SyncDirection.remoteToLocalCopy,
+      ),
+    ];
+    final runs = RunRepository(db);
+    for (final task in tasks) {
+      await TaskRepository(db).insert(task);
+      await runs.save(
+        RunRecord(
+          id: 'run-${task.id}',
+          taskId: task.id,
+          status: RunStatus.success,
+          phase: RunPhase.finalize,
+          startedAt: DateTime.utc(2026, 12, 7, 12),
+          finishedAt: DateTime.utc(2026, 12, 7, 12, 0, 10),
+          plannedFiles: 1,
+          doneFiles: 1,
+        ),
+      );
+    }
+
+    await pumpPage(tester, _FakeRunController(const RunViewState()));
+
+    for (final label in ['压缩', '同步', '上传', '下载']) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    // 执行结果仍然在右侧那一行显示，左侧不再重复一个绿色对勾。
+    expect(find.byIcon(Icons.check_circle_outline), findsNothing);
   });
 
   testWidgets('lists recent runs with task names', (tester) async {
