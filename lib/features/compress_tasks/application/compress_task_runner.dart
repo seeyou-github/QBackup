@@ -8,25 +8,57 @@ import '../../../domain/run/cancellation.dart';
 import '../../tasks/application/task_run_result.dart';
 import 'compress_task_detail_controller.dart';
 
+/// 压缩任务跑到哪一段了。
+enum CompressRunPhase {
+  /// 扫描源目录、与快照逐项比对，算出这一次到底要动哪些包。
+  inspecting,
+
+  /// 真正在压缩 / 复制。
+  executing,
+}
+
 /// 压缩任务「执行」的实时状态：谁在跑、跑到哪、能不能停。
 ///
-/// 卡片上的进度条、百分比、「停止」按钮都只看这一份状态，不订阅详情页的
-/// 表格控制器（那张表只在详情页里存在）。
+/// 卡片上只摆一句「执行中…」，真正的进度（百分比、进度条、已处理项数）都在
+/// 进度页顶部那张卡上——那才是「看进度」的地方，卡片列表不必跟着抖。
 class CompressTaskRunState {
   const CompressTaskRunState({
     this.taskId,
+    this.taskName,
     this.running = false,
+    this.phase = CompressRunPhase.inspecting,
     this.progress,
+    this.done = 0,
+    this.total = 0,
+    this.doneBytes = 0,
     this.cancelling = false,
   });
 
   /// 正在跑的任务 id；为空表示此刻没有压缩任务在跑。
   final String? taskId;
 
+  /// 任务名：进度页那张卡片的标题要用它。
+  final String? taskName;
+
   final bool running;
 
-  /// 0~1 的进度；null 表示还算不出来（刚起步、总数未知）。
+  /// 当前阶段（比对 / 执行）。
+  final CompressRunPhase phase;
+
+  /// 0~1 的整体进度；null 表示还算不出来（刚起步、总数未知）。
+  ///
+  /// 这是**整条任务**的进度：比对阶段是「已比对项/总项」，执行阶段是
+  /// 「已处理行/待处理行」，不是某一个压缩包自己的百分比。
   final double? progress;
+
+  /// 已处理的项数（进度页显示 x/y）。
+  final int done;
+
+  /// 本次要处理的总项数。
+  final int total;
+
+  /// 已产出的字节数（压缩包 + 同步过去的副本）。
+  final int doneBytes;
 
   /// 已点停止、还在等当前压缩包收尾。
   final bool cancelling;
@@ -71,7 +103,12 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
     final results = ref.read(taskRunResultsProvider.notifier);
     // 新一次执行先把上一轮结论擦掉：运行中挂着「上次成功」会误导。
     results.clear(task.id);
-    state = CompressTaskRunState(taskId: task.id, running: true);
+    state = CompressTaskRunState(
+      taskId: task.id,
+      taskName: task.name,
+      running: true,
+      phase: CompressRunPhase.inspecting,
+    );
     AppLogger.instance.info('ui', 'compressTask.run', {
       'taskId': task.id,
       'name': task.name,
@@ -165,8 +202,13 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
     if (!current.busy) return;
     state = CompressTaskRunState(
       taskId: current.taskId,
+      taskName: current.taskName,
       running: true,
+      phase: current.phase,
       progress: current.progress,
+      done: current.done,
+      total: current.total,
+      doneBytes: current.doneBytes,
       cancelling: true,
     );
   }
@@ -238,18 +280,33 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
     );
   }
 
-  /// 控制器每算完一根 / 压完一个包就 notify 一次，这里翻译成卡片上的进度。
+  /// 控制器每算完一项 / 压完一个包就 notify 一次，这里翻译成进度页上的总进度。
+  ///
+  /// 两段的「总进度」口径不同，但都是**整条任务**的：
+  /// - 比对阶段：已比对项 / 总项（[CompressTaskDetailController.loadingProgress]）；
+  /// - 执行阶段：已处理行 / 待处理行（[CompressTaskDetailController.progress]）。
   void _publish() {
     final controller = _controller;
     final current = state;
     if (controller == null || !current.busy) return;
+    final executing = controller.running;
+    var bytes = 0;
+    for (final result in controller.results.values) {
+      for (final archive in result.archives) {
+        bytes += archive.size;
+      }
+    }
     state = CompressTaskRunState(
       taskId: current.taskId,
+      taskName: current.taskName,
       running: true,
-      // 比对阶段用 loadingProgress（x/y 个根），执行阶段用计划内进度。
-      progress: controller.running
-          ? controller.progress
-          : controller.loadingProgress,
+      phase: executing
+          ? CompressRunPhase.executing
+          : CompressRunPhase.inspecting,
+      progress: executing ? controller.progress : controller.loadingProgress,
+      done: executing ? controller.completed : controller.loadingDone,
+      total: executing ? controller.total : controller.loadingTotal,
+      doneBytes: bytes,
       cancelling: _token?.isCancelled ?? false,
     );
   }

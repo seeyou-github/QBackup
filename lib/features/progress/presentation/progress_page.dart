@@ -13,6 +13,7 @@ import '../../../domain/run/progress.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../application/download_tasks_controller.dart';
 import '../application/run_controller.dart';
+import '../../compress_tasks/application/compress_task_runner.dart';
 import 'run_detail_dialog.dart';
 import 'run_labels.dart';
 
@@ -49,6 +50,13 @@ class ProgressPage extends ConsumerWidget {
     );
     final history = ref.watch(runHistoryProvider);
     final tasks = ref.watch(tasksProvider);
+    // 压缩任务走自己的执行器（本地产出 zip），不占 runController；这里单独订阅
+    // 它的运行态，好在进度页顶部也给它一张「正在跑」的卡片。
+    final compressActive = ref.watch(
+      compressTaskRunnerProvider.select(
+        (state) => (running: state.running, taskId: state.taskId),
+      ),
+    );
     // 下载任务只看列表本身：进度跳动只改各自的实时进度，不会换这份 list，
     // 所以整页不会跟着抖（行内的进度由 _DownloadTile 自己订阅）。
     final downloads = ref.watch(
@@ -97,9 +105,13 @@ class ProgressPage extends ConsumerWidget {
         settled &&
         active.recordId != null &&
         records.any((record) => record.id == active.recordId);
-    final hasActive =
+    // 直连运行与压缩运行是两条链路，各自一张卡片；同时只可能有一条在跑
+    // （点执行前两边都会挡并发）。
+    final runCardVisible =
         !duplicated &&
         (active.running || active.recordId != null || active.errorCode != null);
+    final compressCardVisible = compressActive.running;
+    final hasActive = runCardVisible || compressCardVisible;
 
     // 没有正在进行的任务、也没有历史记录时整页留白：空状态不摆文字提示。
     if (!hasActive && records.isEmpty && downloads.isEmpty) {
@@ -111,15 +123,123 @@ class ProgressPage extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
         children: [
-          if (hasActive)
+          if (compressCardVisible)
+            const Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: _ActiveCompressRun(),
+              ),
+            ),
+          if (compressCardVisible) const SizedBox(height: 24),
+          if (runCardVisible)
             const Card(
               margin: EdgeInsets.zero,
               child: Padding(padding: EdgeInsets.all(16), child: _ActiveRun()),
             ),
-          if (hasActive) const SizedBox(height: 24),
+          if (runCardVisible) const SizedBox(height: 24),
           for (final entry in entries) entry.widget,
         ],
       ),
+    );
+  }
+}
+
+/// 压缩任务的「正在跑」卡片：整条任务的总进度，而不是某个压缩包自己的。
+///
+/// 压缩任务不经过 [RunController]（它在本地产出 zip、不传输），所以进度页要
+/// 单独给它一张卡：阶段（比对 / 压缩）、总百分比、已处理项数、已产出字节，
+/// 以及「取消运行」。
+class _ActiveCompressRun extends ConsumerWidget {
+  const _ActiveCompressRun();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final state = ref.watch(compressTaskRunnerProvider);
+    if (!state.running) return const SizedBox.shrink();
+
+    // 复用直连运行那套阶段文案：比对 = 扫描，执行 = 压缩。
+    final phase = state.phase == CompressRunPhase.executing
+        ? RunPhase.compress
+        : RunPhase.scan;
+    final percent = state.progress == null
+        ? null
+        : (state.progress! * 100).round();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                l10n.progressRunningTitle(
+                  state.taskName ?? '',
+                  phaseLabel(l10n, phase),
+                ),
+                style: theme.textTheme.titleMedium,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (state.cancelling)
+              Text(
+                l10n.progressCancelling,
+                key: const Key('progress-compress-cancelling'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              )
+            else
+              TextButton(
+                key: const Key('progress-compress-cancel'),
+                onPressed: () =>
+                    ref.read(compressTaskRunnerProvider.notifier).cancel(),
+                child: Text(l10n.progressCancel),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: LinearProgressIndicator(
+                key: const Key('progress-compress-bar'),
+                value: state.progress,
+              ),
+            ),
+            if (percent != null) ...[
+              const SizedBox(width: 10),
+              Text(
+                l10n.progressPercent(percent),
+                key: const Key('progress-compress-percent'),
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 16,
+          runSpacing: 4,
+          children: [
+            if (state.total > 0)
+              Text(
+                l10n.progressCompressItems(state.done, state.total),
+                key: const Key('progress-compress-counts'),
+                style: theme.textTheme.bodySmall,
+              ),
+            if (state.doneBytes > 0)
+              Text(
+                formatBytes(state.doneBytes),
+                key: const Key('progress-compress-bytes'),
+                style: theme.textTheme.bodySmall,
+              ),
+          ],
+        ),
+      ],
     );
   }
 }
