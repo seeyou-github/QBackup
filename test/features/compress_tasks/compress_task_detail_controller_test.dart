@@ -263,6 +263,22 @@ void main() {
     detail.dispose();
   });
 
+  test('单行执行不进历史：只有整条任务执行才算一次运行', () async {
+    final history = _MemoryHistory();
+    final detail = controller(history: history);
+    await detail.load();
+    final docs = detail.plan!.rows.firstWhere(
+      (row) => row.rootRelPath == 'Docs',
+    );
+
+    final outcome = await detail.run(only: docs);
+
+    expect(outcome, isNotNull);
+    expect(history.records, isEmpty);
+    expect(history.items, isEmpty);
+    detail.dispose();
+  });
+
   test('单行压缩后不重扫整棵树，只把新包与快照更新掉', () async {
     var scans = 0;
     final detail = CompressTaskDetailController(

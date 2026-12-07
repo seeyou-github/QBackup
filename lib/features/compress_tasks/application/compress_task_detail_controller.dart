@@ -76,8 +76,11 @@ class CompressTaskDetailController extends ChangeNotifier {
   final LocalCompressRunService runService;
   final ExcludeRuleSet? globalExcludes;
 
-  /// 运行历史写入端：每执行一次就往进度页的历史里记一条，明细是「动了哪些
-  /// 压缩包」。为空表示这次执行不落历史（单测里的临时实例）。
+  /// 运行历史写入端：整条任务执行一次就往进度页的历史里记一条，明细是「动了
+  /// 哪些压缩包」。为空表示这次执行不落历史（单测里的临时实例）。
+  ///
+  /// 表格里单行的「压缩 / 删除压缩包」不算一次任务执行，不记历史：那是局部
+  /// 修补，记进去只会让历史列表被一串短记录刷屏。
   final RunHistoryWriter? history;
 
   final CompressTaskPlanner planner;
@@ -425,8 +428,9 @@ class CompressTaskDetailController extends ChangeNotifier {
   /// 按计划执行：需要压缩的重压、文件夹没了的删包。
   ///
   /// 传 [only] 时只处理这一行（表格里每行的「压缩 / 删除压缩包」按钮），
-  /// 其余行保持原状。每行的结果直接写回表格，**不触发整树重扫**；执行器
-  /// 逐行落盘的快照会读回内存，供下一次比对/执行使用。
+  /// 其余行保持原状，**也不写运行历史**（只有整条任务执行才算一次运行）。
+  /// 每行的结果直接写回表格，**不触发整树重扫**；执行器逐行落盘的快照会读回
+  /// 内存，供下一次比对/执行使用。
   ///
   /// [cancel] 让调用方（压缩列表卡片上的「停止」）能中断这一轮：执行器每
   /// 处理一个包之前都会检查一次令牌，已经落盘的行不会在下次被重做。
@@ -471,9 +475,10 @@ class CompressTaskDetailController extends ChangeNotifier {
     });
 
     // 进历史：进度页那条记录与点开后的「压缩包增删改」都来自这里。
+    // 只有整条任务执行才记；表格里单行的压缩是局部修补，不进历史。
     // 历史写不进去不该挡住压缩本身，所以整段失败就退化成「不记录」。
     _CompressRunJournal? journal;
-    if (history != null) {
+    if (history != null && only == null) {
       final pending = _CompressRunJournal(history: history!, task: task);
       try {
         await pending.begin(_plannedArchives(effective));
