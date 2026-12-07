@@ -58,15 +58,16 @@ class CliRunner {
     stdout.writeln('''
 用法：
   qbackup.exe --cli selftest --cases <场景文件或目录> [--out <报告.json>]
-                                [--db <数据库路径>] [--only <名字子串>]
+                                [--db <数据目录>] [--only <名字子串>]
                                 [--stop-on-failure]
                                 [--remote <远端id>]
                                 [--chunk-threshold <字节>]
                                 [--chunk-size <字节>]
                                 [--segment-size <字节>]
 
-  --db               用哪份数据库。默认是独立的 cli 库，不碰用户真实任务；
-                     测真实 WebDAV 时指向真实库的副本，才能复用已配置的远端。
+  --db               用哪个数据目录（配置文件 + 压缩快照库）。默认是独立的
+                     cli 目录，不碰用户真实配置；测真实 WebDAV 时指向 AppData
+                     的副本，才能复用已配置的远端。
   --remote           用例里 \${remote} 展开成它；远端 id 不该写死在用例里。
   --chunk-threshold  覆盖分块上传阈值（默认 256MiB），小值便于验证回退路径。
   --chunk-size       覆盖单块大小（默认 10MiB），小值才能让单个大文件切出多块。
