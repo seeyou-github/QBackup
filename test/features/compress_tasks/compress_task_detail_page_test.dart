@@ -36,6 +36,7 @@ class _MemoryStore extends CompressTaskSnapshotStore {
     String taskId,
     CompressTaskSnapshot value, {
     String? root,
+    DateTime? updatedAt,
   }) async {
     snapshot = value;
   }

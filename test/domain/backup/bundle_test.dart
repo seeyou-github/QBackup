@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/core/security/local_field_codec.dart';
 import 'package:qbackup/domain/backup/bundle.dart';
+import 'package:qbackup/domain/backup/snapshot_backup.dart';
 import 'package:qbackup/domain/models/compress_task_snapshot.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
@@ -148,39 +149,47 @@ void main() {
         exportedAt: DateTime.utc(2026, 12, 2, 8),
         scope: const {BackupScope.compressSnapshot},
       ),
-      snapshots: const {
-        't1': CompressTaskSnapshot(
-          files: {
-            'photos/a.jpg': SnapshotFile(
-              size: 12,
-              modified: null,
-              checksum: 'abc',
-            ),
-          },
-          archives: {
-            'photos.zip': SnapshotArchive(
-              name: 'photos.zip',
-              rootRelPath: 'photos',
-              size: 99,
-              checksum: 'def',
-              hot: true,
-            ),
-          },
-          checksumPolicy: 'md5',
+      snapshots: [
+        SnapshotBackup(
+          taskId: 't1',
+          taskName: '照片备份',
+          updatedAt: DateTime.utc(2026, 12, 2, 8, 30),
+          snapshot: const CompressTaskSnapshot(
+            files: {
+              'photos/a.jpg': SnapshotFile(
+                size: 12,
+                modified: null,
+                checksum: 'abc',
+              ),
+            },
+            archives: {
+              'photos.zip': SnapshotArchive(
+                name: 'photos.zip',
+                rootRelPath: 'photos',
+                size: 99,
+                checksum: 'def',
+                hot: true,
+              ),
+            },
+            checksumPolicy: 'md5',
+          ),
         ),
-      },
+      ],
     );
 
     final files = bundle.encodeFiles();
     expect(files, contains(BackupBundle.snapshotFile));
 
     final restored = BackupBundle.decode(files);
-    final snapshot = restored.snapshots['t1']!;
-    expect(snapshot.checksumPolicy, 'md5');
-    expect(snapshot.files['photos/a.jpg']!.size, 12);
-    expect(snapshot.files['photos/a.jpg']!.checksum, 'abc');
-    expect(snapshot.archives['photos.zip']!.rootRelPath, 'photos');
-    expect(snapshot.archives['photos.zip']!.hot, isTrue);
+    final item = restored.snapshots.single;
+    expect(item.taskId, 't1');
+    expect(item.taskName, '照片备份');
+    expect(item.updatedAt, DateTime.utc(2026, 12, 2, 8, 30));
+    expect(item.snapshot.checksumPolicy, 'md5');
+    expect(item.snapshot.files['photos/a.jpg']!.size, 12);
+    expect(item.snapshot.files['photos/a.jpg']!.checksum, 'abc');
+    expect(item.snapshot.archives['photos.zip']!.rootRelPath, 'photos');
+    expect(item.snapshot.archives['photos.zip']!.hot, isTrue);
   });
 
   test('声明了快照域但缺文件时当空快照', () {

@@ -7,6 +7,7 @@ import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/domain/backup/bundle.dart';
+import 'package:qbackup/domain/backup/snapshot_backup.dart';
 import 'package:qbackup/domain/models/compress_task_snapshot.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
@@ -64,6 +65,7 @@ BackupBundle _bundle({
   List<RemoteConfig> remotes = const [],
   ExcludeRuleSet excludes = const ExcludeRuleSet(),
   Map<String, String> settings = const {},
+  List<SnapshotBackup> snapshots = const [],
 }) => BackupBundle(
   manifest: BackupManifest(
     schemaVersion: BackupBundle.currentSchemaVersion,
@@ -141,35 +143,100 @@ void main() {
     expect(bundle.excludes.isEmpty, isTrue);
   });
 
-  test('备份包带上压缩任务快照', () async {
+  test('备份包带上压缩任务快照，并绑定任务名与快照时间', () async {
     await seed();
-    await snapshotStore.save('t1', _snapshot());
+    final at = DateTime.utc(2026, 12, 2, 8, 30);
+    await snapshotStore.save('t1', _snapshot(), updatedAt: at);
 
     final bundle = await service.collect();
 
     expect(bundle.manifest.covers(BackupScope.compressSnapshot), isTrue);
-    expect(bundle.snapshots.keys, ['t1']);
-    expect(bundle.snapshots['t1']!.files.keys, ['photos/a.jpg']);
+    final item = bundle.snapshots.single;
+    expect(item.taskId, 't1');
+    expect(item.taskName, '照片备份');
+    expect(item.updatedAt, at);
+    expect(item.snapshot.files.keys, ['photos/a.jpg']);
     // 快照是包里的一个独立文件，不只是内存字段。
     expect(bundle.encodeFiles(), contains(BackupBundle.snapshotFile));
   });
 
-  test('还原用包里的快照整体覆盖本地快照', () async {
-    await seed();
-    await snapshotStore.save('t1', _snapshot());
+  test('只剩快照、任务已不存在时，这份快照不进包', () async {
+    await snapshotStore.save('t-ghost', _snapshot());
+
     final bundle = await service.collect();
 
-    // 本地改成另一个任务：还原后它必须消失。
-    await snapshotStore.delete('t1');
-    await snapshotStore.save('t9', _snapshot(name: 'other/b.jpg'));
+    expect(bundle.snapshots, isEmpty);
+  });
+
+  test('包里更新的快照覆盖本地较旧的快照', () async {
+    await seed();
+    await snapshotStore.save(
+      't1',
+      _snapshot(name: 'photos/old.jpg'),
+      updatedAt: DateTime.utc(2026, 12, 2),
+    );
+    final bundle = await service.collect();
+
+    // 本地这份更旧（11 月），应被包里的盖掉
+    await snapshotStore.save(
+      't1',
+      _snapshot(name: 'photos/local.jpg'),
+      updatedAt: DateTime.utc(2026, 11, 1),
+    );
 
     final result = await service.restore(bundle);
 
     expect(result.snapshots, 1);
-    final all = await snapshotStore.loadAll();
-    expect(all.keys, ['t1']);
-    expect(all['t1']!.files.keys, ['photos/a.jpg']);
-    expect(await snapshotStore.load('t9'), isNull);
+    expect((await snapshotStore.load('t1'))!.files.keys, ['photos/old.jpg']);
+  });
+
+  test('本地快照比包里的新时，不覆盖', () async {
+    await seed();
+    await snapshotStore.save(
+      't1',
+      _snapshot(name: 'photos/backup.jpg'),
+      updatedAt: DateTime.utc(2026, 12, 1),
+    );
+    final bundle = await service.collect();
+
+    await snapshotStore.save(
+      't1',
+      _snapshot(name: 'photos/local.jpg'),
+      updatedAt: DateTime.utc(2026, 12, 3),
+    );
+    // 另一个任务的快照：合并语义下必须保留
+    await snapshotStore.save(
+      't9',
+      _snapshot(name: 'other/b.jpg'),
+      updatedAt: DateTime.utc(2026, 12, 3),
+    );
+
+    final result = await service.restore(bundle);
+
+    expect(result.snapshots, 0);
+    expect((await snapshotStore.load('t1'))!.files.keys, ['photos/local.jpg']);
+    expect(await snapshotStore.load('t9'), isNotNull);
+  });
+
+  test('包里快照对应不到任务时丢弃，不留孤儿记录', () async {
+    await seed();
+
+    final orphan = _bundle(
+      tasks: const [],
+      snapshots: [
+        SnapshotBackup(
+          taskId: 'ghost',
+          taskName: '幽灵任务',
+          updatedAt: DateTime.utc(2026, 12, 2),
+          snapshot: _snapshot(),
+        ),
+      ],
+    );
+
+    final result = await service.restore(orphan);
+
+    expect(result.snapshots, 0);
+    expect(await snapshotStore.load('ghost'), isNull);
   });
 
   test('包里没有快照域时不动本地快照', () async {
@@ -183,7 +250,7 @@ void main() {
     expect((await snapshotStore.load('t1'))!.files, isNotEmpty);
   });
 
-  test('restore 全量替换：多余数据被清掉，包内数据写入', () async {
+  test('restore 合并：本地多余数据保留，包内数据写入或覆盖', () async {
     await seed();
     await settings.setString('obsolete.key', 'x');
 
@@ -208,9 +275,12 @@ void main() {
     expect(result.excludeRules, 1);
     expect(result.settings, 1);
 
-    expect((await tasks.list()).single.id, 't9');
-    expect((await remotes.list()).single.id, 'r9');
-    expect((await excludes.load()).dirs, ['node_modules']);
+    // 任务、远端、排除规则都是合并：本地那份留着，包里的并进来。
+    expect((await tasks.list()).map((task) => task.id).toSet(), {'t1', 't9'});
+    expect((await remotes.list()).map((item) => item.id).toSet(), {'r1', 'r9'});
+    expect((await excludes.load()).dirs.toSet(), {'cache', 'node_modules'});
+    expect((await excludes.load()).files, ['*.tmp']);
+    // 设置仍是覆盖：包里没有的键被清掉。
     expect((await settings.readAll())['obsolete.key'], isNull);
     expect((await settings.readAll())['verify.mode'], 'fast');
   });
@@ -218,10 +288,15 @@ void main() {
   test('restore 只处理包里声明过的域', () async {
     await seed();
 
-    await service.restore(_bundle(scope: {BackupScope.excludes}));
+    await service.restore(
+      _bundle(
+        scope: {BackupScope.excludes},
+        excludes: const ExcludeRuleSet(dirs: ['node_modules']),
+      ),
+    );
 
-    // excludes 被清空，任务/远端/设置保持不变
-    expect((await excludes.load()).isEmpty, isTrue);
+    // excludes 合并：本地的 cache/*.tmp 留着，包里的并进来；其它域不动
+    expect((await excludes.load()).dirs.toSet(), {'cache', 'node_modules'});
     expect((await tasks.list()).single.id, 't1');
     expect((await remotes.list()).single.id, 'r1');
     expect((await settings.readAll())['verify.mode'], 'strict');

@@ -146,6 +146,34 @@ void main() {
     expect(error.code, 'task.notFound');
   });
 
+  test('删除任务时回调清理快照', () async {
+    final cleaned = <String>[];
+    final withCleanup = TaskServiceImpl(
+      repo,
+      clock: () => current,
+      idGenerator: () => 'gen-${++sequence}',
+      onDeleted: (id) async => cleaned.add(id),
+    );
+    final created = await withCleanup.create(buildTask());
+
+    await withCleanup.delete(created.id);
+
+    expect(cleaned, [created.id]);
+    expect(await repo.list(), isEmpty);
+  });
+
+  test('快照清理失败不影响删除结果', () async {
+    final withCleanup = TaskServiceImpl(
+      repo,
+      onDeleted: (id) async => throw StateError('快照库打不开'),
+    );
+    final created = await withCleanup.create(buildTask());
+
+    await withCleanup.delete(created.id);
+
+    expect(await repo.list(), isEmpty);
+  });
+
   test('重排按传入顺序生效', () async {
     final a = await service.create(buildTask(name: 'A'));
     final b = await service.create(buildTask(name: 'B'));
