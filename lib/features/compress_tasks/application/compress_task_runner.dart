@@ -156,6 +156,12 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
     // 历史是这次执行写进去的：不失效的话进度页还拿着旧列表。
     ref.invalidate(runHistoryProvider);
     ref.invalidate(latestRunProvider(task.id));
+    // 跑完了：让自动备份重新看一遍配置（要不要真传由它比对摘要决定）。
+    try {
+      ref.read(configRevisionProvider.notifier).bump();
+    } on Object {
+      // 容器已销毁（退出中）：不必再通知。
+    }
     return result;
   }
 

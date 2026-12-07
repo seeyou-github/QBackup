@@ -108,6 +108,8 @@ void main() {
     await scheduler.runNow();
     expect(uploaded, hasLength(1));
 
+    // 过了最小间隔才有机会比对内容：间隔内会先 deferred（见下一个用例）。
+    now = now.add(const Duration(minutes: 11));
     final again = await scheduler.runNow();
     expect(again, AutoBackupOutcome.skippedUnchanged);
     expect(uploaded, hasLength(1));
@@ -116,6 +118,22 @@ void main() {
     final changed = await scheduler.runNow();
     expect(changed, AutoBackupOutcome.uploaded);
     expect(uploaded, hasLength(2));
+  });
+
+  test('最小间隔内不重复上传，改动排到间隔末尾', () async {
+    await scheduler.runNow();
+    expect(uploaded, hasLength(1));
+
+    now = now.add(const Duration(minutes: 1));
+    expect(await scheduler.runNow(), AutoBackupOutcome.deferred);
+    expect(uploaded, hasLength(1));
+    // 排到「距上次上传刚好满 minGap」的那一刻。
+    expect(timers.latest.delay, const Duration(minutes: 9));
+
+    // 时间走到间隔末尾：这次才真比对，内容没变就跳过。
+    now = now.add(const Duration(minutes: 9));
+    expect(await scheduler.runNow(), AutoBackupOutcome.skippedUnchanged);
+    expect(uploaded, hasLength(1));
   });
 
   test('启动补备：无历史时安排，24 小时内不重复', () async {
@@ -198,7 +216,8 @@ void main() {
   test('摘要与上次一致时不清空已有状态', () async {
     await scheduler.runNow();
     final first = state.state;
-    await scheduler.runNow();
+    now = now.add(const Duration(minutes: 11));
+    expect(await scheduler.runNow(), AutoBackupOutcome.skippedUnchanged);
 
     expect(state.state.lastUploadedAt, first.lastUploadedAt);
     expect(state.state.digest, first.digest);

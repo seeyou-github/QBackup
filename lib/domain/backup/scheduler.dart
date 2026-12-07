@@ -52,13 +52,19 @@ enum AutoBackupOutcome {
   /// 还原/导入期间暂停，本次不执行。
   skippedPaused,
 
+  /// 距上次上传还没到 [AutoBackupScheduler.minGap]：这次不做，但已经排到
+  /// 间隔末尾，改动不会丢。
+  deferred,
+
   /// 上传或汇总失败（不抛出，交给调用方记日志）。
   failed,
 }
 
-/// 自动备份调度器（设计文档 §6.10）：变更防抖 → 内容摘要比对 → 上传。
+/// 自动备份调度器（设计文档 §6.10）：变更防抖 → 最小间隔 → 内容摘要比对 → 上传。
 ///
 /// - 变更触发：每次 [markChanged] 重置 30s 防抖窗口，窗口结束只上传一次；
+/// - 最小间隔 [minGap]：两次上传至少隔 10 分钟。配置改得频繁时（连着调几个
+///   设置、跑完任务又改任务）别把 WebDAV 当实时同步用，凑到间隔末尾再传一次；
 /// - 启动补备：距上次上传超过 24h 才跑，延迟 1 分钟避开冷启动高峰；
 /// - 摘要相同则跳过，避免频繁编辑任务时反复上传；
 /// - 还原期间 [pause]，结束后 [resume] 并补一次。
@@ -70,6 +76,7 @@ class AutoBackupScheduler {
     this.debounce = const Duration(seconds: 30),
     this.startupDelay = const Duration(minutes: 1),
     this.minInterval = const Duration(hours: 24),
+    this.minGap = const Duration(minutes: 10),
     DateTime Function()? clock,
     BackupTimerFactory? timerFactory,
   }) : _clock = clock ?? DateTime.now,
@@ -84,8 +91,15 @@ class AutoBackupScheduler {
   final Future<void> Function(BackupBundle bundle) upload;
 
   final Duration debounce;
+
+  /// 冷启动补备的延迟，避开启动高峰。
   final Duration startupDelay;
+
+  /// 「上次上传」距今超过这么久，冷启动才补一次。
   final Duration minInterval;
+
+  /// 两次上传之间的最小间隔。
+  final Duration minGap;
 
   final DateTime Function() _clock;
   final BackupTimerFactory _timerFactory;
@@ -139,14 +153,27 @@ class AutoBackupScheduler {
   }
 
   /// 立即执行一次（测试与「立即备份」按钮）。
+  ///
+  /// 距上次上传不足 [minGap] 时不做，但会把这次排到间隔末尾再跑：
+  /// 改动本身不能因为「刚刚传过」被丢掉。
   Future<AutoBackupOutcome> runNow() async {
     if (_disposed) return AutoBackupOutcome.skippedPaused;
     if (_paused) return AutoBackupOutcome.skippedPaused;
     if (_running) return AutoBackupOutcome.skippedUnchanged;
     _running = true;
     try {
-      final bundle = await snapshot();
       final previous = await stateStore.load();
+      final last = previous.lastUploadedAt;
+      if (last != null) {
+        final elapsed = _clock().difference(last);
+        if (elapsed < minGap) {
+          final wait = minGap - elapsed;
+          // 排到间隔末尾；期间再有变更只会重置到同一位置附近（防抖更短时）。
+          _schedule(wait);
+          return AutoBackupOutcome.deferred;
+        }
+      }
+      final bundle = await snapshot();
       if (previous.digest != null && previous.digest == bundle.digest) {
         return AutoBackupOutcome.skippedUnchanged;
       }

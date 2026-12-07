@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/core/app_paths.dart';
+import 'package:qbackup/data/config/json_file_store.dart';
 
 import '../../support/tmp_config.dart';
 
@@ -51,9 +52,9 @@ void main() {
         .section('settings')
         .update((data) => data['theme'] = 'dark');
 
-    // runner 保存窗口尺寸：整份重写文件，只动 window 段。
+    // 用户手工编辑配置文件：加了别的段、改了顶层内容。
     final data = await readFile();
-    data['window'] = {'width': 1600, 'height': 900};
+    data['custom'] = {'note': 'hand-edited'};
     await file.writeAsString(jsonEncode(data));
     // 让文件时间戳跨过一刻，模拟「两次写入不是同一瞬间」。
     await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -63,8 +64,21 @@ void main() {
         .update((data) => data['theme'] = 'light');
 
     final raw = await readFile();
-    expect(raw['window'], {'width': 1600, 'height': 900});
+    expect(raw['custom'], {'note': 'hand-edited'});
     expect((raw['settings']! as Map)['theme'], 'light');
+  });
+
+  test('写盘成功后通知一次（自动备份据此触发）', () async {
+    var notified = 0;
+    final store = JsonFileStore(
+      () => AppPaths.configFile('settings.json'),
+      onChanged: () => notified++,
+    );
+    await store.section('settings').update((data) => data['theme'] = 'dark');
+    expect(notified, 1);
+
+    await store.section('settings').update((data) => data['theme'] = 'light');
+    expect(notified, 2);
   });
 
   test('read 返回副本，改它不影响缓存', () async {

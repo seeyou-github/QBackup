@@ -316,6 +316,20 @@ class RunController extends Notifier<RunViewState> {
       await _foreground.stop();
       ref.invalidate(latestRunProvider(task.id));
       ref.invalidate(runHistoryProvider);
+      _notifyRunFinished();
+    }
+  }
+
+  /// 一次运行结束：让自动备份知道「该重新看一遍了」。
+  ///
+  /// 运行本身不写配置，但跑完往往意味着任务状态、目标目录内容都变了，用户
+  /// 也希望这时远端能拿到一份新备份。真正要不要传由调度器的摘要比对与
+  /// minGap 决定，这里只负责敲门。
+  void _notifyRunFinished() {
+    try {
+      ref.read(configRevisionProvider.notifier).bump();
+    } on Object {
+      // 容器已销毁（退出中）：不必再通知。
     }
   }
 
@@ -423,6 +437,7 @@ class RunController extends Notifier<RunViewState> {
       await _foreground.stop();
       ref.invalidate(latestRunProvider(task.id));
       ref.invalidate(runHistoryProvider);
+      _notifyRunFinished();
     }
   }
 

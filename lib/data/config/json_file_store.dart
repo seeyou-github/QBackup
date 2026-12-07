@@ -16,7 +16,6 @@ import '../../core/logging/app_logger.dart';
 /// ```json
 /// {
 ///   "version": 1,
-///   "window":   { "width": 1280, "height": 720 },
 ///   "settings": { ... },
 ///   "remotes":  [ ... ],
 ///   "tasks":    [ ... ],
@@ -28,9 +27,16 @@ import '../../core/logging/app_logger.dart';
 /// 上，队列与缓存也是共享的——所以彼此不会覆盖，也不会出现两份缓存。
 ///
 /// 大块或高频的数据不走这里：压缩快照存 SQLite，运行记录写 `temp/` 下的追加文件。
+///
+/// 窗口尺寸不在这份文件里：它由 Windows runner（`windows/runner/utils.cpp`）
+/// 自己写在 `config/window.json`。两处都改同一份文件，早晚会把对方的改动盖掉。
 class JsonFileStore {
-  JsonFileStore(Future<String> Function() path)
-    : _shared = _Shared(path),
+  /// [onChanged] 在**每次写盘成功后**调用（一份文件一个回调，各 section 共用）。
+  ///
+  /// 自动备份靠它精确感知「配置真的变了」：设置、任务、远端、排除规则都写这份
+  /// 文件，挂在这里就不必为每个仓储各接一根线，也不用轮询。
+  JsonFileStore(Future<String> Function() path, {void Function()? onChanged})
+    : _shared = _Shared(path, onChanged),
       _section = const [];
 
   JsonFileStore._(this._shared, this._section);
@@ -47,27 +53,68 @@ class JsonFileStore {
   /// 读一份副本：调用方随便改都不会影响缓存。
   ///
   /// 这一段不存在时返回空 map（不是 null）：设置页、任务列表拿到空表就行。
+  ///
+  /// 只拷顶层：**嵌套的集合仍是文件树里的引用，只能读**。要改请走 [update]
+  /// （那里会先深拷贝这一段），不要在读到的东西上就地增删。
   Future<Map<String, Object?>> read() async =>
       Map<String, Object?>.of(_target(await _shared.load(), create: false));
 
   /// 在写锁内修改并落盘。
   ///
-  /// [action] 里直接改传入的 map；抛异常则不写盘，内存缓存也保持原样。
+  /// [action] 里直接改传入的 map（只能整个键赋值/删除，别就地改嵌套集合）；
+  /// 抛异常则不写盘，改动随深拷贝一起丢弃，内存缓存保持原样。
   Future<T> update<T>(FutureOr<T> Function(Map<String, Object?> data) action) {
     return _shared.serialize(() async {
-      final root = await _shared.load();
+      // 先把这一段的路径与内容拷出来再改：写盘失败时缓存还是上一次落盘的
+      // 状态，不会出现「内存里已经是新值、磁盘上还是旧值」。
+      final root = _cloneWithSection(await _shared.load());
       final target = _target(root, create: true);
-      final draft = Map<String, Object?>.of(target);
-      final result = await action(draft);
-      // 原地替换：target 是 root 树上的节点，改它等于改整份文件的那一段。
-      target
-        ..clear()
-        ..addAll(draft);
+      final result = await action(target);
       root['version'] = 1;
-      await _shared.write(root);
+      try {
+        await _shared.write(root);
+      } on Object {
+        // 落盘失败：丢掉缓存，下次读盘拿磁盘上的真实内容。
+        _shared.invalidate();
+        rethrow;
+      }
       return result;
     });
   }
+
+  /// 复制一份「顶层 + 本 section 路径 + 本 section 内容」，其余段沿用原引用。
+  ///
+  /// 只深拷自己这一段：既不用为一次设置保存复制整份任务列表，也不会让别人
+  /// 那一段的内容被就地改动。
+  Map<String, Object?> _cloneWithSection(Map<String, Object?> root) {
+    // 整份文件视图（`RunRepository` 的 index.json）：全都可能被改，整份深拷。
+    if (_section.isEmpty) return _deepCopy(root);
+    final out = Map<String, Object?>.of(root);
+    var source = root;
+    var copy = out;
+    for (var i = 0; i < _section.length; i++) {
+      final key = _section[i];
+      final raw = source[key];
+      final child = raw is Map<String, Object?> ? raw : <String, Object?>{};
+      final cloned = i == _section.length - 1
+          ? _deepCopy(child)
+          : Map<String, Object?>.of(child);
+      copy[key] = cloned;
+      source = child;
+      copy = cloned;
+    }
+    return out;
+  }
+
+  static Map<String, Object?> _deepCopy(Map<String, Object?> source) => {
+    for (final entry in source.entries) entry.key: _deepCopyValue(entry.value),
+  };
+
+  static Object? _deepCopyValue(Object? value) => switch (value) {
+    Map<String, Object?>() => _deepCopy(value),
+    List<Object?>() => [for (final item in value) _deepCopyValue(item)],
+    _ => value,
+  };
 
   /// 沿 [_section] 找到目标对象；[create] 为真时缺失的层级就地补空对象。
   ///
@@ -113,19 +160,28 @@ class JsonFileStore {
 ///
 /// 各 section 视图共用同一个实例，所以「按文件串行」和「一份缓存」都成立。
 class _Shared {
-  _Shared(this._path);
+  _Shared(this._path, [this._onChanged]);
 
   final Future<String> Function() _path;
+
+  /// 写盘成功后通知（一份文件一个，各 section 视图共用）。
+  final void Function()? _onChanged;
 
   Map<String, Object?>? _cache;
   DateTime? _stamp;
   Future<void> _queue = Future<void>.value();
 
+  /// 丢掉缓存：下次读盘拿磁盘上的真实内容（写盘失败时用）。
+  void invalidate() {
+    _cache = null;
+    _stamp = null;
+  }
+
   Future<Map<String, Object?>> load() async {
     final path = await _path();
     final file = File(path);
     // 文件被外部改过就重读：用户可以手工编辑配置，测试里也可能有另一个
-    // 实例刚写过同一个文件；窗口尺寸是 runner 直接改这个文件的。
+    // 实例刚写过同一个文件。
     DateTime? stamp;
     try {
       if (await file.exists()) stamp = (await file.stat()).modified;
@@ -163,6 +219,12 @@ class _Shared {
     await tmp.rename(path);
     _stamp = (await File(path).stat()).modified;
     _cache = data;
+    // 落盘之后才通知：自动备份据此认为「配置真的变了」，写失败时不该吵它。
+    try {
+      _onChanged?.call();
+    } on Object {
+      // 监听方自己的问题不该冒到保存调用上。
+    }
   }
 
   Future<T> serialize<T>(Future<T> Function() action) {

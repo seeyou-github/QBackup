@@ -40,13 +40,41 @@ import '../features/profile/application/transfer_settings_controller.dart';
 import '../features/profile/backup_restore/application/auto_backup_config_controller.dart';
 import '../platform/system_proxy.dart';
 
+/// 配置版本号：只要「备份包里会出现的内容」变了就 +1。
+///
+/// 自动备份据此精确触发，不再轮询：
+/// - 配置文件写盘成功（设置 / 任务 / 远端 / 排除规则）→ [configStoreProvider] 里挂的回调；
+/// - 同步 / 压缩任务执行结束 → 两个执行器各自在收尾时 bump 一次。
+///
+/// 只是个计数器：监听方关心的是「变过」，不是「变成几」。
+class ConfigRevision extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state = state + 1;
+}
+
+final configRevisionProvider = NotifierProvider<ConfigRevision, int>(
+  ConfigRevision.new,
+);
+
 /// 唯一的配置文件：`config/settings.json`。
 ///
-/// 设置、窗口尺寸（runner 直接改这个文件）、远端、任务、排除规则都在同一份里；
-/// 各仓储用 [JsonFileStore.section] 只碰自己那段，写入共享同一个串行队列，
-/// 所以不会互相覆盖。落盘仍是「写 tmp 再 rename」，与是否分文件无关。
+/// 设置、远端、任务、排除规则都在同一份里；各仓储用 [JsonFileStore.section]
+/// 只碰自己那段，写入共享同一个串行队列，所以不会互相覆盖。落盘仍是「写 tmp
+/// 再 rename」。窗口尺寸不在这里（runner 自己写 `config/window.json`）。
 final configStoreProvider = Provider<JsonFileStore>(
-  (ref) => JsonFileStore(() => AppPaths.configFile('settings.json')),
+  (ref) => JsonFileStore(
+    () => AppPaths.configFile('settings.json'),
+    onChanged: () {
+      // 写盘成功才走到这里。容器可能已经销毁（退出中），那样就不必再通知。
+      try {
+        ref.read(configRevisionProvider.notifier).bump();
+      } on Object {
+        // 忽略：没人听本次改动。
+      }
+    },
+  ),
 );
 
 final taskRepositoryProvider = Provider<TaskRepository>(

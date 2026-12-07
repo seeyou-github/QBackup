@@ -25,7 +25,6 @@ class AutoBackupHost extends ConsumerStatefulWidget {
 
 class _AutoBackupHostState extends ConsumerState<AutoBackupHost> {
   AutoBackupScheduler? _scheduler;
-  Timer? _changes;
   bool _paused = false;
 
   @override
@@ -37,7 +36,6 @@ class _AutoBackupHostState extends ConsumerState<AutoBackupHost> {
 
   @override
   void dispose() {
-    _changes?.cancel();
     _scheduler?.dispose();
     super.dispose();
   }
@@ -54,8 +52,6 @@ class _AutoBackupHostState extends ConsumerState<AutoBackupHost> {
   }
 
   Future<void> _rebuild(AutoBackupConfig config) async {
-    _changes?.cancel();
-    _changes = null;
     _scheduler?.dispose();
     _scheduler = null;
     if (!mounted || !config.canRun) return;
@@ -89,14 +85,6 @@ class _AutoBackupHostState extends ConsumerState<AutoBackupHost> {
     }
     _scheduler = scheduler;
 
-    // 配置是 `config/*.json` 文件，没有表更新事件可订阅。改成低频轮询：
-    // 每 2 分钟提醒调度器一次，它自己会比对内容摘要，没变就不会真的上传。
-    // 自动备份本来就是小时级的事，这个节奏既不漏变化，也不给启动路径添负担。
-    _changes = Timer.periodic(
-      const Duration(minutes: 2),
-      (_) => _scheduler?.markChanged(),
-    );
-
     if (_paused) scheduler.pause();
     await scheduler.start();
   }
@@ -107,6 +95,15 @@ class _AutoBackupHostState extends ConsumerState<AutoBackupHost> {
     ref.listen(autoBackupConfigProvider, (previous, next) {
       final config = next.value;
       if (config != null) unawaited(_rebuild(config));
+    });
+    // 内容变化 → 重置防抖窗口。
+    //
+    // 触发源是 [configRevisionProvider]：配置写盘成功（设置 / 任务 / 远端 /
+    // 排除规则）+ 同步、压缩任务执行结束各 bump 一次。以前是每 2 分钟轮询一
+    // 遍，而每次轮询都要把整份配置连同全部压缩快照汇总、算一次摘要——白白做
+    // 重活。现在只在真的改过之后算，间隔由调度器的 minGap 兜住。
+    ref.listen(configRevisionProvider, (previous, next) {
+      _scheduler?.markChanged();
     });
     // 还原期间暂停，避免「还原一半又上传」
     ref.listen(restoreInProgressProvider, (previous, next) {
