@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:qbackup/app/providers.dart';
-import 'package:qbackup/core/app_paths.dart';
 import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/core/security/local_field_codec.dart';
 import 'package:qbackup/data/repos/remote_health.dart';
@@ -27,6 +26,9 @@ void main() {
 
   setUp(() async {
     await resetTmpConfig();
+    // widget 测试跑在 fake-async 区：配置走内存树，否则页面读配置的 future
+    // 永远不会返回（真实文件 IO 在那个区里不推进）。
+    useMemoryConfig();
     service = FakeWebDavRemoteService();
   });
 
@@ -55,7 +57,10 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [webdavRemoteServiceProvider.overrideWithValue(service)],
+        overrides: [
+          webdavRemoteServiceProvider.overrideWithValue(service),
+          configStoreProvider.overrideWithValue(tmpConfigStore()),
+        ],
         child: MaterialApp.router(
           routerConfig: router,
           locale: const Locale('zh'),
@@ -136,9 +141,8 @@ void main() {
     // 口令只以密文存在配置里。
     expect(remote.webdav?.password, 'secret');
 
-    // 文件里只能是密文，不能出现明文口令。
-    final raw = await File(await AppPaths.configFile('settings.json'))
-        .readAsString();
+    // 存下来的只能是密文，配置里不能出现明文口令。
+    final raw = jsonEncode(await tmpConfigStore().read());
     expect(raw.contains('secret'), isFalse);
   });
 

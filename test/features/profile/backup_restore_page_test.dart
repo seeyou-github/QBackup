@@ -139,6 +139,8 @@ void main() {
 
   setUp(() async {
     await resetTmpConfig();
+    // widget 测试跑在 fake-async 区：配置改走内存树，页面才不会卡在 loading。
+    useMemoryConfig();
     remote = _FakeStore();
     picker = _FakeFilePicker();
     await RemoteRepository(tmpRemotes()).save(_remote);
@@ -146,6 +148,7 @@ void main() {
     remote.seedDir('QBackup/2026');
     container = ProviderContainer(
       overrides: [
+        configStoreProvider.overrideWithValue(tmpConfigStore()),
         remoteServiceProvider.overrideWithValue(remote),
         localBundleStoreProvider.overrideWithValue(const _FakeLocalStore()),
         // 快照库走内存：widget 测试里别去开真实 sqlite 文件。

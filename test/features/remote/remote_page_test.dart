@@ -109,6 +109,7 @@ void main() {
 
   setUp(() async {
     await resetTmpConfig();
+    useMemoryConfig();
     service = FakeRemoteService();
     // 真实 I/O 必须在 setUp 里做：testWidgets 的假异步环境下 await 文件系统会挂住。
     downloadDir = await Directory.systemTemp.createTemp('remote_dl');
@@ -142,6 +143,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          configStoreProvider.overrideWithValue(tmpConfigStore()),
           remoteServiceProvider.overrideWithValue(service),
           ...overrides,
         ],

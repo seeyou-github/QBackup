@@ -63,6 +63,7 @@ void main() {
 
   setUp(() async {
     await resetTmpConfig();
+    useMemoryConfig();
     service = FakeRemoteService();
     await RemoteRepository(tmpRemotes()).save(_remote);
     dir = await Directory.systemTemp.createTemp('diff_page');
@@ -116,7 +117,10 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [remoteServiceProvider.overrideWithValue(service)],
+        overrides: [
+          configStoreProvider.overrideWithValue(tmpConfigStore()),
+          remoteServiceProvider.overrideWithValue(service),
+        ],
         child: MaterialApp(
           home: DiffPage(task: task),
           locale: const Locale('zh'),
@@ -371,6 +375,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          configStoreProvider.overrideWithValue(tmpConfigStore()),
           remoteServiceProvider.overrideWithValue(service),
           runControllerProvider.overrideWith(() => run),
         ],

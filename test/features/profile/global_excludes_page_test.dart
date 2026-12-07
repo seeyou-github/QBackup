@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/data/repos/exclude_repository.dart';
 import 'package:qbackup/domain/rules/rule_codec.dart';
 import 'package:qbackup/features/profile/global_excludes/presentation/global_excludes_page.dart';
@@ -15,6 +16,7 @@ import '../../support/tmp_config.dart';
 Future<void> _pumpPage(WidgetTester tester) async {
   await tester.pumpWidget(
     ProviderScope(
+      overrides: [configStoreProvider.overrideWithValue(tmpConfigStore())],
       child: MaterialApp(
         locale: const Locale('zh'),
         localizationsDelegates: appLocalizationsDelegates,
@@ -45,7 +47,11 @@ Future<void> _longPress(WidgetTester tester, String scope, int index) async {
 }
 
 void main() {
-  setUp(resetTmpConfig);
+  setUp(() async {
+    await resetTmpConfig();
+    // widget 测试跑在 fake-async 区：配置走内存树，页面才不会卡在 loading。
+    useMemoryConfig();
+  });
 
   testWidgets('shows hint, both sections and empty placeholders', (
     tester,
@@ -149,6 +155,7 @@ void main() {
     );
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [configStoreProvider.overrideWithValue(tmpConfigStore())],
         child: MaterialApp.router(
           routerConfig: router,
           locale: const Locale('zh'),

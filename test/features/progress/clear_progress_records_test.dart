@@ -1,20 +1,22 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:qbackup/data/repos/run_repository.dart';
-import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/run_record.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/features/progress/application/download_tasks_controller.dart';
 import 'package:qbackup/features/progress/application/run_controller.dart';
+import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/features/progress/presentation/clear_progress_records.dart';
 import 'package:qbackup/features/progress/presentation/progress_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/localization_delegates.dart';
+import '../../support/memory_run_repository.dart';
 import '../../support/tmp_config.dart';
+
+import 'package:qbackup/data/repos/task_repository.dart';
 
 class _FakeRunController extends RunController {
   _FakeRunController(this._initial);
@@ -72,9 +74,12 @@ RunRecord _record() => RunRecord(
 void main() {
   late _FakeRunController runs;
   late _FakeDownloadTasksController downloads;
+  late MemoryRunRepository history;
 
   setUp(() async {
     await resetTmpConfig();
+    useMemoryConfig();
+    history = MemoryRunRepository();
     runs = _FakeRunController(const RunViewState());
     downloads = _FakeDownloadTasksController(
       const DownloadTasksState(loaded: true),
@@ -91,6 +96,8 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          configStoreProvider.overrideWithValue(tmpConfigStore()),
+          runRepositoryProvider.overrideWithValue(history),
           runControllerProvider.overrideWith(() => runs),
           downloadTasksProvider.overrideWith(() => downloads),
         ],
@@ -120,7 +127,7 @@ void main() {
 
   testWidgets('确认后删掉运行记录、收起运行卡片并清空下载记录', (tester) async {
     await TaskRepository(tmpTasks()).insert(_task());
-    await RunRepository.inDirectory(await tmpRunDirectory()).save(_record());
+    await history.save(_record());
     await pumpHost(tester);
 
     expect(find.byKey(const Key('run-status-run-old')), findsOneWidget);
@@ -133,10 +140,7 @@ void main() {
     await tester.tap(find.byKey(const Key('progress-clear-confirm')));
     await tester.pumpAndSettle();
 
-    expect(
-      await RunRepository.inDirectory(await tmpRunDirectory()).listRecent(),
-      isEmpty,
-    );
+    expect(await history.listRecent(), isEmpty);
     expect(find.byKey(const Key('run-status-run-old')), findsNothing);
     expect(runs.dismissCalls, 1);
     expect(downloads.clearCalls, 1);
@@ -144,7 +148,7 @@ void main() {
 
   testWidgets('取消不动任何记录', (tester) async {
     await TaskRepository(tmpTasks()).insert(_task());
-    await RunRepository.inDirectory(await tmpRunDirectory()).save(_record());
+    await history.save(_record());
     await pumpHost(tester);
 
     await tester.tap(find.byKey(const Key('clear')));
@@ -152,10 +156,7 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
 
-    expect(
-      await RunRepository.inDirectory(await tmpRunDirectory()).listRecent(),
-      hasLength(1),
-    );
+    expect(await history.listRecent(), hasLength(1));
     expect(find.byKey(const Key('run-status-run-old')), findsOneWidget);
     expect(runs.dismissCalls, 0);
     expect(downloads.clearCalls, 0);

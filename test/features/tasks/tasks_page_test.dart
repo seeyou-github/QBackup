@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/data/repos/run_repository.dart';
-import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/run_record.dart';
@@ -18,6 +17,7 @@ import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/fakes.dart';
 import '../../support/localization_delegates.dart';
+import '../../support/memory_run_repository.dart';
 import '../../support/tmp_config.dart';
 
 Task _task(String id, {String? name}) => Task(
@@ -77,6 +77,7 @@ Widget _routerApp({
   required TaskService service,
   List<RemoteConfig> remotes = const [],
   RunController? runController,
+  RunRepository? runs,
 }) {
   final router = GoRouter(
     initialLocation: '/tasks',
@@ -100,6 +101,7 @@ Widget _routerApp({
     overrides: [
       taskServiceProvider.overrideWithValue(service),
       remotesProvider.overrideWith((ref) async => remotes),
+      if (runs != null) runRepositoryProvider.overrideWithValue(runs),
       if (runController != null)
         runControllerProvider.overrideWith(() => runController),
     ],
@@ -219,9 +221,11 @@ void main() {
 
   testWidgets('interrupted run offers resume', (tester) async {
     final task = _task('a', name: '照片备份');
-    await TaskRepository(tmpTasks()).insert(task);
-    final runs = RunRepository.inDirectory(await tmpRunDirectory());
-    addTearDown(runs.dispose);
+    // 运行记录只能放内存：widget 测试的 fake-async 区里真实文件 IO 不会返回，
+    // 页面读 index.json 会一直停在 loading（以前用的内存数据库没有这个问题）。
+    final runs = MemoryRunRepository();
+    // 不放 dispose：内存仓储没有句柄要释放，而在 fake-async 区里 await 收尾
+    // 的微任务不会被推进，反而会把这个用例挂死。
     await runs.save(
       RunRecord(
         id: 'run-old',
@@ -231,7 +235,9 @@ void main() {
         startedAt: DateTime.utc(2026, 1, 2),
       ),
     );
-    await tester.pumpWidget(_routerApp(service: FakeTaskService([task])));
+    await tester.pumpWidget(
+      _routerApp(service: FakeTaskService([task]), runs: runs),
+    );
     await tester.pumpAndSettle();
 
     // 中断状态不再单独占一行文字，靠按钮文案「继续」表达。
