@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/core/errors/app_error.dart';
+import 'package:qbackup/core/security/local_field_codec.dart';
 import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/remote_health.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
@@ -16,7 +17,6 @@ import 'package:qbackup/features/profile/webdav/presentation/webdav_editor_page.
 import 'package:qbackup/features/profile/webdav/presentation/webdav_settings_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
-import '../../support/fake_credential_store.dart';
 import '../../support/fake_webdav_service.dart';
 import '../../support/localization_delegates.dart';
 
@@ -24,12 +24,10 @@ AppDatabase _database() => AppDatabase(executor: NativeDatabase.memory());
 
 void main() {
   late AppDatabase db;
-  late InMemoryCredentialStore credentials;
   late FakeWebDavRemoteService service;
 
   setUp(() {
     db = _database();
-    credentials = InMemoryCredentialStore();
     service = FakeWebDavRemoteService();
   });
 
@@ -62,7 +60,6 @@ void main() {
       ProviderScope(
         overrides: [
           appDatabaseProvider.overrideWithValue(db),
-          credentialStoreProvider.overrideWithValue(credentials),
           webdavRemoteServiceProvider.overrideWithValue(service),
         ],
         child: MaterialApp.router(
@@ -90,13 +87,10 @@ void main() {
         webdav: WebDavRemoteConfig(
           url: url,
           username: 'alice',
-          passwordRef: 'webdav:$id',
+          passwordSealed: secret == null ? '' : sealField(secret),
         ),
       ),
     );
-    if (secret != null) {
-      await credentials.write('webdav:$id', secret);
-    }
   }
 
   Future<void> openEditor(WidgetTester tester) async {
@@ -145,7 +139,8 @@ void main() {
     final remote = remotes.single;
     expect(remote.name, 'NAS');
     expect(remote.webdav?.username, 'alice');
-    expect(credentials.secrets[remote.webdav!.passwordRef], 'secret');
+    // 口令只以密文存在配置里。
+    expect(remote.webdav?.password, 'secret');
 
     final rows = await db.select(db.remoteRows).get();
     expect(rows.single.configJson.contains('secret'), isFalse);
@@ -204,7 +199,8 @@ void main() {
 
     expect(find.text('NAS 2'), findsOneWidget);
     expect((await RemoteRepository(db).list()).single.name, 'NAS 2');
-    expect(credentials.secrets['webdav:r1'], 'pass');
+    // 没重填口令时沿用原来那份密文。
+    expect((await RemoteRepository(db).list()).single.webdav?.password, 'pass');
   });
 
   testWidgets('deletes a device with its secret and health marker', (
@@ -225,7 +221,6 @@ void main() {
 
     expect(find.text('还没有远端设备'), findsOneWidget);
     expect(await RemoteRepository(db).list(), isEmpty);
-    expect(credentials.secrets, isEmpty);
     expect(
       await SettingsRepository(db).getString(RemoteHealth.key('r1')),
       isNull,

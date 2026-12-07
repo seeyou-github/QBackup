@@ -19,7 +19,6 @@ import 'package:qbackup/domain/models/transfer_settings.dart';
 import 'package:qbackup/domain/services/remote_service.dart';
 import 'package:qbackup/features/progress/application/run_controller.dart';
 
-import '../../support/fake_credential_store.dart';
 import '../../support/fake_remote_service.dart';
 
 class _TrackingService extends FakeRemoteService {
@@ -70,7 +69,6 @@ const _remote = RemoteConfig(
   webdav: WebDavRemoteConfig(
     url: 'https://nas.example.com/dav/',
     username: 'alice',
-    passwordRef: 'remote.r1.password',
   ),
 );
 
@@ -107,7 +105,6 @@ void main() {
       overrides: [
         appDatabaseProvider.overrideWithValue(db),
         remoteServiceProvider.overrideWithValue(service),
-        credentialStoreProvider.overrideWithValue(InMemoryCredentialStore()),
       ],
     );
   });

@@ -3,10 +3,8 @@ import 'package:qbackup/data/webdav/webdav_client.dart';
 import 'package:qbackup/data/webdav/webdav_remote_service.dart';
 import 'package:qbackup/domain/models/remote_capabilities.dart';
 
-import 'fake_credential_store.dart';
-
 class FakeWebDavRemoteService extends WebDavRemoteService {
-  FakeWebDavRemoteService() : super(InMemoryCredentialStore());
+  FakeWebDavRemoteService();
 
   RemoteCapabilities result = const RemoteCapabilities(canWrite: true);
   AppError? error;

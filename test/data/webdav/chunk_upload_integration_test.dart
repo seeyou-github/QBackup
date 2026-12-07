@@ -1,18 +1,17 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qbackup/core/security/local_field_codec.dart';
 import 'package:qbackup/data/webdav/webdav_remote_service.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 
-import '../../support/fake_credential_store.dart';
 import '../../support/fake_webdav_server.dart';
 
 void main() {
   late FakeWebDavServer server;
   late Directory dir;
   late File file;
-  late InMemoryCredentialStore credentials;
 
   RemoteConfig remote() => RemoteConfig(
     id: 'r1',
@@ -21,7 +20,7 @@ void main() {
     webdav: WebDavRemoteConfig(
       url: server.baseUrl,
       username: 'user',
-      passwordRef: 'remote.r1.password',
+      passwordSealed: sealField('pass'),
       allowInsecureHttp: true,
     ),
   );
@@ -31,7 +30,6 @@ void main() {
     int chunkSizeBytes = 4,
     String Function()? transferIdFactory,
   }) => WebDavRemoteService(
-    credentials,
     allowInsecureHttp: true,
     chunkThresholdBytes: chunkThresholdBytes,
     chunkSizeBytes: chunkSizeBytes,
@@ -40,8 +38,6 @@ void main() {
 
   setUp(() async {
     server = await FakeWebDavServer.start();
-    credentials = InMemoryCredentialStore();
-    await credentials.write('remote.r1.password', 'pass');
     dir = await Directory.systemTemp.createTemp('chunk_service');
     file = File('${dir.path}/big.bin');
     await file.writeAsBytes(List<int>.generate(10, (i) => i));

@@ -23,7 +23,6 @@ void main() {
       url: 'https://nas.example.com/dav/',
       vendor: 'synology',
       username: 'alice',
-      passwordRef: 'remote.r1.password',
       insecureTls: true,
     ),
   );

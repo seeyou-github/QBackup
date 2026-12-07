@@ -11,9 +11,8 @@ import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
+import 'package:qbackup/core/security/local_field_codec.dart';
 import 'package:qbackup/domain/rules/rule_codec.dart';
-
-import '../../support/fake_credential_store.dart';
 
 const _remote = RemoteConfig(
   id: 'r1',
@@ -22,7 +21,6 @@ const _remote = RemoteConfig(
   webdav: WebDavRemoteConfig(
     url: 'https://nas.example.com/dav/',
     username: 'alice',
-    passwordRef: 'remote.r1.password',
   ),
 );
 
@@ -63,7 +61,6 @@ void main() {
   late RemoteRepository remotes;
   late ExcludeRepository excludes;
   late SettingsRepository settings;
-  late InMemoryCredentialStore credentials;
   late BackupService service;
 
   setUp(() {
@@ -72,14 +69,12 @@ void main() {
     remotes = RemoteRepository(db);
     excludes = ExcludeRepository(db);
     settings = SettingsRepository(db);
-    credentials = InMemoryCredentialStore();
     service = BackupService(
       db: db,
       tasks: tasks,
       remotes: remotes,
       excludes: excludes,
       settings: settings,
-      credentials: credentials,
       platform: 'windows',
       clock: () => DateTime.utc(2026, 12, 2, 9),
     );
@@ -107,21 +102,6 @@ void main() {
     expect(bundle.remotes.single.id, 'r1');
     expect(bundle.excludes.dirs, ['cache']);
     expect(bundle.settings['verify.mode'], 'strict');
-  });
-
-  test('只存在安全存储里的口令，出包前补成密文（且只补一次）', () async {
-    await seed();
-    // 老版本形态：库里只有引用键，口令在系统安全存储里。
-    await credentials.write('remote.r1.password', 'secret');
-
-    final first = await service.collect();
-    expect(first.remotes.single.webdav!.password, 'secret');
-    expect(first.remotes.single.webdav!.passwordSealed, startsWith('qb1:'));
-    expect(first.manifest.includesCredentials, isTrue);
-
-    // 补一次就够：再出包内容不能变，否则自动备份的「没变就不传」会一直失效。
-    final second = await service.collect();
-    expect(second.digest, first.digest);
   });
 
   test('collect 按 scope 只取需要的域', () async {
@@ -206,10 +186,7 @@ void main() {
             id: 'r9',
             name: '新设备',
             kind: RemoteKind.webdav,
-            webdav: WebDavRemoteConfig(
-              url: 'https://new.example.com/dav/',
-              passwordRef: 'remote.r9.password',
-            ),
+            webdav: WebDavRemoteConfig(url: 'https://new.example.com/dav/'),
           ),
         ],
       ),
@@ -217,17 +194,17 @@ void main() {
 
     expect(result.remotesMissingCredentials, ['r9']);
 
-    await credentials.write('remote.r9.password', 'secret');
+    // 包里带上密文，就不算缺口令了。
     final again = await service.restore(
       _bundle(
-        remotes: const [
+        remotes: [
           RemoteConfig(
             id: 'r9',
             name: '新设备',
             kind: RemoteKind.webdav,
             webdav: WebDavRemoteConfig(
               url: 'https://new.example.com/dav/',
-              passwordRef: 'remote.r9.password',
+              passwordSealed: sealField('secret'),
             ),
           ),
         ],

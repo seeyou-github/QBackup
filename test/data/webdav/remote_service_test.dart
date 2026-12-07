@@ -2,29 +2,28 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/core/errors/app_error.dart';
+import 'package:qbackup/core/security/local_field_codec.dart';
 import 'package:qbackup/data/webdav/webdav_remote_service.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 
-import '../../support/fake_credential_store.dart';
 import '../../support/fake_webdav_server.dart';
 
 void main() {
   late FakeWebDavServer server;
   late String baseUrl;
   late bool serverClosed;
-  late InMemoryCredentialStore credentials;
   late WebDavRemoteService service;
   late Directory workspace;
 
-  RemoteConfig config() => RemoteConfig(
+  RemoteConfig config({String password = 'pass'}) => RemoteConfig(
     id: 'r1',
     name: 'NAS',
     kind: RemoteKind.webdav,
     webdav: WebDavRemoteConfig(
       url: baseUrl,
       username: 'user',
-      passwordRef: 'r1',
+      passwordSealed: sealField(password),
       allowInsecureHttp: true,
     ),
   );
@@ -33,9 +32,7 @@ void main() {
     server = await FakeWebDavServer.start();
     baseUrl = server.baseUrl;
     serverClosed = false;
-    credentials = InMemoryCredentialStore();
-    await credentials.write('r1', 'pass');
-    service = WebDavRemoteService(credentials);
+    service = WebDavRemoteService();
     workspace = await Directory.systemTemp.createTemp('qbackup_test_');
   });
 
@@ -109,10 +106,8 @@ void main() {
   });
 
   test('wrong stored password surfaces as auth error', () async {
-    await credentials.write('r1', 'wrong');
-
     await expectLater(
-      service.list(config(), ''),
+      service.list(config(password: 'wrong'), ''),
       throwsA(
         isA<AppError>().having(
           (error) => error.category,

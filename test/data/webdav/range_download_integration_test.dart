@@ -2,19 +2,18 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/core/errors/app_error.dart';
+import 'package:qbackup/core/security/local_field_codec.dart';
 import 'package:qbackup/data/webdav/range_download.dart';
 import 'package:qbackup/data/webdav/webdav_remote_service.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/transfer_settings.dart';
 
-import '../../support/fake_credential_store.dart';
 import '../../support/fake_webdav_server.dart';
 
 void main() {
   late FakeWebDavServer server;
   late Directory dir;
-  late InMemoryCredentialStore credentials;
   late List<int> content;
 
   RemoteConfig remote() => RemoteConfig(
@@ -24,7 +23,7 @@ void main() {
     webdav: WebDavRemoteConfig(
       url: server.baseUrl,
       username: 'user',
-      passwordRef: 'remote.r1.password',
+      passwordSealed: sealField('pass'),
       allowInsecureHttp: true,
     ),
   );
@@ -33,7 +32,6 @@ void main() {
     int segmentSizeBytes = defaultSegmentSizeBytes,
     int segmentConcurrency = 4,
   }) => WebDavRemoteService(
-    credentials,
     allowInsecureHttp: true,
     // 并发/段长现在来自全局设置，测试用固定值注入。
     transferSettings: () => TransferSettings(
@@ -44,8 +42,6 @@ void main() {
 
   setUp(() async {
     server = await FakeWebDavServer.start();
-    credentials = InMemoryCredentialStore();
-    await credentials.write('remote.r1.password', 'pass');
     dir = await Directory.systemTemp.createTemp('range_service');
     content = List<int>.generate(10, (i) => i);
     server.putDirectory('backup');

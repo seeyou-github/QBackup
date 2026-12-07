@@ -29,7 +29,6 @@ const _remote = RemoteConfig(
   webdav: WebDavRemoteConfig(
     url: 'https://nas.example.com/dav/',
     username: 'alice',
-    passwordRef: 'remote.r1.password',
   ),
 );
 

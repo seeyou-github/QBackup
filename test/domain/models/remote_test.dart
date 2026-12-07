@@ -13,7 +13,6 @@ void main() {
           url: 'https://nas.local/dav/',
           vendor: 'nextcloud',
           username: 'u',
-          passwordRef: 'ref',
           insecureTls: true,
         ),
       );

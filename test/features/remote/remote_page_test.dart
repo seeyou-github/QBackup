@@ -101,7 +101,6 @@ Future<void> _saveRemote(AppDatabase db, String id, String name) =>
         webdav: WebDavRemoteConfig(
           url: 'https://dav.example.com/dav/',
           username: 'alice',
-          passwordRef: 'webdav:$id',
         ),
       ),
     );
