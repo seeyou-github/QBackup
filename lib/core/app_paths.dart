@@ -66,8 +66,11 @@ class AppPaths {
       p.join((await config()).path, name);
 
   /// temp 下的一个文件路径（父目录会先建好）。
+  ///
+  /// 传入的名字可以带子目录（如 `downloads/tasks.json`）；这里做一次
+  /// normalize，Windows 上才不会出现 `\` 与 `/` 混用的路径。
   static Future<String> tempFile(String name) async =>
-      p.join((await temp()).path, name);
+      p.normalize(p.join((await temp()).path, name));
 
   /// 在 `temp/tmp/` 下开一个用完即删的临时目录。
   ///
