@@ -10,11 +10,15 @@ import '../../../core/widgets/app_alert.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../domain/models/task.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../common/task_run.dart';
+import '../../progress/application/run_controller.dart';
+import '../../tasks/application/task_run_result.dart';
 
 /// 压缩分类页：只列压缩任务，点条目进详情。
 ///
-/// 列表上刻意没有「执行」按钮——压缩要看「哪些文件夹变了」才决定压什么，
-/// 直接跑一遍等于把用户当瞎子。执行入口在详情页顶部。
+/// 卡片上的「执行」是快捷入口：跑整条任务，和详情页顶部那个按钮等价。
+/// 「到底哪些文件夹变了」仍然只有详情页给得出（那里有逐根目录的比对结果），
+/// 所以点了执行就在按钮下方直接报进度与结论，不必先逼人进详情页。
 class CompressTasksPage extends ConsumerWidget {
   const CompressTasksPage({super.key});
 
@@ -82,6 +86,12 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
   bool _hovered = false;
 
   Task get task => widget.task;
+
+  /// 执行整条压缩任务：挡并发、过 Zip 口令、启动、把结论写回卡片。
+  /// 细节与同步页共用 [runTaskFromCard]；压缩没有续跑，所以不传 allowResume。
+  Future<void> _run() async {
+    await runTaskFromCard(context, ref, task);
+  }
 
   Future<void> _pin() async {
     final others = widget.tasks
@@ -166,6 +176,15 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    // 同同步页：这里只订阅「谁在跑」，不订阅进度本身，列表不会因为别处进度跳一下
+    // 就整列重画。运行中的百分比由下面那个小的 Consumer 单独订阅。
+    final runInfo = ref.watch(
+      runControllerProvider.select(
+        (state) => (running: state.running, taskId: state.task?.id),
+      ),
+    );
+    final result = ref.watch(taskRunResultsProvider)[task.id];
+    final runningThis = runInfo.running && runInfo.taskId == task.id;
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -218,16 +237,63 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                Builder(
-                  builder: (buttonContext) => IconButton(
-                    key: Key('compress-task-more-${task.id}'),
-                    tooltip: l10n.taskMore,
-                    icon: const Icon(Icons.more_vert),
-                    iconSize: 20,
-                    visualDensity: VisualDensity.compact,
-                    color: scheme.onSurfaceVariant,
-                    onPressed: () => _openMenu(buttonContext),
-                  ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (runningThis)
+                          FilledButton.tonal(
+                            key: Key('compress-task-stop-${task.id}'),
+                            style: _runButtonStyle,
+                            onPressed: () {
+                              AppLogger.instance.info(
+                                'ui',
+                                'compressTask.stop',
+                                {'taskId': task.id},
+                              );
+                              ref.read(runControllerProvider.notifier).cancel();
+                            },
+                            child: Text(l10n.taskStop),
+                          )
+                        else
+                          FilledButton(
+                            key: Key('compress-task-run-${task.id}'),
+                            style: _runButtonStyle,
+                            onPressed: _run,
+                            child: Text(l10n.runNow),
+                          ),
+                        Builder(
+                          builder: (buttonContext) => IconButton(
+                            key: Key('compress-task-more-${task.id}'),
+                            tooltip: l10n.taskMore,
+                            icon: const Icon(Icons.more_vert),
+                            iconSize: 20,
+                            visualDensity: VisualDensity.compact,
+                            color: scheme.onSurfaceVariant,
+                            onPressed: () => _openMenu(buttonContext),
+                          ),
+                        ),
+                      ],
+                    ),
+                    // 进度与结论都贴在「执行」按钮正下方：点完不用切页就知道跑到
+                    // 哪儿了、成没成。
+                    if (runningThis)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6, right: 10),
+                        child: _RunProgress(taskId: task.id),
+                      ),
+                    if (result != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2, right: 8),
+                        child: RunResultLabel(
+                          key: Key('compress-task-result-${task.id}'),
+                          result: result,
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ),
@@ -237,3 +303,52 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
     );
   }
 }
+
+/// 卡片上的实时进度：一条细进度条 + 百分比 + 文件数。
+///
+/// 单独一个 Consumer：只有真正在跑的那条任务会订阅进度，别的卡片不跟着重建。
+class _RunProgress extends ConsumerWidget {
+  const _RunProgress({required this.taskId});
+
+  final String taskId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final progress = ref.watch(
+      runControllerProvider.select((state) => state.progress),
+    );
+    final fraction = progress?.fraction ?? 0;
+    final percent = (fraction * 100).round();
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          width: 96,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: LinearProgressIndicator(
+              value: fraction > 0 ? fraction.clamp(0.0, 1.0) : null,
+              minHeight: 4,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          '$percent%',
+          key: Key('compress-task-percent-$taskId'),
+          style: theme.textTheme.labelSmall,
+        ),
+      ],
+    );
+  }
+}
+
+/// 「执行」按钮的统一样式：和同步页那个胶囊按钮一致。
+ButtonStyle get _runButtonStyle => FilledButton.styleFrom(
+  shape: const StadiumBorder(),
+  padding: const EdgeInsets.symmetric(horizontal: 20),
+  minimumSize: const Size(0, 34),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+);

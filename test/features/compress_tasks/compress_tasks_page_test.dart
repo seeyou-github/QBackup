@@ -10,7 +10,10 @@ import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/services/task_service.dart';
+import 'package:qbackup/domain/models/run_record.dart';
+import 'package:qbackup/domain/run/progress.dart';
 import 'package:qbackup/features/compress_tasks/presentation/compress_tasks_page.dart';
+import 'package:qbackup/features/progress/application/run_controller.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/fakes.dart';
@@ -43,9 +46,31 @@ Task _compressTask(String id, {String name = '压缩任务'}) => Task(
   updatedAt: DateTime.utc(2026, 1, 1),
 );
 
+/// 假的运行控制器：只验证「点了执行会启动」，以及卡片上进度/结论怎么显示。
+class _FakeRunController extends RunController {
+  _FakeRunController(this.onStart);
+
+  final void Function(_FakeRunController self, Task task) onStart;
+  int startCalls = 0;
+  int cancelCalls = 0;
+
+  @override
+  RunViewState build() => const RunViewState();
+
+  @override
+  Future<void> start(Task task, {String? password}) async {
+    startCalls++;
+    onStart(this, task);
+  }
+
+  @override
+  void cancel() => cancelCalls++;
+}
+
 Future<GoRouter> _pump(
   WidgetTester tester, {
   required TaskService service,
+  RunController? runs,
 }) async {
   final router = GoRouter(
     initialLocation: '/compress',
@@ -78,7 +103,10 @@ Future<GoRouter> _pump(
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [taskServiceProvider.overrideWithValue(service)],
+      overrides: [
+        taskServiceProvider.overrideWithValue(service),
+        if (runs != null) runControllerProvider.overrideWith(() => runs),
+      ],
       child: MaterialApp.router(
         routerConfig: router,
         locale: const Locale('zh'),
@@ -92,16 +120,82 @@ Future<GoRouter> _pump(
 }
 
 void main() {
-  testWidgets('只列压缩任务，条目上没有执行按钮', (tester) async {
+  testWidgets('只列压缩任务，卡片上有执行按钮', (tester) async {
     final service = FakeTaskService([_syncTask('s1'), _compressTask('c1')]);
     await _pump(tester, service: service);
 
     expect(find.text('压缩任务'), findsOneWidget);
     expect(find.text('同步任务'), findsNothing);
     expect(find.text('把 Docs 压成 zip'), findsOneWidget);
-    // 执行入口只在详情页顶部：列表上不能有「执行」。
-    expect(find.text('执行'), findsNothing);
+    // 执行按钮在更多按钮左边，样式与同步页一致。
+    expect(find.byKey(const Key('compress-task-run-c1')), findsOneWidget);
     expect(find.byKey(const Key('compress-task-more-c1')), findsOneWidget);
+    expect(
+      tester.getCenter(find.byKey(const Key('compress-task-run-c1'))).dx,
+      lessThan(
+        tester.getCenter(find.byKey(const Key('compress-task-more-c1'))).dx,
+      ),
+    );
+  });
+
+  testWidgets('点执行会启动任务，并在按钮下方显示进度', (tester) async {
+    final service = FakeTaskService([_compressTask('c1')]);
+    final runs = _FakeRunController((self, task) {
+      self.state = RunViewState(
+        task: task,
+        running: true,
+        progress: const RunProgress(
+          phase: RunPhase.transfer,
+          totalFiles: 4,
+          doneFiles: 1,
+          failedFiles: 0,
+          totalBytes: 100,
+          doneBytes: 25,
+          speed: 0,
+        ),
+      );
+    });
+    await _pump(tester, service: service, runs: runs);
+
+    await tester.tap(find.byKey(const Key('compress-task-run-c1')));
+    await tester.pumpAndSettle();
+
+    expect(runs.startCalls, 1);
+    // 运行中：按钮变成「停止」，下面挂进度条与百分比。
+    expect(find.byKey(const Key('compress-task-stop-c1')), findsOneWidget);
+    expect(find.byKey(const Key('compress-task-percent-c1')), findsOneWidget);
+    expect(find.text('25%'), findsOneWidget);
+    expect(find.byKey(const Key('compress-task-result-c1')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('compress-task-stop-c1')));
+    expect(runs.cancelCalls, 1);
+  });
+
+  testWidgets('执行结束在按钮下方给出结论', (tester) async {
+    final service = FakeTaskService([_compressTask('c1')]);
+    final runs = _FakeRunController((self, task) {
+      self.state = RunViewState(
+        task: task,
+        record: RunRecord(
+          id: 'run-1',
+          taskId: task.id,
+          status: RunStatus.success,
+          phase: RunPhase.finalize,
+          startedAt: DateTime.utc(2026, 12, 7, 9),
+          finishedAt: DateTime.utc(2026, 12, 7, 9, 1),
+          plannedFiles: 3,
+          doneFiles: 3,
+          doneBytes: 300,
+        ),
+      );
+    });
+    await _pump(tester, service: service, runs: runs);
+
+    await tester.tap(find.byKey(const Key('compress-task-run-c1')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('compress-task-result-c1')), findsOneWidget);
+    expect(find.textContaining('执行成功'), findsOneWidget);
   });
 
   testWidgets('点击条目进入详情页', (tester) async {
