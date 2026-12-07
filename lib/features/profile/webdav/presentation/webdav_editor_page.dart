@@ -107,8 +107,8 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
     setState(() => _busy = true);
     try {
       if (_password.text.isNotEmpty) {
-        // 系统安全存储里继续留一份：老版本的读取路径还在用它，删掉会让
-        // 降级版本打不开。
+        // 口令单独存一份到 `AppData/config/credentials.json`：远端配置里只有
+        // 密封后的密文，这里留一份供连接时读取。
         await ref
             .read(credentialStoreProvider)
             .write(_passwordRef, _password.text);

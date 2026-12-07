@@ -48,9 +48,6 @@ dependencies:
   # 读 Windows 系统代理（Internet 选项）要走 advapi32 的 RegGetValueW。
   ffi: ^2.0.0
 
-  # WebDAV 口令等敏感信息只存系统安全存储（设计文档 §6.4/§9.9）。
-  flutter_secure_storage: ^9.2.0
-
   # 本地数据库（设计文档 §7.2）。生成代码由「Drift 代码生成」工作流产出入库，
   # 本地与常规 CI 不运行 build_runner。
   drift: ^2.20.0
