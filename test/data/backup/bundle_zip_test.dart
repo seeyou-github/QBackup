@@ -12,14 +12,14 @@ void main() {
   };
 
   test('编码后可原样解出', () {
-    final decoded = BundleZip.decode(BundleZip.encode(files()));
+    final decoded = BundleZip.decode(BundleZip.encode(files().entries));
 
     expect(decoded.keys.toSet(), {'manifest.json', 'tasks.json'});
     expect(utf8.decode(decoded['manifest.json']!), '{"type":"qbackup"}');
   });
 
   test('带口令：正确口令可解，错误口令判为 auth', () {
-    final bytes = BundleZip.encode(files(), password: 'p@ss');
+    final bytes = BundleZip.encode(files().entries, password: 'p@ss');
 
     expect(BundleZip.decode(bytes, password: 'p@ss')['tasks.json'], isNotNull);
 

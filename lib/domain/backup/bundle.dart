@@ -145,44 +145,59 @@ class BackupBundle {
   String get digest {
     final hasher = _DigestSink();
     final sink = sha256.startChunkedConversion(hasher);
-    final files = encodeFiles();
-    for (final name in files.keys.toList()..sort()) {
-      sink.add(utf8.encode(name));
+    // encodeEntries 已按文件名排好序，逐个喂进去即可：不先把整包攒成一张表，
+    // 峰值内存只有「最大那一个文件」。
+    for (final entry in encodeEntries()) {
+      sink.add(utf8.encode(entry.key));
       sink.add(const [0]);
-      sink.add(files[name]!);
+      sink.add(entry.value);
     }
     sink.close();
     return hasher.value?.toString() ?? '';
   }
 
-  /// 文件名 → UTF-8 内容，供 zip 写入层直接消费。
-  Map<String, List<int>> encodeFiles() {
-    final files = <String, List<int>>{
-      manifestFile: _encodeJson(manifest.toJson()),
-    };
-    if (manifest.covers(BackupScope.settings)) {
-      files[settingsFile] = _encodeJson(settings);
-    }
-    if (manifest.covers(BackupScope.remotes)) {
-      files[remotesFile] = _encodeJson([
-        for (final remote in remotes) remote.toJson(),
-      ]);
-    }
-    if (manifest.covers(BackupScope.tasks)) {
-      files[tasksFile] = _encodeJson([for (final task in tasks) task.toJson()]);
-    }
-    if (manifest.covers(BackupScope.excludes)) {
-      files[excludesFile] = _encodeJson(excludes.toJson());
-    }
+  /// 文件名 → UTF-8 内容的**惰性序列**，按文件名排序，供摘要与 zip 逐份消费。
+  ///
+  /// 为什么不直接返回 Map：一个任务的压缩快照就有十几 MB，多任务加起来可能
+  /// 几百 MB，先攒成整张表等于把峰值翻一倍。zip 编码器最后仍会把条目收进
+  /// `Archive`（`archive` 4.x 没有「边产边写」的可用 API），但至少不再多存
+  /// 一整份副本。
+  Iterable<MapEntry<String, List<int>>> encodeEntries() sync* {
     if (manifest.covers(BackupScope.compressSnapshot)) {
       // 快照为空也要写：还原据此清空本地快照，而不是「猜着保留」。
-      files[snapshotFile] = _encodeJson({
-        'version': 1,
-        'tasks': {for (final item in snapshots) item.taskId: item.toJson()},
-      });
+      yield MapEntry(
+        snapshotFile,
+        _encodeJson({
+          'version': 1,
+          'tasks': {for (final item in snapshots) item.taskId: item.toJson()},
+        }),
+      );
     }
-    return files;
+    if (manifest.covers(BackupScope.excludes)) {
+      yield MapEntry(excludesFile, _encodeJson(excludes.toJson()));
+    }
+    yield MapEntry(manifestFile, _encodeJson(manifest.toJson()));
+    if (manifest.covers(BackupScope.remotes)) {
+      yield MapEntry(
+        remotesFile,
+        _encodeJson([for (final remote in remotes) remote.toJson()]),
+      );
+    }
+    if (manifest.covers(BackupScope.settings)) {
+      yield MapEntry(settingsFile, _encodeJson(settings));
+    }
+    if (manifest.covers(BackupScope.tasks)) {
+      yield MapEntry(
+        tasksFile,
+        _encodeJson([for (final task in tasks) task.toJson()]),
+      );
+    }
   }
+
+  /// 文件名 → UTF-8 内容（一次收齐）。测试与需要随机访问的调用方用。
+  Map<String, List<int>> encodeFiles() => {
+    for (final entry in encodeEntries()) entry.key: entry.value,
+  };
 
   /// 从包内文件解码。结构性问题一律抛 [AppError]（category=config），
   /// 由 UI 映射成可读提示；不抛裸异常，避免还原流程里出现未捕获错误。

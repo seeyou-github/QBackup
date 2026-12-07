@@ -181,7 +181,7 @@ class WebDavBackupStore {
     String? password,
     bool auto = false,
   }) async {
-    final bytes = BundleZip.encode(bundle.encodeFiles(), password: password);
+    final bytes = BundleZip.encode(bundle.encodeEntries(), password: password);
     final platform = bundle.manifest.platform;
     final name = auto
         ? autoFileNameFor(platform)

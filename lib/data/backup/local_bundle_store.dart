@@ -24,7 +24,7 @@ class LocalBundleStore {
     required String path,
     String? password,
   }) async {
-    final bytes = BundleZip.encode(bundle.encodeFiles(), password: password);
+    final bytes = BundleZip.encode(bundle.encodeEntries(), password: password);
     final file = File(path);
     await file.writeAsBytes(bytes, flush: true);
     return BackupEntry(

@@ -10,9 +10,15 @@ class BundleZip {
   const BundleZip._();
 
   /// 打包。条目名固定为 `/` 分隔的纯文件名，不含目录层级。
-  static List<int> encode(Map<String, List<int>> files, {String? password}) {
+  ///
+  /// 收 `Iterable<MapEntry>` 而不是 Map：上游的 [BackupBundle.encodeEntries]
+  /// 是惰性序列，快照动辄十几 MB，不必先攒成一整张表再交过来。
+  static List<int> encode(
+    Iterable<MapEntry<String, List<int>>> files, {
+    String? password,
+  }) {
     final archive = Archive();
-    for (final entry in files.entries) {
+    for (final entry in files) {
       archive.addFile(ArchiveFile.bytes(entry.key, entry.value));
     }
     return ZipEncoder(password: password).encodeBytes(archive);
