@@ -86,6 +86,13 @@ Future<void> _bootstrap(
   // 等首帧真正画出来，再让 runner 把窗口显示出来（Windows）。
   await WidgetsBinding.instance.endOfFrame;
   final firstFrameMs = DateTime.now().difference(startedAt).inMilliseconds;
+
+  // `endOfFrame` 只保证这一帧交给了栅格线程，真正出现在屏幕上还要再走一遍
+  // 栅格化 + 合成。窗口在这之前显示，用户看到的就是「窗口出来了、只有一块
+  // 底色，控件过一会儿才浮出来」——正是那句「空窗口出现挺快，控件出现有点慢」。
+  // 所以再等一下引擎报告「第一帧已栅格化」，让界面跟着窗口一起出现。
+  final rasterized = await _waitFirstFrameRasterized();
+  final showWindowMs = DateTime.now().difference(startedAt).inMilliseconds;
   await WindowBridge().ready();
 
   final log = AppLogger.instance;
@@ -102,8 +109,12 @@ Future<void> _bootstrap(
     'platform': Platform.operatingSystem,
     'os': Platform.operatingSystemVersion,
     'logFile': log.logFilePath ?? '(unavailable)',
-    // 从 Dart 入口到首帧（窗口可以显示的时刻）；不含进程/引擎启动。
+    // 三个时刻都从 Dart 入口算起，不含进程/引擎启动：
+    // firstFrameMs = 首帧交给栅格线程，showWindowMs = 可以显示窗口，
+    // rasterized = 是否等到了栅格化完成（false 表示超时兜底，见下）。
     'firstFrameMs': firstFrameMs,
+    'showWindowMs': showWindowMs,
+    'rasterized': rasterized,
   });
 
   // 这两件事互不依赖，并行等：
@@ -144,6 +155,28 @@ Future<void> _preloadTheme(ProviderContainer container, AppLogger log) async {
     await container.read(themeModeProvider.future);
   } on Object catch (error, stack) {
     log.exception('app', 'settings.preloadFailed', error, stack);
+  }
+}
+
+/// 等引擎报告「第一帧已栅格化」，最多等 [timeout]。
+///
+/// 返回 false 表示没等到（超时兜底）：窗口照旧显示，不因为等待而迟迟不出现
+/// ——runner 那边还有 4 秒兜底，这里再叠一层只会更保险。
+///
+/// 之所以不无限等：栅格化由引擎的栅格线程报告，正常情况下就是两三个 vsync；
+/// 万一某些环境下隐藏着的窗口不被合成，这个 future 永远不完成，窗口就会一直
+/// 不出现。宁可先显示一块底色，也不能把窗口卡住。
+Future<bool> _waitFirstFrameRasterized({
+  Duration timeout = const Duration(milliseconds: 120),
+}) async {
+  try {
+    await Future.any<void>([
+      WidgetsBinding.instance.waitUntilFirstFrameRasterized,
+      Future<void>.delayed(timeout),
+    ]);
+    return WidgetsBinding.instance.firstFrameRasterized;
+  } on Object {
+    return false;
   }
 }
 
