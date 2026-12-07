@@ -783,11 +783,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   Future<void> _upload(RemoteConfig remote, BuildContext anchor) async {
     final l10n = AppLocalizations.of(context)!;
     final box = anchor.findRenderObject() as RenderBox?;
-    final overlay =
-        Overlay.of(context).context.findRenderObject() as RenderBox?;
-    final position = box == null || overlay == null
-        ? null
-        : box.localToGlobal(box.size.bottomLeft(Offset.zero));
+    final anchorRect = menuAnchorBelow(box);
     final choice = await showActionMenu<String>(
       context,
       actions: [
@@ -802,7 +798,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
           icon: Icons.folder_outlined,
         ),
       ],
-      globalPosition: position,
+      globalAnchor: anchorRect,
     );
     if (choice == null || !mounted) return;
 

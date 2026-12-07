@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -128,6 +129,57 @@ void main() {
     await tester.tap(find.text('编辑压缩任务'));
     await tester.pumpAndSettle();
     expect(find.text('edit:压缩任务'), findsOneWidget);
+  });
+
+  testWidgets('更多菜单贴着按钮弹出，不跟着顶栏下移', (tester) async {
+    // 外壳把顶栏画在页面 Overlay 之外（Column + Expanded(Navigator)），
+    // 锚点用的是窗口坐标、showMenu 用的是 Overlay 坐标，两者差一个顶栏高度。
+    // 这个夹具刻意还原结构，否则测试窗口里 Overlay 顶在 0，量不出这个偏差。
+    final service = FakeTaskService([_compressTask('c1')]);
+    // 测试默认平台是 Android，走的是底部面板；这里要的是桌面浮层。
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1000, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [taskServiceProvider.overrideWithValue(service)],
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Column(
+            children: [
+              const SizedBox(height: 64, width: double.infinity),
+              Expanded(
+                child: Navigator(
+                  onGenerateRoute: (_) => MaterialPageRoute<void>(
+                    builder: (_) => const CompressTasksPage(),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final button = find.byKey(const Key('compress-task-more-c1'));
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+
+    final buttonRect = tester.getRect(button);
+    final items = find.byType(PopupMenuItem<String>);
+    expect(items, findsNWidgets(3));
+    final menuRect = tester
+        .getRect(items.last)
+        .expandToInclude(tester.getRect(items.first));
+    // 竖直：紧贴按钮下沿（只留一点点间隙），不是被顶栏高度顶下去。
+    expect(menuRect.top - buttonRect.bottom, inInclusiveRange(0, 16));
+    // 水平：右边缘与按钮右边缘对齐，而不是向右铺到窗口边再被挤回来。
+    expect((menuRect.right - buttonRect.right).abs(), lessThanOrEqualTo(16));
   });
 
   testWidgets('空列表引导新建', (tester) async {

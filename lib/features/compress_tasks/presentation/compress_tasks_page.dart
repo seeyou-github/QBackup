@@ -126,9 +126,7 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
   Future<void> _openMenu(BuildContext buttonContext) async {
     final l10n = AppLocalizations.of(context)!;
     final box = buttonContext.findRenderObject() as RenderBox?;
-    final anchor = box == null || !box.hasSize
-        ? null
-        : box.localToGlobal(Offset(box.size.width, box.size.height));
+    final anchor = menuAnchorBelow(box);
     final value = await showActionMenu<String>(
       context,
       actions: [
@@ -150,7 +148,7 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
           destructive: true,
         ),
       ],
-      globalPosition: anchor,
+      globalAnchor: anchor,
     );
     if (!mounted || value == null) return;
     switch (value) {
