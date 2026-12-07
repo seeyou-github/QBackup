@@ -288,7 +288,7 @@ class WebDavRemoteService
         message: 'Remote ${cfg.id} is not WebDAV',
       );
     }
-    // 口令优先用配置里随包走的那份密文；老配置没有密文时回退系统安全存储。
+    // 口令优先用配置里随包走的那份密文；配置里只有 ref 时读 credentials.json。
     final inline = webdav.password;
     final password = inline.isNotEmpty
         ? inline

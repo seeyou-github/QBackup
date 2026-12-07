@@ -3,10 +3,11 @@ import 'remote_config.dart';
 
 /// WebDAV 远端的配置。
 ///
-/// 口令有两处可选来源，读取顺序见 [password]：
-/// - [passwordSealed]：密文，随 config_json 和备份包一起走，换机器还原后仍可用；
-/// - [passwordRef]：早期版本留下的引用键，真正的口令在系统安全存储里（按机器加密，
-///   换机就解不开）。只为兼容旧数据保留。
+/// 口令有两处来源，读取顺序见 [WebDavRemoteService] 的建连逻辑：
+/// - [passwordSealed]：密文，随 config_json 和备份包一起走，换机器还原后仍可用
+///   （优先用这份）；
+/// - [passwordRef]：`webdav:<remoteId>` 形式的键，对应口令存在
+///   `AppData/config/credentials.json`（同样密封），配置里没有密文时兜底。
 class WebDavRemoteConfig {
   const WebDavRemoteConfig({
     required this.url,
