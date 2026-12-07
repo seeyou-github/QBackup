@@ -166,7 +166,8 @@ class _DiffPageState extends ConsumerState<DiffPage> {
   }
 }
 
-class _DiffBody extends StatelessWidget {
+/// 差异列表：按目录层级摊成一棵可折叠的文件树。
+class _DiffBody extends StatefulWidget {
   const _DiffBody({
     required this.snapshot,
     required this.onlyChanges,
@@ -180,32 +181,37 @@ class _DiffBody extends StatelessWidget {
   final VoidCallback onRefresh;
 
   @override
+  State<_DiffBody> createState() => _DiffBodyState();
+}
+
+class _DiffBodyState extends State<_DiffBody> {
+  /// 折叠起来的目录路径。默认全展开：差异页一进来就该看到「变了哪些文件」，
+  /// 让人一下一下点开反而是负担。
+  final Set<String> _collapsed = <String>{};
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final snapshot = widget.snapshot;
     final plan = snapshot.plan;
 
-    final rows = <_Row>[];
-    String? currentGroup;
-    final entries = [
-      for (final entry in plan.statuses.entries)
-        if (!onlyChanges || entry.value != DiffFileStatus.unchanged) entry,
-    ]..sort((a, b) => a.key.compareTo(b.key));
-    for (final entry in entries) {
-      final group = _parentOf(entry.key);
-      if (group != currentGroup) {
-        currentGroup = group;
-        rows.add(_Row.header(group));
+    final root = _TreeNode.dir('', '');
+    for (final entry in plan.statuses.entries) {
+      if (widget.onlyChanges && entry.value == DiffFileStatus.unchanged) {
+        continue;
       }
-      rows.add(_Row.file(entry.key, entry.value));
+      _insert(root, entry.key, entry.value);
     }
+    final rows = <_FlatRow>[];
+    _flatten(root, 0, rows);
 
     return Column(
       children: [
         SwitchListTile(
           dense: true,
           title: Text(l10n.diffOnlyChanges),
-          value: onlyChanges,
-          onChanged: onOnlyChangesChanged,
+          value: widget.onlyChanges,
+          onChanged: widget.onOnlyChangesChanged,
         ),
         const Divider(height: 1),
         Expanded(
@@ -215,19 +221,20 @@ class _DiffBody extends StatelessWidget {
                   title: l10n.diffUpToDateTitle,
                   body: l10n.diffUpToDateBody,
                   actionLabel: l10n.refresh,
-                  onAction: onRefresh,
+                  onAction: widget.onRefresh,
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.only(top: 4, bottom: 12),
                   itemCount: rows.length,
                   itemBuilder: (context, index) {
                     final row = rows[index];
-                    if (row.isHeader) {
-                      return _GroupHeader(row: row);
-                    }
-                    return _FileTile(
-                      row: row,
-                      size: snapshot.sizes[row.path] ?? 0,
+                    final node = row.node;
+                    return _DiffRow(
+                      node: node,
+                      depth: row.depth,
+                      size: snapshot.sizes[node.path] ?? 0,
+                      collapsed: _collapsed.contains(node.path),
+                      onToggle: () => _toggle(node.path),
                     );
                   },
                 ),
@@ -236,76 +243,139 @@ class _DiffBody extends StatelessWidget {
     );
   }
 
-  static String _parentOf(String path) {
-    final index = path.lastIndexOf('/');
-    return index < 0 ? '' : path.substring(0, index);
+  void _toggle(String path) => setState(() {
+    if (!_collapsed.remove(path)) _collapsed.add(path);
+  });
+
+  /// 把一条相对路径挂进树里：中间缺失的目录边建边下。
+  static void _insert(_TreeNode root, String path, DiffFileStatus status) {
+    final segments = path.split('/');
+    var node = root;
+    var prefix = '';
+    for (var i = 0; i < segments.length - 1; i++) {
+      prefix = prefix.isEmpty ? segments[i] : '$prefix/${segments[i]}';
+      final dirPath = prefix;
+      final name = segments[i];
+      final existing = node.children[name];
+      node = existing ?? (node.children[name] = _TreeNode.dir(name, dirPath));
+    }
+    final name = segments.last;
+    node.children[name] = _TreeNode.file(name, path, status);
+  }
+
+  void _flatten(_TreeNode node, int depth, List<_FlatRow> out) {
+    for (final child in node.sorted) {
+      out.add(_FlatRow(child, depth));
+      if (!child.isFile && !_collapsed.contains(child.path)) {
+        _flatten(child, depth + 1, out);
+      }
+    }
   }
 }
 
-class _Row {
-  const _Row.header(this.path) : status = null;
+/// 树里的一项：目录只有子节点，文件才有状态。
+class _TreeNode {
+  _TreeNode.dir(this.name, this.path) : status = null;
 
-  const _Row.file(this.path, DiffFileStatus this.status);
+  _TreeNode.file(this.name, this.path, DiffFileStatus this.status);
 
+  final String name;
+
+  /// 相对任务根的路径；根自己的路径是空串。
   final String path;
   final DiffFileStatus? status;
+  final Map<String, _TreeNode> children = {};
 
-  bool get isHeader => status == null;
-}
+  bool get isFile => status != null;
 
-class _GroupHeader extends StatelessWidget {
-  const _GroupHeader({required this.row});
-
-  final _Row row;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-      child: Row(
-        children: [
-          Icon(
-            Icons.folder_outlined,
-            size: 18,
-            color: theme.colorScheme.primary,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              row.path.isEmpty ? '/' : row.path,
-              style: theme.textTheme.titleSmall,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
-    );
+  /// 目录在前、文件在后，同类按名字排——和资源管理器的习惯一致。
+  List<_TreeNode> get sorted {
+    final list = children.values.toList()
+      ..sort((a, b) {
+        if (a.isFile != b.isFile) return a.isFile ? 1 : -1;
+        return a.name.compareTo(b.name);
+      });
+    return list;
   }
 }
 
-class _FileTile extends StatelessWidget {
-  const _FileTile({required this.row, required this.size});
+class _FlatRow {
+  const _FlatRow(this.node, this.depth);
 
-  final _Row row;
+  final _TreeNode node;
+  final int depth;
+}
+
+class _DiffRow extends StatelessWidget {
+  const _DiffRow({
+    required this.node,
+    required this.depth,
+    required this.size,
+    required this.collapsed,
+    required this.onToggle,
+  });
+
+  final _TreeNode node;
+  final int depth;
   final int size;
+  final bool collapsed;
+  final VoidCallback onToggle;
+
+  /// 缩进：每层 18，外加一个 [leadingWidth] 让展开箭头与文件图标各自对齐。
+  static const double _step = 18;
+  static const double _leading = 22;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final status = row.status!;
+    final scheme = theme.colorScheme;
+    final indent = 12.0 + depth * _step;
+
+    if (!node.isFile) {
+      return InkWell(
+        key: Key('diff-tree-${node.path}'),
+        onTap: onToggle,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(indent, 7, 12, 7),
+          child: Row(
+            children: [
+              Icon(
+                collapsed ? Icons.chevron_right : Icons.expand_more,
+                size: 20,
+                color: scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 2),
+              Icon(Icons.folder_outlined, size: 18, color: scheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  node.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final status = node.status!;
     final (icon, color) = switch (status) {
       DiffFileStatus.added => (Icons.add_circle_outline, Colors.green.shade700),
       DiffFileStatus.modified => (Icons.edit_outlined, Colors.blue.shade700),
       DiffFileStatus.deleted => (
         Icons.remove_circle_outline,
-        theme.colorScheme.error,
+        scheme.onSurfaceVariant,
       ),
-      DiffFileStatus.extraKept => (Icons.link_off, theme.colorScheme.outline),
+      DiffFileStatus.extraKept => (Icons.link_off, scheme.outline),
       DiffFileStatus.unchanged => (
         Icons.insert_drive_file_outlined,
-        theme.colorScheme.onSurfaceVariant,
+        scheme.onSurfaceVariant,
       ),
     };
     final hint = switch (status) {
@@ -313,17 +383,30 @@ class _FileTile extends StatelessWidget {
       DiffFileStatus.extraKept => ' · ${l10n.diffExtraKeptHint}',
       _ => '',
     };
-    final name = row.path.substring(row.path.lastIndexOf('/') + 1);
-    return ListTile(
-      dense: true,
-      leading: Icon(icon, color: color, size: 20),
-      title: Text(
-        name,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.bodyMedium,
+    return Padding(
+      key: Key('diff-tree-${node.path}'),
+      padding: EdgeInsets.fromLTRB(indent + _leading, 7, 12, 7),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              node.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            '${formatBytes(size)}$hint',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ],
       ),
-      subtitle: Text('${formatBytes(size)}$hint'),
     );
   }
 }

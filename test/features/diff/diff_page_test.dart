@@ -147,6 +147,31 @@ void main() {
     expect(find.text('old.txt'), findsOneWidget);
   });
 
+  testWidgets('folders nest and can be collapsed', (tester) async {
+    await write(tester, 'sub/a.txt', 'hello');
+    await write(tester, 'deep/inner/b.txt', 'world');
+
+    await pumpPage(tester, _task(dir.path));
+
+    // 多级目录按层展开，不是把父路径整串当一个标题。
+    expect(find.text('sub'), findsOneWidget);
+    expect(find.text('deep'), findsOneWidget);
+    expect(find.text('inner'), findsOneWidget);
+    expect(find.text('a.txt'), findsOneWidget);
+    expect(find.text('b.txt'), findsOneWidget);
+
+    await tester.tap(find.text('deep'));
+    await tester.pumpAndSettle();
+    expect(find.text('inner'), findsNothing);
+    expect(find.text('b.txt'), findsNothing);
+    // 只收起被点的那个目录，别的分支不受影响。
+    expect(find.text('a.txt'), findsOneWidget);
+
+    await tester.tap(find.text('deep'));
+    await tester.pumpAndSettle();
+    expect(find.text('b.txt'), findsOneWidget);
+  });
+
   testWidgets('changes-only switch reveals unchanged files', (tester) async {
     await write(tester, 'keep.txt', 'same');
     service.seed('r1', 'backup', [
