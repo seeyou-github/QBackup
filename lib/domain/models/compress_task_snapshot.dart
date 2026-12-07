@@ -89,21 +89,27 @@ class SnapshotArchive {
 
 /// 压缩任务的比对基准（每个任务一份，落盘为 `<taskId>.ctask.json`）。
 ///
-/// 两部分正好对应「压缩任务详情」的两列：
-/// - [files]：需要压缩的文件夹里**全部**参与压缩的文件（含校验值）；
-/// - [archives]：压缩包保存文件夹里**全部**由本任务产出的压缩包。
+/// 三部分正好对应「压缩任务详情」的三类行：
+/// - [files]：需要压缩的文件夹里**全部**参与压缩的文件（含校验值），
+///   以及根目录下散文件的源文件记录（键就是它的一级相对路径，如 `a.txt`）；
+/// - [archives]：压缩包保存文件夹里**全部**由本任务产出的压缩包；
+/// - [copies]：根目录散文件同步到保存文件夹后的同名副本（不压缩，直接复制）。
 ///
-/// 只有这两份都齐了，才能在不重新压缩的前提下回答「源文件夹动了没」
-/// 「压缩包还在不在、有没有被人改过」。
+/// 前两部分齐了才能回答「源文件夹动了没」「压缩包还在不在、有没有被人改过」；
+/// [copies] 则用来回答「副本还在不在、有没有被人动过」。
 class CompressTaskSnapshot {
   const CompressTaskSnapshot({
     this.files = const {},
     this.archives = const {},
+    this.copies = const {},
     this.checksumPolicy = 'size',
   });
 
   final Map<String, SnapshotFile> files;
   final Map<String, SnapshotArchive> archives;
+
+  /// 散文件副本：键是副本文件名（与源目录里的一级相对路径一致）。
+  final Map<String, SnapshotFile> copies;
 
   /// 生成 [files] 里校验值用的算法名。
   ///
@@ -113,7 +119,7 @@ class CompressTaskSnapshot {
 
   static const empty = CompressTaskSnapshot();
 
-  bool get isEmpty => files.isEmpty && archives.isEmpty;
+  bool get isEmpty => files.isEmpty && archives.isEmpty && copies.isEmpty;
 
   /// 某个一级子文件夹下的文件。
   Map<String, SnapshotFile> filesOf(String rootRelPath) {
@@ -131,10 +137,12 @@ class CompressTaskSnapshot {
   CompressTaskSnapshot copyWith({
     Map<String, SnapshotFile>? files,
     Map<String, SnapshotArchive>? archives,
+    Map<String, SnapshotFile>? copies,
     String? checksumPolicy,
   }) => CompressTaskSnapshot(
     files: files ?? this.files,
     archives: archives ?? this.archives,
+    copies: copies ?? this.copies,
     checksumPolicy: checksumPolicy ?? this.checksumPolicy,
   );
 
@@ -146,6 +154,9 @@ class CompressTaskSnapshot {
     },
     'archives': {
       for (final entry in archives.entries) entry.key: entry.value.toJson(),
+    },
+    'copies': {
+      for (final entry in copies.entries) entry.key: entry.value.toJson(),
     },
   };
 
@@ -173,9 +184,21 @@ class CompressTaskSnapshot {
         );
       }
     }
+    final copies = <String, SnapshotFile>{};
+    final rawCopies = json['copies'];
+    if (rawCopies is Map) {
+      for (final entry in rawCopies.entries) {
+        final value = entry.value;
+        if (value is! Map) continue;
+        copies[entry.key.toString()] = SnapshotFile.fromJson(
+          value.cast<String, Object?>(),
+        );
+      }
+    }
     return CompressTaskSnapshot(
       files: files,
       archives: archives,
+      copies: copies,
       checksumPolicy: json['checksumPolicy'] as String? ?? 'size',
     );
   }

@@ -9,10 +9,13 @@ import '../rules/rule_codec.dart';
 import 'compress_planner.dart';
 import 'mtime.dart';
 
-/// 压缩任务里一个一级子文件夹的比对结果。
+/// 压缩任务里一行（一级子文件夹或根目录散文件）的比对结果。
 ///
 /// 值越大越「需要处理」，界面据此决定状态标签的优先级：
 /// 整个文件夹被删 > 首次压缩 > 压缩包缺失/被改 > 文件有增删改 > 无变化。
+///
+/// 散文件行复用同一套状态：[archiveMissing] 表示保存文件夹里的副本没了，
+/// [folderDeleted] 表示源文件已经被删（要把副本一起删掉）。
 enum CompressRowStatus {
   unchanged,
   modified,
@@ -22,7 +25,18 @@ enum CompressRowStatus {
 }
 
 /// 点「执行」时这一行要做什么。
-enum CompressRowAction { none, compress, recompress, deleteArchive }
+enum CompressRowAction {
+  none,
+  compress,
+  recompress,
+  deleteArchive,
+
+  /// 根目录下的散文件：不压缩，直接复制（覆盖）到压缩包保存文件夹。
+  copyFile,
+}
+
+/// 这一行是什么：一级子文件夹（压成 zip）还是根目录下的散文件（原样复制）。
+enum CompressRowKind { folder, file }
 
 /// 行内一条文件变动。
 enum CompressFileChangeStatus { added, modified, deleted }
@@ -141,6 +155,11 @@ class CompressRowArchive {
 }
 
 /// 详情页的一行：一个一级子文件夹 + 它的压缩包 + 变动文件。
+///
+/// 也用来表示根目录下的一个散文件（[kind] 为 [CompressRowKind.file]）：
+/// 那种行没有压缩包，[archives] 里放的是「保存文件夹里的同名副本」，
+/// 执行动作是 [CompressRowAction.copyFile]（复制）或
+/// [CompressRowAction.deleteArchive]（源文件没了，删掉副本）。
 class CompressRow {
   const CompressRow({
     required this.rootRelPath,
@@ -150,11 +169,17 @@ class CompressRow {
     required this.archives,
     required this.changes,
     this.staleArchives = const [],
+    this.kind = CompressRowKind.folder,
   });
 
   final String rootRelPath;
   final CompressRowStatus status;
   final CompressRowAction action;
+
+  /// [CompressRowKind.file] 的行：散文件的相对路径（如 `a.txt`）。
+  final CompressRowKind kind;
+
+  bool get isFile => kind == CompressRowKind.file;
 
   /// 执行时要产出的包（含文件清单）。文件夹被删时为空。
   /// 这一根应有的全部包（高频 + 非高频）。
@@ -214,6 +239,10 @@ class CompressTaskPlan {
       )
       .length;
 
+  /// 本次要同步（不压缩直接复制）的散文件数。
+  int get copyCount =>
+      rows.where((row) => row.action == CompressRowAction.copyFile).length;
+
   int get deleteCount =>
       rows.where((row) => row.action == CompressRowAction.deleteArchive).length;
 
@@ -251,6 +280,19 @@ class CompressTaskPlanner {
     return previous.checksumPolicy == checksum.name;
   }
 
+  /// 快照里的摘要还能不能当基准用。
+  ///
+  /// 摘要档换过算法（md5 → sha256）后旧摘要与新摘要必然不等，直接比会把
+  /// 「全都没变」判成「全都改了」，所以这种情况要整体重建一次基准。
+  bool _needsBaseline(
+    ChecksumPolicy checksum,
+    CompressTaskSnapshot? previous,
+  ) =>
+      policyUsesDigest(checksum) &&
+      previous != null &&
+      !previous.isEmpty &&
+      previous.checksumPolicy != checksum.name;
+
   /// 需要读取校验值的源文件：摘要档下，大小没变但时间变了。
   ///
   /// 大小不同已经能判定「改过」，不必再读一遍文件；时间和大小都没变则
@@ -278,6 +320,15 @@ class CompressTaskPlanner {
       if (sameModifiedAtSecond(old.modified, file.modified)) continue;
       result.add(file.path);
     }
+    // 根目录下的散文件同理：它们不压缩，但也要按同一套口径判有没有变。
+    for (final entry in entries.values) {
+      if (entry.isDirectory) continue;
+      if (PathUtils.segments(entry.path).length != 1) continue;
+      if (!needsFileHash(checksum: checksum, previous: previous, file: entry)) {
+        continue;
+      }
+      result.add(entry.path);
+    }
     return result;
   }
 
@@ -293,6 +344,24 @@ class CompressTaskPlanner {
     final result = <String>{};
     for (final entry in archives.entries) {
       final old = previous.archives[entry.key];
+      if (old == null || old.checksum.isEmpty) continue;
+      if (old.size != entry.value.size) continue;
+      result.add(entry.key);
+    }
+    return result;
+  }
+
+  /// 需要读取校验值的散文件副本：大小与快照一致（大小不同已经能判定被改）。
+  Set<String> copyHashCandidates({
+    required ChecksumPolicy checksum,
+    required CompressTaskSnapshot? previous,
+    required Map<String, ArchiveStat> copies,
+  }) {
+    if (!_digestUsable(checksum, previous)) return const {};
+    if (previous == null || previous.copies.isEmpty) return const {};
+    final result = <String>{};
+    for (final entry in copies.entries) {
+      final old = previous.copies[entry.key];
       if (old == null || old.checksum.isEmpty) continue;
       if (old.size != entry.value.size) continue;
       result.add(entry.key);
@@ -322,10 +391,75 @@ class CompressTaskPlanner {
     return CompressTaskPlan(
       rows: [
         for (final root in session.roots) ?session.rowFor(root, fileChecksums),
-      ],
+        ...fileRows(
+          config: config,
+          checksum: checksum,
+          entries: entries,
+          previous: previous,
+          archives: archives,
+          fileChecksums: fileChecksums,
+          globalExcludes: globalExcludes,
+        ),
+      ]..sort((a, b) => a.rootRelPath.compareTo(b.rootRelPath)),
       excludedFiles: excludedFiles,
       scannedFiles: session.scannedFiles,
     );
+  }
+
+  /// 根目录下散文件的行：磁盘上现有的 + 快照里记着、但源文件已经被删的。
+  ///
+  /// 这些行不产出压缩包，执行时把文件原样复制（覆盖）到保存文件夹；
+  /// 源文件没了则删掉副本。详情页逐项比对时也走 [planTopLevelFile]，
+  /// 两边口径完全一致。
+  List<CompressRow> fileRows({
+    required CompressConfig config,
+    required ChecksumPolicy checksum,
+    required Map<String, FsEntry> entries,
+    required CompressTaskSnapshot? previous,
+    required Map<String, ArchiveStat> archives,
+    Map<String, String> fileChecksums = const {},
+    ExcludeRuleSet? globalExcludes,
+  }) {
+    final engine = ExcludeRuleEngine(
+      global: globalExcludes,
+      task: config.exclude,
+    );
+    // 只认一级相对路径：带 `/` 的是压缩文件夹内部的文件，归 zip 管。
+    bool keep(String name) =>
+        !name.contains('/') && !engine.evaluate(name, isDir: false).excluded;
+    final rows = <CompressRow>[];
+    for (final entry in entries.values) {
+      if (entry.isDirectory) continue;
+      if (!keep(entry.path)) continue;
+      final row = planTopLevelFile(
+        name: entry.path,
+        current: entry,
+        previous: previous,
+        copy: archives[entry.path],
+        checksum: checksum,
+        fileChecksum: fileChecksums[entry.path],
+      );
+      if (row != null) rows.add(row);
+    }
+    // 源文件已经被删、但保存文件夹里还留着副本：也要出一行去清掉。
+    final names = <String>{
+      for (final name in previous?.copies.keys ?? const <String>[])
+        if (keep(name)) name,
+      for (final path in previous?.files.keys ?? const <String>[])
+        if (keep(path)) path,
+    };
+    for (final name in names) {
+      if (entries.containsKey(name)) continue;
+      final row = planTopLevelFile(
+        name: name,
+        current: null,
+        previous: previous,
+        copy: archives[name],
+        checksum: checksum,
+      );
+      if (row != null) rows.add(row);
+    }
+    return rows;
   }
 
   CompressRowStatus _statusOf({
@@ -356,6 +490,146 @@ class CompressTaskPlanner {
     CompressRowStatus.folderDeleted => CompressRowAction.deleteArchive,
   };
 
+  /// 单个散文件要不要读摘要：口径与文件夹里的文件完全一致。
+  ///
+  /// 大小已经不同、或时间（秒级）没变，都不必再读一遍内容。
+  bool needsFileHash({
+    required ChecksumPolicy checksum,
+    required CompressTaskSnapshot? previous,
+    required FsEntry file,
+  }) {
+    if (!_digestUsable(checksum, previous)) return false;
+    final old = previous?.files[file.path];
+    if (old == null || old.checksum.isEmpty) return false;
+    if (old.size != file.size) return false;
+    return !sameModifiedAtSecond(old.modified, file.modified);
+  }
+
+  /// 根目录下的散文件这一行：**不压缩**，直接复制（覆盖）到压缩包保存文件夹。
+  ///
+  /// [current] 为空表示源文件已经被删，这时给出的是一行「删副本」：同步语义
+  /// 要求源里没有了，保存文件夹里的副本也不能留着。
+  /// [copy] 是保存文件夹里同名文件的实际状态；[previous] 里同时记着源文件
+  /// （[CompressTaskSnapshot.files]）与上次同步过去的副本
+  /// （[CompressTaskSnapshot.copies]）。
+  ///
+  /// 返回 null 表示这一行既没有可展示的、也没有可做的（源和副本都没了）。
+  CompressRow? planTopLevelFile({
+    required String name,
+    required FsEntry? current,
+    required CompressTaskSnapshot? previous,
+    required ArchiveStat? copy,
+    required ChecksumPolicy checksum,
+    String? fileChecksum,
+  }) {
+    final previousFile = previous?.files[name];
+    final previousCopy = previous?.copies[name];
+    final compareDigest = _digestUsable(checksum, previous);
+    final copyExists = copy != null;
+
+    CompressRow rowOf(
+      CompressRowStatus status,
+      CompressRowAction action, {
+      bool copyChanged = false,
+    }) => CompressRow(
+      rootRelPath: name,
+      kind: CompressRowKind.file,
+      status: status,
+      action: action,
+      artifacts: const [],
+      archives: [
+        // 这一行的「输出」不是压缩包，而是保存文件夹里的同名副本。
+        CompressRowArchive(
+          name: name,
+          // 副本不在时仍显示快照里记的旧大小：用户能看出它本来有多大。
+          size: copy?.size ?? previousCopy?.size ?? 0,
+          exists: copyExists,
+          changed: copyChanged,
+          hot: false,
+          encrypted: false,
+        ),
+      ],
+      changes: const [],
+    );
+
+    // 源文件被删了：把上次同步过去的副本一起清掉。
+    if (current == null) {
+      // 快照里没有副本、磁盘上也没有：没有可删的东西。
+      if (previousCopy == null && !copyExists) return null;
+      return rowOf(
+        CompressRowStatus.folderDeleted,
+        CompressRowAction.deleteArchive,
+      );
+    }
+
+    final copyChanged =
+        copyExists &&
+        previousCopy != null &&
+        _outputChanged(
+          oldSize: previousCopy.size,
+          oldChecksum: previousCopy.checksum,
+          oldModified: previousCopy.modified,
+          size: copy.size,
+          checksum: copy.checksum,
+          modified: copy.modified,
+          compareDigest: compareDigest,
+        );
+
+    final CompressRowStatus status;
+    if (previousFile == null) {
+      status = CompressRowStatus.added;
+    } else if (_needsBaseline(checksum, previous) ||
+        _sourceFileChanged(
+          previousFile,
+          current,
+          fileChecksum,
+          compareDigest: compareDigest,
+        )) {
+      status = CompressRowStatus.modified;
+    } else if (!copyExists) {
+      // 源文件没动，但上次同步过去的副本被人删了。
+      status = CompressRowStatus.archiveMissing;
+    } else if (previousCopy == null) {
+      // 老快照里没记过副本（这个功能上线前就在的文件）：复制一次把基准补齐。
+      // 状态沿用「已变更」而不是「新增」——文件本来就一直在。
+      status = CompressRowStatus.modified;
+    } else if (copyChanged) {
+      status = CompressRowStatus.modified;
+    } else {
+      status = CompressRowStatus.unchanged;
+    }
+
+    final action = switch (status) {
+      CompressRowStatus.unchanged => CompressRowAction.none,
+      CompressRowStatus.added ||
+      CompressRowStatus.modified ||
+      CompressRowStatus.archiveMissing => CompressRowAction.copyFile,
+      CompressRowStatus.folderDeleted => CompressRowAction.deleteArchive,
+    };
+    return rowOf(status, action, copyChanged: copyChanged);
+  }
+
+  /// 源文件有没有被改过（口径同 [_diffFiles]）。
+  bool _sourceFileChanged(
+    SnapshotFile old,
+    FsEntry file,
+    String? checksum, {
+    required bool compareDigest,
+  }) {
+    if (old.size != file.size) return true;
+    final knownTime = old.modified != null && file.modified != null;
+    final timeChanged = modifiedAtSecond(old.modified, file.modified);
+    // 大小与修改时间档：时间变了就是改过，不读文件内容。
+    if (!compareDigest) return timeChanged;
+    // 两边时间一致：不必再读内容。
+    if (knownTime && !timeChanged) return false;
+    if (checksum != null && old.checksum.isNotEmpty) {
+      return checksum.toLowerCase() != old.checksum.toLowerCase();
+    }
+    // 拿不到校验值（读失败）时只能按时间算改过，宁可多复制一次。
+    return timeChanged;
+  }
+
   /// 压缩包有没有被改过。
   ///
   /// 摘要档：只比大小 + 摘要（重新压缩必然改 mtime，拿时间比会一直误报）。
@@ -364,13 +638,32 @@ class CompressTaskPlanner {
     SnapshotArchive old,
     ArchiveStat stat, {
     required bool compareDigest,
+  }) => _outputChanged(
+    oldSize: old.size,
+    oldChecksum: old.checksum,
+    oldModified: old.modified,
+    size: stat.size,
+    checksum: stat.checksum,
+    modified: stat.modified,
+    compareDigest: compareDigest,
+  );
+
+  /// 输出文件（压缩包或散文件副本）与快照记录比，是不是被外部改过。
+  bool _outputChanged({
+    required int oldSize,
+    required String oldChecksum,
+    required DateTime? oldModified,
+    required int size,
+    required String checksum,
+    required DateTime? modified,
+    required bool compareDigest,
   }) {
-    if (old.size != stat.size) return true;
+    if (oldSize != size) return true;
     if (compareDigest) {
-      if (old.checksum.isEmpty || stat.checksum.isEmpty) return false;
-      return old.checksum.toLowerCase() != stat.checksum.toLowerCase();
+      if (oldChecksum.isEmpty || checksum.isEmpty) return false;
+      return oldChecksum.toLowerCase() != checksum.toLowerCase();
     }
-    return modifiedAtSecond(old.modified, stat.modified);
+    return modifiedAtSecond(oldModified, modified);
   }
 
   List<CompressFileChange> _diffFiles({
@@ -466,6 +759,9 @@ class CompressTaskPlanner {
   }
 
   /// 按一级子文件夹归类参与压缩的文件（排除规则在此生效）。
+  ///
+  /// 根目录下的散文件（路径只有一段，如 `a.txt`）**不参与压缩**：它们由
+  /// [planTopLevelFile] 单独出一行，执行时直接复制到保存文件夹。
   Map<String, List<FsEntry>> _filesByRoot(
     CompressConfig config,
     Map<String, FsEntry> entries,
@@ -484,7 +780,7 @@ class CompressTaskPlanner {
       ..sort((a, b) => a.path.compareTo(b.path));
     for (final file in files) {
       final segments = PathUtils.segments(file.path);
-      if (segments.isEmpty) continue;
+      if (segments.length < 2) continue;
       if (engine.evaluate(file.path, isDir: false).excluded) continue;
       final root = segments.first;
       final whitelist = whitelists[root];
@@ -592,11 +888,7 @@ class CompressTaskSession {
        _entries = entries,
        _byRoot = planner._filesByRoot(config, entries, globalExcludes),
        _digestUsable = planner._digestUsable(checksum, previous) {
-    _rebuildBaseline =
-        policyUsesDigest(checksum) &&
-        previous != null &&
-        !previous!.isEmpty &&
-        previous!.checksumPolicy != checksum.name;
+    _rebuildBaseline = planner._needsBaseline(checksum, previous);
     final all = <String>{..._byRoot.keys};
     for (final archive
         in previous?.archives.values ?? const <SnapshotArchive>[]) {

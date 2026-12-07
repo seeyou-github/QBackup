@@ -160,28 +160,48 @@ class LocalScanner {
     return names..sort();
   }
 
-  /// 只列一级**子目录**名（排好序）。
+  /// 只列一级子项（目录 + 文件），按名称排好序；文件顺手带上大小与修改时间。
   ///
-  /// 压缩任务按一级文件夹分组，根目录下的散文件不进表；[listTopLevels] 会
-  /// 把它们一起返回，调用方还得逐个 stat 判断类型，这里顺带过滤掉。
-  Future<List<String>> listTopLevelDirs(String root) async {
+  /// 压缩任务的一行 = 一级子文件夹（压成 zip）或根目录下的散文件（不压缩、
+  /// 直接同步到保存文件夹），两者都要先出现在详情页的占位行里，所以一次列全，
+  /// 免得调用方为了判断类型再逐个 stat。一级子项通常只有几十个，stat 这点开销
+  /// 可以忽略；[listTopLevels] 那种不 stat 的版本留给只关心名字的场景。
+  Future<List<FsEntry>> listTopLevelItems(String root) async {
     final directory = Directory(root);
     if (!await directory.exists()) return const [];
     final rootPrefix = root.replaceAll(RegExp(r'[\\/]+$'), '');
-    final names = <String>[];
+    final items = <FsEntry>[];
     try {
       await for (final child in directory.list(followLinks: false)) {
-        if (child is! Directory) continue;
         final relPath = PathUtils.normalize(
           child.path.substring(rootPrefix.length),
         );
         if (relPath.isEmpty) continue;
-        names.add(relPath);
+        if (child is Directory) {
+          items.add(FsEntry(path: relPath, isDirectory: true));
+          continue;
+        }
+        if (child is! File) continue;
+        try {
+          final stat = await child.stat();
+          items.add(
+            FsEntry(
+              path: relPath,
+              isDirectory: false,
+              size: stat.size,
+              modified: stat.modified,
+            ),
+          );
+        } on FileSystemException {
+          // 单个散文件 stat 不出来（被占用/没权限）：当它不存在，
+          // 不要让一次读不到就让整张表出不来。
+          continue;
+        }
       }
     } on FileSystemException {
       return const [];
     }
-    return names..sort();
+    return items..sort((a, b) => a.path.compareTo(b.path));
   }
 
   /// 并行扫描：一级子目录摊到多个 isolate 上，各自用**同步** IO 遍历子树。
