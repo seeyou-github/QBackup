@@ -1,7 +1,6 @@
 import 'dart:io' show Platform;
 
 import '../../core/app_info.dart';
-import '../../core/security/local_field_codec.dart';
 import '../../domain/backup/bundle.dart';
 import '../../domain/models/remote.dart';
 import '../../domain/models/remote_config.dart';
@@ -11,7 +10,6 @@ import '../repos/exclude_repository.dart';
 import '../repos/remote_repository.dart';
 import '../repos/settings_repository.dart';
 import '../repos/task_repository.dart';
-import '../secure/credential_store.dart';
 
 /// 还原结果：写入了多少条，以及哪些远端设备缺口令需要重新输入。
 class RestoreResult {
@@ -41,7 +39,6 @@ class BackupService {
     required this.remotes,
     required this.excludes,
     required this.settings,
-    this.credentials,
     this.appVersion = AppInfo.version,
     this.platform,
     DateTime Function()? clock,
@@ -53,8 +50,6 @@ class BackupService {
   final ExcludeRepository excludes;
   final SettingsRepository settings;
 
-  /// 用于检查还原后哪些远端缺口令；为空时跳过该检查。
-  final CredentialStore? credentials;
   final String appVersion;
 
   /// `android` / `windows`；为空时按当前运行平台推断。
@@ -82,7 +77,6 @@ class BackupService {
   Future<BackupBundle> collect({Set<BackupScope> scope = allScopes}) async {
     final includeTasks = scope.contains(BackupScope.tasks);
     final includeRemotes = scope.contains(BackupScope.remotes);
-    if (includeRemotes) await _ensureSealedPasswords();
     final remoteList = includeRemotes
         ? await remotes.list()
         : const <RemoteConfig>[];
@@ -114,31 +108,6 @@ class BackupService {
 
   /// 还原前快照：与 `collect(allScopes)` 等价，单独命名以表达用途。
   Future<BackupBundle> preSnapshot() => collect();
-
-  /// 把口令补进配置（只补缺，不覆盖）。
-  ///
-  /// 配置里可能只有 `passwordRef`、没有密文（手工导入的配置就常见这种情况），
-  /// 那样导出的包不带口令，换台机器还原就用不了。这里在出包前按 ref 取一次
-  /// 口令、封好写进配置，让口令跟着包走。
-  ///
-  /// 幂等：有密文的直接跳过；读不到口令的也跳过。任何异常都不影响出包。
-  Future<void> _ensureSealedPasswords() async {
-    final store = credentials;
-    if (store == null) return;
-    try {
-      for (final remote in await remotes.list()) {
-        final webdav = remote.webdav;
-        if (webdav == null) continue;
-        if (webdav.passwordSealed.isNotEmpty) continue;
-        if (webdav.passwordRef.isEmpty) continue;
-        final plain = await store.read(webdav.passwordRef);
-        if (plain == null || plain.isEmpty) continue;
-        await remotes.save(remote.withWebDavPasswordSealed(sealField(plain)));
-      }
-    } on Object {
-      // 补密文失败不该拦备份：包照出，只是这台设备的命令牌需要重填。
-    }
-  }
 
   /// 事务式还原：只处理包里声明过的域，未声明的域保持现状。
   ///
@@ -207,25 +176,16 @@ class BackupService {
     );
   }
 
+  /// 包里哪些 WebDAV 远端没有口令（配置里没密文），还原后需要用户补填。
   Future<List<String>> _missingCredentials(BackupBundle bundle) async {
-    final store = credentials;
-    if (store == null) return const [];
     final missing = <String>[];
     for (final remote in bundle.remotes) {
+      // 局域网与本机文件夹目标不需要 WebDAV 口令。
+      if (remote.kind != RemoteKind.webdav) continue;
       final webdav = remote.webdav;
-      final ref = switch (remote.kind) {
-        // 有密文就说明口令跟着配置走了，不算缺。
-        RemoteKind.webdav =>
-          webdav == null
-              ? ''
-              : (webdav.password.isNotEmpty ? '' : webdav.passwordRef),
-        RemoteKind.lan => '',
-        // 本机文件夹目标不需要凭据。
-        RemoteKind.local => '',
-      };
-      if (ref.isEmpty) continue;
-      if ((await store.read(ref))?.isNotEmpty ?? false) continue;
-      missing.add(remote.id);
+      if (webdav == null || webdav.passwordSealed.isEmpty) {
+        missing.add(remote.id);
+      }
     }
     return missing;
   }

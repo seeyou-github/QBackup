@@ -17,8 +17,6 @@ import '../data/repos/remote_repository.dart';
 import '../data/repos/run_repository.dart';
 import '../data/repos/settings_repository.dart';
 import '../data/repos/task_repository.dart';
-import '../data/secure/credential_store.dart';
-import '../data/secure/file_credential_store.dart';
 import '../data/services/local_compress_run_service.dart';
 import '../data/services/routing_remote_service.dart';
 import '../data/verify/hash.dart';
@@ -112,11 +110,6 @@ final globalExcludesProvider = FutureProvider<ExcludeRuleSet>(
   retry: noAutoRetry,
 );
 
-/// 口令存储：写 `AppData/config/credentials.json`（密封后落盘）。
-final credentialStoreProvider = Provider<CredentialStore>(
-  (ref) => FileCredentialStore(),
-);
-
 final settingsRepositoryProvider = Provider<SettingsRepository>(
   (ref) => SettingsRepository(ref.watch(appDatabaseProvider)),
 );
@@ -141,7 +134,6 @@ final systemProxyReaderProvider = Provider<SystemProxyReader>(
 final webdavRemoteServiceProvider = Provider<WebDavRemoteService>((ref) {
   final proxyReader = ref.watch(systemProxyReaderProvider);
   final service = WebDavRemoteService(
-    ref.watch(credentialStoreProvider),
     // 现读设置而不是构造时取值：改并发/段长后立刻生效，不用重启应用，
     // 也不会因为重建服务把在途连接断掉。
     transferSettings: () => ref.transferSettings,
@@ -228,7 +220,6 @@ final backupServiceProvider = Provider<BackupService>(
     remotes: ref.watch(remoteRepositoryProvider),
     excludes: ref.watch(excludeRepositoryProvider),
     settings: ref.watch(settingsRepositoryProvider),
-    credentials: ref.watch(credentialStoreProvider),
   ),
 );
 

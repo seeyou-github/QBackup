@@ -37,8 +37,6 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
   bool _busy = false;
   RemoteCapabilities? _caps;
 
-  String get _passwordRef => 'webdav:$_id';
-
   @override
   void initState() {
     super.initState();
@@ -82,7 +80,6 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
     webdav: WebDavRemoteConfig(
       url: _url.text.trim(),
       username: _username.text.trim(),
-      passwordRef: _passwordRef,
       passwordSealed: passwordSealed,
     ),
   );
@@ -106,13 +103,6 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
     final l10n = AppLocalizations.of(context)!;
     setState(() => _busy = true);
     try {
-      if (_password.text.isNotEmpty) {
-        // 口令单独存一份到 `AppData/config/credentials.json`：远端配置里只有
-        // 密封后的密文，这里留一份供连接时读取。
-        await ref
-            .read(credentialStoreProvider)
-            .write(_passwordRef, _password.text);
-      }
       await ref
           .read(remoteRepositoryProvider)
           .save(_buildRemote(passwordSealed: _sealedPasswordOnSave()));
@@ -138,11 +128,10 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
       _caps = null;
     });
     try {
-      final stored = await ref.read(credentialStoreProvider).read(_passwordRef);
-      final saved = widget.initial?.webdav?.password ?? '';
+      // 没填就用已保存的那份（密文解出来的），不再有别的凭据来源。
       final password = _password.text.isNotEmpty
           ? _password.text
-          : (saved.isNotEmpty ? saved : stored ?? '');
+          : (widget.initial?.webdav?.password ?? '');
       final caps = await ref
           .read(webdavRemoteServiceProvider)
           .probeDirect(

@@ -121,7 +121,6 @@ class _RemoteTile extends ConsumerWidget {
 
     try {
       await ref.read(remoteRepositoryProvider).delete(remote.id);
-      await ref.read(credentialStoreProvider).delete(_passwordRef);
       await ref.read(remoteHealthProvider).clear(remote.id);
     } on AppError catch (error) {
       if (context.mounted) {
@@ -131,6 +130,4 @@ class _RemoteTile extends ConsumerWidget {
     container.invalidate(remotesProvider);
     container.invalidate(remoteLastSeenProvider(remote.id));
   }
-
-  String get _passwordRef => 'webdav:${remote.id}';
 }

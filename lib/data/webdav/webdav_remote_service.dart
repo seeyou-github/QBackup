@@ -10,7 +10,6 @@ import '../../domain/models/remote_config.dart';
 import '../../domain/models/remote_entry.dart';
 import '../../domain/models/transfer_settings.dart';
 import '../../domain/services/remote_service.dart';
-import '../secure/credential_store.dart';
 import 'chunk_uploader.dart';
 import 'range_download.dart';
 import 'webdav_client.dart';
@@ -24,8 +23,7 @@ class WebDavRemoteService
         RemoteFileCopier,
         RemoteRangeReader,
         RemoteTransferAbort {
-  WebDavRemoteService(
-    this._credentials, {
+  WebDavRemoteService({
     this.allowInsecureHttp = false,
     this.httpClientFactory,
     this.chunkThresholdBytes = defaultChunkThresholdBytes,
@@ -34,7 +32,6 @@ class WebDavRemoteService
     TransferSettings Function()? transferSettings,
   }) : _transferSettings = transferSettings ?? (() => const TransferSettings());
 
-  final CredentialStore _credentials;
   final bool allowInsecureHttp;
   final HttpClient Function()? httpClientFactory;
 
@@ -288,13 +285,8 @@ class WebDavRemoteService
         message: 'Remote ${cfg.id} is not WebDAV',
       );
     }
-    // 口令优先用配置里随包走的那份密文；配置里只有 ref 时读 credentials.json。
-    final inline = webdav.password;
-    final password = inline.isNotEmpty
-        ? inline
-        : (webdav.passwordRef.isEmpty
-              ? ''
-              : (await _credentials.read(webdav.passwordRef)) ?? '');
+    // 口令只有一份来源：配置里随包走的那段密文。
+    final password = webdav.password;
     final signature = [
       webdav.url,
       webdav.username,

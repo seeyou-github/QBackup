@@ -244,7 +244,6 @@ class CliRunner {
         // 这里按需调小。传输并发/段长走 [cliTransferOverride]，场景可在运行中改。
         webdavRemoteServiceProvider.overrideWith((ref) {
           final service = WebDavRemoteService(
-            ref.watch(credentialStoreProvider),
             chunkThresholdBytes: chunkThreshold ?? defaultChunkThresholdBytes,
             chunkSizeBytes:
                 chunkSize ?? RemoteCapabilities.defaultChunkSizeBytes,
