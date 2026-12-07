@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/format/byte_format.dart';
+import '../../../core/widgets/file_tree.dart';
 import '../../../domain/models/run_item.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../l10n/generated/app_localizations.dart';
@@ -138,15 +139,7 @@ class RunDetailDialog extends ConsumerWidget {
                           ),
                         ),
                       )
-                    : ListView.separated(
-                        itemCount: items.length,
-                        separatorBuilder: (_, _) => Divider(
-                          height: 1,
-                          color: theme.colorScheme.outlineVariant.withAlpha(80),
-                        ),
-                        itemBuilder: (context, index) =>
-                            _ItemRow(item: items[index]),
-                      ),
+                    : _ItemTree(items: items),
               ),
             ),
           ],
@@ -240,72 +233,115 @@ class RunDetailDialog extends ConsumerWidget {
   }
 }
 
+/// 运行明细的文件树：和差异页同一套行（[FileTreeRow]），目录可折叠。
+///
+/// 明细本来就是「一串相对路径」，平铺出来几十条看不出结构；按目录收成树之后
+/// 「这个目录里改了哪几个文件」一眼就能扫到。
+class _ItemTree extends StatefulWidget {
+  const _ItemTree({required this.items});
+
+  final List<RunItem> items;
+
+  @override
+  State<_ItemTree> createState() => _ItemTreeState();
+}
+
+class _ItemTreeState extends State<_ItemTree> {
+  /// 折叠起来的目录路径；默认全展开。
+  final Set<String> _collapsed = <String>{};
+
+  @override
+  Widget build(BuildContext context) {
+    final root = buildFileTree<RunItem>({
+      for (final item in widget.items) item.relPath: item,
+    });
+    final lines = flattenFileTree(root, _collapsed);
+
+    return ListView.builder(
+      padding: const EdgeInsets.only(bottom: 8),
+      itemCount: lines.length,
+      itemBuilder: (context, index) {
+        final line = lines[index];
+        final node = line.node;
+        final key = Key('run-item-${node.path}');
+        if (!node.isFile) {
+          return FileTreeRow(
+            key: key,
+            name: node.name,
+            depth: line.depth,
+            isDirectory: true,
+            collapsed: _collapsed.contains(node.path),
+            onTap: () => setState(() {
+              if (!_collapsed.remove(node.path)) _collapsed.add(node.path);
+            }),
+          );
+        }
+        return _ItemRow(
+          key: key,
+          item: node.data!,
+          name: node.name,
+          depth: line.depth,
+        );
+      },
+    );
+  }
+}
+
 class _ItemRow extends StatelessWidget {
-  const _ItemRow({required this.item});
+  const _ItemRow({
+    super.key,
+    required this.item,
+    required this.name,
+    required this.depth,
+  });
 
   final RunItem item;
+  final String name;
+  final int depth;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
+    // 颜色与差异页完全一致：新增绿、修改红、删除灰 + 删除线。
     final (icon, color, label) = switch (item.action) {
       RunItemAction.add => (
         Icons.add_circle_outline,
-        Colors.green.shade600,
+        fileTreeAddedColor(theme),
         l10n.runActionAdd,
       ),
       RunItemAction.modify => (
         Icons.edit_outlined,
-        Colors.orange.shade700,
+        theme.colorScheme.error,
         l10n.runActionModify,
       ),
       RunItemAction.delete => (
         Icons.delete_outline,
-        theme.colorScheme.error,
+        theme.colorScheme.onSurfaceVariant,
         l10n.runActionDelete,
       ),
     };
-    final meta = <String>[
+    // 树里一行放不下「大小 / 修改时间 / 错误码」，塞进悬停提示：事后排查
+    // 往往就要这几项。
+    final detail = <String>[
+      label,
       if (item.size > 0) formatBytes(item.size),
       if (item.modified != null)
         DateFormat('yyyy-MM-dd HH:mm').format(item.modified!.toLocal()),
       if (item.errorCode != null) item.errorCode!,
-    ];
+    ].join(' · ');
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.relPath,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  meta.isEmpty ? label : '$label · ${meta.join(' · ')}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          _statusIcon(theme, l10n),
-        ],
-      ),
+    return FileTreeRow(
+      name: name,
+      depth: depth,
+      isDirectory: false,
+      icon: icon,
+      color: color,
+      sizeText: item.size > 0 ? formatBytes(item.size) : null,
+      tag: label,
+      strikethrough: item.action == RunItemAction.delete,
+      tooltip: detail,
+      trailing: _statusIcon(theme, l10n),
     );
   }
 

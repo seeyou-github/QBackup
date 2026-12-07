@@ -603,6 +603,56 @@ void main() {
     expect(find.text('删除'), findsOneWidget);
   });
 
+  testWidgets('运行明细按目录收成文件树，可折叠', (tester) async {
+    await TaskRepository(db).insert(_task());
+    final runs = RunRepository(db);
+    final started = DateTime.utc(2026, 12, 7, 12, 16);
+    await runs.save(
+      RunRecord(
+        id: 'run-tree',
+        taskId: 't1',
+        status: RunStatus.success,
+        phase: RunPhase.finalize,
+        startedAt: started,
+        finishedAt: started,
+        plannedFiles: 2,
+        doneFiles: 2,
+      ),
+    );
+    await runs.upsertItem(
+      runId: 'run-tree',
+      relPath: 'src/data/a.bin',
+      action: 'add',
+      status: 'ok',
+      bytes: 2048,
+    );
+    await runs.upsertItem(
+      runId: 'run-tree',
+      relPath: 'src/data/b.bin',
+      action: 'modify',
+      status: 'ok',
+      bytes: 1024,
+    );
+
+    await pumpPage(tester, _FakeRunController(const RunViewState()));
+    await tester.tap(find.text('照片备份'));
+    await tester.pumpAndSettle();
+
+    // 目录成行、文件只显示最后一段名字（不再是整串路径）。
+    expect(find.text('src'), findsOneWidget);
+    expect(find.text('data'), findsOneWidget);
+    expect(find.text('a.bin'), findsOneWidget);
+    expect(find.text('b.bin'), findsOneWidget);
+    expect(find.text('src/data/a.bin'), findsNothing);
+
+    // 点目录收起这一支，文件行跟着消失。
+    await tester.tap(find.text('data'));
+    await tester.pumpAndSettle();
+    expect(find.text('a.bin'), findsNothing);
+    expect(find.text('b.bin'), findsNothing);
+    expect(find.text('src'), findsOneWidget);
+  });
+
   testWidgets('运行详情显示总大小、平均网速与总耗时', (tester) async {
     await TaskRepository(db).insert(_task());
     final started = DateTime.utc(2026, 12, 1, 8);

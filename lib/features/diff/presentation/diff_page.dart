@@ -10,6 +10,7 @@ import '../../../core/format/byte_format.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/widgets/app_alert.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/file_tree.dart';
 import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/diff_planner.dart';
@@ -232,16 +233,14 @@ class _DiffBodyState extends State<_DiffBody> {
     final snapshot = widget.snapshot;
     final plan = snapshot.plan;
 
-    final root = _TreeNode.dir('', '');
-    for (final entry in plan.statuses.entries) {
+    final root = buildFileTree<DiffFileStatus>({
       // 未变的文件不进树：差异页只回答「这次会动什么」。
-      if (entry.value == DiffFileStatus.unchanged) continue;
-      _insert(root, entry.key, entry.value);
-    }
-    final rows = <_FlatRow>[];
-    _flatten(root, 0, rows);
+      for (final entry in plan.statuses.entries)
+        if (entry.value != DiffFileStatus.unchanged) entry.key: entry.value,
+    });
+    final lines = flattenFileTree(root, _collapsed);
 
-    if (rows.isEmpty) {
+    if (lines.isEmpty) {
       return EmptyState(
         icon: Icons.check_circle_outline,
         title: l10n.diffUpToDateTitle,
@@ -252,16 +251,15 @@ class _DiffBodyState extends State<_DiffBody> {
     }
     return ListView.builder(
       padding: const EdgeInsets.only(top: 4, bottom: 12),
-      itemCount: rows.length,
+      itemCount: lines.length,
       itemBuilder: (context, index) {
-        final row = rows[index];
-        final node = row.node;
+        final line = lines[index];
         return _DiffRow(
-          node: node,
-          depth: row.depth,
-          size: snapshot.sizes[node.path] ?? 0,
-          collapsed: _collapsed.contains(node.path),
-          onToggle: () => _toggle(node.path),
+          node: line.node,
+          depth: line.depth,
+          size: snapshot.sizes[line.node.path] ?? 0,
+          collapsed: _collapsed.contains(line.node.path),
+          onToggle: () => _toggle(line.node.path),
         );
       },
     );
@@ -270,64 +268,6 @@ class _DiffBodyState extends State<_DiffBody> {
   void _toggle(String path) => setState(() {
     if (!_collapsed.remove(path)) _collapsed.add(path);
   });
-
-  /// 把一条相对路径挂进树里：中间缺失的目录边建边下。
-  static void _insert(_TreeNode root, String path, DiffFileStatus status) {
-    final segments = path.split('/');
-    var node = root;
-    var prefix = '';
-    for (var i = 0; i < segments.length - 1; i++) {
-      prefix = prefix.isEmpty ? segments[i] : '$prefix/${segments[i]}';
-      final dirPath = prefix;
-      final name = segments[i];
-      final existing = node.children[name];
-      node = existing ?? (node.children[name] = _TreeNode.dir(name, dirPath));
-    }
-    final name = segments.last;
-    node.children[name] = _TreeNode.file(name, path, status);
-  }
-
-  void _flatten(_TreeNode node, int depth, List<_FlatRow> out) {
-    for (final child in node.sorted) {
-      out.add(_FlatRow(child, depth));
-      if (!child.isFile && !_collapsed.contains(child.path)) {
-        _flatten(child, depth + 1, out);
-      }
-    }
-  }
-}
-
-/// 树里的一项：目录只有子节点，文件才有状态。
-class _TreeNode {
-  _TreeNode.dir(this.name, this.path) : status = null;
-
-  _TreeNode.file(this.name, this.path, DiffFileStatus this.status);
-
-  final String name;
-
-  /// 相对任务根的路径；根自己的路径是空串。
-  final String path;
-  final DiffFileStatus? status;
-  final Map<String, _TreeNode> children = {};
-
-  bool get isFile => status != null;
-
-  /// 目录在前、文件在后，同类按名字排——和资源管理器的习惯一致。
-  List<_TreeNode> get sorted {
-    final list = children.values.toList()
-      ..sort((a, b) {
-        if (a.isFile != b.isFile) return a.isFile ? 1 : -1;
-        return a.name.compareTo(b.name);
-      });
-    return list;
-  }
-}
-
-class _FlatRow {
-  const _FlatRow(this.node, this.depth);
-
-  final _TreeNode node;
-  final int depth;
 }
 
 class _DiffRow extends StatelessWidget {
@@ -339,66 +279,36 @@ class _DiffRow extends StatelessWidget {
     required this.onToggle,
   });
 
-  final _TreeNode node;
+  final FileTreeNode<DiffFileStatus> node;
   final int depth;
   final int size;
   final bool collapsed;
   final VoidCallback onToggle;
-
-  /// 缩进：每层 18，外加一个 [leadingWidth] 让展开箭头与文件图标各自对齐。
-  static const double _step = 18;
-  static const double _leading = 22;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final indent = 12.0 + depth * _step;
+    final key = Key('diff-tree-${node.path}');
 
     if (!node.isFile) {
-      return InkWell(
-        key: Key('diff-tree-${node.path}'),
+      return FileTreeRow(
+        key: key,
+        name: node.name,
+        depth: depth,
+        isDirectory: true,
+        collapsed: collapsed,
         onTap: onToggle,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(indent, 7, 12, 7),
-          child: Row(
-            children: [
-              Icon(
-                collapsed ? Icons.chevron_right : Icons.expand_more,
-                size: 20,
-                color: scheme.onSurfaceVariant,
-              ),
-              const SizedBox(width: 2),
-              Icon(Icons.folder_outlined, size: 18, color: scheme.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  node.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
       );
     }
 
-    final status = node.status!;
     // 三种「变了」的状态各占一个颜色：新增绿、修改红、删除灰（文字再加删除线）。
-    // 绿色在深色底上用浅一档，否则 shade700 压得太暗；红色直接借主题的 error，
-    // 深浅两套都已经是可读的红。
-    final green = theme.brightness == Brightness.dark
-        ? Colors.green.shade400
-        : Colors.green.shade700;
-    final (icon, color, tag) = switch (status) {
+    // 颜色口径与进度页「任务详情」的明细树共用同一套（见 FileTreeRow）。
+    final (icon, color, tag) = switch (node.data!) {
       DiffFileStatus.added => (
         Icons.add_circle_outline,
-        green,
+        fileTreeAddedColor(theme),
         l10n.diffTagAdded,
       ),
       DiffFileStatus.modified => (
@@ -422,64 +332,16 @@ class _DiffRow extends StatelessWidget {
         null,
       ),
     };
-    return Padding(
-      key: Key('diff-tree-${node.path}'),
-      padding: EdgeInsets.fromLTRB(indent + _leading, 6, 12, 6),
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              node.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                // 只有真变了的文件才染色；未变的留在默认前景色上当背景。
-                color: status == DiffFileStatus.unchanged ? null : color,
-                decoration: status == DiffFileStatus.deleted
-                    ? TextDecoration.lineThrough
-                    : null,
-                decorationColor: color,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Text(
-            formatBytes(size),
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-          if (tag != null) ...[
-            const SizedBox(width: 8),
-            _StatusTag(label: tag, color: color),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// 行尾的状态标签：浅色底 + 同色文字，和行内文件名同色系。
-class _StatusTag extends StatelessWidget {
-  const _StatusTag({required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withAlpha(31),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color),
-      ),
+    return FileTreeRow(
+      key: key,
+      name: node.name,
+      depth: depth,
+      isDirectory: false,
+      icon: icon,
+      color: color,
+      sizeText: formatBytes(size),
+      tag: tag,
+      strikethrough: node.data == DiffFileStatus.deleted,
     );
   }
 }
