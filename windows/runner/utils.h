@@ -20,9 +20,11 @@ std::vector<std::string> GetCommandLineArguments();
 
 // 读取上次退出时保存的窗口大小（物理像素）。
 // 没有记录、或者记录明显不合理（太小）时返回 false，调用方用自己的默认值。
+// 数据来自 <exe 目录>\AppData\config\window.ini，不读注册表。
 bool LoadWindowSize(int* width, int* height);
 
-// 保存窗口大小（物理像素）。写注册表失败就静默放弃：记不住尺寸不该影响退出。
+// 保存窗口大小（物理像素）到 <exe 目录>\AppData\config\window.ini。
+// 写文件失败就静默放弃：记不住尺寸不该影响退出。
 void SaveWindowSize(int width, int height);
 
 // 把窗口居中到它所在显示器的工作区。
