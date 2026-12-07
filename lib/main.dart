@@ -87,15 +87,8 @@ Future<void> _bootstrap(
   await WidgetsBinding.instance.endOfFrame;
   final firstFrameMs = DateTime.now().difference(startedAt).inMilliseconds;
 
-  // `endOfFrame` 只保证这一帧交给了栅格线程，真正出现在屏幕上还要再走一遍
-  // 栅格化 + 合成。窗口在这之前显示，用户看到的就是「窗口出来了、只有一块
-  // 底色，控件过一会儿才浮出来」——正是那句「空窗口出现挺快，控件出现有点慢」。
-  // 所以再等一下引擎报告「第一帧已栅格化」，让界面跟着窗口一起出现。
-  final rasterized = await _waitFirstFrameRasterized();
-  final showWindowMs = DateTime.now().difference(startedAt).inMilliseconds;
-  await WindowBridge().ready();
-
   final log = AppLogger.instance;
+  // 先把日志开起来再等窗口：万一下面的显示门卡住，至少留下记录。
   // 日志开关是「启动即生效」的：先读设置再初始化，否则关闭状态下会先写几行。
   // 这个 future 在 main 里就已经起跑，这里通常直接拿到结果。
   final logEnabled = await prewarmedLogEnabled;
@@ -109,13 +102,18 @@ Future<void> _bootstrap(
     'platform': Platform.operatingSystem,
     'os': Platform.operatingSystemVersion,
     'logFile': log.logFilePath ?? '(unavailable)',
-    // 三个时刻都从 Dart 入口算起，不含进程/引擎启动：
-    // firstFrameMs = 首帧交给栅格线程，showWindowMs = 可以显示窗口，
-    // rasterized = 是否等到了栅格化完成（false 表示超时兜底，见下）。
+    // 从 Dart 入口算起，不含进程/引擎启动：首帧交给栅格线程的时刻。
     'firstFrameMs': firstFrameMs,
-    'showWindowMs': showWindowMs,
-    'rasterized': rasterized,
   });
+
+  // 显示门：等「第一帧已栅格化」再显示窗口。
+  //
+  // `endOfFrame` 只保证这一帧交给了栅格线程，像素真正能看还要走完栅格化与合成；
+  // 窗口在这之前显示，用户看到的就是「窗口出来了、只有一块底色，控件过一会儿
+  // 才浮出来」。所以宁可晚几十毫秒显示，也要让界面跟着窗口一起出现。
+  final rasterized = await _waitFirstFrameRasterized();
+  final showWindowMs = DateTime.now().difference(startedAt).inMilliseconds;
+  await WindowBridge().ready();
 
   // 这两件事互不依赖，并行等：
   // - 中断残留运行是后台整理，晚一点没有代价；
@@ -127,6 +125,9 @@ Future<void> _bootstrap(
 
   log.info('app', 'boot.ready', {
     'bootMs': DateTime.now().difference(startedAt).inMilliseconds,
+    // 窗口可以显示的时刻，以及有没有等到栅格化（false = 走了超时兜底）。
+    'showWindowMs': showWindowMs,
+    'rasterized': rasterized,
   });
 
   _bindForegroundService();
@@ -158,16 +159,17 @@ Future<void> _preloadTheme(ProviderContainer container, AppLogger log) async {
   }
 }
 
-/// 等引擎报告「第一帧已栅格化」，最多等 [timeout]。
+/// 等引擎报告「第一帧已栅格化」。
 ///
-/// 返回 false 表示没等到（超时兜底）：窗口照旧显示，不因为等待而迟迟不出现
-/// ——runner 那边还有 4 秒兜底，这里再叠一层只会更保险。
+/// 正常路径只要两三个 vsync 就返回——Flutter 官方 Windows 模板用的是同一个
+/// 时机（`SetNextFrameCallback` 里才 `ShowWindow`），说明隐藏着的窗口也会照常
+/// 栅格化。
 ///
-/// 之所以不无限等：栅格化由引擎的栅格线程报告，正常情况下就是两三个 vsync；
-/// 万一某些环境下隐藏着的窗口不被合成，这个 future 永远不完成，窗口就会一直
-/// 不出现。宁可先显示一块底色，也不能把窗口卡住。
+/// [timeout] 只防「这个报告永远不来」：那种情况下窗口显示会一直等着，而
+/// `_bootstrap` 后面的事（中断残留运行、绑任务栏通知）也就永远不跑了。真等不到
+/// 就返回 false，窗口照旧显示，最多慢一点，不会卡死；runner 那边还有 4 秒兜底。
 Future<bool> _waitFirstFrameRasterized({
-  Duration timeout = const Duration(milliseconds: 120),
+  Duration timeout = const Duration(seconds: 2),
 }) async {
   try {
     await Future.any<void>([
