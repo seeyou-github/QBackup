@@ -38,8 +38,30 @@ class RunRepository implements RunHistoryWriter {
   /// 摘要最多保留多少条；超出后旧记录（连同明细文件）一起清掉。
   static const maxRuns = 100;
 
-  /// 明细追加的串行队列：并发传输会同时写同一个文件。
+  /// 明细写入的串行队列：并发传输会同时写同一个文件，同一个 runId 的句柄
+  /// 也只有一份。
   Future<void> _queue = Future<void>.value();
+
+  /// 每个 runId 一个常开句柄。
+  ///
+  /// 一次同步可能写 11 万条明细，逐条「开文件 → 写 → flush → 关」的话，
+  /// 光是打开文件的系统调用就比数据本身还贵；保持句柄打开后单条写入只是一次
+  /// 内存拷贝，落盘按 [flushEvery] 行一批。
+  final Map<String, RandomAccessFile> _handles = {};
+
+  /// 各 runId 还没落盘的行数。
+  final Map<String, int> _unflushed = {};
+
+  /// 攒够多少行 flush 一次。明细是排错用的旁证，进程被硬杀时丢几十行可以
+  /// 接受；换来的是一次执行从「11 万次 fsync」降到「1700 次」。
+  static const flushEvery = 64;
+
+  Future<T> _serial<T>(Future<T> Function() action) {
+    final next = _queue.then((_) => action());
+    // 队列只负责顺序：前一个失败不该把后续写操作一起带停。
+    _queue = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
 
   /// 进度更新先攒着：一次运行可能每秒刷好几次进度，每次都整份重写 index.json
   /// 太浪费。这里按 [flushDelay] 合并——真正的写入量从「每文件一次」降到
@@ -49,11 +71,16 @@ class RunRepository implements RunHistoryWriter {
 
   static const flushDelay = Duration(milliseconds: 500);
 
-  /// 停掉定时器并把攒着的更新写下去（容器销毁时调用）。
+  /// 停掉定时器、把攒着的更新与明细都写下去，再关掉所有句柄（容器销毁时调用）。
   Future<void> dispose() async {
     _flushTimer?.cancel();
     _flushTimer = null;
     await _flushPending();
+    await _serial(() async {
+      for (final id in _handles.keys.toList()) {
+        await _closeHandle(id);
+      }
+    });
   }
 
   // ---------------------------------------------------------------- 运行摘要
@@ -99,6 +126,7 @@ class RunRepository implements RunHistoryWriter {
     for (final id in dropped) {
       await _deleteItems(id);
     }
+    await _closeFinished(batch.values);
   }
 
   Future<void> _writeRecord(RunRecord record) async {
@@ -126,6 +154,16 @@ class RunRepository implements RunHistoryWriter {
     // 被挤出去的记录，明细文件一起删掉，免得 temp 越滚越大。
     for (final id in dropped) {
       await _deleteItems(id);
+    }
+    await _closeFinished([record]);
+  }
+
+  /// 记录已经结束（成功/失败/取消/中断）→ 这个 runId 不会再有明细进来，
+  /// 句柄可以放掉了：不然一次跑完到退出之前，文件一直被占用。
+  Future<void> _closeFinished(Iterable<RunRecord> records) async {
+    for (final record in records) {
+      if (record.status == RunStatus.running) continue;
+      await _serial(() => _closeHandle(record.id));
     }
   }
 
@@ -174,6 +212,10 @@ class RunRepository implements RunHistoryWriter {
     var changed = 0;
     final now = DateTime.now().toUtc();
     await _flushPending();
+    // 先看一眼有没有要改的：启动时「没有任何 running 记录」是常态，不必为此
+    // 整份重写一遍 index.json。
+    final current = _records(await _index.read());
+    if (!current.any(match)) return 0;
     await _index.update((data) {
       final runs = _records(data);
       for (var i = 0; i < runs.length; i++) {
@@ -197,6 +239,12 @@ class RunRepository implements RunHistoryWriter {
     await _index.update((data) {
       data['version'] = 1;
       data['runs'] = const <Object?>[];
+    });
+    // 先放掉句柄：Windows 上有打开句柄的文件删不掉。
+    await _serial(() async {
+      for (final id in _handles.keys.toList()) {
+        await _closeHandle(id);
+      }
     });
     try {
       final dir = await _directory();
@@ -246,6 +294,8 @@ class RunRepository implements RunHistoryWriter {
 
   /// 某次运行的文件明细，按路径排序（列表要稳定，不能随写入顺序抖动）。
   Future<List<RunItem>> listItems(String runId) async {
+    // 先把还攒在句柄里的行落盘，否则刚写完就打开详情会少几条。
+    await _serial(() => _flushHandle(runId));
     final file = await _itemsFile(runId);
     if (!await file.exists()) return const [];
     final merged = <String, RunItem>{};
@@ -274,22 +324,51 @@ class RunRepository implements RunHistoryWriter {
     return File(p.join(dir.path, '$runId.items.jsonl'));
   }
 
-  Future<void> _append(String runId, Map<String, Object?> item) {
-    final next = _queue.then((_) async {
-      final file = await _itemsFile(runId);
-      await file.parent.create(recursive: true);
-      await file.writeAsString(
-        '${jsonEncode(item)}\n',
-        mode: FileMode.append,
-        flush: true,
-      );
-    });
-    // 队列只负责顺序；一次写失败不该把后续明细一起带停。
-    _queue = next.catchError((Object _) {});
-    return next;
+  Future<void> _append(String runId, Map<String, Object?> item) =>
+      _serial(() async {
+        final handle = await _handleFor(runId);
+        await handle.writeString('${jsonEncode(item)}\n');
+        final buffered = (_unflushed[runId] ?? 0) + 1;
+        if (buffered >= flushEvery) {
+          await _flushHandle(runId);
+        } else {
+          _unflushed[runId] = buffered;
+        }
+      });
+
+  /// 取（必要时打开）这个 runId 的常开句柄。
+  Future<RandomAccessFile> _handleFor(String runId) async {
+    final existing = _handles[runId];
+    if (existing != null) return existing;
+    final file = await _itemsFile(runId);
+    await file.parent.create(recursive: true);
+    final handle = await file.open(mode: FileMode.append);
+    _handles[runId] = handle;
+    return handle;
+  }
+
+  Future<void> _flushHandle(String runId) async {
+    final handle = _handles[runId];
+    if (handle == null || (_unflushed[runId] ?? 0) == 0) return;
+    await handle.flush();
+    _unflushed[runId] = 0;
+  }
+
+  Future<void> _closeHandle(String runId) async {
+    final handle = _handles.remove(runId);
+    _unflushed.remove(runId);
+    if (handle == null) return;
+    try {
+      await handle.flush();
+      await handle.close();
+    } on FileSystemException {
+      // 句柄已经失效（文件被外部删掉等）：没什么可补救的。
+    }
   }
 
   Future<void> _deleteItems(String runId) async {
+    // 句柄不放掉，Windows 上文件删不掉。
+    await _serial(() => _closeHandle(runId));
     try {
       final file = await _itemsFile(runId);
       if (await file.exists()) await file.delete();

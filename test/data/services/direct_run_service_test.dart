@@ -169,6 +169,7 @@ void main() {
     remotes = RemoteRepository(tmpRemotes());
     tasks = TaskRepository(tmpTasks());
     runs = RunRepository.inDirectory(await tmpRunDirectory());
+    addTearDown(runs.dispose);
     service = _TrackingService();
     deletes = [];
     await remotes.save(_remote);

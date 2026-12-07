@@ -15,6 +15,9 @@ import '../../core/app_paths.dart';
 ///
 /// 用原生 `sqlite3` 而不是 drift：表结构极简（三列主键 + 几个数值），
 /// 手写 SQL 比引入代码生成更直接，也不需要 gen 产物。
+///
+/// 代价是这些语句都在 UI isolate 上同步执行，所以对外一律是 `Future`：写事务
+/// 按行分批让出事件循环，读写全部排在一条队列里（见 [_serial]）。
 class CompressSnapshotDatabase {
   CompressSnapshotDatabase._(this._db);
 
@@ -42,7 +45,26 @@ class CompressSnapshotDatabase {
 
   final Database _db;
 
-  void close() => _db.close();
+  /// 所有读写排队。
+  ///
+  /// 原生 sqlite3 是**同步** API，而这些语句跑在 UI isolate 上：11 万行的快照
+  /// 一口气写下来，中间一帧都画不出来。所以写事务按 [_chunk] 行让出一次事件
+  /// 循环，让界面能喘气——一旦让出，就必须保证没有别的语句插进这个事务里，
+  /// 否则会读到半截数据、或者撞上「事务已打开」。读写都走这条队列即为此。
+  Future<void> _queue = Future<void>.value();
+
+  /// 一个事务里每写这么多行让出一次事件循环。
+  static const _chunk = 400;
+
+  Future<T> _serial<T>(Future<T> Function() action) {
+    final next = _queue.then((_) => action());
+    // 队列只负责排序：一次失败不该把后续操作一起带停。
+    _queue = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
+
+  /// 关闭。排在所有读写之后，不会关掉还有事务的连接。
+  Future<void> close() => _serial(() async => _db.close());
 
   void _prepare() {
     // WAL：写入不打断读，崩溃后也能自恢复；NORMAL 在 WAL 下是安全的。
@@ -88,30 +110,34 @@ class CompressSnapshotDatabase {
   }
 
   /// 一个任务的全部条目（一次查询，按 kind 分组由调用方处理）。
-  ResultSet entriesOf(String taskId) => _db.select(
-    'SELECT kind, root, name, size, mtime, checksum, hot, encrypted '
-    'FROM snap_entry WHERE task_id = ?',
-    [taskId],
+  Future<ResultSet> entriesOf(String taskId) => _serial(
+    () async => _db.select(
+      'SELECT kind, root, name, size, mtime, checksum, hot, encrypted '
+      'FROM snap_entry WHERE task_id = ?',
+      [taskId],
+    ),
   );
 
   /// 有快照记录的任务与「快照写入时间」（导出备份包时按任务读取）。
   ///
   /// 时间取最后一次写入的墙钟时间：还原时用它判断「包里的快照是不是更旧」。
-  List<({String taskId, DateTime updatedAt})> taskStamps() => [
-    for (final row in _db.select(
-      'SELECT task_id, updated_at FROM snap_meta ORDER BY task_id',
-    ))
-      (
-        taskId: row['task_id'] as String,
-        updatedAt: DateTime.fromMillisecondsSinceEpoch(
-          (row['updated_at'] as int?) ?? 0,
-          isUtc: true,
+  Future<List<({String taskId, DateTime updatedAt})>> taskStamps() => _serial(
+    () async => [
+      for (final row in _db.select(
+        'SELECT task_id, updated_at FROM snap_meta ORDER BY task_id',
+      ))
+        (
+          taskId: row['task_id'] as String,
+          updatedAt: DateTime.fromMillisecondsSinceEpoch(
+            (row['updated_at'] as int?) ?? 0,
+            isUtc: true,
+          ),
         ),
-      ),
-  ];
+    ],
+  );
 
   /// 快照写入时间；没有该任务时返回 null。
-  DateTime? stampOf(String taskId) {
+  Future<DateTime?> stampOf(String taskId) => _serial(() async {
     final rows = _db.select(
       'SELECT updated_at FROM snap_meta WHERE task_id = ?',
       [taskId],
@@ -121,135 +147,100 @@ class CompressSnapshotDatabase {
       (rows.first['updated_at'] as int?) ?? 0,
       isUtc: true,
     );
-  }
+  });
 
-  String? policyOf(String taskId) {
+  Future<String?> policyOf(String taskId) => _serial(() async {
     final rows = _db.select(
       'SELECT checksum_policy FROM snap_meta WHERE task_id = ?',
       [taskId],
     );
     return rows.isEmpty ? null : rows.first['checksum_policy'] as String;
-  }
+  });
 
   /// 该任务有记录的一级文件夹（含已被删掉的源文件夹）。
-  List<String> rootsOf(String taskId) {
+  Future<List<String>> rootsOf(String taskId) => _serial(() async {
     final rows = _db.select(
       'SELECT DISTINCT root FROM snap_entry WHERE task_id = ? ORDER BY root',
       [taskId],
     );
     return [for (final row in rows) row['root'] as String];
-  }
+  });
 
   /// 替换一个一级文件夹的全部记录（该 root 的旧行先删后插）。
   ///
   /// 在事务里做：中途崩溃不会留下「删了一半」的快照——那会让下次比对
-  /// 把整片文件当成新增而复压。
-  void replaceRoot(
+  /// 把整片文件当成新增而复压。事务内每 [_chunk] 行让出一次事件循环，
+  /// 让这 2000 多行的写入不至于把界面顶住。
+  Future<void> replaceRoot(
     String taskId,
     String root, {
     required String checksumPolicy,
     required List<SnapshotRow> rows,
     DateTime? updatedAt,
-  }) {
+  }) => _serial(() async {
     _db.execute('BEGIN');
     try {
       _db.execute('DELETE FROM snap_entry WHERE task_id = ? AND root = ?', [
         taskId,
         root,
       ]);
-      final insert = _db.prepare(
-        'INSERT OR REPLACE INTO snap_entry '
-        '(task_id, kind, root, name, size, mtime, checksum, hot, encrypted) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      );
+      final insert = _db.prepare(_insertSql);
       try {
+        var written = 0;
         for (final row in rows) {
-          insert.execute([
-            taskId,
-            row.kind,
-            root,
-            row.name,
-            row.size,
-            row.mtime,
-            row.checksum,
-            row.hot ? 1 : 0,
-            row.encrypted ? 1 : 0,
-          ]);
+          _bind(insert, taskId, root, row);
+          if (++written % _chunk == 0) await Future<void>.delayed(Duration.zero);
         }
       } finally {
         insert.close();
       }
-      _db.execute(
-        'INSERT INTO snap_meta (task_id, checksum_policy, updated_at) '
-        'VALUES (?, ?, ?) '
-        'ON CONFLICT(task_id) DO UPDATE SET '
-        'checksum_policy = excluded.checksum_policy, '
-        'updated_at = excluded.updated_at',
-        [taskId, checksumPolicy, _millisOf(updatedAt)],
-      );
+      _writeMeta(taskId, checksumPolicy, _millisOf(updatedAt));
       _db.execute('COMMIT');
     } on Object {
       _db.execute('ROLLBACK');
       rethrow;
     }
-  }
+  });
 
   /// 整体替换一个任务的全部记录（一个事务）：还原备份包时用。
   ///
   /// 与逐 root 调 [replaceRoot] 的区别：只开一次事务，写入时间由调用方给定
   /// （还原要保留包里的快照时间，不能写成「现在」）。
-  void replaceTask(
+  Future<void> replaceTask(
     String taskId, {
     required String checksumPolicy,
     required DateTime updatedAt,
     required Map<String, List<SnapshotRow>> roots,
-  }) {
+  }) => _serial(() async {
     _db.execute('BEGIN');
     try {
       _db.execute('DELETE FROM snap_entry WHERE task_id = ?', [taskId]);
-      final insert = _db.prepare(
-        'INSERT OR REPLACE INTO snap_entry '
-        '(task_id, kind, root, name, size, mtime, checksum, hot, encrypted) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      );
+      final insert = _db.prepare(_insertSql);
       try {
+        var written = 0;
         for (final root in roots.entries) {
           for (final row in root.value) {
-            insert.execute([
-              taskId,
-              row.kind,
-              root.key,
-              row.name,
-              row.size,
-              row.mtime,
-              row.checksum,
-              row.hot ? 1 : 0,
-              row.encrypted ? 1 : 0,
-            ]);
+            _bind(insert, taskId, root.key, row);
+            if (++written % _chunk == 0) {
+              await Future<void>.delayed(Duration.zero);
+            }
           }
         }
       } finally {
         insert.close();
       }
-      _db.execute(
-        'INSERT INTO snap_meta (task_id, checksum_policy, updated_at) '
-        'VALUES (?, ?, ?) '
-        'ON CONFLICT(task_id) DO UPDATE SET '
-        'checksum_policy = excluded.checksum_policy, '
-        'updated_at = excluded.updated_at',
-        [taskId, checksumPolicy, updatedAt.millisecondsSinceEpoch],
-      );
+      _writeMeta(taskId, checksumPolicy, updatedAt.millisecondsSinceEpoch);
       _db.execute('COMMIT');
     } on Object {
       _db.execute('ROLLBACK');
       rethrow;
     }
-  }
+  });
 
   static int _millisOf(DateTime? value) =>
       (value ?? DateTime.now().toUtc()).millisecondsSinceEpoch;
 
-  void deleteTask(String taskId) {
+  Future<void> deleteTask(String taskId) => _serial(() async {
     _db.execute('BEGIN');
     try {
       _db.execute('DELETE FROM snap_entry WHERE task_id = ?', [taskId]);
@@ -259,6 +250,39 @@ class CompressSnapshotDatabase {
       _db.execute('ROLLBACK');
       rethrow;
     }
+  });
+
+  static const _insertSql =
+      'INSERT OR REPLACE INTO snap_entry '
+      '(task_id, kind, root, name, size, mtime, checksum, hot, encrypted) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)';
+
+  static void _bind(
+    PreparedStatement insert,
+    String taskId,
+    String root,
+    SnapshotRow row,
+  ) => insert.execute([
+    taskId,
+    row.kind,
+    root,
+    row.name,
+    row.size,
+    row.mtime,
+    row.checksum,
+    row.hot ? 1 : 0,
+    row.encrypted ? 1 : 0,
+  ]);
+
+  void _writeMeta(String taskId, String checksumPolicy, int millis) {
+    _db.execute(
+      'INSERT INTO snap_meta (task_id, checksum_policy, updated_at) '
+      'VALUES (?, ?, ?) '
+      'ON CONFLICT(task_id) DO UPDATE SET '
+      'checksum_policy = excluded.checksum_policy, '
+      'updated_at = excluded.updated_at',
+      [taskId, checksumPolicy, millis],
+    );
   }
 }
 

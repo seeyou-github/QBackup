@@ -221,6 +221,7 @@ void main() {
     final task = _task('a', name: '照片备份');
     await TaskRepository(tmpTasks()).insert(task);
     final runs = RunRepository.inDirectory(await tmpRunDirectory());
+    addTearDown(runs.dispose);
     await runs.save(
       RunRecord(
         id: 'run-old',

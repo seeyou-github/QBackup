@@ -59,6 +59,8 @@ void main() {
     );
   });
 
+  tearDown(() => repo.dispose());
+
   test('save/find 往返（含检查点与错误摘要）', () async {
     final original =
         record(

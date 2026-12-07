@@ -26,15 +26,15 @@ class CompressTaskSnapshotStore {
   static Future<CompressTaskSnapshotStore> open([String? path]) async =>
       CompressTaskSnapshotStore(await CompressSnapshotDatabase.open(path));
 
-  void close() => _db.close();
+  Future<void> close() => _db.close();
 
   /// 该任务有记录的一级文件夹（含源文件夹已被删除、只剩旧包的）。
-  List<String> roots(String taskId) => _db.rootsOf(taskId);
+  Future<List<String>> roots(String taskId) => _db.rootsOf(taskId);
 
   /// 全部任务的快照与各自的写入时间（备份包导出用）。
   Future<Map<String, StoredSnapshot>> loadAll() async {
     final result = <String, StoredSnapshot>{};
-    for (final stamp in _db.taskStamps()) {
+    for (final stamp in await _db.taskStamps()) {
       final snapshot = await load(stamp.taskId);
       if (snapshot == null) continue;
       result[stamp.taskId] = StoredSnapshot(
@@ -53,7 +53,7 @@ class CompressTaskSnapshotStore {
     String taskId,
     CompressTaskSnapshot snapshot, {
     required DateTime updatedAt,
-  }) async => _db.replaceTask(
+  }) => _db.replaceTask(
     taskId,
     checksumPolicy: snapshot.checksumPolicy,
     updatedAt: updatedAt,
@@ -61,8 +61,8 @@ class CompressTaskSnapshotStore {
   );
 
   Future<CompressTaskSnapshot?> load(String taskId) async {
-    final policy = _db.policyOf(taskId);
-    final rows = _db.entriesOf(taskId);
+    final policy = await _db.policyOf(taskId);
+    final rows = await _db.entriesOf(taskId);
     if (policy == null && rows.isEmpty) return null;
 
     final files = <String, SnapshotFile>{};
@@ -120,7 +120,7 @@ class CompressTaskSnapshotStore {
   }) async {
     final at = updatedAt ?? DateTime.now().toUtc();
     if (root != null) {
-      _db.replaceRoot(
+      await _db.replaceRoot(
         taskId,
         root,
         checksumPolicy: snapshot.checksumPolicy,
@@ -129,7 +129,7 @@ class CompressTaskSnapshotStore {
       );
       return;
     }
-    _db.replaceTask(
+    await _db.replaceTask(
       taskId,
       checksumPolicy: snapshot.checksumPolicy,
       updatedAt: at,
@@ -137,7 +137,7 @@ class CompressTaskSnapshotStore {
     );
   }
 
-  Future<void> delete(String taskId) async => _db.deleteTask(taskId);
+  Future<void> delete(String taskId) => _db.deleteTask(taskId);
 
   /// 按一级文件夹分组：整份写入与备份导出都走这里（一次遍历，不按 root 反复扫）。
   Map<String, List<SnapshotRow>> _groupByRoot(CompressTaskSnapshot snapshot) {

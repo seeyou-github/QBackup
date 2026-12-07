@@ -309,6 +309,7 @@ void main() {
   testWidgets('下载与运行历史按时间混排，不再置顶', (tester) async {
     await TaskRepository(tmpTasks()).insert(_task());
     final runs = RunRepository.inDirectory(await tmpRunDirectory());
+    addTearDown(runs.dispose);
     await runs.save(
       RunRecord(
         id: 'run-early',
@@ -606,6 +607,7 @@ void main() {
       ),
     ];
     final runs = RunRepository.inDirectory(await tmpRunDirectory());
+    addTearDown(runs.dispose);
     for (final task in tasks) {
       await TaskRepository(tmpTasks()).insert(task);
       await runs.save(
@@ -660,6 +662,7 @@ void main() {
   testWidgets('tapping a recent run opens the detail sheet', (tester) async {
     await TaskRepository(tmpTasks()).insert(_task());
     final runs = RunRepository.inDirectory(await tmpRunDirectory());
+    addTearDown(runs.dispose);
     await runs.save(
       RunRecord(
         id: 'run-fail',
@@ -708,6 +711,7 @@ void main() {
   testWidgets('压缩历史按压缩包计数，点开只列压缩包的增删改', (tester) async {
     await TaskRepository(tmpTasks()).insert(_task(mode: TransferMode.compress));
     final runs = RunRepository.inDirectory(await tmpRunDirectory());
+    addTearDown(runs.dispose);
     final started = DateTime.utc(2026, 12, 7, 9);
     await runs.save(
       RunRecord(
@@ -769,6 +773,7 @@ void main() {
   testWidgets('运行明细按目录收成文件树，可折叠', (tester) async {
     await TaskRepository(tmpTasks()).insert(_task());
     final runs = RunRepository.inDirectory(await tmpRunDirectory());
+    addTearDown(runs.dispose);
     final started = DateTime.utc(2026, 12, 7, 12, 16);
     await runs.save(
       RunRecord(

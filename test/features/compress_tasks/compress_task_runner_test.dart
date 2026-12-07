@@ -177,6 +177,7 @@ void main() {
 
     // 历史也写进去了：只有真动过的包才进明细（Pics 没动就不该出现）。
     final runs = RunRepository.inDirectory(await tmpRunDirectory());
+    addTearDown(runs.dispose);
     final record = (await runs.listRecent()).single;
     expect(record.taskId, 't1');
     expect(record.status, RunStatus.success);
@@ -196,6 +197,7 @@ void main() {
     final docsZip = File('${root.path}/out/Docs.zip');
     final docsBytes = docsZip.readAsBytesSync();
     final runs = RunRepository.inDirectory(await tmpRunDirectory());
+    addTearDown(runs.dispose);
     final firstRun = (await runs.listRecent()).single;
     final firstItems = (await runs.listItems(firstRun.id)).length;
 

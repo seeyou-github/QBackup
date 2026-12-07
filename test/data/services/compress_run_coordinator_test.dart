@@ -130,6 +130,7 @@ void main() {
     remote = _FakeRemote();
     store = MemoryCompressSnapshotStore();
     runs = RunRepository.inDirectory(await tmpRunDirectory());
+    addTearDown(runs.dispose);
     await RemoteRepository(tmpRemotes()).save(_remote);
     // runs.task_id 有外键约束，先落任务行。
     await TaskRepository(tmpTasks()).insert(task());
