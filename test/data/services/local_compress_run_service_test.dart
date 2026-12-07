@@ -118,6 +118,8 @@ void main() {
   });
 
   tearDown(() async {
+    // 先关掉 sqlite：Windows 上文件被占用时整个临时目录都删不掉。
+    await store.close();
     if (await root.exists()) await root.delete(recursive: true);
   });
 
