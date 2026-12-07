@@ -383,7 +383,10 @@ class _CompressTaskDetailPageState
     final compact = _compact;
     final statusWidth = compact ? 92.0 : 116.0;
     final actionWidth = compact ? 88.0 : 112.0;
-    final expanded = _expanded.contains(row.rootRelPath);
+    // 没有可看的内容就不让点：否则点开只有一句「没有需要处理的变动」，
+    // 白白占一整行，还让人以为漏看了什么。
+    final expandable = _hasExpandableContent(row);
+    final expanded = expandable && _expanded.contains(row.rootRelPath);
     final result = controller.results[row.rootRelPath];
     // 只有正在处理的那一行显示「进行中」，其余待办行保持原状态。
     final running =
@@ -395,11 +398,13 @@ class _CompressTaskDetailPageState
       children: [
         InkWell(
           key: Key('compress-row-toggle-${row.rootRelPath}'),
-          onTap: () => setState(() {
-            if (!_expanded.remove(row.rootRelPath)) {
-              _expanded.add(row.rootRelPath);
-            }
-          }),
+          onTap: expandable
+              ? () => setState(() {
+                  if (!_expanded.remove(row.rootRelPath)) {
+                    _expanded.add(row.rootRelPath);
+                  }
+                })
+              : null,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
             child: Row(
@@ -409,11 +414,13 @@ class _CompressTaskDetailPageState
                   width: compact ? 28 : 44,
                   child: Row(
                     children: [
-                      Icon(
-                        expanded ? Icons.expand_more : Icons.chevron_right,
-                        size: 16,
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      // 不可展开的行不摆箭头，免得看着像能点。
+                      if (expandable)
+                        Icon(
+                          expanded ? Icons.expand_more : Icons.chevron_right,
+                          size: 16,
+                          color: scheme.onSurfaceVariant,
+                        ),
                       if (!compact) ...[
                         const SizedBox(width: 2),
                         Text(
@@ -700,6 +707,13 @@ class _CompressTaskDetailPageState
     );
   }
 }
+
+/// 这一行有没有可展开的内容。
+///
+/// 变动文件为空时展开只有一句「没有需要处理的变动」，不如不让点；
+/// 但「压缩包被删」虽然没有文件变动，也需要展开看到那句说明。
+bool _hasExpandableContent(CompressRow row) =>
+    row.changes.isNotEmpty || row.status == CompressRowStatus.archiveMissing;
 
 class _SummaryBar extends StatelessWidget {
   const _SummaryBar({required this.plan, required this.firstRun});

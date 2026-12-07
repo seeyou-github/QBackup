@@ -178,6 +178,14 @@ void main() {
 
     expect(find.text('已变更'), findsOneWidget); // Docs：文件大小变了
     expect(find.text('压缩包被删'), findsOneWidget); // Pics：包不在
+    // 虽然没有文件变动，但「包被删」有说明可看，仍然可以展开。
+    await tester.tap(find.byKey(const Key('compress-row-toggle-Pics')));
+    await tester.pumpAndSettle();
+    expect(find.text('没有需要处理的变动'), findsOneWidget);
+    expect(find.text('压缩包不在保存文件夹里'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('compress-row-toggle-Pics')));
+    await tester.pumpAndSettle();
+    expect(find.text('压缩包不在保存文件夹里'), findsNothing);
     expect(find.text('新增'), findsOneWidget); // New：没有快照
     expect(find.text('文件夹删除'), findsOneWidget); // Gone：目录没了
 
@@ -305,6 +313,55 @@ void main() {
     for (final path in ['Docs/mod.txt', 'Docs/new.txt', 'Docs/del.txt']) {
       expect(find.byKey(Key('compress-change-$path')), findsOneWidget);
     }
+    controller.dispose();
+  });
+
+  testWidgets('无变化的一级子文件夹不可展开，不显示空面板', (tester) async {
+    final when = DateTime.utc(2026, 1, 1);
+    final snapshot = CompressTaskSnapshot(
+      checksumPolicy: ChecksumPolicy.size.name,
+      files: {'Docs/a.txt': SnapshotFile(size: 5, modified: when)},
+      archives: {
+        'Docs.zip': SnapshotArchive(
+          name: 'Docs.zip',
+          rootRelPath: 'Docs',
+          size: 1,
+          checksum: '',
+          modified: when,
+        ),
+      },
+    );
+    final controller = CompressTaskDetailController(
+      task: _task().copyWith(checksum: ChecksumPolicy.size),
+      snapshotStore: _MemoryStore(snapshot),
+      runService: LocalCompressRunService(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: _MemoryStore(null),
+      ),
+      globalExcludes: const ExcludeRuleSet(),
+      topLevels: (_) async => const ['Docs'],
+      scan: (path) async => {
+        'a.txt': FsEntry(
+          path: 'a.txt',
+          isDirectory: false,
+          size: 5,
+          modified: when,
+        ),
+      },
+      archiveStats: (_, _) async => {
+        'Docs.zip': ArchiveStat(size: 1, modified: when),
+      },
+      hasher: (_, _) async => '',
+    );
+    await controller.load();
+    expect(controller.rowOf('Docs')!.status, CompressRowStatus.unchanged);
+
+    await pump(tester, controller);
+    // 没有箭头 = 没有「可展开」的暗示。
+    expect(find.byIcon(Icons.chevron_right), findsNothing);
+    await tester.tap(find.byKey(const Key('compress-row-toggle-Docs')));
+    await tester.pumpAndSettle();
+    expect(find.text('没有需要处理的变动'), findsNothing);
     controller.dispose();
   });
 
