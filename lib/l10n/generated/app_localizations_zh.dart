@@ -575,6 +575,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diffStart => '开始执行';
 
   @override
+  String get diffOpenLocal => '打开本地路径';
+
+  @override
+  String get diffOpenRemote => '打开远端路径';
+
+  @override
+  String get diffOpenFailed => '打不开这个路径';
+
+  @override
   String get diffUpToDateTitle => '已是最新';
 
   @override

@@ -593,6 +593,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get diffStart => 'Start run';
 
   @override
+  String get diffOpenLocal => 'Open local folder';
+
+  @override
+  String get diffOpenRemote => 'Open remote folder';
+
+  @override
+  String get diffOpenFailed => 'Can\'t open this path';
+
+  @override
   String get diffUpToDateTitle => 'Up to date';
 
   @override

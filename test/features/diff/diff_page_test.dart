@@ -132,7 +132,14 @@ void main() {
     expect(find.text('新增 1'), findsOneWidget);
     expect(find.text('删除 1'), findsOneWidget);
     expect(find.text('未变 0'), findsOneWidget);
-    expect(find.text('开始执行'), findsOneWidget);
+    // 执行按钮在顶栏，不再贴底。
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.text('开始执行')),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('打开本地路径'), findsOneWidget);
+    expect(find.byTooltip('打开远端路径'), findsOneWidget);
+    expect(find.byTooltip('刷新'), findsOneWidget);
 
     expect(find.text('sub'), findsOneWidget);
     expect(find.text('a.txt'), findsOneWidget);

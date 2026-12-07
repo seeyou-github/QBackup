@@ -1148,6 +1148,24 @@ abstract class AppLocalizations {
   /// **'开始执行'**
   String get diffStart;
 
+  /// No description provided for @diffOpenLocal.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开本地路径'**
+  String get diffOpenLocal;
+
+  /// No description provided for @diffOpenRemote.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开远端路径'**
+  String get diffOpenRemote;
+
+  /// No description provided for @diffOpenFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'打不开这个路径'**
+  String get diffOpenFailed;
+
   /// No description provided for @diffUpToDateTitle.
   ///
   /// In zh, this message translates to:

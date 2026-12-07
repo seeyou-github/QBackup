@@ -7,11 +7,15 @@ import 'package:go_router/go_router.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/format/byte_format.dart';
+import '../../../core/widgets/app_alert.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/diff_planner.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../common/reveal_folder.dart';
 import '../../progress/application/run_controller.dart';
+import '../../remote/application/remote_browser.dart';
 import '../application/compress_diff_controller.dart';
 import '../application/diff_controller.dart';
 import 'compress_diff_view.dart';
@@ -42,11 +46,31 @@ class _DiffPageState extends ConsumerState<DiffPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final isCompress = widget.task.mode == TransferMode.compress;
+    // 「打开远端路径」只对能落地的目标有意义：WebDAV 跳到应用的远端浏览页，
+    // 本机文件夹直接交给资源管理器；局域网目标还没实现浏览，按钮置灰。
+    final remote = widget.task.remote;
+    final canOpenRemote = remote is WebDavTarget || remote is LocalTarget;
+    // 没有差异就没有可执行的东西：按钮直接不出现，和原来底栏的条件一致。
+    final canRun =
+        !isCompress &&
+        (ref.watch(diffProvider(widget.task)).value?.plan.hasChanges ?? false);
 
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.diffTitle(widget.task.name)),
         actions: [
+          if (!isCompress) ...[
+            IconButton(
+              tooltip: l10n.diffOpenLocal,
+              icon: const Icon(Icons.folder_open_outlined),
+              onPressed: () => _openPath(widget.task.local.path),
+            ),
+            IconButton(
+              tooltip: l10n.diffOpenRemote,
+              icon: const Icon(Icons.folder_shared_outlined),
+              onPressed: canOpenRemote ? _openRemote : null,
+            ),
+          ],
           IconButton(
             tooltip: l10n.refresh,
             icon: const Icon(Icons.refresh),
@@ -54,12 +78,59 @@ class _DiffPageState extends ConsumerState<DiffPage> {
                 ? ref.invalidate(compressDiffProvider(widget.task))
                 : ref.invalidate(diffProvider(widget.task)),
           ),
+          if (canRun)
+            Padding(
+              padding: const EdgeInsets.only(left: 4, right: 12),
+              child: FilledButton.icon(
+                onPressed: _start,
+                icon: const Icon(Icons.play_arrow, size: 18),
+                label: Text(l10n.diffStart),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 34),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ),
         ],
       ),
       body: isCompress
           ? CompressDiffBody(task: widget.task)
           : _buildDirectBody(l10n),
     );
+  }
+
+  /// 用系统文件管理器打开本地目录；打不开就提示，不拦页面。
+  Future<void> _openPath(String path) async {
+    final l10n = AppLocalizations.of(context)!;
+    try {
+      await openFolder(path);
+    } on Object catch (error, stack) {
+      AppLogger.instance.exception(
+        'ui',
+        'diff.openFolderFailed',
+        error,
+        stack,
+        {'path': path},
+      );
+      if (mounted) showAppAlert(context, l10n.diffOpenFailed);
+    }
+  }
+
+  /// 打开远端路径：本机文件夹交给资源管理器，WebDAV 跳到应用的远端浏览页并
+  /// 定位到该设备的目标目录——WebDAV 没有「用资源管理器打开」这回事。
+  void _openRemote() {
+    switch (widget.task.remote) {
+      case LocalTarget(:final path):
+        unawaited(_openPath(path));
+      case WebDavTarget(:final remoteId, :final path):
+        ref.read(remoteBrowserProvider.notifier)
+          ..selectRemote(remoteId)
+          ..enter(path);
+        context.go('/remote');
+      case LanTarget():
+        break;
+    }
   }
 
   Widget _buildDirectBody(AppLocalizations l10n) {
@@ -90,7 +161,6 @@ class _DiffPageState extends ConsumerState<DiffPage> {
         onlyChanges: _onlyChanges,
         onOnlyChangesChanged: (value) => setState(() => _onlyChanges = value),
         onRefresh: () => ref.invalidate(diffProvider(widget.task)),
-        onStart: _start,
       ),
     );
   }
@@ -102,14 +172,12 @@ class _DiffBody extends StatelessWidget {
     required this.onlyChanges,
     required this.onOnlyChangesChanged,
     required this.onRefresh,
-    required this.onStart,
   });
 
   final DiffSnapshot snapshot;
   final bool onlyChanges;
   final ValueChanged<bool> onOnlyChangesChanged;
   final VoidCallback onRefresh;
-  final VoidCallback onStart;
 
   @override
   Widget build(BuildContext context) {
@@ -151,7 +219,7 @@ class _DiffBody extends StatelessWidget {
                   onAction: onRefresh,
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.only(bottom: 96),
+                  padding: const EdgeInsets.only(bottom: 12),
                   itemCount: rows.length,
                   itemBuilder: (context, index) {
                     final row = rows[index];
@@ -165,21 +233,6 @@ class _DiffBody extends StatelessWidget {
                   },
                 ),
         ),
-        if (plan.hasChanges)
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: onStart,
-                  icon: const Icon(Icons.play_arrow),
-                  label: Text(l10n.diffStart),
-                ),
-              ),
-            ),
-          ),
       ],
     );
   }
