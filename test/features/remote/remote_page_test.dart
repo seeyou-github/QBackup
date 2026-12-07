@@ -14,6 +14,7 @@ import 'package:qbackup/data/repos/settings_repository.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/remote_entry.dart';
+import 'package:qbackup/domain/services/remote_service.dart';
 import 'package:qbackup/data/local/download_task_store.dart';
 import 'package:qbackup/domain/models/download_task.dart';
 import 'package:qbackup/features/common/path_picker.dart';
@@ -79,8 +80,18 @@ class _FakeLocalPicker implements PathPicker {
   }) async => null;
 }
 
-AppDatabase _database() => AppDatabase(executor: NativeDatabase.memory());
+/// 带删除能力的假远端：多选用例要验证「删完自动收工具栏」。
+class _DeletingFakeService extends FakeRemoteService
+    implements RemoteFileRemover {
+  final List<String> deleted = [];
 
+  @override
+  Future<void> delete(RemoteConfig cfg, String path) async {
+    deleted.add(path);
+  }
+}
+
+AppDatabase _database() => AppDatabase(executor: NativeDatabase.memory());
 Future<void> _saveRemote(AppDatabase db, String id, String name) =>
     RemoteRepository(db).save(
       RemoteConfig(
@@ -205,7 +216,38 @@ void main() {
     expect(find.text('复制到'), findsOneWidget);
     expect(find.text('移动到'), findsOneWidget);
     expect(find.text('多选'), findsOneWidget);
+    // 剪贴板那套已经从菜单里撤掉：跨目录搬运统一走「复制到 / 移动到」。
+    expect(find.text('复制'), findsNothing);
+    expect(find.text('剪切'), findsNothing);
+    expect(find.text('粘贴'), findsNothing);
     expect(tester.getTopLeft(find.text('下载')).dy, greaterThan(rowBottom - 1));
+  });
+
+  testWidgets('多选删除成功后底部工具栏自动收起', (tester) async {
+    await _saveRemote(db, 'r1', 'NAS');
+    final remover = _DeletingFakeService();
+    // 复用 pumpPage 里的 service 覆盖，避免同一个 provider 覆盖两次。
+    service = remover;
+    remover.seed('r1', '', [
+      const RemoteEntry(path: 'Photos', isDirectory: true),
+      const RemoteEntry(path: 'a.txt', isDirectory: false),
+    ]);
+    await pumpPage(tester);
+
+    // 长按条目 → 菜单里的「多选」，底部工具栏出现且该条已选中。
+    await tester.longPress(find.text('a.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('多选'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除选中'), findsOneWidget);
+
+    await tester.tap(find.text('删除选中'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+
+    expect(remover.deleted, ['a.txt']);
+    expect(find.text('删除选中'), findsNothing, reason: '删除成功后应退出多选、收起底部工具栏');
   });
 
   testWidgets('switches device and resets the path', (tester) async {
