@@ -9,12 +9,36 @@ import 'package:qbackup/data/verify/hash.dart';
 import 'package:qbackup/domain/models/compress_config.dart';
 import 'package:qbackup/domain/models/compress_task_snapshot.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/run_item.dart';
+import 'package:qbackup/domain/models/run_record.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/planning/compress_task_planner.dart';
 import 'package:qbackup/domain/rules/rule_codec.dart';
+import 'package:qbackup/domain/run/run_store.dart';
 import 'package:qbackup/domain/scanning/local_scanner.dart';
 import 'package:qbackup/features/compress_tasks/application/compress_task_detail_controller.dart';
+
+/// 内存版运行历史：记录 + 明细，验证「执行写进进度页历史」而不碰数据库。
+class _MemoryHistory implements RunHistoryWriter {
+  final Map<String, RunRecord> records = {};
+  final Map<String, List<RunItem>> items = {};
+
+  @override
+  Future<void> save(RunRecord record) async => records[record.id] = record;
+
+  @override
+  Future<void> update(RunRecord record) async => records[record.id] = record;
+
+  @override
+  Future<void> recordItem(String runId, RunItem item) async {
+    final list = items.putIfAbsent(runId, () => <RunItem>[]);
+    list.removeWhere(
+      (old) => old.relPath == item.relPath && old.action == item.action,
+    );
+    list.add(item);
+  }
+}
 
 void main() {
   late Directory root;
@@ -94,17 +118,19 @@ void main() {
     }
   });
 
-  CompressTaskDetailController controller() => CompressTaskDetailController(
-    task: task,
-    snapshotStore: store,
-    runService: LocalCompressRunService(
-      engine: DartArchiveEngine(useIsolate: false),
-      store: store,
-    ),
-    globalExcludes: const ExcludeRuleSet(),
-    scan: (path) async => (await const LocalScanner().scan(path)).entries,
-    hasher: hashFile,
-  );
+  CompressTaskDetailController controller({RunHistoryWriter? history}) =>
+      CompressTaskDetailController(
+        task: task,
+        snapshotStore: store,
+        runService: LocalCompressRunService(
+          engine: DartArchiveEngine(useIsolate: false),
+          store: store,
+        ),
+        globalExcludes: const ExcludeRuleSet(),
+        history: history,
+        scan: (path) async => (await const LocalScanner().scan(path)).entries,
+        hasher: hashFile,
+      );
 
   test('打开页面即比对：四种状态与对应动作', () async {
     final detail = controller();
@@ -205,6 +231,35 @@ void main() {
     // 表里的状态由执行结果逐行写回，不应再有待处理项。
     expect(detail.plan!.hasWork, isFalse);
     expect(detail.completed, 4);
+    detail.dispose();
+  });
+
+  test('执行写进进度页历史：一个压缩包一条增删改明细', () async {
+    final history = _MemoryHistory();
+    final detail = controller(history: history);
+    await detail.load();
+
+    await detail.run();
+
+    final record = history.records.values.single;
+    expect(record.taskId, 't1');
+    expect(record.status, RunStatus.success);
+    expect(record.finishedAt, isNotNull);
+    expect(record.plannedFiles, 4);
+    expect(record.doneFiles, 4);
+    expect(record.deletedFiles, 1);
+
+    final items = {
+      for (final item in history.items[record.id]!) item.relPath: item,
+    };
+    // 原有的包被重压 = 修改；包被删后重新产出 = 新增；目录没了清包 = 删除。
+    expect(items['Docs.zip']!.action, RunItemAction.modify);
+    expect(items['Pics.zip']!.action, RunItemAction.add);
+    expect(items['New.zip']!.action, RunItemAction.add);
+    expect(items['Gone.zip']!.action, RunItemAction.delete);
+    for (final item in items.values) {
+      expect(item.status, RunItemStatus.ok, reason: item.relPath);
+    }
     detail.dispose();
   });
 

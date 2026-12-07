@@ -10,12 +10,15 @@ import '../../../data/verify/hash.dart';
 import '../../../domain/models/compress_config.dart';
 import '../../../domain/models/compress_task_snapshot.dart';
 import '../../../domain/models/fs_entry.dart';
+import '../../../domain/models/run_item.dart';
+import '../../../domain/models/run_record.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/compress_task_planner.dart';
 import '../../../domain/rules/exclude_rule_engine.dart';
 import '../../../domain/rules/path_utils.dart';
 import '../../../domain/rules/rule_codec.dart';
 import '../../../domain/run/cancellation.dart';
+import '../../../domain/run/run_store.dart';
 import '../../../domain/scanning/local_scanner.dart';
 
 /// 读取压缩包保存文件夹里的实际状态（大小，必要时校验值）。
@@ -52,6 +55,7 @@ class CompressTaskDetailController extends ChangeNotifier {
     required this.snapshotStore,
     required this.runService,
     this.globalExcludes,
+    this.history,
     this.planner = const CompressTaskPlanner(),
     CompressScan? scan,
     CompressTopLevels? topLevels,
@@ -71,6 +75,11 @@ class CompressTaskDetailController extends ChangeNotifier {
   final CompressTaskSnapshotStore snapshotStore;
   final LocalCompressRunService runService;
   final ExcludeRuleSet? globalExcludes;
+
+  /// 运行历史写入端：每执行一次就往进度页的历史里记一条，明细是「动了哪些
+  /// 压缩包」。为空表示这次执行不落历史（单测里的临时实例）。
+  final RunHistoryWriter? history;
+
   final CompressTaskPlanner planner;
   final CompressScan _scan;
   final CompressTopLevels _topLevels;
@@ -461,7 +470,27 @@ class CompressTaskDetailController extends ChangeNotifier {
       'output': config.outputPath,
     });
 
+    // 进历史：进度页那条记录与点开后的「压缩包增删改」都来自这里。
+    // 历史写不进去不该挡住压缩本身，所以整段失败就退化成「不记录」。
+    _CompressRunJournal? journal;
+    if (history != null) {
+      final pending = _CompressRunJournal(history: history!, task: task);
+      try {
+        await pending.begin(_plannedArchives(effective));
+        journal = pending;
+      } on Object catch (error, stack) {
+        AppLogger.instance.exception(
+          'compress',
+          'task.historyBeginFailed',
+          error,
+          stack,
+          {'taskId': task.id},
+        );
+      }
+    }
+
     CompressTaskRunResult? outcome;
+    String? runErrorCode;
     try {
       outcome = await runService.run(
         task: task,
@@ -476,13 +505,17 @@ class CompressTaskDetailController extends ChangeNotifier {
           _notify();
         },
         onItem: (index, result) {
+          // 先留一份「执行前的行」：下面会把它就地覆盖掉，而历史要按它判断
+          // 这个包原本在不在（在 = 修改，不在 = 新增）。
+          final previous = _rows[result.rootRelPath];
           _results[result.rootRelPath] = result;
+          journal?.record(result, previous);
           // 结果直接写回这一行：不再整树重扫，表里立刻就是「压好了」。
           if (result.ok) {
             if (result.action == CompressRowAction.deleteArchive) {
               _dropDeletedRow(result);
             } else {
-              final row = _rows[result.rootRelPath];
+              final row = previous;
               // 刚压出来的包直接用执行结果里的真实大小填进去，「输出压缩包」
               // 列在这一行压完的瞬间就对上了，不用等任何后续扫描。
               final produced = [
@@ -523,6 +556,7 @@ class CompressTaskDetailController extends ChangeNotifier {
         'taskId': task.id,
       });
       _errorCode = '$error';
+      runErrorCode = error is AppError ? error.code : 'compress.runFailed';
     } finally {
       _running = false;
       _currentRoot = null;
@@ -533,7 +567,75 @@ class CompressTaskDetailController extends ChangeNotifier {
     // 表格里的状态已经由 onItem 就地写好了，重扫整棵树只会让界面白等几秒；
     // 但快照必须跟上，否则下一次比对会拿着旧快照把刚压好的行重压一遍。
     await _reloadSnapshot();
+
+    if (journal != null) {
+      final verdict = _verdictOf(outcome, runErrorCode);
+      try {
+        await journal.finish(status: verdict.status, error: verdict.error);
+      } on Object catch (error, stack) {
+        AppLogger.instance.exception(
+          'compress',
+          'task.historyFinishFailed',
+          error,
+          stack,
+          {'taskId': task.id},
+        );
+      }
+    }
     return outcome;
+  }
+
+  /// 计划里一共要动多少个包（产出的 + 要删的）：历史记录拿它当分母。
+  int _plannedArchives(CompressTaskPlan plan) {
+    var total = 0;
+    for (final row in plan.workRows) {
+      switch (row.action) {
+        case CompressRowAction.deleteArchive:
+          total += row.archives.where((archive) => archive.exists).length;
+          total += row.staleArchives.length;
+        case CompressRowAction.compress:
+        case CompressRowAction.recompress:
+          total += row.artifacts.length + row.staleArchives.length;
+        case CompressRowAction.none:
+          break;
+      }
+    }
+    return total;
+  }
+
+  /// 一次执行收敛成历史记录里的状态与失败原因。
+  ({RunStatus status, AppErrorSummary? error}) _verdictOf(
+    CompressTaskRunResult? outcome,
+    String? errorCode,
+  ) {
+    if (errorCode != null) {
+      return (
+        status: RunStatus.failed,
+        error: AppErrorSummary(code: errorCode),
+      );
+    }
+    if (outcome == null) {
+      return (
+        status: RunStatus.failed,
+        error: const AppErrorSummary(code: 'compress.runFailed'),
+      );
+    }
+    if (outcome.cancelled) {
+      return (status: RunStatus.cancelled, error: null);
+    }
+    final failed = outcome.failed;
+    if (failed.isEmpty) {
+      return (status: RunStatus.success, error: null);
+    }
+    // 有包压成了、也有包没压成 = 部分完成；一个都没成就是失败。
+    final anyOk = outcome.items.any((item) => item.ok);
+    return (
+      status: anyOk ? RunStatus.partial : RunStatus.failed,
+      error: AppErrorSummary(
+        code: failed.first.errorCode ?? 'compress.itemFailed',
+        message: '${failed.length} 个压缩包处理失败',
+      ),
+    );
   }
 
   /// 删包成功的那一行从表里去掉；有包没删掉（被占用等）时保留原状。
@@ -622,4 +724,154 @@ class CompressTaskDetailController extends ChangeNotifier {
     hasher: _hash,
     logScope: 'compress.task',
   );
+}
+
+/// 一次压缩运行的历史记录。
+///
+/// 进度页「历史」里的一条就是它；点开后的「任务详情」看到的一个个压缩包
+/// （新增 / 修改 / 删除）是它逐条写进 run_items 的 [RunItem]。
+///
+/// 写库不阻塞压缩：明细排队串行写（压缩包动辄几百 MB，逐条 await 落库会把
+/// 压缩节奏拖散），收尾时统一等待队列清空再落记录本身。
+class _CompressRunJournal {
+  _CompressRunJournal({required this.history, required this.task})
+    : startedAt = DateTime.now();
+
+  final RunHistoryWriter history;
+  final Task task;
+  final DateTime startedAt;
+  final String runId =
+      'run-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
+
+  late RunRecord _record;
+  Future<void> _queue = Future<void>.value();
+  int _planned = 0;
+  int _ok = 0;
+  int _failed = 0;
+  int _deleted = 0;
+  int _bytes = 0;
+
+  /// 开跑：先落一条 running 记录，中途崩了也会在下次启动时被标成「已中断」。
+  Future<void> begin(int planned) async {
+    _planned = planned;
+    _record = RunRecord(
+      id: runId,
+      taskId: task.id,
+      status: RunStatus.running,
+      phase: RunPhase.compress,
+      startedAt: startedAt,
+      plannedFiles: planned,
+    );
+    await history.save(_record);
+  }
+
+  /// 一行执行完：把这一行动过的包记成新增 / 修改 / 删除。
+  ///
+  /// [previous] 是这一行执行前的状态，用它判断包原本在不在（在 = 修改）。
+  void record(CompressItemResult result, CompressRow? previous) {
+    if (result.ok) {
+      for (final archive in result.archives) {
+        _add(
+          name: archive.name,
+          action: _existed(previous, archive.name)
+              ? RunItemAction.modify
+              : RunItemAction.add,
+          status: RunItemStatus.ok,
+          size: archive.size,
+          modified: archive.modified,
+        );
+      }
+      for (final name in result.deleted) {
+        _add(
+          name: name,
+          action: RunItemAction.delete,
+          status: RunItemStatus.ok,
+          size: _sizeOf(previous, name),
+        );
+      }
+      return;
+    }
+    // 失败：这一行本该产出的包都记成失败，用户在历史里能看到哪个包没压成。
+    for (final artifact
+        in previous?.artifacts ?? const <CompressArtifactInfo>[]) {
+      _add(
+        name: artifact.name,
+        action: _existed(previous, artifact.name)
+            ? RunItemAction.modify
+            : RunItemAction.add,
+        status: RunItemStatus.failed,
+        errorCode: result.errorCode,
+      );
+    }
+  }
+
+  /// 收尾：把状态、耗时与计数写回记录。
+  Future<void> finish({
+    required RunStatus status,
+    AppErrorSummary? error,
+  }) async {
+    final handled = _ok + _failed;
+    _record = _record.copyWith(
+      status: status,
+      phase: RunPhase.finalize,
+      finishedAt: DateTime.now(),
+      // 计划数只是预估（命名规则变化等会让实际包的个数不同），不能让分母
+      // 小于分子，否则界面上会出现「4/3 个压缩包」。
+      plannedFiles: _planned < handled ? handled : _planned,
+      doneFiles: _ok,
+      doneBytes: _bytes,
+      deletedFiles: _deleted,
+      error: error,
+      clearError: error == null,
+    );
+    await _queue;
+    await history.update(_record);
+  }
+
+  void _add({
+    required String name,
+    required RunItemAction action,
+    required RunItemStatus status,
+    int size = 0,
+    DateTime? modified,
+    String? errorCode,
+  }) {
+    switch (status) {
+      case RunItemStatus.ok:
+        _ok++;
+        if (action == RunItemAction.delete) {
+          _deleted++;
+        } else {
+          _bytes += size;
+        }
+      case RunItemStatus.failed:
+        _failed++;
+      case RunItemStatus.pending:
+      case RunItemStatus.skipped:
+        break;
+    }
+    final item = RunItem(
+      relPath: name,
+      action: action,
+      status: status,
+      size: size,
+      modified: modified,
+      errorCode: errorCode,
+    );
+    _queue = _queue.then(
+      (_) => history.recordItem(runId, item),
+      onError: (Object _) {},
+    );
+  }
+
+  static bool _existed(CompressRow? row, String name) =>
+      row?.archives.any((archive) => archive.name == name && archive.exists) ??
+      false;
+
+  static int _sizeOf(CompressRow? row, String name) {
+    for (final archive in row?.archives ?? const <CompressRowArchive>[]) {
+      if (archive.name == name) return archive.size;
+    }
+    return 0;
+  }
 }

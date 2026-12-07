@@ -1496,6 +1496,12 @@ abstract class AppLocalizations {
   /// **'压缩队列'**
   String get progressCompressQueue;
 
+  /// No description provided for @progressArchives.
+  ///
+  /// In zh, this message translates to:
+  /// **'{done}/{total} 个压缩包'**
+  String progressArchives(int done, int total);
+
   /// No description provided for @progressQueueFiles.
   ///
   /// In zh, this message translates to:
@@ -1675,6 +1681,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'{count} 个文件'**
   String runDetailFilesCount(int count);
+
+  /// No description provided for @runDetailArchives.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩包变动'**
+  String get runDetailArchives;
+
+  /// No description provided for @runDetailArchivesCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个压缩包'**
+  String runDetailArchivesCount(int count);
+
+  /// No description provided for @runDetailArchivesEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'本次运行没有压缩包变动'**
+  String get runDetailArchivesEmpty;
 
   /// No description provided for @runActionAdd.
   ///

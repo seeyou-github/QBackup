@@ -769,6 +769,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get progressCompressQueue => '压缩队列';
 
   @override
+  String progressArchives(int done, int total) {
+    return '$done/$total 个压缩包';
+  }
+
+  @override
   String progressQueueFiles(int count) {
     return '$count 个文件';
   }
@@ -873,6 +878,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String runDetailFilesCount(int count) {
     return '$count 个文件';
   }
+
+  @override
+  String get runDetailArchives => '压缩包变动';
+
+  @override
+  String runDetailArchivesCount(int count) {
+    return '$count 个压缩包';
+  }
+
+  @override
+  String get runDetailArchivesEmpty => '本次运行没有压缩包变动';
 
   @override
   String get runActionAdd => '新增';

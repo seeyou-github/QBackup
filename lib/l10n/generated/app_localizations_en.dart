@@ -789,6 +789,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get progressCompressQueue => 'Compress queue';
 
   @override
+  String progressArchives(int done, int total) {
+    return '$done/$total archives';
+  }
+
+  @override
   String progressQueueFiles(int count) {
     return '$count files';
   }
@@ -895,6 +900,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String runDetailFilesCount(int count) {
     return '$count files';
   }
+
+  @override
+  String get runDetailArchives => 'Archives';
+
+  @override
+  String runDetailArchivesCount(int count) {
+    return '$count archives';
+  }
+
+  @override
+  String get runDetailArchivesEmpty => 'This run changed no archives';
 
   @override
   String get runActionAdd => 'Added';

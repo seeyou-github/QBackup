@@ -448,6 +448,17 @@
     }
   },
   "progressCompressQueue": "压缩队列",
+  "progressArchives": "{done}/{total} 个压缩包",
+  "@progressArchives": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "progressQueueFiles": "{count} 个文件",
   "@progressQueueFiles": {
     "placeholders": {
@@ -537,6 +548,16 @@
       }
     }
   },
+  "runDetailArchives": "压缩包变动",
+  "runDetailArchivesCount": "{count} 个压缩包",
+  "@runDetailArchivesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "runDetailArchivesEmpty": "本次运行没有压缩包变动",
   "runActionAdd": "新增",
   "runActionModify": "修改",
   "runActionDelete": "删除",

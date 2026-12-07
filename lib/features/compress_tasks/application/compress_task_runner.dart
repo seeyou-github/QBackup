@@ -111,6 +111,9 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
     }
 
     results.record(task.id, result);
+    // 历史是这次执行写进去的：不失效的话进度页还拿着旧列表。
+    ref.invalidate(runHistoryProvider);
+    ref.invalidate(latestRunProvider(task.id));
     return result;
   }
 
@@ -192,6 +195,8 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
       snapshotStore: store,
       runService: runService,
       globalExcludes: globalExcludes,
+      // 卡片执行同样要进进度页的历史（和详情页点执行一模一样）。
+      history: ref.read(runRepositoryProvider),
       scan: ref.read(compressScanProvider),
       batchHasher: ref.read(compressBatchHasherProvider),
     );

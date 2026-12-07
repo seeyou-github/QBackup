@@ -13,19 +13,33 @@ import 'run_labels.dart';
 ///
 /// 明细来自 `run_items` 表（运行过程中逐条写入），不是从日志里反推——
 /// 日志会被轮转清掉，而「上次到底改了哪几个文件」必须长期可查。
+///
+/// 压缩任务的明细是「压缩包」而不是文件：[isCompress] 只影响单位与标题，
+/// 增 / 改 / 删三态的图标与文案两处通用。
 class RunDetailDialog extends ConsumerWidget {
-  const RunDetailDialog({super.key, required this.record, this.taskName});
+  const RunDetailDialog({
+    super.key,
+    required this.record,
+    this.taskName,
+    this.isCompress = false,
+  });
 
   final RunRecord record;
   final String? taskName;
+  final bool isCompress;
 
   static Future<void> show(
     BuildContext context, {
     required RunRecord record,
     String? taskName,
+    bool isCompress = false,
   }) => showDialog<void>(
     context: context,
-    builder: (_) => RunDetailDialog(record: record, taskName: taskName),
+    builder: (_) => RunDetailDialog(
+      record: record,
+      taskName: taskName,
+      isCompress: isCompress,
+    ),
   );
 
   @override
@@ -75,11 +89,20 @@ class RunDetailDialog extends ConsumerWidget {
             const SizedBox(height: 16),
             Row(
               children: [
-                Text(l10n.runDetailFiles, style: theme.textTheme.titleSmall),
+                Text(
+                  isCompress ? l10n.runDetailArchives : l10n.runDetailFiles,
+                  style: theme.textTheme.titleSmall,
+                ),
                 const SizedBox(width: 8),
                 if (itemsAsync.asData?.value.isNotEmpty ?? false)
                   Text(
-                    l10n.runDetailFilesCount(itemsAsync.asData!.value.length),
+                    isCompress
+                        ? l10n.runDetailArchivesCount(
+                            itemsAsync.asData!.value.length,
+                          )
+                        : l10n.runDetailFilesCount(
+                            itemsAsync.asData!.value.length,
+                          ),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -107,7 +130,9 @@ class RunDetailDialog extends ConsumerWidget {
                 data: (items) => items.isEmpty
                     ? Center(
                         child: Text(
-                          l10n.runDetailEmpty,
+                          isCompress
+                              ? l10n.runDetailArchivesEmpty
+                              : l10n.runDetailEmpty,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
@@ -151,7 +176,9 @@ class RunDetailDialog extends ConsumerWidget {
           '${DateFormat('yyyy-MM-dd HH:mm:ss').format(record.startedAt.toLocal())}',
       if (duration != null)
         '${l10n.runDetailDuration} ${formatDuration(duration)}',
-      l10n.progressFiles(record.doneFiles, record.plannedFiles),
+      isCompress
+          ? l10n.progressArchives(record.doneFiles, record.plannedFiles)
+          : l10n.progressFiles(record.doneFiles, record.plannedFiles),
       if (totalBytes > 0)
         '${l10n.runDetailTotalSize} ${formatBytes(totalBytes)}',
       if (record.doneBytes > 0 && record.doneBytes != totalBytes)

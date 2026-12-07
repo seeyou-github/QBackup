@@ -35,6 +35,15 @@ class ProgressPage extends ConsumerWidget {
       AsyncData(:final value) => {for (final task in value) task.id: task.name},
       _ => <String, String>{},
     };
+    // 压缩任务的历史按「压缩包」计数，同步/直连按「文件」计数：同一个列表里
+    // 两种单位不能混着写，所以把模式也一起带下去。
+    final compressTasks = switch (tasks) {
+      AsyncData(:final value) => {
+        for (final task in value)
+          if (task.isCompress) task.id,
+      },
+      _ => <String>{},
+    };
     final records = history.asData?.value ?? const <RunRecord>[];
 
     // 没有正在进行的任务、也没有历史记录时整页留白：空状态不摆文字提示。
@@ -62,7 +71,11 @@ class ProgressPage extends ConsumerWidget {
           ],
           if (records.isNotEmpty) ...[
             for (final record in records)
-              _HistoryTile(record: record, taskName: taskNames[record.taskId]),
+              _HistoryTile(
+                record: record,
+                taskName: taskNames[record.taskId],
+                isCompress: compressTasks.contains(record.taskId),
+              ),
           ],
         ],
       ),
@@ -725,10 +738,17 @@ class _StatusBadge extends StatelessWidget {
 }
 
 class _HistoryTile extends StatelessWidget {
-  const _HistoryTile({required this.record, this.taskName});
+  const _HistoryTile({
+    required this.record,
+    this.taskName,
+    this.isCompress = false,
+  });
 
   final RunRecord record;
   final String? taskName;
+
+  /// 压缩任务：明细单位是「压缩包」，点开的详情也只列压缩包的增删改。
+  final bool isCompress;
 
   @override
   Widget build(BuildContext context) {
@@ -736,7 +756,11 @@ class _HistoryTile extends StatelessWidget {
     final theme = Theme.of(context);
     final parts = <String>[];
     if (record.plannedFiles > 0) {
-      parts.add(l10n.progressFiles(record.doneFiles, record.plannedFiles));
+      parts.add(
+        isCompress
+            ? l10n.progressArchives(record.doneFiles, record.plannedFiles)
+            : l10n.progressFiles(record.doneFiles, record.plannedFiles),
+      );
     }
     if (record.doneBytes > 0) parts.add(formatBytes(record.doneBytes));
     final finishedAt = record.finishedAt;
@@ -745,13 +769,19 @@ class _HistoryTile extends StatelessWidget {
     }
     final color = _statusColor(theme, record.status);
     return InkWell(
-      onTap: () =>
-          RunDetailDialog.show(context, record: record, taskName: taskName),
+      onTap: () => RunDetailDialog.show(
+        context,
+        record: record,
+        taskName: taskName,
+        isCompress: isCompress,
+      ),
       child: ListTile(
         contentPadding: EdgeInsets.zero,
         leading: Icon(
           record.status == RunStatus.success
               ? Icons.check_circle_outline
+              : isCompress
+              ? Icons.folder_zip_outlined
               : Icons.history,
           color: color,
         ),

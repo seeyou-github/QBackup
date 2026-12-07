@@ -67,6 +67,8 @@ class _CompressTaskDetailPageState
       snapshotStore: store,
       runService: runService,
       globalExcludes: globalExcludes,
+      // 每次执行都要在进度页的历史里留一条（含「动了哪些压缩包」）。
+      history: ref.read(runRepositoryProvider),
       scan: ref.read(compressScanProvider),
       batchHasher: ref.read(compressBatchHasherProvider),
     );
@@ -110,8 +112,13 @@ class _CompressTaskDetailPageState
     if (!grant.granted || !mounted) return;
     final l10n = AppLocalizations.of(context)!;
     final outcome = await controller.run(password: grant.password, only: only);
+    // 页面已经退掉就别再碰 ref 了（历史照样已经落库，进度页下次进会读到）。
+    if (!mounted) return;
+    // 历史记录是这次执行写进去的：不失效的话进度页还拿着旧列表。
+    ref.invalidate(runHistoryProvider);
+    ref.invalidate(latestRunProvider(widget.task.id));
     // 成功静默（状态已经直接落在表格里）；失败必须让人看见。
-    if (!mounted || outcome == null || outcome.ok) return;
+    if (outcome == null || outcome.ok) return;
     showAppAlert(context, l10n.compressDetailFailed(outcome.failed.length));
   }
 

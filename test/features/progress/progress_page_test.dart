@@ -542,6 +542,67 @@ void main() {
     expect(find.textContaining('2.0 KB'), findsOneWidget);
   });
 
+  testWidgets('压缩历史按压缩包计数，点开只列压缩包的增删改', (tester) async {
+    await TaskRepository(db).insert(_task(mode: TransferMode.compress));
+    final runs = RunRepository(db);
+    final started = DateTime.utc(2026, 12, 7, 9);
+    await runs.save(
+      RunRecord(
+        id: 'run-zip',
+        taskId: 't1',
+        status: RunStatus.success,
+        phase: RunPhase.finalize,
+        startedAt: started,
+        finishedAt: started.add(const Duration(minutes: 1)),
+        plannedFiles: 3,
+        doneFiles: 3,
+        doneBytes: 4096,
+        deletedFiles: 1,
+      ),
+    );
+    await runs.upsertItem(
+      runId: 'run-zip',
+      relPath: 'Docs.zip',
+      action: 'modify',
+      status: 'ok',
+      bytes: 2048,
+    );
+    await runs.upsertItem(
+      runId: 'run-zip',
+      relPath: 'New.zip',
+      action: 'add',
+      status: 'ok',
+      bytes: 2048,
+    );
+    await runs.upsertItem(
+      runId: 'run-zip',
+      relPath: 'Old.zip',
+      action: 'delete',
+      status: 'ok',
+    );
+
+    await pumpPage(tester, _FakeRunController(const RunViewState()));
+
+    // 历史行按「压缩包」计数，不能写成「个文件」。
+    expect(find.textContaining('3/3 个压缩包'), findsOneWidget);
+    expect(find.textContaining('个文件'), findsNothing);
+
+    await tester.tap(find.text('照片备份'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('压缩包变动'), findsOneWidget);
+    expect(find.text('3 个压缩包'), findsOneWidget);
+    expect(find.text('Docs.zip'), findsOneWidget);
+    expect(find.text('New.zip'), findsOneWidget);
+    expect(find.text('Old.zip'), findsOneWidget);
+    // 增 / 改 / 删三态都在明细里。
+    expect(find.textContaining('修改'), findsOneWidget);
+    expect(find.textContaining('新增'), findsOneWidget);
+    // 删除项没有大小/时间，整行就是「删除」两个字（上面的汇总行是长句子，
+    // 不会和它撞）。
+    expect(find.text('删除'), findsOneWidget);
+  });
+
   testWidgets('运行详情显示总大小、平均网速与总耗时', (tester) async {
     await TaskRepository(db).insert(_task());
     final started = DateTime.utc(2026, 12, 1, 8);

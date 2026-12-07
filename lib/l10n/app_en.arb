@@ -448,6 +448,17 @@
     }
   },
   "progressCompressQueue": "Compress queue",
+  "progressArchives": "{done}/{total} archives",
+  "@progressArchives": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "progressQueueFiles": "{count} files",
   "@progressQueueFiles": {
     "placeholders": {
@@ -537,6 +548,16 @@
       }
     }
   },
+  "runDetailArchives": "Archives",
+  "runDetailArchivesCount": "{count} archives",
+  "@runDetailArchivesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "runDetailArchivesEmpty": "This run changed no archives",
   "runActionAdd": "Added",
   "runActionModify": "Modified",
   "runActionDelete": "Deleted",

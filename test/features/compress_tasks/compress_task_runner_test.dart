@@ -1,17 +1,22 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/data/archive/archive_engine.dart';
+import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/local/compress_task_snapshot_store.dart';
+import 'package:qbackup/data/repos/run_repository.dart';
 import 'package:qbackup/data/services/local_compress_run_service.dart';
 import 'package:qbackup/data/verify/hash.dart';
 import 'package:qbackup/domain/models/compress_config.dart';
 import 'package:qbackup/domain/models/compress_task_snapshot.dart';
 import 'package:qbackup/domain/models/fs_entry.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/run_item.dart';
+import 'package:qbackup/domain/models/run_record.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/rules/rule_codec.dart';
@@ -28,6 +33,7 @@ void main() {
   late CompressTaskSnapshotStore store;
   late Task task;
   late ProviderContainer container;
+  late AppDatabase db;
   late Completer<void>? scanGate;
   late Completer<void>? scanStarted;
 
@@ -43,6 +49,7 @@ void main() {
   }
 
   setUp(() async {
+    db = AppDatabase(executor: NativeDatabase.memory());
     root = await Directory.systemTemp.createTemp('qbackup-card-run');
     for (final name in ['Docs', 'Pics']) {
       await Directory('${root.path}/src/$name').create(recursive: true);
@@ -109,6 +116,8 @@ void main() {
 
     container = ProviderContainer(
       overrides: [
+        // 运行历史要真的落库：卡片执行必须和详情页一样往进度页里记一条。
+        appDatabaseProvider.overrideWithValue(db),
         compressTaskSnapshotStoreProvider.overrideWith((ref) async => store),
         localCompressRunServiceProvider.overrideWith(
           (ref) async => LocalCompressRunService(
@@ -131,6 +140,7 @@ void main() {
 
   tearDown(() async {
     container.dispose();
+    await db.close();
     scanGate = null;
     scanStarted = null;
     try {
@@ -160,6 +170,19 @@ void main() {
     final snapshot = await store.load('t1');
     expect(snapshot!.archives['Docs.zip']!.size, greaterThan(1));
     expect(snapshot.archives['Pics.zip']!.size, picsZipContent.length);
+
+    // 历史也写进去了：只有真动过的包才进明细（Pics 没动就不该出现）。
+    final runs = RunRepository(db);
+    final record = (await runs.listRecent()).single;
+    expect(record.taskId, 't1');
+    expect(record.status, RunStatus.success);
+    expect(record.finishedAt, isNotNull);
+    final items = {
+      for (final item in await runs.listItems(record.id)) item.relPath: item,
+    };
+    expect(items.keys, ['Docs.zip']);
+    expect(items['Docs.zip']!.action, RunItemAction.modify);
+    expect(items['Docs.zip']!.status, RunItemStatus.ok);
   });
 
   test('没有任何变动时不动任何包，结论是成功（无变更）', () async {
@@ -168,6 +191,9 @@ void main() {
     await runner.run(task);
     final docsZip = File('${root.path}/out/Docs.zip');
     final docsBytes = docsZip.readAsBytesSync();
+    final runs = RunRepository(db);
+    final firstRun = (await runs.listRecent()).single;
+    final firstItems = (await runs.listItems(firstRun.id)).length;
 
     final again = await runner.run(task);
 
@@ -178,6 +204,15 @@ void main() {
       File('${root.path}/out/Pics.zip').readAsBytesSync(),
       picsZipContent.codeUnits,
     );
+
+    // 无变更的那次也留一条历史（用户在进度页能看到「点了执行、什么都没动」），
+    // 但明细是空的。
+    final records = await runs.listRecent();
+    expect(records, hasLength(2));
+    final emptyRun = records.firstWhere((record) => record.id != firstRun.id);
+    expect(emptyRun.status, RunStatus.success);
+    expect(await runs.listItems(emptyRun.id), isEmpty);
+    expect((await runs.listItems(firstRun.id)).length, firstItems);
   });
 
   test('执行中能停下，结论是已取消', () async {

@@ -8,7 +8,7 @@ import '../../domain/run/run_store.dart';
 import '../db/app_database.dart';
 
 /// Runs / run_items 表仓储；checkpoint 以 JSON 存于 checkpoint_json。
-class RunRepository implements RunStore {
+class RunRepository implements RunHistoryWriter {
   RunRepository(this._db);
 
   final AppDatabase _db;
@@ -107,6 +107,7 @@ class RunRepository implements RunStore {
       );
 
   /// 写入一条运行明细（任务详情用）。
+  @override
   Future<void> recordItem(String runId, RunItem item) => upsertItem(
     runId: runId,
     relPath: item.relPath,
