@@ -215,7 +215,9 @@ class LocalCompressRunService {
     final archives = {...working.archives};
     final files = {...working.files};
 
-    for (final artifact in row.artifacts) {
+    // 只重打真的变了的那一组：同一根里高频文件变了不代表普通包也要重写。
+    // 没变的包既不重新压缩，也照旧留在快照与磁盘上（见下面 produced 的清理）。
+    for (final artifact in row.rebuildArtifacts) {
       cancel?.throwIfCancelled();
       if (artifact.encrypted && (password == null || password.isEmpty)) {
         throw AppError(

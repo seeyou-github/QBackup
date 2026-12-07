@@ -43,6 +43,9 @@ class CompressFileChange {
 ///
 /// 计划器与执行器共用同一份定义，界面看到的包名、包内文件、加密与否，
 /// 与实际压缩出来的必须完全一致。
+///
+/// [rebuild] 是**按包**判定的结果：同一个一级子文件夹里只有高频文件变了时，
+/// 只有高频包需要重建，普通包原样保留。执行器只处理 rebuild 为 true 的包。
 class CompressArtifactInfo {
   const CompressArtifactInfo({
     required this.name,
@@ -51,6 +54,7 @@ class CompressArtifactInfo {
     required this.hot,
     required this.encrypted,
     this.directStore = true,
+    this.rebuild = true,
   });
 
   final String name;
@@ -59,6 +63,19 @@ class CompressArtifactInfo {
   final bool hot;
   final bool encrypted;
   final bool directStore;
+
+  /// 这一组这次要不要重新打 zip；false 表示文件与包都没变，直接沿用旧包。
+  final bool rebuild;
+
+  CompressArtifactInfo copyWith({bool? rebuild}) => CompressArtifactInfo(
+    name: name,
+    rootRelPath: rootRelPath,
+    files: files,
+    hot: hot,
+    encrypted: encrypted,
+    directStore: directStore,
+    rebuild: rebuild ?? this.rebuild,
+  );
 
   int get totalBytes => files.fold(0, (sum, file) => sum + file.size);
 
@@ -140,7 +157,12 @@ class CompressRow {
   final CompressRowAction action;
 
   /// 执行时要产出的包（含文件清单）。文件夹被删时为空。
+  /// 这一根应有的全部包（高频 + 非高频）。
   final List<CompressArtifactInfo> artifacts;
+
+  /// 本次真正要重新打 zip 的包：高频 / 非高频各自按变动判定。
+  List<CompressArtifactInfo> get rebuildArtifacts =>
+      artifacts.where((artifact) => artifact.rebuild).toList();
 
   /// 展示用：当前应有的压缩包 + 快照里记录的压缩包。
   final List<CompressRowArchive> archives;
@@ -648,34 +670,51 @@ class CompressTaskSession {
 
     // 编辑时取消勾选的根（老配置才有）：不再压缩，顺手清掉旧包。
     final inScope = !_respectsSelection || _selected.contains(root);
-    final artifacts = inScope
+    final baseArtifacts = inScope
         ? _planner._artifactsForRoot(
             config: config,
             root: root,
             files: rootFiles,
           )
         : const <CompressArtifactInfo>[];
-    final expectedNames = {for (final artifact in artifacts) artifact.name};
-
-    final changes = _planner._diffFiles(
-      root: root,
-      current: rootFiles,
-      previous: previousFiles,
-      checksums: fileChecksums,
-      compareDigest: _digestUsable,
-      rebuildBaseline: _rebuildBaseline,
-    );
+    final expectedNames = {for (final artifact in baseArtifacts) artifact.name};
 
     final stale = [
       for (final archive in previousArchives)
         if (!expectedNames.contains(archive.name)) archive.name,
     ];
 
+    // 高频 / 非高频是同一根下的两个独立部分：各自的变动只决定各自的包要不要
+    // 重建。只有高频文件变了时，普通包原样留着，不跟着重写一遍。
+    final prefixes = [
+      for (final path in config.highFreq.paths)
+        if (PathUtils.normalize(path).isNotEmpty) PathUtils.normalize(path),
+    ];
+    bool isHot(String path) => _planner._isHighFrequency(path, prefixes, root);
+
+    final changes = <CompressFileChange>[];
+    final artifacts = <CompressArtifactInfo>[];
+
     // 压缩包状态：应有的包 + 快照里已经不该存在的包（保留展示，标为待删）。
     final rowArchives = <CompressRowArchive>[];
     var missing = false;
     var changed = false;
-    for (final artifact in artifacts) {
+    for (final artifact in baseArtifacts) {
+      // 快照里属于这一组的文件（含已被删掉的）才参与这一组的 diff。
+      final previousForArtifact = {
+        for (final entry in previousFiles.entries)
+          if (isHot(entry.key) == artifact.hot) entry.key: entry.value,
+      };
+      final artifactChanges = _planner._diffFiles(
+        root: root,
+        current: artifact.files,
+        previous: previousForArtifact,
+        checksums: fileChecksums,
+        compareDigest: _digestUsable,
+        rebuildBaseline: _rebuildBaseline,
+      );
+      changes.addAll(artifactChanges);
+
       final stat = archives[artifact.name];
       final old = previous?.archives[artifact.name];
       final exists = stat != null;
@@ -686,6 +725,20 @@ class CompressTaskSession {
       final archiveMissing = !exists && old != null;
       if (archiveMissing) missing = true;
       if (archiveChanged) changed = true;
+
+      // 快照里还没有这个包：首次运行、或新配置拆出来的组要产出。
+      // 兼容「只记了文件、没记包」的老快照：那种情况仍只按文件差异判定，
+      // 不能凭空把没变的行标成待压缩。
+      final needsBaseline =
+          old == null && (previousFiles.isEmpty || previousArchives.isNotEmpty);
+      // 文件变了 / 包丢了或被人改了 / 这一组还没有基准包，任一命中就重建；
+      // 否则沿用磁盘上的旧包。
+      final needsRebuild =
+          artifactChanges.isNotEmpty ||
+          archiveMissing ||
+          archiveChanged ||
+          needsBaseline;
+      artifacts.add(artifact.copyWith(rebuild: needsRebuild));
       rowArchives.add(
         CompressRowArchive(
           name: artifact.name,
@@ -697,6 +750,7 @@ class CompressTaskSession {
         ),
       );
     }
+    changes.sort((a, b) => a.path.compareTo(b.path));
 
     final status = _planner._statusOf(
       inScope: inScope,
@@ -707,10 +761,16 @@ class CompressTaskSession {
       changed: changed,
       stale: stale,
     );
+    // 正常口径下「无变化」不会落到重建上；保险起见别让这种行漏掉该做的包。
+    final action =
+        status == CompressRowStatus.unchanged &&
+            artifacts.any((artifact) => artifact.rebuild)
+        ? CompressRowAction.compress
+        : _planner._actionOf(status);
     return CompressRow(
       rootRelPath: root,
       status: status,
-      action: _planner._actionOf(status),
+      action: action,
       artifacts: artifacts,
       archives: rowArchives,
       changes: changes,

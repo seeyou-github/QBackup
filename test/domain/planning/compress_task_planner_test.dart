@@ -178,6 +178,98 @@ void main() {
     });
   });
 
+  group('高频 / 非高频按包分别判定', () {
+    CompressTaskSnapshot twoArchives({
+      required int coldSize,
+      required int hotSize,
+    }) => CompressTaskSnapshot(
+      checksumPolicy: 'md5',
+      files: {
+        'Docs/cold.txt': SnapshotFile(
+          size: coldSize,
+          modified: DateTime.utc(2026, 1, 1),
+          checksum: 'h-cold',
+        ),
+        'Docs/Hot/a.txt': SnapshotFile(
+          size: hotSize,
+          modified: DateTime.utc(2026, 1, 1),
+          checksum: 'h-hot',
+        ),
+      },
+      archives: {
+        'Docs.zip': SnapshotArchive(
+          name: 'Docs.zip',
+          rootRelPath: 'Docs',
+          size: 100,
+          checksum: 'z-normal',
+        ),
+        'Docs_hot.zip': SnapshotArchive(
+          name: 'Docs_hot.zip',
+          rootRelPath: 'Docs',
+          size: 50,
+          checksum: 'z-hot',
+        ),
+      },
+    );
+
+    CompressTaskPlan planFor({required int coldSize, required int hotSize}) =>
+        _planner.plan(
+          checksum: ChecksumPolicy.md5,
+          config: _config(
+            roots: const [RootSelection(relPath: 'Docs')],
+            highFreq: const ['Docs/Hot'],
+          ),
+          entries: _entries({
+            'Docs/cold.txt': coldSize,
+            'Docs/Hot/a.txt': hotSize,
+          }),
+          previous: twoArchives(coldSize: 10, hotSize: 1),
+          archives: const {
+            'Docs.zip': ArchiveStat(size: 100),
+            'Docs_hot.zip': ArchiveStat(size: 50),
+          },
+        );
+
+    test('只有高频文件变了：只标高频包重建，普通包沿用旧包', () {
+      final row = planFor(coldSize: 10, hotSize: 2).rows.single;
+
+      expect(row.status, CompressRowStatus.modified);
+      expect(row.action, CompressRowAction.compress);
+      expect(row.artifacts, hasLength(2));
+      final normal = row.artifacts.firstWhere((artifact) => !artifact.hot);
+      final hot = row.artifacts.firstWhere((artifact) => artifact.hot);
+      expect(normal.rebuild, isFalse);
+      expect(hot.rebuild, isTrue);
+      expect(row.rebuildArtifacts.map((artifact) => artifact.name), [
+        'Docs_hot.zip',
+      ]);
+      expect(row.changes.map((change) => change.path), ['Docs/Hot/a.txt']);
+    });
+
+    test('只有非高频文件变了：只标普通包重建，高频包沿用旧包', () {
+      final row = planFor(coldSize: 11, hotSize: 1).rows.single;
+
+      expect(row.rebuildArtifacts.map((artifact) => artifact.name), [
+        'Docs.zip',
+      ]);
+      expect(
+        row.artifacts.firstWhere((artifact) => artifact.hot).rebuild,
+        isFalse,
+      );
+      expect(row.changes.map((change) => change.path), ['Docs/cold.txt']);
+    });
+
+    test('两组都变了：两个包都重建', () {
+      final row = planFor(coldSize: 11, hotSize: 2).rows.single;
+
+      expect(row.rebuildArtifacts.map((artifact) => artifact.name).toSet(), {
+        'Docs.zip',
+        'Docs_hot.zip',
+      });
+      expect(row.changes, hasLength(2));
+    });
+  });
+
   group('压缩包变动判定', () {
     CompressTaskSnapshot withArchive({
       int size = 100,

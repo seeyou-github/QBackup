@@ -234,6 +234,121 @@ void main() {
     detail.dispose();
   });
 
+  test('只有高频文件变动：只重打 _hot 包，普通包和快照都不动', () async {
+    final dir = await Directory.systemTemp.createTemp('qbackup-hot-split');
+    addTearDown(() async {
+      try {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      } on FileSystemException {
+        // Windows 上句柄偶尔没释放，留着临时目录不影响结论。
+      }
+    });
+    await Directory('${dir.path}/src/Docs/Hot').create(recursive: true);
+    await Directory('${dir.path}/out').create(recursive: true);
+    await File('${dir.path}/src/Docs/cold.txt').writeAsString('cold');
+    // 快照里高频文件记 1 字节，磁盘上是 8 字节 → 只有高频部分变了。
+    await File('${dir.path}/src/Docs/Hot/a.txt').writeAsString('new-hot');
+
+    const normalZipBytes = 'NORMAL-ZIP-UNCHANGED';
+    final normalZip = File('${dir.path}/out/Docs.zip');
+    final hotZip = File('${dir.path}/out/Docs_hot.zip');
+    await normalZip.writeAsString(normalZipBytes);
+    await hotZip.writeAsString('x');
+
+    final hotStore = CompressTaskSnapshotStore('${dir.path}/state');
+    await hotStore.save(
+      't1',
+      CompressTaskSnapshot(
+        checksumPolicy: ChecksumPolicy.size.name,
+        files: {
+          'Docs/cold.txt': SnapshotFile(
+            size: 4,
+            modified: File('${dir.path}/src/Docs/cold.txt').lastModifiedSync(),
+          ),
+          'Docs/Hot/a.txt': const SnapshotFile(size: 1),
+        },
+        archives: {
+          'Docs.zip': SnapshotArchive(
+            name: 'Docs.zip',
+            rootRelPath: 'Docs',
+            size: normalZipBytes.length,
+            checksum: '',
+            modified: normalZip.lastModifiedSync(),
+          ),
+          'Docs_hot.zip': SnapshotArchive(
+            name: 'Docs_hot.zip',
+            rootRelPath: 'Docs',
+            size: 1,
+            checksum: '',
+            modified: hotZip.lastModifiedSync(),
+          ),
+        },
+      ),
+    );
+    final hotTask = Task(
+      id: 't1',
+      name: '压缩任务',
+      direction: SyncDirection.localToRemoteCopy,
+      mode: TransferMode.compress,
+      checksum: ChecksumPolicy.size,
+      local: LocalRoot.path('${dir.path}/src'),
+      compress: CompressConfig(
+        outputPath: '${dir.path}/out',
+        roots: const [RootSelection(relPath: 'Docs')],
+        highFreq: const HighFreqSpec(paths: ['Docs/Hot']),
+      ),
+      remote: LocalTarget(path: '${dir.path}/out'),
+      createdAt: DateTime.utc(2026, 1, 1),
+      updatedAt: DateTime.utc(2026, 1, 1),
+    );
+
+    final history = _MemoryHistory();
+    final detail = CompressTaskDetailController(
+      task: hotTask,
+      snapshotStore: hotStore,
+      runService: LocalCompressRunService(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: hotStore,
+      ),
+      globalExcludes: const ExcludeRuleSet(),
+      history: history,
+      topLevels: (_) async => const ['Docs'],
+      scan: (path) async => (await const LocalScanner().scan(path)).entries,
+      hasher: hashFile,
+    );
+
+    await detail.load();
+    final row = detail.plan!.rows.single;
+    expect(row.status, CompressRowStatus.modified);
+    expect(row.rebuildArtifacts.map((artifact) => artifact.name), [
+      'Docs_hot.zip',
+    ]);
+
+    final outcome = await detail.run();
+
+    expect(outcome, isNotNull);
+    expect(outcome!.ok, isTrue);
+    // 普通包一个字节都没动，高频包被重新打过。
+    expect(normalZip.readAsStringSync(), normalZipBytes);
+    expect(hotZip.lengthSync(), greaterThan(1));
+    // 快照里两个包都还在，普通包沿用旧的大小。
+    final saved = await hotStore.load('t1');
+    expect(saved!.archives.keys, containsAll(['Docs.zip', 'Docs_hot.zip']));
+    expect(saved.archives['Docs.zip']!.size, normalZipBytes.length);
+    // 表格里两个包都还在，且没有待处理项。
+    expect(
+      detail.rowOf('Docs')!.archives.map((archive) => archive.name).toSet(),
+      {'Docs.zip', 'Docs_hot.zip'},
+    );
+    expect(detail.plan!.hasWork, isFalse);
+    // 历史明细只记真正动过的高频包。
+    final record = history.records.values.single;
+    expect(history.items[record.id]!.map((item) => item.relPath).toList(), [
+      'Docs_hot.zip',
+    ]);
+    detail.dispose();
+  });
+
   test('执行写进进度页历史：一个压缩包一条增删改明细', () async {
     final history = _MemoryHistory();
     final detail = controller(history: history);

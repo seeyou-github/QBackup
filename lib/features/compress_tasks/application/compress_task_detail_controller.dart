@@ -523,24 +523,37 @@ class CompressTaskDetailController extends ChangeNotifier {
               final row = previous;
               // 刚压出来的包直接用执行结果里的真实大小填进去，「输出压缩包」
               // 列在这一行压完的瞬间就对上了，不用等任何后续扫描。
-              final produced = [
-                for (final archive in result.archives)
-                  CompressRowArchive(
-                    name: archive.name,
-                    size: archive.size,
-                    exists: true,
-                    changed: false,
-                    hot: archive.hot,
-                    encrypted: archive.encrypted,
-                  ),
-              ];
+              // 只把这次重打的包换成新大小；没变的那一组原样留在「输出压缩包」
+              // 列里（高频变动不应该让普通包从表里消失）。
+              final shown = <String, CompressRowArchive>{
+                for (final archive
+                    in row?.archives ?? const <CompressRowArchive>[])
+                  archive.name: archive,
+              };
+              for (final archive in result.archives) {
+                shown[archive.name] = CompressRowArchive(
+                  name: archive.name,
+                  size: archive.size,
+                  exists: true,
+                  changed: false,
+                  hot: archive.hot,
+                  encrypted: archive.encrypted,
+                );
+              }
+              for (final name in result.deleted) {
+                shown.remove(name);
+              }
               _rows[result.rootRelPath] = CompressRow(
                 rootRelPath: result.rootRelPath,
                 status: CompressRowStatus.unchanged,
                 action: CompressRowAction.none,
-                artifacts: row?.artifacts ?? const [],
-                // 本次产出的包就是这一根的全部包（其余包执行时已被清掉）。
-                archives: produced,
+                // 这一轮已经跑完，所有包都不再标「待重建」。
+                artifacts: [
+                  for (final artifact
+                      in row?.artifacts ?? const <CompressArtifactInfo>[])
+                    artifact.copyWith(rebuild: false),
+                ],
+                archives: shown.values.toList(),
                 changes: const [],
               );
             }
