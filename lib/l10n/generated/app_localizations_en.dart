@@ -791,6 +791,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String progressCompressItems(int done, int total) {
+    return '$done/$total items';
+  }
+
+  @override
   String progressQueueFiles(int count) {
     return '$count files';
   }
@@ -962,6 +967,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get taskStopping => 'Stopping…';
+
+  @override
+  String get taskRunning => 'Running…';
 
   @override
   String get taskMore => 'More actions';

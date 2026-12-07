@@ -448,6 +448,17 @@
   },
   "progressCompressQueue": "Compress queue",
   "progressArchives": "{done}/{total} archives",
+  "progressCompressItems": "{done}/{total} items",
+  "@progressCompressItems": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "@progressArchives": {
     "placeholders": {
       "done": {
@@ -594,6 +605,7 @@
   "remoteDownloadPickDir": "Choose download folder",
   "taskStop": "Stop",
   "taskStopping": "Stopping…",
+  "taskRunning": "Running…",
   "taskMore": "More actions",
   "remoteHome": "Root",
   "remoteDownload": "Download",

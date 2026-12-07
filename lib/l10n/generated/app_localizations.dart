@@ -1496,6 +1496,12 @@ abstract class AppLocalizations {
   /// **'{done}/{total} 个压缩包'**
   String progressArchives(int done, int total);
 
+  /// No description provided for @progressCompressItems.
+  ///
+  /// In zh, this message translates to:
+  /// **'{done}/{total} 项'**
+  String progressCompressItems(int done, int total);
+
   /// No description provided for @progressQueueFiles.
   ///
   /// In zh, this message translates to:
@@ -1789,6 +1795,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'正在停止…'**
   String get taskStopping;
+
+  /// No description provided for @taskRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'执行中…'**
+  String get taskRunning;
 
   /// No description provided for @taskMore.
   ///

@@ -448,6 +448,17 @@
   },
   "progressCompressQueue": "压缩队列",
   "progressArchives": "{done}/{total} 个压缩包",
+  "progressCompressItems": "{done}/{total} 项",
+  "@progressCompressItems": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "@progressArchives": {
     "placeholders": {
       "done": {
@@ -594,6 +605,7 @@
   "remoteDownloadPickDir": "选择下载位置",
   "taskStop": "停止",
   "taskStopping": "正在停止…",
+  "taskRunning": "执行中…",
   "taskMore": "更多操作",
   "remoteHome": "根目录",
   "remoteDownload": "下载",

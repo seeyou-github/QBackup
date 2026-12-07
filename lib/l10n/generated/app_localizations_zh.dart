@@ -771,6 +771,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String progressCompressItems(int done, int total) {
+    return '$done/$total 项';
+  }
+
+  @override
   String progressQueueFiles(int count) {
     return '$count 个文件';
   }
@@ -940,6 +945,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get taskStopping => '正在停止…';
+
+  @override
+  String get taskRunning => '执行中…';
 
   @override
   String get taskMore => '更多操作';
