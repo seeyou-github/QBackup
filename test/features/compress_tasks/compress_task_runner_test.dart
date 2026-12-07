@@ -9,6 +9,7 @@ import 'package:qbackup/data/archive/archive_engine.dart';
 import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/local/compress_task_snapshot_store.dart';
 import 'package:qbackup/data/repos/run_repository.dart';
+import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/data/services/local_compress_run_service.dart';
 import 'package:qbackup/data/verify/hash.dart';
 import 'package:qbackup/domain/models/compress_config.dart';
@@ -34,8 +35,10 @@ void main() {
   late Task task;
   late ProviderContainer container;
   late AppDatabase db;
-  late Completer<void>? scanGate;
-  late Completer<void>? scanStarted;
+  // 只在需要卡住扫描的用例里赋值；其余用例保持 null（不 late，否则没赋值的
+  // 用例一读就抛 LateInitializationError，扫描会静默失败）。
+  Completer<void>? scanGate;
+  Completer<void>? scanStarted;
 
   /// Pics 的包是「历史产物」：没变的话执行完必须一个字节都不差。
   const picsZipContent = 'PIC-ORIGINAL-ZIP';
@@ -113,6 +116,8 @@ void main() {
       createdAt: DateTime.utc(2026, 1, 1),
       updatedAt: DateTime.utc(2026, 1, 1),
     );
+    // runs.task_id 外键指向 tasks：历史记录要落库，任务本身得先在库里。
+    await TaskRepository(db).insert(task);
 
     container = ProviderContainer(
       overrides: [
@@ -205,13 +210,12 @@ void main() {
       picsZipContent.codeUnits,
     );
 
-    // 无变更的那次也留一条历史（用户在进度页能看到「点了执行、什么都没动」），
-    // 但明细是空的。
+    // 没有待处理的行时连历史都不新增：这次点击什么都没做，历史里留一条
+    // 「0 个压缩包」的空记录只是噪音（卡片上的「执行成功 · 无变更」已经
+    // 是反馈了）。
     final records = await runs.listRecent();
-    expect(records, hasLength(2));
-    final emptyRun = records.firstWhere((record) => record.id != firstRun.id);
-    expect(emptyRun.status, RunStatus.success);
-    expect(await runs.listItems(emptyRun.id), isEmpty);
+    expect(records, hasLength(1));
+    expect(records.single.id, firstRun.id);
     expect((await runs.listItems(firstRun.id)).length, firstItems);
   });
 

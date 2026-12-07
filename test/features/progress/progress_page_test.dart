@@ -732,6 +732,7 @@ void main() {
   });
 
   testWidgets('清单写失败时进度页留一个补写入口', (tester) async {
+    await TaskRepository(db).insert(_task());
     final record = RunRecord(
       id: 'run-manifest',
       taskId: 't1',
