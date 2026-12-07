@@ -8,6 +8,7 @@ import 'package:qbackup/data/services/local_compress_run_service.dart';
 import 'package:qbackup/data/verify/hash.dart';
 import 'package:qbackup/domain/models/compress_config.dart';
 import 'package:qbackup/domain/models/compress_task_snapshot.dart';
+import 'package:qbackup/domain/models/fs_entry.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/run_item.dart';
 import 'package:qbackup/domain/models/run_record.dart';
@@ -165,7 +166,11 @@ void main() {
       ),
       globalExcludes: const ExcludeRuleSet(),
       // 列目录是毫秒级的：不等整棵树扫完，先把行序立起来。
-      topLevels: (_) async => const ['Docs', 'Pics', 'New'],
+      topLevels: (_) async => const [
+        FsEntry(path: 'Docs', isDirectory: true),
+        FsEntry(path: 'Pics', isDirectory: true),
+        FsEntry(path: 'New', isDirectory: true),
+      ],
       scan: (path) async {
         await scanGate.future;
         return (await const LocalScanner().scan(path)).entries;
@@ -312,7 +317,7 @@ void main() {
       ),
       globalExcludes: const ExcludeRuleSet(),
       history: history,
-      topLevels: (_) async => const ['Docs'],
+      topLevels: (_) async => const [FsEntry(path: 'Docs', isDirectory: true)],
       scan: (path) async => (await const LocalScanner().scan(path)).entries,
       hasher: hashFile,
     );
@@ -534,5 +539,127 @@ void main() {
     expect(withPassword!.ok, isTrue);
     expect(File('${root.path}/out/Docs_enc.zip').existsSync(), isTrue);
     detail.dispose();
+  });
+
+  group('根目录散文件：不压缩，直接复制到保存文件夹', () {
+    late Directory dir;
+    late CompressTaskSnapshotStore looseStore;
+    late Task looseTask;
+    late LocalCompressRunService runService;
+
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('qbackup-loose');
+      await Directory('${dir.path}/src/Docs').create(recursive: true);
+      await Directory('${dir.path}/out').create(recursive: true);
+      await File('${dir.path}/src/Docs/a.txt').writeAsString('doc');
+      await File('${dir.path}/src/note.txt').writeAsString('note');
+      await File('${dir.path}/src/pack.zip').writeAsString('zip-bytes');
+
+      looseStore = CompressTaskSnapshotStore('${dir.path}/state');
+      runService = LocalCompressRunService(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: looseStore,
+      );
+      looseTask = Task(
+        id: 'loose',
+        name: '压缩任务',
+        direction: SyncDirection.localToRemoteCopy,
+        mode: TransferMode.compress,
+        checksum: ChecksumPolicy.size,
+        local: LocalRoot.path('${dir.path}/src'),
+        compress: CompressConfig(
+          outputPath: '${dir.path}/out',
+          roots: const [RootSelection(relPath: 'Docs')],
+        ),
+        remote: LocalTarget(path: '${dir.path}/out'),
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+    });
+
+    tearDown(() async {
+      try {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      } on FileSystemException {
+        // Windows 上偶尔还有句柄没释放，留着临时目录不影响结论。
+      }
+    });
+
+    CompressTaskDetailController looseController() =>
+        CompressTaskDetailController(
+          task: looseTask,
+          snapshotStore: looseStore,
+          runService: runService,
+          globalExcludes: const ExcludeRuleSet(),
+          scan: (path) async => (await const LocalScanner().scan(path)).entries,
+          hasher: hashFile,
+        );
+
+    test('散文件单独成行，执行时复制而不是压成 zip', () async {
+      final detail = looseController();
+      await detail.load();
+
+      final rows = {for (final row in detail.plan!.rows) row.rootRelPath: row};
+      expect(rows.keys, containsAll(['Docs', 'note.txt', 'pack.zip']));
+      expect(rows['note.txt']!.kind, CompressRowKind.file);
+      expect(rows['note.txt']!.action, CompressRowAction.copyFile);
+      expect(rows['note.txt']!.artifacts, isEmpty);
+      expect(detail.plan!.copyCount, 2);
+      expect(detail.plan!.compressCount, 1);
+
+      final outcome = await detail.run();
+
+      expect(outcome, isNotNull);
+      expect(outcome!.ok, isTrue);
+      expect(File('${dir.path}/out/Docs.zip').existsSync(), isTrue);
+      // 原样复制过去（同名覆盖），不产生 note.txt.zip。
+      expect(File('${dir.path}/out/note.txt').readAsStringSync(), 'note');
+      expect(File('${dir.path}/out/pack.zip').readAsStringSync(), 'zip-bytes');
+      expect(File('${dir.path}/out/note.txt.zip').existsSync(), isFalse);
+      expect(detail.plan!.hasWork, isFalse);
+
+      // 快照记下副本基准，再打开一次页面不会又判成待复制。
+      final saved = await looseStore.load('loose');
+      expect(saved!.copies.keys, containsAll(['note.txt', 'pack.zip']));
+
+      final again = looseController();
+      await again.load();
+      expect(again.rowOf('note.txt')!.status, CompressRowStatus.unchanged);
+      expect(again.plan!.hasWork, isFalse);
+      again.dispose();
+      detail.dispose();
+    });
+
+    test('源文件变了覆盖副本，源文件删了删掉副本', () async {
+      final detail = looseController();
+      await detail.load();
+      await detail.run();
+      expect(File('${dir.path}/out/note.txt').readAsStringSync(), 'note');
+
+      // 改内容 → 已变更 → 执行后副本被覆盖。
+      await File('${dir.path}/src/note.txt').writeAsString('note-v2');
+      await detail.load();
+      expect(detail.rowOf('note.txt')!.status, CompressRowStatus.modified);
+      expect(detail.rowOf('note.txt')!.action, CompressRowAction.copyFile);
+
+      await detail.run();
+      expect(File('${dir.path}/out/note.txt').readAsStringSync(), 'note-v2');
+
+      // 删源文件 → 文件删除 → 执行后保存文件夹里的副本一起删掉。
+      await File('${dir.path}/src/pack.zip').delete();
+      await detail.load();
+      final row = detail.rowOf('pack.zip')!;
+      expect(row.status, CompressRowStatus.folderDeleted);
+      expect(row.action, CompressRowAction.deleteArchive);
+
+      final outcome = await detail.run();
+      expect(outcome!.ok, isTrue);
+      expect(File('${dir.path}/out/pack.zip').existsSync(), isFalse);
+      expect(detail.rowOf('pack.zip'), isNull);
+      final saved = await looseStore.load('loose');
+      expect(saved!.copies.containsKey('pack.zip'), isFalse);
+      expect(saved.files.containsKey('pack.zip'), isFalse);
+      detail.dispose();
+    });
   });
 }

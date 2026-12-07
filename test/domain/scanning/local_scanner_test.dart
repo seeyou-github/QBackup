@@ -128,17 +128,21 @@ void main() {
     );
   });
 
-  test('listTopLevelDirs 只保留一级子目录，散文件不算', () async {
+  test('listTopLevelItems 目录与散文件一起返回，散文件带大小', () async {
     write('b.txt', bytes: 3);
     write('a/deep/one.bin', bytes: 7);
     write('c/two.txt');
 
-    final dirs = await const LocalScanner().listTopLevelDirs(temp.path);
+    final items = await const LocalScanner().listTopLevelItems(temp.path);
 
-    // b.txt 是根目录下的散文件：压缩任务按文件夹分组，它不进表。
-    expect(dirs, ['a', 'c']);
+    // 压缩任务的一行要么是一级子目录（压成 zip），要么是根目录散文件
+    // （不压缩、直接复制），所以两类都要列出来。
+    expect(items.map((item) => item.path), ['a', 'b.txt', 'c']);
+    expect(items.map((item) => item.isDirectory), [true, false, true]);
+    expect(items[1].size, 3);
+    expect(items[1].modified, isNotNull);
     expect(
-      await const LocalScanner().listTopLevelDirs('${temp.path}/missing'),
+      await const LocalScanner().listTopLevelItems('${temp.path}/missing'),
       isEmpty,
     );
   });

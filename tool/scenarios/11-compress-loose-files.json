@@ -1,0 +1,129 @@
+{
+  "name": "11-compress-loose-files",
+  "root": "D:/Download/Test/cli/11-compress-loose-files",
+  "steps": [
+    { "op": "log", "message": "准备：一级目录 Docs + 根目录散文件 note.txt / pack.zip" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src/Docs" },
+    { "op": "fs.write", "path": "${root}/src/Docs/d1.txt", "content": "doc-one" },
+    { "op": "fs.write", "path": "${root}/src/note.txt", "content": "note-v1" },
+    { "op": "fs.write", "path": "${root}/src/pack.zip", "content": "zip-bytes" },
+    { "op": "fs.mkdir", "path": "${root}/out" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-loose",
+        "name": "cli-loose",
+        "direction": "localToRemoteCopy",
+        "mode": "compress",
+        "checksum": "size",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "local", "path": "${root}/out" },
+        "compress": {
+          "outputPath": "${root}/out",
+          "roots": [
+            { "relPath": "Docs", "selected": true, "encrypt": "none" }
+          ],
+          "level": "fast"
+        }
+      }
+    },
+
+    { "op": "log", "message": "首次检测：Docs 压缩，散文件出「复制」行" },
+    {
+      "op": "compress.inspect",
+      "id": "cli-loose",
+      "expect": {
+        "compress": 1,
+        "delete": 0,
+        "hasWork": true,
+        "rows": [
+          { "root": "Docs", "status": "added", "action": "compress" },
+          { "root": "note.txt", "status": "added", "action": "copyFile" },
+          { "root": "pack.zip", "status": "added", "action": "copyFile" }
+        ]
+      }
+    },
+
+    { "op": "log", "message": "执行：Docs 压成 zip，散文件原样复制（不产出 zip）" },
+    {
+      "op": "compress.run",
+      "id": "cli-loose",
+      "expect": { "ok": true, "written": 3, "deleted": 0, "failed": 0 }
+    },
+    {
+      "op": "dir.expect",
+      "path": "${root}/out",
+      "files": ["Docs.zip", "note.txt", "pack.zip"],
+      "dirs": []
+    },
+    { "op": "zip.expect", "path": "${root}/out/Docs.zip", "files": ["Docs/d1.txt"] },
+    { "op": "fs.expect", "path": "${root}/out/note.txt", "content": "note-v1" },
+    { "op": "fs.expect", "path": "${root}/out/pack.zip", "content": "zip-bytes" },
+    { "op": "fs.expect", "path": "${root}/out/note.txt.zip", "exists": false },
+
+    { "op": "log", "message": "无变化再检测：散文件也是「无变化」" },
+    {
+      "op": "compress.inspect",
+      "id": "cli-loose",
+      "expect": {
+        "compress": 0,
+        "delete": 0,
+        "hasWork": false,
+        "rows": [
+          { "root": "note.txt", "status": "unchanged", "action": "none" },
+          { "root": "pack.zip", "status": "unchanged", "action": "none" }
+        ]
+      }
+    },
+
+    { "op": "log", "message": "改散文件：只同步它，副本被覆盖" },
+    { "op": "fs.write", "path": "${root}/src/note.txt", "content": "note-v2-longer" },
+    {
+      "op": "compress.inspect",
+      "id": "cli-loose",
+      "expect": {
+        "compress": 0,
+        "hasWork": true,
+        "rows": [
+          { "root": "note.txt", "status": "modified", "action": "copyFile" }
+        ]
+      }
+    },
+    {
+      "op": "compress.run",
+      "id": "cli-loose",
+      "expect": { "ok": true, "written": 1, "deleted": 0, "failed": 0 }
+    },
+    {
+      "op": "fs.expect",
+      "path": "${root}/out/note.txt",
+      "content": "note-v2-longer"
+    },
+
+    { "op": "log", "message": "删散文件：保存文件夹里的副本一起删掉" },
+    { "op": "fs.delete", "path": "${root}/src/pack.zip" },
+    {
+      "op": "compress.inspect",
+      "id": "cli-loose",
+      "expect": {
+        "delete": 1,
+        "hasWork": true,
+        "rows": [
+          { "root": "pack.zip", "status": "folderDeleted", "action": "deleteArchive" }
+        ]
+      }
+    },
+    {
+      "op": "compress.run",
+      "id": "cli-loose",
+      "expect": { "ok": true, "written": 0, "deleted": 1, "failed": 0 }
+    },
+    { "op": "fs.expect", "path": "${root}/out/pack.zip", "exists": false },
+    {
+      "op": "compress.inspect",
+      "id": "cli-loose",
+      "expect": { "delete": 0, "hasWork": false }
+    }
+  ]
+}

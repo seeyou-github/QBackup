@@ -615,4 +615,111 @@ void main() {
       }
     });
   });
+
+  group('根目录散文件（不压缩，直接复制）', () {
+    final when = DateTime.utc(2026, 1, 1);
+
+    test('散文件单独成行，不产出压缩包', () {
+      final plan = _planner.plan(
+        checksum: ChecksumPolicy.size,
+        config: _config(),
+        entries: _entries({'a.txt': 3, 'Docs/a.txt': 10}),
+      );
+
+      final rows = {for (final row in plan.rows) row.rootRelPath: row};
+      expect(rows.keys, ['Docs', 'a.txt']);
+      final file = rows['a.txt']!;
+      expect(file.kind, CompressRowKind.file);
+      expect(file.status, CompressRowStatus.added);
+      expect(file.action, CompressRowAction.copyFile);
+      // 不压成 a.txt.zip；输出列里只有「保存文件夹里的同名副本」。
+      expect(file.artifacts, isEmpty);
+      expect(file.archives.single.name, 'a.txt');
+      expect(rows['Docs']!.artifacts.single.name, 'Docs.zip');
+      expect(plan.compressCount, 1);
+      expect(plan.copyCount, 1);
+    });
+
+    test('散文件改了大小 → 已变更，动作仍是复制', () {
+      final plan = _planner.plan(
+        checksum: ChecksumPolicy.size,
+        config: _config(roots: const []),
+        entries: _entries({'a.txt': 9}),
+        previous: CompressTaskSnapshot(
+          files: {'a.txt': SnapshotFile(size: 3, modified: when)},
+          copies: {'a.txt': SnapshotFile(size: 3, modified: when)},
+        ),
+        archives: {'a.txt': ArchiveStat(size: 3, modified: when)},
+      );
+
+      final row = plan.rows.single;
+      expect(row.status, CompressRowStatus.modified);
+      expect(row.action, CompressRowAction.copyFile);
+    });
+
+    test('散文件没变、副本也没被删 → 无变化', () {
+      final plan = _planner.plan(
+        checksum: ChecksumPolicy.size,
+        config: _config(roots: const []),
+        entries: _entries({'a.txt': 3}),
+        previous: CompressTaskSnapshot(
+          files: {'a.txt': SnapshotFile(size: 3, modified: when)},
+          copies: {'a.txt': SnapshotFile(size: 3, modified: when)},
+        ),
+        archives: {'a.txt': ArchiveStat(size: 3, modified: when)},
+      );
+
+      expect(plan.rows.single.status, CompressRowStatus.unchanged);
+      expect(plan.hasWork, isFalse);
+    });
+
+    test('副本被删 → 「副本被删」状态，动作复制', () {
+      final plan = _planner.plan(
+        checksum: ChecksumPolicy.size,
+        config: _config(roots: const []),
+        entries: _entries({'a.txt': 3}),
+        previous: CompressTaskSnapshot(
+          files: {'a.txt': SnapshotFile(size: 3, modified: when)},
+          copies: {'a.txt': SnapshotFile(size: 3, modified: when)},
+        ),
+      );
+
+      final row = plan.rows.single;
+      expect(row.status, CompressRowStatus.archiveMissing);
+      expect(row.action, CompressRowAction.copyFile);
+      expect(row.archives.single.exists, isFalse);
+    });
+
+    test('源文件删掉 → 出一行删副本，快照里的记录也算', () {
+      final plan = _planner.plan(
+        checksum: ChecksumPolicy.size,
+        config: _config(roots: const []),
+        entries: const {},
+        previous: CompressTaskSnapshot(
+          files: {'a.txt': SnapshotFile(size: 3, modified: when)},
+          copies: {'a.txt': SnapshotFile(size: 3, modified: when)},
+        ),
+        archives: {'a.txt': ArchiveStat(size: 3, modified: when)},
+      );
+
+      final row = plan.rows.single;
+      expect(row.kind, CompressRowKind.file);
+      expect(row.status, CompressRowStatus.folderDeleted);
+      expect(row.action, CompressRowAction.deleteArchive);
+      expect(plan.deleteCount, 1);
+    });
+
+    test('散文件不会被当成一级文件夹去压 zip', () {
+      final session = CompressTaskSession(
+        planner: _planner,
+        config: _config(),
+        checksum: ChecksumPolicy.size,
+        entries: _entries({'a.txt': 3}),
+        previous: null,
+      );
+
+      expect(session.roots, isEmpty);
+      expect(session.rowFor('a.txt', const {}), isNull);
+    });
+  });
 }

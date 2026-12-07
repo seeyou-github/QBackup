@@ -82,6 +82,18 @@ Map<String, FsEntry> _under(String dir) {
 /// 假扫描器拿到的绝对路径（`/data/src/Docs`）→ 一级子目录名（`Docs`）。
 String _rootName(String dir) => dir.replaceAll('\\', '/').split('/').last;
 
+/// 一级子项：默认全是目录；[files] 里的当根目录散文件（不压缩、直接复制）。
+List<FsEntry> _items(List<String> dirs, {List<String> files = const []}) => [
+  for (final dir in dirs) FsEntry(path: dir, isDirectory: true),
+  for (final file in files)
+    FsEntry(
+      path: file,
+      isDirectory: false,
+      size: 3,
+      modified: DateTime.utc(2026, 1, 1),
+    ),
+];
+
 CompressTaskSnapshot _snapshot() => CompressTaskSnapshot(
   checksumPolicy: 'md5',
   files: {
@@ -141,7 +153,7 @@ CompressTaskDetailController _controller({
   globalExcludes: const ExcludeRuleSet(),
   // 列一级子项必须注入：默认实现走真实 dart:io，而 testWidgets 的 FakeAsync
   // 里真实 IO 不会完成，测试会一直等到 10 分钟超时。
-  topLevels: (_) async => const ['Docs', 'Pics', 'New', 'Gone'],
+  topLevels: (_) async => _items(const ['Docs', 'Pics', 'New', 'Gone']),
   scan: (root) async => _under(root),
   archiveStats: (_, _) async => archives,
   hasher: (_, _) async => 'hash',
@@ -285,7 +297,7 @@ void main() {
         store: _MemoryStore(null),
       ),
       globalExcludes: const ExcludeRuleSet(),
-      topLevels: (_) async => const ['Docs'],
+      topLevels: (_) async => _items(const ['Docs']),
       scan: (path) async => {
         'mod.txt': file('mod.txt', 2),
         'new.txt': file('new.txt', 3),
@@ -339,7 +351,7 @@ void main() {
         store: _MemoryStore(null),
       ),
       globalExcludes: const ExcludeRuleSet(),
-      topLevels: (_) async => const ['Docs'],
+      topLevels: (_) async => _items(const ['Docs']),
       scan: (path) async => {
         'a.txt': FsEntry(
           path: 'a.txt',
@@ -411,7 +423,7 @@ void main() {
         engine: DartArchiveEngine(useIsolate: false),
         store: _MemoryStore(null),
       ),
-      topLevels: (_) async => const ['Docs', 'Pics', 'New'],
+      topLevels: (_) async => _items(const ['Docs', 'Pics', 'New']),
       scan: (root) async {
         await scanGate.future;
         return _under(root);
@@ -504,7 +516,7 @@ void main() {
         engine: DartArchiveEngine(useIsolate: false),
         store: _MemoryStore(null),
       ),
-      topLevels: (_) async => const ['Docs', 'Pics', 'New'],
+      topLevels: (_) async => _items(const ['Docs', 'Pics', 'New']),
       scan: (root) async {
         await scanGate.future;
         return _under(root);
@@ -570,7 +582,7 @@ void main() {
       ),
       // 全局规则把 ADB 整块排除。
       globalExcludes: const ExcludeRuleSet(dirs: ['ADB']),
-      topLevels: (_) async => const ['ADB', 'Docs', 'New', 'Pics'],
+      topLevels: (_) async => _items(const ['ADB', 'Docs', 'New', 'Pics']),
       scan: (root) async => _rootName(root) == 'ADB'
           ? {
               'adb.txt': FsEntry(
@@ -603,7 +615,7 @@ void main() {
         engine: DartArchiveEngine(useIsolate: false),
         store: _MemoryStore(null),
       ),
-      topLevels: (_) async => const ['Docs', 'Pics'],
+      topLevels: (_) async => _items(const ['Docs', 'Pics']),
       scan: (_) async => const {},
       archiveStats: (_, _) async => const {},
       hasher: (_, _) async => 'h',
@@ -612,6 +624,37 @@ void main() {
     await pump(tester, controller);
 
     expect(find.text('这个任务还没有可压缩的文件夹'), findsOneWidget);
+    controller.dispose();
+  });
+
+  testWidgets('根目录散文件成行：动作是复制、不给展开箭头', (tester) async {
+    final controller = CompressTaskDetailController(
+      task: _task(),
+      snapshotStore: _MemoryStore(null),
+      runService: LocalCompressRunService(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: _MemoryStore(null),
+      ),
+      globalExcludes: const ExcludeRuleSet(),
+      topLevels: (_) async => _items(const ['Docs'], files: const ['note.txt']),
+      scan: (root) async => _under(root),
+      archiveStats: (_, _) async => const {},
+      hasher: (_, _) async => 'h',
+    );
+    await controller.load();
+    await pump(tester, controller);
+
+    // 散文件不压缩：动作是「复制」，输出列还没有副本（显示「无」）。
+    expect(find.text('note.txt'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.byIcon(Icons.insert_drive_file_outlined), findsOneWidget);
+    // 摘要把「待同步」单独报出来，别混进「待压缩」。
+    expect(find.text('待压缩 1 · 待删除 0 · 待同步 1'), findsOneWidget);
+
+    // 整行就是一个文件，点了也不展开空面板。
+    await tester.tap(find.byKey(const Key('compress-row-toggle-note.txt')));
+    await tester.pumpAndSettle();
+    expect(find.text('没有需要处理的变动'), findsNothing);
     controller.dispose();
   });
 
