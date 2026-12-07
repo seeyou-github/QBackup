@@ -51,7 +51,6 @@ class RemoteBrowserState {
     this.path = '',
     this.selecting = false,
     this.selection = const <String>{},
-    this.clipboard,
   });
 
   final String? remoteId;
@@ -63,39 +62,17 @@ class RemoteBrowserState {
   /// 选中的条目路径（相对设备根）。
   final Set<String> selection;
 
-  /// 复制/剪切剪贴板；与 [path] 无关，切目录后仍可粘贴。
-  final RemoteClipboard? clipboard;
-
   RemoteBrowserState copyWith({
     String? remoteId,
     String? path,
     bool? selecting,
     Set<String>? selection,
-    RemoteClipboard? clipboard,
-    bool clearClipboard = false,
   }) => RemoteBrowserState(
     remoteId: remoteId ?? this.remoteId,
     path: path ?? this.path,
     selecting: selecting ?? this.selecting,
     selection: selection ?? this.selection,
-    clipboard: clearClipboard ? null : (clipboard ?? this.clipboard),
   );
-}
-
-/// 一次「复制 / 剪切」操作的内容：源目录 + 条目，粘贴时按 cut 决定走
-/// `MOVE` 还是 `COPY`。
-class RemoteClipboard {
-  const RemoteClipboard({
-    required this.remoteId,
-    required this.sourceDir,
-    required this.paths,
-    required this.cut,
-  });
-
-  final String remoteId;
-  final String sourceDir;
-  final List<String> paths;
-  final bool cut;
 }
 
 class RemoteBrowserController extends Notifier<RemoteBrowserState> {
@@ -105,7 +82,7 @@ class RemoteBrowserController extends Notifier<RemoteBrowserState> {
   void selectRemote(String remoteId) =>
       state = RemoteBrowserState(remoteId: remoteId);
 
-  /// 切目录时保留剪贴板，但退出多选。
+  /// 切目录时退出多选。
   void enter(String path) => state = state.copyWith(
     path: path,
     selecting: false,
@@ -137,25 +114,6 @@ class RemoteBrowserController extends Notifier<RemoteBrowserState> {
   }
 
   void clearSelection() => state = state.copyWith(selection: const <String>{});
-
-  /// [remoteId] 由调用方给出：state.remoteId 可能还是 null（用户没动过下拉），
-  /// 而实际浏览的是第一个设备，粘贴时必须按真实设备判断。
-  void copy(
-    List<String> paths, {
-    required bool cut,
-    required String remoteId,
-  }) => state = state.copyWith(
-    clipboard: RemoteClipboard(
-      remoteId: remoteId,
-      sourceDir: state.path,
-      paths: paths,
-      cut: cut,
-    ),
-    selecting: false,
-    selection: const <String>{},
-  );
-
-  void clearClipboard() => state = state.copyWith(clearClipboard: true);
 }
 
 final remoteListingCacheProvider = Provider<RemoteListingCache>(

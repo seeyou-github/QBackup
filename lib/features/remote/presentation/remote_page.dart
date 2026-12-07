@@ -146,22 +146,26 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     ref.invalidate(remoteListingProvider(location));
   }
 
-  /// 写操作统一入口：串行化、统一错误提示、结束后刷新当前目录。
-  Future<void> _mutate(
+  /// 写操作统一入口：置忙 → 执行 → 刷新列表；失败弹提示并记日志。
+  ///
+  /// 返回是否真的成功了——多选栏要靠它决定「操作完就把工具栏收起来」，
+  /// 失败或被占用时停在原样，别把用户的选择也一起清掉。
+  Future<bool> _mutate(
     String action,
     Future<void> Function() body, {
     RemoteLocation? refresh,
   }) async {
-    if (_busy) return;
+    if (_busy) return false;
     setState(() => _busy = true);
     final l10n = AppLocalizations.of(context)!;
     try {
       await body();
       // 成功静默：列表/目录树已经反映结果，失败才需要显式告知。
-      if (!mounted) return;
+      if (!mounted) return true;
       final location = refresh ?? _location(ref.read(remoteBrowserProvider));
       ref.read(remoteListingCacheProvider).invalidate(location);
       ref.invalidate(remoteListingProvider(location));
+      return true;
     } on AppError catch (error, stack) {
       AppLogger.instance.exception(
         'ui',
@@ -173,9 +177,11 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       if (mounted) {
         showAppAlert(context, l10n.remoteActionFailed(error.code ?? ''));
       }
+      return false;
     } on Object catch (error, stack) {
       AppLogger.instance.exception('ui', 'remote.$action.failed', error, stack);
       if (mounted) showAppAlert(context, l10n.remoteActionFailed('$error'));
+      return false;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -251,9 +257,9 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
                         onDownload: () => _download(current, sorted[index]),
                         onRename: () => _rename(current, sorted[index]),
                         onDelete: () => _delete(current, [sorted[index].path]),
-                        menu: _menuFor(l10n, browser, current),
+                        menu: _menuFor(l10n, current),
                         onMenuSelected: (value) =>
-                            _onMenu(value, browser, current, [sorted[index]]),
+                            _onMenu(value, current, [sorted[index]]),
                       ),
                     ),
             ),
@@ -509,54 +515,15 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
 
   // -------------------------------------------------------------- 菜单
 
+  /// 右键菜单：桌面与移动端一致。
+  ///
+  /// 原来桌面上还有「复制/剪切/粘贴」（配合剪贴板状态），但那套只对「同目录下
+  /// 再来一遍」顺手，跨目录还是得先复制再翻过去粘贴；换成「复制到/移动到」直接
+  /// 弹目录选择框，一步到位，也不再需要在状态里维护一份剪贴板。
   List<MenuAction<String>> _menuFor(
     AppLocalizations l10n,
-    RemoteBrowserState browser,
     RemoteConfig current,
   ) {
-    final canPaste =
-        browser.clipboard != null && browser.clipboard!.remoteId == current.id;
-    if (isDesktopInteraction) {
-      return [
-        MenuAction(
-          value: 'download',
-          label: l10n.remoteDownload,
-          icon: Icons.download_outlined,
-        ),
-        MenuAction(
-          value: 'rename',
-          label: l10n.remoteRename,
-          icon: Icons.drive_file_rename_outline,
-        ),
-        MenuAction(
-          value: 'select',
-          label: l10n.remoteMultiSelect,
-          icon: Icons.checklist,
-        ),
-        MenuAction(
-          value: 'copy',
-          label: l10n.remoteCopy,
-          icon: Icons.content_copy_outlined,
-        ),
-        MenuAction(
-          value: 'cut',
-          label: l10n.remoteCut,
-          icon: Icons.content_cut,
-        ),
-        MenuAction(
-          value: 'paste',
-          label: l10n.remotePaste,
-          icon: Icons.content_paste_outlined,
-          enabled: canPaste,
-        ),
-        MenuAction(
-          value: 'delete',
-          label: l10n.remoteDelete,
-          icon: Icons.delete_outline,
-          destructive: true,
-        ),
-      ];
-    }
     return [
       MenuAction(
         value: 'download',
@@ -594,7 +561,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
 
   Future<void> _onMenu(
     String value,
-    RemoteBrowserState browser,
     RemoteConfig current,
     List<RemoteEntry> entries,
   ) async {
@@ -608,12 +574,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       case 'select':
         controller.setSelecting(true);
         controller.toggle(entry.path);
-      case 'copy':
-        controller.copy([entry.path], cut: false, remoteId: current.id);
-      case 'cut':
-        controller.copy([entry.path], cut: true, remoteId: current.id);
-      case 'paste':
-        await _paste(current);
       case 'copyTo':
         await _copyOrMoveTo(current, [entry.path], move: false);
       case 'moveTo':
@@ -686,7 +646,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       ),
     );
     if (confirmed != true) return;
-    await _mutate('delete', () async {
+    final ok = await _mutate('delete', () async {
       final service = ref.read(remoteServiceProvider);
       final remover = service is RemoteFileRemover
           ? service as RemoteFileRemover
@@ -703,28 +663,8 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       }
     });
     if (!mounted) return;
-    ref.read(remoteBrowserProvider.notifier).clearSelection();
-  }
-
-  Future<void> _paste(RemoteConfig remote) async {
-    final l10n = AppLocalizations.of(context)!;
-    final browser = ref.read(remoteBrowserProvider);
-    final clipboard = browser.clipboard;
-    if (clipboard == null || clipboard.remoteId != remote.id) {
-      _alert(l10n.remoteClipboardEmpty, kind: AppAlertKind.warning);
-      return;
-    }
-    final target = browser.path;
-    await _transfer(
-      remote,
-      clipboard.paths,
-      target,
-      move: clipboard.cut,
-      sourceDir: clipboard.sourceDir,
-    );
-    if (clipboard.cut && mounted) {
-      ref.read(remoteBrowserProvider.notifier).clearClipboard();
-    }
+    // 删完就退出多选：底部工具栏跟着收起，选中项也一并清掉。
+    if (ok) ref.read(remoteBrowserProvider.notifier).setSelecting(false);
   }
 
   Future<void> _copyOrMoveTo(
@@ -738,20 +678,20 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       initialPath: ref.read(remoteBrowserProvider).path,
     );
     if (target == null || !mounted) return;
-    await _transfer(remote, paths, target, move: move);
+    final ok = await _transfer(remote, paths, target, move: move);
     if (!mounted) return;
-    ref.read(remoteBrowserProvider.notifier).clearSelection();
+    // 成功才收工具栏：取消对话框或服务端报错时，用户还停在多选状态里。
+    if (ok) ref.read(remoteBrowserProvider.notifier).setSelecting(false);
   }
 
   /// 把若干条目复制/移动到 [targetDir]。同名覆盖由服务端 `Overwrite: T` 保证。
-  Future<void> _transfer(
+  Future<bool> _transfer(
     RemoteConfig remote,
     List<String> paths,
     String targetDir, {
     required bool move,
-    String? sourceDir,
   }) async {
-    await _mutate('transfer', () async {
+    return _mutate('transfer', () async {
       final service = ref.read(remoteServiceProvider);
       final copier = service is RemoteFileCopier
           ? service as RemoteFileCopier
@@ -784,12 +724,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
         }
       }
     });
-    if (sourceDir != null) {
-      ref.read(remoteListingCacheProvider).invalidate((
-        remoteId: remote.id,
-        path: sourceDir,
-      ));
-    }
   }
 
   /// 下载到用户**自己选**的目录：不再默默写进系统下载目录。
