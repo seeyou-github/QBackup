@@ -1190,6 +1190,18 @@ abstract class AppLocalizations {
   /// **'保留'**
   String get diffTagKept;
 
+  /// No description provided for @diffRemotePathTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'远端路径'**
+  String get diffRemotePathTitle;
+
+  /// No description provided for @diffRemotePathDevice.
+  ///
+  /// In zh, this message translates to:
+  /// **'设备'**
+  String get diffRemotePathDevice;
+
   /// No description provided for @diffUpToDateTitle.
   ///
   /// In zh, this message translates to:

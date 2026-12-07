@@ -203,6 +203,31 @@ void main() {
     expect(find.text('b.txt'), findsOneWidget);
   });
 
+  testWidgets('remote path opens a dialog instead of navigating', (
+    tester,
+  ) async {
+    await pumpPage(tester, _task(dir.path));
+
+    await tester.tap(find.byTooltip('打开远端路径'));
+    // 设备名要等一次数据库查询，fake-async 里得靠 runAsync 推。
+    await settleScan(
+      tester,
+      until: () => find.text('设备 · NAS').evaluate().isNotEmpty,
+      reason: '远端路径弹框没有出现',
+    );
+
+    expect(find.text('远端路径'), findsOneWidget);
+    expect(find.text('设备 · NAS'), findsOneWidget);
+    final path = tester.widget<SelectableText>(find.byType(SelectableText));
+    expect(path.data, 'backup');
+    // 留在原页，不跳去远端浏览页。
+    expect(find.text('差异：照片备份'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('diff-remote-path-ok')));
+    await tester.pumpAndSettle();
+    expect(find.text('远端路径'), findsNothing);
+  });
+
   testWidgets('changes-only switch reveals unchanged files', (tester) async {
     await write(tester, 'keep.txt', 'same');
     service.seed('r1', 'backup', [

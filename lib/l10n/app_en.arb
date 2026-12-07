@@ -318,6 +318,8 @@
   "diffTagModified": "Modified",
   "diffTagDeleted": "Deleted",
   "diffTagKept": "Kept",
+  "diffRemotePathTitle": "Remote path",
+  "diffRemotePathDevice": "Device",
   "diffUpToDateTitle": "Up to date",
   "diffUpToDateBody": "No differences between local and remote.",
   "diffDeleteHint": "Will be deleted (sync)",

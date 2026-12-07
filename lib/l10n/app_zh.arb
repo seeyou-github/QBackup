@@ -318,6 +318,8 @@
   "diffTagModified": "修改",
   "diffTagDeleted": "删除",
   "diffTagKept": "保留",
+  "diffRemotePathTitle": "远端路径",
+  "diffRemotePathDevice": "设备",
   "diffUpToDateTitle": "已是最新",
   "diffUpToDateBody": "本地与远端没有差异。",
   "diffDeleteHint": "同步将删除",

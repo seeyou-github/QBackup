@@ -614,6 +614,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get diffTagKept => 'Kept';
 
   @override
+  String get diffRemotePathTitle => 'Remote path';
+
+  @override
+  String get diffRemotePathDevice => 'Device';
+
+  @override
   String get diffUpToDateTitle => 'Up to date';
 
   @override
