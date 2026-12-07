@@ -11,14 +11,18 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../domain/models/task.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../common/task_run.dart';
-import '../../progress/application/run_controller.dart';
+import '../../common/zip_password_gate.dart';
 import '../../tasks/application/task_run_result.dart';
+import '../application/compress_task_runner.dart';
 
 /// 压缩分类页：只列压缩任务，点条目进详情。
 ///
-/// 卡片上的「执行」是快捷入口：跑整条任务，和详情页顶部那个按钮等价。
-/// 「到底哪些文件夹变了」仍然只有详情页给得出（那里有逐根目录的比对结果），
-/// 所以点了执行就在按钮下方直接报进度与结论，不必先逼人进详情页。
+/// 卡片上的「执行」是详情页顶部那个按钮的快捷入口，**走同一条链路**：
+/// 先按快照逐根比对，只处理有变动的文件夹，压完把快照落盘。所以在这里点
+/// 执行和进详情页点执行，产出的包、留下的状态完全一致。
+///
+/// 「到底哪些文件夹变了」的逐行明细仍然只有详情页给得出（那里有整张表），
+/// 卡片这边点完就地报进度与结论，不必先逼人进详情页。
 class CompressTasksPage extends ConsumerWidget {
   const CompressTasksPage({super.key});
 
@@ -87,10 +91,37 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
 
   Task get task => widget.task;
 
-  /// 执行整条压缩任务：挡并发、过 Zip 口令、启动、把结论写回卡片。
-  /// 细节与同步页共用 [runTaskFromCard]；压缩没有续跑，所以不传 allowResume。
+  /// 执行整条压缩任务：挡并发 → 过 Zip 口令 → 比对 → 只处理有变动的行。
+  ///
+  /// 这里刻意和详情页顶部「执行」用同一条链路（[CompressTaskRunner]），
+  /// 不走老压缩管线：老管线按自己的口径把一级子文件夹全压一遍，写的是另一
+  /// 份产物清单，压完再进详情页看到的还是「已变更」。
   Future<void> _run() async {
-    await runTaskFromCard(context, ref, task);
+    if (!_ensureIdle()) return;
+    final grant = await requestZipPassword(context, task);
+    if (!grant.granted || !mounted) return;
+    await ref
+        .read(compressTaskRunnerProvider.notifier)
+        .run(task, password: grant.password);
+  }
+
+  /// 已经有任务在跑时再点「执行」不能静默丢弃。
+  ///
+  /// 两个来源都要挡：同步/直连的运行（[ensureRunIdle]），以及另一个压缩
+  /// 任务（同一个压缩执行器同时只能跑一条）。
+  bool _ensureIdle() {
+    if (!ensureRunIdle(context, ref, task)) return false;
+    if (!ref.read(compressTaskRunnerProvider).busy) return true;
+    AppLogger.instance.warn('ui', 'compressTask.runBlocked', {
+      'taskId': task.id,
+      'runningTaskId': ref.read(compressTaskRunnerProvider).taskId ?? '',
+    });
+    showAppAlert(
+      context,
+      AppLocalizations.of(context)!.taskAlreadyRunning,
+      kind: AppAlertKind.warning,
+    );
+    return false;
   }
 
   Future<void> _pin() async {
@@ -179,8 +210,12 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
     // 同同步页：这里只订阅「谁在跑」，不订阅进度本身，列表不会因为别处进度跳一下
     // 就整列重画。运行中的百分比由下面那个小的 Consumer 单独订阅。
     final runInfo = ref.watch(
-      runControllerProvider.select(
-        (state) => (running: state.running, taskId: state.task?.id),
+      compressTaskRunnerProvider.select(
+        (state) => (
+          running: state.running,
+          taskId: state.taskId,
+          cancelling: state.cancelling,
+        ),
       ),
     );
     final result = ref.watch(taskRunResultsProvider)[task.id];
@@ -248,15 +283,18 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
                           FilledButton.tonal(
                             key: Key('compress-task-stop-${task.id}'),
                             style: _runButtonStyle,
-                            onPressed: () {
-                              AppLogger.instance.info(
-                                'ui',
-                                'compressTask.stop',
-                                {'taskId': task.id},
-                              );
-                              ref.read(runControllerProvider.notifier).cancel();
-                            },
-                            child: Text(l10n.taskStop),
+                            // 点过停止就禁用：压缩包要等当前这个写完才停得下来，
+                            // 再点一次不会有额外效果，只会让人以为没反应。
+                            onPressed: runInfo.cancelling
+                                ? null
+                                : () => ref
+                                      .read(compressTaskRunnerProvider.notifier)
+                                      .cancel(),
+                            child: Text(
+                              runInfo.cancelling
+                                  ? l10n.taskStopping
+                                  : l10n.taskStop,
+                            ),
                           )
                         else
                           FilledButton(
@@ -304,7 +342,7 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
   }
 }
 
-/// 卡片上的实时进度：一条细进度条 + 百分比 + 文件数。
+/// 卡片上的实时进度：一条细进度条 + 百分比。
 ///
 /// 单独一个 Consumer：只有真正在跑的那条任务会订阅进度，别的卡片不跟着重建。
 class _RunProgress extends ConsumerWidget {
@@ -316,9 +354,9 @@ class _RunProgress extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final progress = ref.watch(
-      runControllerProvider.select((state) => state.progress),
+      compressTaskRunnerProvider.select((state) => state.progress),
     );
-    final fraction = progress?.fraction ?? 0;
+    final fraction = progress ?? 0;
     final percent = (fraction * 100).round();
     return Row(
       mainAxisSize: MainAxisSize.min,

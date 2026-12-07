@@ -15,6 +15,7 @@ import '../../../domain/planning/compress_task_planner.dart';
 import '../../../domain/rules/exclude_rule_engine.dart';
 import '../../../domain/rules/path_utils.dart';
 import '../../../domain/rules/rule_codec.dart';
+import '../../../domain/run/cancellation.dart';
 import '../../../domain/scanning/local_scanner.dart';
 
 /// 读取压缩包保存文件夹里的实际状态（大小，必要时校验值）。
@@ -168,7 +169,9 @@ class CompressTaskDetailController extends ChangeNotifier {
   /// 页面不等任何一个文件夹：先只 list 一次目录，套上排除规则后把占位行立
   /// 起来（操作列「扫描中…」）；随后按顺序扫，第 1 个文件夹算完就替换它那一
   /// 行，不等第 2 个。大目录也不会停在空表上，更不会「全部扫完才一起变色」。
-  Future<void> load() async {
+  ///
+  /// [cancel] 用来中途放弃比对：卡片上点「停止」时不必等整棵树扫完。
+  Future<void> load({CancellationToken? cancel}) async {
     final config = task.compress;
     if (config == null) {
       _errorCode = 'compress.missing';
@@ -224,6 +227,8 @@ class CompressTaskDetailController extends ChangeNotifier {
       final archives = await archivesFuture;
       final hashWatch = Stopwatch()..start();
       for (final root in roots) {
+        // 用户点了停止：剩下的根不再比对，也不必再扫。
+        if (cancel?.isCancelled ?? false) return;
         // 只有当前这一根是「扫描中…」，排在后面的都是「待扫描」。
         _scanningRoot = root;
         _currentRoot = null;
@@ -413,9 +418,13 @@ class CompressTaskDetailController extends ChangeNotifier {
   /// 传 [only] 时只处理这一行（表格里每行的「压缩 / 删除压缩包」按钮），
   /// 其余行保持原状。每行的结果直接写回表格，**不触发整树重扫**；执行器
   /// 逐行落盘的快照会读回内存，供下一次比对/执行使用。
+  ///
+  /// [cancel] 让调用方（压缩列表卡片上的「停止」）能中断这一轮：执行器每
+  /// 处理一个包之前都会检查一次令牌，已经落盘的行不会在下次被重做。
   Future<CompressTaskRunResult?> run({
     String? password,
     CompressRow? only,
+    CancellationToken? cancel,
   }) async {
     final plan = _plan;
     final config = task.compress;
@@ -460,6 +469,7 @@ class CompressTaskDetailController extends ChangeNotifier {
         entries: _entries,
         snapshot: _snapshot ?? CompressTaskSnapshot.empty,
         password: password,
+        cancel: cancel,
         onItemStart: (index, root) {
           _currentRoot = root;
           _currentLabel = root;

@@ -8,10 +8,9 @@ import '../../../core/widgets/app_alert.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/compress_task_planner.dart';
-import '../../../domain/security/zip_password.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../common/reveal_folder.dart';
-import '../../compress_settings/presentation/password_prompt_dialog.dart';
+import '../../common/zip_password_gate.dart';
 import '../application/compress_task_detail_controller.dart';
 
 /// 压缩任务详情：先比对，再决定压什么。
@@ -106,20 +105,11 @@ class _CompressTaskDetailPageState
   Future<void> _run({CompressRow? only}) async {
     final controller = _controller;
     if (controller == null) return;
-    final config = widget.task.compress;
-    String? password;
-    if (config != null && config.hasEncryption) {
-      final spec = config.password;
-      if (spec != null && spec.isValid) {
-        password = await PasswordPromptDialog.show(
-          context,
-          ZipPasswordGate(spec: spec),
-        );
-        if (password == null || !mounted) return;
-      }
-    }
+    // 口令门禁与卡片上的「执行」共用同一个入口，两边行为不会走偏。
+    final grant = await requestZipPassword(context, widget.task);
+    if (!grant.granted || !mounted) return;
     final l10n = AppLocalizations.of(context)!;
-    final outcome = await controller.run(password: password, only: only);
+    final outcome = await controller.run(password: grant.password, only: only);
     // 成功静默（状态已经直接落在表格里）；失败必须让人看见。
     if (!mounted || outcome == null || outcome.ok) return;
     showAppAlert(context, l10n.compressDetailFailed(outcome.failed.length));

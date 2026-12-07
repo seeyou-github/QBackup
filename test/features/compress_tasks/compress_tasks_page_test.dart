@@ -10,10 +10,9 @@ import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/services/task_service.dart';
-import 'package:qbackup/domain/models/run_record.dart';
-import 'package:qbackup/domain/run/progress.dart';
+import 'package:qbackup/features/compress_tasks/application/compress_task_runner.dart';
 import 'package:qbackup/features/compress_tasks/presentation/compress_tasks_page.dart';
-import 'package:qbackup/features/progress/application/run_controller.dart';
+import 'package:qbackup/features/tasks/application/task_run_result.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/fakes.dart';
@@ -46,21 +45,29 @@ Task _compressTask(String id, {String name = '压缩任务'}) => Task(
   updatedAt: DateTime.utc(2026, 1, 1),
 );
 
-/// 假的运行控制器：只验证「点了执行会启动」，以及卡片上进度/结论怎么显示。
-class _FakeRunController extends RunController {
-  _FakeRunController(this.onStart);
+/// 假的压缩执行器：只验证「点了执行会启动」，以及卡片上进度/结论怎么显示。
+///
+/// 真实实现会去扫目录、比对快照（见 compress_task_runner_test），页面测试
+/// 只关心接线：按钮 → runner → 卡片上的进度/结论。
+class _FakeRunner extends CompressTaskRunner {
+  _FakeRunner(this.onRun);
 
-  final void Function(_FakeRunController self, Task task) onStart;
-  int startCalls = 0;
+  final TaskRunResult? Function(_FakeRunner self, Task task) onRun;
+  int runCalls = 0;
   int cancelCalls = 0;
 
   @override
-  RunViewState build() => const RunViewState();
+  CompressTaskRunState build() => const CompressTaskRunState();
 
   @override
-  Future<void> start(Task task, {String? password}) async {
-    startCalls++;
-    onStart(this, task);
+  Future<TaskRunResult?> run(Task task, {String? password}) async {
+    runCalls++;
+    final result = onRun(this, task);
+    // 真实实现也在这里写结论；卡片只负责显示 taskRunResults 里那一行。
+    if (result != null) {
+      ref.read(taskRunResultsProvider.notifier).record(task.id, result);
+    }
+    return result;
   }
 
   @override
@@ -70,7 +77,7 @@ class _FakeRunController extends RunController {
 Future<GoRouter> _pump(
   WidgetTester tester, {
   required TaskService service,
-  RunController? runs,
+  CompressTaskRunner? runs,
 }) async {
   final router = GoRouter(
     initialLocation: '/compress',
@@ -105,7 +112,7 @@ Future<GoRouter> _pump(
     ProviderScope(
       overrides: [
         taskServiceProvider.overrideWithValue(service),
-        if (runs != null) runControllerProvider.overrideWith(() => runs),
+        if (runs != null) compressTaskRunnerProvider.overrideWith(() => runs),
       ],
       child: MaterialApp.router(
         routerConfig: router,
@@ -140,27 +147,20 @@ void main() {
 
   testWidgets('点执行会启动任务，并在按钮下方显示进度', (tester) async {
     final service = FakeTaskService([_compressTask('c1')]);
-    final runs = _FakeRunController((self, task) {
-      self.state = RunViewState(
-        task: task,
+    final runs = _FakeRunner((self, task) {
+      self.state = CompressTaskRunState(
+        taskId: task.id,
         running: true,
-        progress: const RunProgress(
-          phase: RunPhase.transfer,
-          totalFiles: 4,
-          doneFiles: 1,
-          failedFiles: 0,
-          totalBytes: 100,
-          doneBytes: 25,
-          speed: 0,
-        ),
+        progress: 0.25,
       );
+      return null;
     });
     await _pump(tester, service: service, runs: runs);
 
     await tester.tap(find.byKey(const Key('compress-task-run-c1')));
     await tester.pumpAndSettle();
 
-    expect(runs.startCalls, 1);
+    expect(runs.runCalls, 1);
     // 运行中：按钮变成「停止」，下面挂进度条与百分比。
     expect(find.byKey(const Key('compress-task-stop-c1')), findsOneWidget);
     expect(find.byKey(const Key('compress-task-percent-c1')), findsOneWidget);
@@ -173,21 +173,9 @@ void main() {
 
   testWidgets('执行结束在按钮下方给出结论', (tester) async {
     final service = FakeTaskService([_compressTask('c1')]);
-    final runs = _FakeRunController((self, task) {
-      self.state = RunViewState(
-        task: task,
-        record: RunRecord(
-          id: 'run-1',
-          taskId: task.id,
-          status: RunStatus.success,
-          phase: RunPhase.finalize,
-          startedAt: DateTime.utc(2026, 12, 7, 9),
-          finishedAt: DateTime.utc(2026, 12, 7, 9, 1),
-          plannedFiles: 3,
-          doneFiles: 3,
-          doneBytes: 300,
-        ),
-      );
+    final runs = _FakeRunner((self, task) {
+      // 结论由执行器写进 taskRunResults；卡片只负责显示。
+      return const TaskRunResult(outcome: TaskRunOutcome.success, bytes: 300);
     });
     await _pump(tester, service: service, runs: runs);
 
