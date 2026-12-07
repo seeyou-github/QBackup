@@ -44,9 +44,16 @@ class SettingsSectionCard extends StatelessWidget {
               color: AppTheme.elevatedSurface(scheme),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children,
+            // ListTile 的水波纹画在最近的 Material 上。不在这里垫一层透明的
+            // Material，它就会画到 DecoratedBox 外面那层、被卡片底色盖住；新版
+            // Flutter 在测试里直接断言报错。Material 必须放在 DecoratedBox
+            // 里面——放到外面照样会被盖住。
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
+              ),
             ),
           ),
         ],
