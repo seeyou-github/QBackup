@@ -90,7 +90,7 @@ class Win32Window {
   // Update the window frame's theme to match the system theme.
   static void UpdateTheme(HWND const window);
 
-  // 把「还原后」的窗口尺寸存进 AppData\config\window.ini
+  // 把「还原后」的窗口尺寸存进 AppData\config\settings.json
   // （最大化/最小化时用 rcNormalPosition）。
   void SaveCurrentWindowSize();
 
