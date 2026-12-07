@@ -839,25 +839,29 @@
   "compressDetailRedetect": "Rescan",
   "compressDetailRun": "Run",
   "compressColumnIndex": "#",
-  "compressColumnRoot": "Top-level folder",
-  "compressColumnArchive": "Archive",
+  "compressColumnRoot": "Folder / file",
+  "compressColumnArchive": "Output",
   "compressColumnStatus": "Status",
   "compressColumnAction": "Action",
   "compressStatusAdded": "New",
   "compressStatusModified": "Changed",
   "compressStatusArchiveMissing": "Archive missing",
   "compressStatusFolderDeleted": "Folder deleted",
+  "compressStatusCopyMissing": "Copy removed",
+  "compressStatusFileDeleted": "File removed",
   "compressStatusUnchanged": "Unchanged",
   "compressActionCompress": "Compress",
   "compressActionRecompress": "Re-compress",
   "compressActionDeleteArchive": "Delete archive",
+  "compressActionCopy": "Copy",
+  "compressActionDeleteCopy": "Remove copy",
   "compressDetailChangedFiles": "{count} changed files",
   "compressDetailNoChanges": "Nothing to do",
   "compressDetailRunning": "Compressing…",
   "compressDetailRowScanning": "Scanning…",
   "compressDetailRowPending": "Queued",
   "compressDetailDone": "Done: {written} compressed, {deleted} deleted",
-  "compressDetailFailed": "{count} folders failed",
+  "compressDetailFailed": "{count} items failed",
   "compressDetailSummary": "{compress} to compress · {remove} to delete",
   "compressDetailEmptyTitle": "This task has no folders to compress",
   "compressDetailEmptyBody": "Tap Edit and choose the folders to compress.",
@@ -909,6 +913,14 @@
         "type": "int"
       },
       "remove": {
+        "type": "int"
+      }
+    }
+  },
+  "compressDetailSyncCount": "{count} to copy",
+  "@compressDetailSyncCount": {
+    "placeholders": {
+      "count": {
         "type": "int"
       }
     }

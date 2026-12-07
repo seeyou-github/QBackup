@@ -866,25 +866,29 @@
   "compressDetailRedetect": "重新检测",
   "compressDetailRun": "执行",
   "compressColumnIndex": "序号",
-  "compressColumnRoot": "一级子文件夹",
-  "compressColumnArchive": "输出压缩包",
+  "compressColumnRoot": "文件夹 / 文件",
+  "compressColumnArchive": "输出",
   "compressColumnStatus": "状态",
   "compressColumnAction": "操作",
   "compressStatusAdded": "新增",
   "compressStatusModified": "已变更",
   "compressStatusArchiveMissing": "压缩包被删",
   "compressStatusFolderDeleted": "文件夹删除",
+  "compressStatusCopyMissing": "副本被删",
+  "compressStatusFileDeleted": "文件删除",
   "compressStatusUnchanged": "无变化",
   "compressActionCompress": "压缩",
   "compressActionRecompress": "重新压缩",
   "compressActionDeleteArchive": "删除压缩包",
+  "compressActionCopy": "复制",
+  "compressActionDeleteCopy": "删除副本",
   "compressDetailChangedFiles": "变动文件 {count} 个",
   "compressDetailNoChanges": "没有需要处理的变动",
   "compressDetailRunning": "正在压缩…",
   "compressDetailRowScanning": "扫描中…",
   "compressDetailRowPending": "待扫描",
   "compressDetailDone": "完成：压缩 {written} 个，删除 {deleted} 个",
-  "compressDetailFailed": "{count} 个文件夹处理失败",
+  "compressDetailFailed": "{count} 项处理失败",
   "compressDetailSummary": "待压缩 {compress} · 待删除 {remove}",
   "compressDetailEmptyTitle": "这个任务还没有可压缩的文件夹",
   "compressDetailEmptyBody": "点右上角「编辑」，选择要压缩的文件夹。",
@@ -928,6 +932,14 @@
         "type": "int"
       },
       "remove": {
+        "type": "int"
+      }
+    }
+  },
+  "compressDetailSyncCount": "待同步 {count}",
+  "@compressDetailSyncCount": {
+    "placeholders": {
+      "count": {
         "type": "int"
       }
     }

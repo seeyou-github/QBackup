@@ -1453,10 +1453,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compressColumnIndex => '#';
 
   @override
-  String get compressColumnRoot => 'Top-level folder';
+  String get compressColumnRoot => 'Folder / file';
 
   @override
-  String get compressColumnArchive => 'Archive';
+  String get compressColumnArchive => 'Output';
 
   @override
   String get compressColumnStatus => 'Status';
@@ -1477,6 +1477,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compressStatusFolderDeleted => 'Folder deleted';
 
   @override
+  String get compressStatusCopyMissing => 'Copy removed';
+
+  @override
+  String get compressStatusFileDeleted => 'File removed';
+
+  @override
   String get compressStatusUnchanged => 'Unchanged';
 
   @override
@@ -1487,6 +1493,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compressActionDeleteArchive => 'Delete archive';
+
+  @override
+  String get compressActionCopy => 'Copy';
+
+  @override
+  String get compressActionDeleteCopy => 'Remove copy';
 
   @override
   String compressDetailChangedFiles(int count) {
@@ -1512,7 +1524,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String compressDetailFailed(int count) {
-    return '$count folders failed';
+    return '$count items failed';
   }
 
   @override
@@ -1558,6 +1570,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get remoteNewFolderFailed => 'Could not create the folder';
+
+  @override
+  String compressDetailSyncCount(int count) {
+    return '$count to copy';
+  }
 
   @override
   String get compressOutputOverlaps =>

@@ -2675,13 +2675,13 @@ abstract class AppLocalizations {
   /// No description provided for @compressColumnRoot.
   ///
   /// In zh, this message translates to:
-  /// **'一级子文件夹'**
+  /// **'文件夹 / 文件'**
   String get compressColumnRoot;
 
   /// No description provided for @compressColumnArchive.
   ///
   /// In zh, this message translates to:
-  /// **'输出压缩包'**
+  /// **'输出'**
   String get compressColumnArchive;
 
   /// No description provided for @compressColumnStatus.
@@ -2720,6 +2720,18 @@ abstract class AppLocalizations {
   /// **'文件夹删除'**
   String get compressStatusFolderDeleted;
 
+  /// No description provided for @compressStatusCopyMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'副本被删'**
+  String get compressStatusCopyMissing;
+
+  /// No description provided for @compressStatusFileDeleted.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件删除'**
+  String get compressStatusFileDeleted;
+
   /// No description provided for @compressStatusUnchanged.
   ///
   /// In zh, this message translates to:
@@ -2743,6 +2755,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'删除压缩包'**
   String get compressActionDeleteArchive;
+
+  /// No description provided for @compressActionCopy.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制'**
+  String get compressActionCopy;
+
+  /// No description provided for @compressActionDeleteCopy.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除副本'**
+  String get compressActionDeleteCopy;
 
   /// No description provided for @compressDetailChangedFiles.
   ///
@@ -2783,7 +2807,7 @@ abstract class AppLocalizations {
   /// No description provided for @compressDetailFailed.
   ///
   /// In zh, this message translates to:
-  /// **'{count} 个文件夹处理失败'**
+  /// **'{count} 项处理失败'**
   String compressDetailFailed(int count);
 
   /// No description provided for @compressDetailSummary.
@@ -2863,6 +2887,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'新建文件夹失败'**
   String get remoteNewFolderFailed;
+
+  /// No description provided for @compressDetailSyncCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'待同步 {count}'**
+  String compressDetailSyncCount(int count);
 
   /// No description provided for @compressOutputOverlaps.
   ///

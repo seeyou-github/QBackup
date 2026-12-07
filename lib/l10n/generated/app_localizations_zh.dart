@@ -1418,10 +1418,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compressColumnIndex => '序号';
 
   @override
-  String get compressColumnRoot => '一级子文件夹';
+  String get compressColumnRoot => '文件夹 / 文件';
 
   @override
-  String get compressColumnArchive => '输出压缩包';
+  String get compressColumnArchive => '输出';
 
   @override
   String get compressColumnStatus => '状态';
@@ -1442,6 +1442,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compressStatusFolderDeleted => '文件夹删除';
 
   @override
+  String get compressStatusCopyMissing => '副本被删';
+
+  @override
+  String get compressStatusFileDeleted => '文件删除';
+
+  @override
   String get compressStatusUnchanged => '无变化';
 
   @override
@@ -1452,6 +1458,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compressActionDeleteArchive => '删除压缩包';
+
+  @override
+  String get compressActionCopy => '复制';
+
+  @override
+  String get compressActionDeleteCopy => '删除副本';
 
   @override
   String compressDetailChangedFiles(int count) {
@@ -1477,7 +1489,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String compressDetailFailed(int count) {
-    return '$count 个文件夹处理失败';
+    return '$count 项处理失败';
   }
 
   @override
@@ -1520,6 +1532,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get remoteNewFolderFailed => '新建文件夹失败';
+
+  @override
+  String compressDetailSyncCount(int count) {
+    return '待同步 $count';
+  }
 
   @override
   String get compressOutputOverlaps => '压缩包保存的文件夹不能与源文件夹重叠';
