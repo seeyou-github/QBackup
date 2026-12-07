@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/core/security/local_field_codec.dart';
 import 'package:qbackup/domain/backup/bundle.dart';
+import 'package:qbackup/domain/models/compress_task_snapshot.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
@@ -136,6 +137,67 @@ void main() {
     expect(restored.settings, isNotEmpty);
     expect(restored.tasks, isEmpty);
     expect(restored.remotes, isEmpty);
+  });
+
+  test('压缩快照域：写成独立文件并能原样读回', () {
+    final bundle = BackupBundle(
+      manifest: BackupManifest(
+        schemaVersion: BackupBundle.currentSchemaVersion,
+        appVersion: '0.1.0',
+        platform: 'windows',
+        exportedAt: DateTime.utc(2026, 12, 2, 8),
+        scope: const {BackupScope.compressSnapshot},
+      ),
+      snapshots: const {
+        't1': CompressTaskSnapshot(
+          files: {
+            'photos/a.jpg': SnapshotFile(
+              size: 12,
+              modified: null,
+              checksum: 'abc',
+            ),
+          },
+          archives: {
+            'photos.zip': SnapshotArchive(
+              name: 'photos.zip',
+              rootRelPath: 'photos',
+              size: 99,
+              checksum: 'def',
+              hot: true,
+            ),
+          },
+          checksumPolicy: 'md5',
+        ),
+      },
+    );
+
+    final files = bundle.encodeFiles();
+    expect(files, contains(BackupBundle.snapshotFile));
+
+    final restored = BackupBundle.decode(files);
+    final snapshot = restored.snapshots['t1']!;
+    expect(snapshot.checksumPolicy, 'md5');
+    expect(snapshot.files['photos/a.jpg']!.size, 12);
+    expect(snapshot.files['photos/a.jpg']!.checksum, 'abc');
+    expect(snapshot.archives['photos.zip']!.rootRelPath, 'photos');
+    expect(snapshot.archives['photos.zip']!.hot, isTrue);
+  });
+
+  test('声明了快照域但缺文件时当空快照', () {
+    final files = BackupBundle(
+      manifest: BackupManifest(
+        schemaVersion: BackupBundle.currentSchemaVersion,
+        appVersion: '0.1.0',
+        platform: 'windows',
+        exportedAt: DateTime.utc(2026, 12, 2, 8),
+        scope: const {BackupScope.compressSnapshot},
+      ),
+    ).encodeFiles();
+
+    final decoded = BackupBundle.decode({
+      BackupBundle.manifestFile: files[BackupBundle.manifestFile]!,
+    });
+    expect(decoded.snapshots, isEmpty);
   });
 
   test('摘要稳定，内容变化后不同', () {

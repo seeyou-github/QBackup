@@ -83,6 +83,14 @@ class CompressSnapshotDatabase {
     [taskId],
   );
 
+  /// 有快照记录的任务 id（导出备份包时按任务读取）。
+  List<String> taskIds() => [
+    for (final row in _db.select(
+      'SELECT task_id FROM snap_meta ORDER BY task_id',
+    ))
+      row['task_id'] as String,
+  ];
+
   String? policyOf(String taskId) {
     final rows = _db.select(
       'SELECT checksum_policy FROM snap_meta WHERE task_id = ?',
@@ -143,6 +151,55 @@ class CompressSnapshotDatabase {
         'ON CONFLICT(task_id) DO UPDATE SET checksum_policy = excluded.checksum_policy',
         [taskId, checksumPolicy],
       );
+      _db.execute('COMMIT');
+    } on Object {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
+  /// 整体替换全库（一个事务）：还原备份包时用。
+  ///
+  /// [tasks] 是 taskId → (校验策略, 一级文件夹 → 行)。先清空，避免包里没有的
+  /// 任务在本地留下旧记录。
+  void replaceAll(
+    Map<String, ({String policy, Map<String, List<SnapshotRow>> roots})> tasks,
+  ) {
+    _db.execute('BEGIN');
+    try {
+      _db.execute('DELETE FROM snap_entry');
+      _db.execute('DELETE FROM snap_meta');
+      final insert = _db.prepare(
+        'INSERT OR REPLACE INTO snap_entry '
+        '(task_id, kind, root, name, size, mtime, checksum, hot, encrypted) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      );
+      final meta = _db.prepare(
+        'INSERT INTO snap_meta (task_id, checksum_policy) VALUES (?, ?)',
+      );
+      try {
+        for (final task in tasks.entries) {
+          meta.execute([task.key, task.value.policy]);
+          for (final root in task.value.roots.entries) {
+            for (final row in root.value) {
+              insert.execute([
+                task.key,
+                row.kind,
+                root.key,
+                row.name,
+                row.size,
+                row.mtime,
+                row.checksum,
+                row.hot ? 1 : 0,
+                row.encrypted ? 1 : 0,
+              ]);
+            }
+          }
+        }
+      } finally {
+        insert.close();
+        meta.close();
+      }
       _db.execute('COMMIT');
     } on Object {
       _db.execute('ROLLBACK');

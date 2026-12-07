@@ -1,11 +1,14 @@
 import 'dart:io' show Platform;
 
 import '../../core/app_info.dart';
+import '../../core/errors/app_error.dart';
 import '../../core/logging/app_logger.dart';
 import '../../domain/backup/bundle.dart';
+import '../../domain/models/compress_task_snapshot.dart';
 import '../../domain/models/remote.dart';
 import '../../domain/models/remote_config.dart';
 import '../../domain/rules/rule_codec.dart';
+import '../local/compress_task_snapshot_store.dart';
 import '../repos/exclude_repository.dart';
 import '../repos/remote_repository.dart';
 import '../repos/settings_repository.dart';
@@ -18,6 +21,7 @@ class RestoreResult {
     this.remotes = 0,
     this.excludeRules = 0,
     this.settings = 0,
+    this.snapshots = 0,
     this.remotesMissingCredentials = const [],
   });
 
@@ -25,6 +29,9 @@ class RestoreResult {
   final int remotes;
   final int excludeRules;
   final int settings;
+
+  /// 覆盖了多少个压缩任务快照。
+  final int snapshots;
 
   /// 包里不含口令（设计上永远不含），这些设备的凭据要用户重新填。
   final List<String> remotesMissingCredentials;
@@ -40,6 +47,7 @@ class BackupService {
     required this.remotes,
     required this.excludes,
     required this.settings,
+    this.snapshotStore,
     this.appVersion = AppInfo.version,
     this.platform,
     DateTime Function()? clock,
@@ -49,6 +57,9 @@ class BackupService {
   final RemoteRepository remotes;
   final ExcludeRepository excludes;
   final SettingsRepository settings;
+
+  /// 压缩任务快照库。为空时包里不含快照域（CLI、纯配置测试用）。
+  final Future<CompressTaskSnapshotStore> Function()? snapshotStore;
 
   final String appVersion;
 
@@ -61,6 +72,7 @@ class BackupService {
     BackupScope.remotes,
     BackupScope.tasks,
     BackupScope.excludes,
+    BackupScope.compressSnapshot,
   };
 
   /// 内部簿记键：不进备份包，也不参与内容摘要。
@@ -77,6 +89,7 @@ class BackupService {
   Future<BackupBundle> collect({Set<BackupScope> scope = allScopes}) async {
     final includeTasks = scope.contains(BackupScope.tasks);
     final includeRemotes = scope.contains(BackupScope.remotes);
+    final includeSnapshots = scope.contains(BackupScope.compressSnapshot);
     final remoteList = includeRemotes
         ? await remotes.list()
         : const <RemoteConfig>[];
@@ -103,7 +116,31 @@ class BackupService {
       excludes: scope.contains(BackupScope.excludes)
           ? await excludes.load()
           : const ExcludeRuleSet(),
+      snapshots: includeSnapshots ? await _snapshots() : const {},
     );
+  }
+
+  /// 读出全部压缩任务快照。
+  ///
+  /// 读失败直接抛错：宁可这次备份/还原失败，也不能产出「快照为空」的包——
+  /// 拿那样一份包还原会把本地快照清掉，所有压缩任务都要全量重压。
+  Future<Map<String, CompressTaskSnapshot>> _snapshots() async {
+    final open = snapshotStore;
+    if (open == null) return const {};
+    try {
+      return await (await open()).loadAll();
+    } on Object catch (error, stack) {
+      AppLogger.instance.exception(
+        'backup',
+        'snapshot.readFailed',
+        error,
+        stack,
+      );
+      throw const AppError(
+        AppErrorCategory.config,
+        code: 'backup.snapshot.failed',
+      );
+    }
   }
 
   /// 还原前快照：与 `collect(allScopes)` 等价，单独命名以表达用途。
@@ -139,6 +176,7 @@ class BackupService {
     var remoteCount = 0;
     var ruleCount = 0;
     var settingCount = 0;
+    var snapshotCount = 0;
 
     if (scope.contains(BackupScope.remotes)) {
       final keep = {for (final remote in bundle.remotes) remote.id};
@@ -172,6 +210,15 @@ class BackupService {
       ruleCount = bundle.excludes.dirs.length + bundle.excludes.files.length;
     }
 
+    if (scope.contains(BackupScope.compressSnapshot)) {
+      final open = snapshotStore;
+      if (open != null) {
+        // 覆盖式：包里没有的任务，本地快照一并清掉。
+        await (await open()).replaceAll(bundle.snapshots);
+        snapshotCount = bundle.snapshots.length;
+      }
+    }
+
     if (scope.contains(BackupScope.settings)) {
       final current = await settings.readAll();
       for (final key in current.keys) {
@@ -191,6 +238,7 @@ class BackupService {
       remotes: remoteCount,
       excludeRules: ruleCount,
       settings: settingCount,
+      snapshots: snapshotCount,
       remotesMissingCredentials: await _missingCredentials(bundle),
     );
   }

@@ -1,10 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/data/backup/backup_service.dart';
+import 'package:qbackup/data/local/compress_snapshot_database.dart';
+import 'package:qbackup/data/local/compress_task_snapshot_store.dart';
 import 'package:qbackup/data/repos/exclude_repository.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/domain/backup/bundle.dart';
+import 'package:qbackup/domain/models/compress_task_snapshot.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
@@ -35,6 +38,26 @@ Task _task({String id = 't1', String name = '照片备份'}) => Task(
   updatedAt: DateTime.utc(2026, 12, 1),
 );
 
+CompressTaskSnapshot _snapshot({String name = 'photos/a.jpg'}) =>
+    CompressTaskSnapshot(
+      files: {
+        name: SnapshotFile(
+          size: 12,
+          modified: DateTime.utc(2026, 12, 1),
+          checksum: 'abc',
+        ),
+      },
+      archives: const {
+        'photos.zip': SnapshotArchive(
+          name: 'photos.zip',
+          rootRelPath: 'photos',
+          size: 99,
+          checksum: 'def',
+        ),
+      },
+      checksumPolicy: 'size',
+    );
+
 BackupBundle _bundle({
   Set<BackupScope> scope = BackupService.allScopes,
   List<Task> tasks = const [],
@@ -60,6 +83,8 @@ void main() {
   late RemoteRepository remotes;
   late ExcludeRepository excludes;
   late SettingsRepository settings;
+  late CompressSnapshotDatabase snapshotDb;
+  late CompressTaskSnapshotStore snapshotStore;
   late BackupService service;
 
   setUp(() async {
@@ -68,15 +93,20 @@ void main() {
     remotes = RemoteRepository(tmpRemotes());
     excludes = ExcludeRepository(tmpExcludes());
     settings = SettingsRepository(tmpSettings());
+    snapshotDb = CompressSnapshotDatabase.inMemory();
+    snapshotStore = CompressTaskSnapshotStore(snapshotDb);
     service = BackupService(
       tasks: tasks,
       remotes: remotes,
       excludes: excludes,
       settings: settings,
+      snapshotStore: () async => snapshotStore,
       platform: 'windows',
       clock: () => DateTime.utc(2026, 12, 2, 9),
     );
   });
+
+  tearDown(() => snapshotDb.close());
 
   Future<void> seed() async {
     await remotes.save(_remote);
@@ -87,7 +117,7 @@ void main() {
     await settings.setString('verify.mode', 'strict');
   }
 
-  test('collect 汇总四个域', () async {
+  test('collect 汇总全部数据域', () async {
     await seed();
 
     final bundle = await service.collect();
@@ -109,6 +139,48 @@ void main() {
     expect(bundle.remotes, isEmpty);
     expect(bundle.settings, isEmpty);
     expect(bundle.excludes.isEmpty, isTrue);
+  });
+
+  test('备份包带上压缩任务快照', () async {
+    await seed();
+    await snapshotStore.save('t1', _snapshot());
+
+    final bundle = await service.collect();
+
+    expect(bundle.manifest.covers(BackupScope.compressSnapshot), isTrue);
+    expect(bundle.snapshots.keys, ['t1']);
+    expect(bundle.snapshots['t1']!.files.keys, ['photos/a.jpg']);
+    // 快照是包里的一个独立文件，不只是内存字段。
+    expect(bundle.encodeFiles(), contains(BackupBundle.snapshotFile));
+  });
+
+  test('还原用包里的快照整体覆盖本地快照', () async {
+    await seed();
+    await snapshotStore.save('t1', _snapshot());
+    final bundle = await service.collect();
+
+    // 本地改成另一个任务：还原后它必须消失。
+    await snapshotStore.delete('t1');
+    await snapshotStore.save('t9', _snapshot(name: 'other/b.jpg'));
+
+    final result = await service.restore(bundle);
+
+    expect(result.snapshots, 1);
+    final all = await snapshotStore.loadAll();
+    expect(all.keys, ['t1']);
+    expect(all['t1']!.files.keys, ['photos/a.jpg']);
+    expect(await snapshotStore.load('t9'), isNull);
+  });
+
+  test('包里没有快照域时不动本地快照', () async {
+    await seed();
+    await snapshotStore.save('t1', _snapshot());
+
+    await service.restore(
+      _bundle(scope: {BackupScope.tasks}, tasks: [_task()]),
+    );
+
+    expect((await snapshotStore.load('t1'))!.files, isNotEmpty);
   });
 
   test('restore 全量替换：多余数据被清掉，包内数据写入', () async {

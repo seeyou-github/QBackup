@@ -3,12 +3,16 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import '../../core/errors/app_error.dart';
+import '../models/compress_task_snapshot.dart';
 import '../models/remote.dart';
 import '../models/task.dart';
 import '../rules/rule_codec.dart';
 
 /// 备份包覆盖的数据域（设计文档 §6.10）。
-enum BackupScope { settings, remotes, tasks, excludes }
+///
+/// [compressSnapshot] 是压缩任务快照（源文件与压缩包两边的校验值），
+/// 没有它还原后所有压缩任务都会被当成「首次执行」而全量重压。
+enum BackupScope { settings, remotes, tasks, excludes, compressSnapshot }
 
 /// 包内 `manifest.json`（设计文档 §6.10）：说明包是什么、谁写的、能不能被当前
 /// 版本读。
@@ -91,6 +95,7 @@ typedef BundleMigrator = Map<String, List<int>> Function(
 /// remotes.json    [RemoteConfig...]
 /// tasks.json      [Task...]
 /// excludes.json   {"dirs": [...], "files": [...]}
+/// compress_snapshot.json  {"version": 1, "tasks": {"<taskId>": {...}}}
 /// ```
 ///
 /// 包内是按域拆开的**导出格式**，与本地 `config/settings.json` 的分段结构不同：
@@ -102,6 +107,7 @@ class BackupBundle {
     this.remotes = const [],
     this.tasks = const [],
     this.excludes = const ExcludeRuleSet(),
+    this.snapshots = const {},
   });
 
   /// 当前写出的包版本。
@@ -112,6 +118,7 @@ class BackupBundle {
   static const remotesFile = 'remotes.json';
   static const tasksFile = 'tasks.json';
   static const excludesFile = 'excludes.json';
+  static const snapshotFile = 'compress_snapshot.json';
 
   /// 版本 N → N+1 的迁移器。当前只有 v1，暂无迁移步骤。
   static const defaultMigrators = <int, BundleMigrator>{};
@@ -122,8 +129,15 @@ class BackupBundle {
   final List<Task> tasks;
   final ExcludeRuleSet excludes;
 
+  /// 压缩任务快照：taskId → 该任务上次执行后的源文件/压缩包状态。
+  final Map<String, CompressTaskSnapshot> snapshots;
+
   bool get isEmpty =>
-      tasks.isEmpty && remotes.isEmpty && settings.isEmpty && excludes.isEmpty;
+      tasks.isEmpty &&
+      remotes.isEmpty &&
+      settings.isEmpty &&
+      excludes.isEmpty &&
+      snapshots.isEmpty;
 
   /// 内容摘要：按文件名排序后对「文件名 + 内容」做 sha256。
   ///
@@ -159,6 +173,16 @@ class BackupBundle {
     }
     if (manifest.covers(BackupScope.excludes)) {
       files[excludesFile] = _encodeJson(excludes.toJson());
+    }
+    if (manifest.covers(BackupScope.compressSnapshot)) {
+      // 快照为空也要写：还原据此清空本地快照，而不是「猜着保留」。
+      files[snapshotFile] = _encodeJson({
+        'version': 1,
+        'tasks': {
+          for (final entry in snapshots.entries)
+            entry.key: entry.value.toJson(),
+        },
+      });
     }
     return files;
   }
@@ -205,6 +229,9 @@ class BackupBundle {
               _decodeObject(_require(upgraded.files, excludesFile)),
             )
           : const ExcludeRuleSet(),
+      snapshots: manifest.covers(BackupScope.compressSnapshot)
+          ? _readSnapshots(upgraded.files)
+          : const {},
     );
   }
 
@@ -281,6 +308,35 @@ class BackupBundle {
         AppErrorCategory.config,
         code: 'bundle.file.invalid',
         message: '$name: ${error.message}',
+      );
+    }
+  }
+
+  /// 读压缩任务快照。
+  ///
+  /// 声明了该域却没有文件（旧包或手工裁剪过）：当空快照处理，让整包仍能还原，
+  /// 只是压缩任务会按首次执行重建。
+  static Map<String, CompressTaskSnapshot> _readSnapshots(
+    Map<String, List<int>> files,
+  ) {
+    final bytes = files[snapshotFile];
+    if (bytes == null) return const {};
+    final json = _decodeObject(bytes);
+    final tasks = json['tasks'];
+    if (tasks is! Map) return const {};
+    try {
+      return {
+        for (final entry in tasks.entries)
+          if (entry.value is Map)
+            entry.key.toString(): CompressTaskSnapshot.fromJson(
+              Map<String, Object?>.from(entry.value! as Map),
+            ),
+      };
+    } on Object catch (error) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: 'bundle.file.invalid',
+        message: '$snapshotFile: ${error.runtimeType}',
       );
     }
   }

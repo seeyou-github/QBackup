@@ -241,6 +241,7 @@ final backupServiceProvider = Provider<BackupService>(
     remotes: ref.watch(remoteRepositoryProvider),
     excludes: ref.watch(excludeRepositoryProvider),
     settings: ref.watch(settingsRepositoryProvider),
+    snapshotStore: () => ref.read(compressTaskSnapshotStoreProvider.future),
   ),
 );
 

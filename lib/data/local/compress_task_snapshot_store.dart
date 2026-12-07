@@ -21,6 +21,30 @@ class CompressTaskSnapshotStore {
   /// 该任务有记录的一级文件夹（含源文件夹已被删除、只剩旧包的）。
   List<String> roots(String taskId) => _db.rootsOf(taskId);
 
+  /// 全部任务的快照（备份包导出用）。
+  Future<Map<String, CompressTaskSnapshot>> loadAll() async {
+    final result = <String, CompressTaskSnapshot>{};
+    for (final taskId in _db.taskIds()) {
+      final snapshot = await load(taskId);
+      if (snapshot != null) result[taskId] = snapshot;
+    }
+    return result;
+  }
+
+  /// 用包里的数据整体替换全库（备份还原用）。
+  ///
+  /// 覆盖式：包里没有的任务，本地快照一并清掉——还原后的状态就是备份那一刻
+  /// 的状态，不做任何合并。
+  Future<void> replaceAll(Map<String, CompressTaskSnapshot> snapshots) async {
+    _db.replaceAll({
+      for (final entry in snapshots.entries)
+        entry.key: (
+          policy: entry.value.checksumPolicy,
+          roots: _groupByRoot(entry.value),
+        ),
+    });
+  }
+
   Future<CompressTaskSnapshot?> load(String taskId) async {
     final policy = _db.policyOf(taskId);
     final rows = _db.entriesOf(taskId);
@@ -88,24 +112,64 @@ class CompressTaskSnapshotStore {
       return;
     }
     _db.deleteTask(taskId);
-    for (final name in _allRoots(snapshot)) {
+    for (final entry in _groupByRoot(snapshot).entries) {
       _db.replaceRoot(
         taskId,
-        name,
+        entry.key,
         checksumPolicy: snapshot.checksumPolicy,
-        rows: _rowsOf(snapshot, name),
+        rows: entry.value,
       );
     }
   }
 
   Future<void> delete(String taskId) async => _db.deleteTask(taskId);
 
-  /// 快照里出现过的全部一级文件夹。
-  Set<String> _allRoots(CompressTaskSnapshot snapshot) => {
-    for (final key in snapshot.files.keys) _rootOf(key),
-    for (final key in snapshot.copies.keys) _rootOf(key),
-    for (final archive in snapshot.archives.values) archive.rootRelPath,
-  };
+  /// 按一级文件夹分组：整份写入与备份导出都走这里（一次遍历，不按 root 反复扫）。
+  Map<String, List<SnapshotRow>> _groupByRoot(CompressTaskSnapshot snapshot) {
+    final byRoot = <String, List<SnapshotRow>>{};
+    void add(String root, SnapshotRow row) =>
+        (byRoot[root] ??= <SnapshotRow>[]).add(row);
+
+    for (final entry in snapshot.files.entries) {
+      add(
+        _rootOf(entry.key),
+        SnapshotRow(
+          kind: 'file',
+          name: entry.key,
+          size: entry.value.size,
+          mtime: entry.value.modified?.millisecondsSinceEpoch,
+          checksum: entry.value.checksum,
+        ),
+      );
+    }
+    for (final entry in snapshot.copies.entries) {
+      add(
+        _rootOf(entry.key),
+        SnapshotRow(
+          kind: 'copy',
+          name: entry.key,
+          size: entry.value.size,
+          mtime: entry.value.modified?.millisecondsSinceEpoch,
+          checksum: entry.value.checksum,
+        ),
+      );
+    }
+    for (final archive in snapshot.archives.values) {
+      add(
+        archive.rootRelPath,
+        SnapshotRow(
+          kind: 'archive',
+          name: archive.name,
+          size: archive.size,
+          mtime: archive.modified?.millisecondsSinceEpoch,
+          checksum: archive.checksum,
+          hot: archive.hot,
+          encrypted: archive.encrypted,
+        ),
+      );
+    }
+    return byRoot;
+  }
 
   /// 一级文件夹名：带 `/` 的取第一段，散文件取自身。
   static String _rootOf(String relPath) {
