@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/data/backup/local_bundle_store.dart';
+import 'package:qbackup/data/local/compress_snapshot_database.dart';
+import 'package:qbackup/data/local/compress_task_snapshot_store.dart';
 import 'package:qbackup/data/backup/webdav_backup.dart';
 import 'package:qbackup/domain/backup/bundle.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
@@ -146,6 +148,14 @@ void main() {
       overrides: [
         remoteServiceProvider.overrideWithValue(remote),
         localBundleStoreProvider.overrideWithValue(const _FakeLocalStore()),
+        // 快照库走内存：widget 测试里别去开真实 sqlite 文件。
+        compressTaskSnapshotStoreProvider.overrideWith((ref) async {
+          final store = CompressTaskSnapshotStore(
+            CompressSnapshotDatabase.inMemory(),
+          );
+          ref.onDispose(store.close);
+          return store;
+        }),
         localFilePickerProvider.overrideWithValue(picker),
       ],
     );
