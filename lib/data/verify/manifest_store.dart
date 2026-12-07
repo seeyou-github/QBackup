@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import '../../core/app_paths.dart';
 import '../../core/errors/app_error.dart';
 import '../../domain/models/remote.dart';
 import '../../domain/rules/path_utils.dart';
@@ -34,7 +35,7 @@ class ManifestStore {
 
   Future<void> save(VerifyManifest manifest) async {
     final target = pathFor(manifest.taskId);
-    final dir = await Directory.systemTemp.createTemp('qbackup_manifest');
+    final dir = await AppPaths.createTemp('qbackup_manifest');
     try {
       final file = File(
         '${dir.path}${Platform.pathSeparator}'
@@ -58,7 +59,7 @@ class ManifestStore {
   /// 由上层整份重写。损坏时**不能**返回空清单——那会把远端残留条目一并抹掉。
   Future<VerifyManifest?> load(String taskId) async {
     final target = pathFor(taskId);
-    final dir = await Directory.systemTemp.createTemp('qbackup_manifest');
+    final dir = await AppPaths.createTemp('qbackup_manifest');
     try {
       final file = File(
         '${dir.path}${Platform.pathSeparator}'

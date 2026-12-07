@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
+import '../core/app_paths.dart';
 import '../core/errors/auto_retry.dart';
 import '../data/backup/auto_backup_state_store.dart';
 import '../data/backup/backup_service.dart';
@@ -18,6 +18,7 @@ import '../data/repos/run_repository.dart';
 import '../data/repos/settings_repository.dart';
 import '../data/repos/task_repository.dart';
 import '../data/secure/credential_store.dart';
+import '../data/secure/file_credential_store.dart';
 import '../data/services/local_compress_run_service.dart';
 import '../data/services/routing_remote_service.dart';
 import '../data/verify/hash.dart';
@@ -111,8 +112,9 @@ final globalExcludesProvider = FutureProvider<ExcludeRuleSet>(
   retry: noAutoRetry,
 );
 
+/// 口令存储：写 `AppData/config/credentials.json`（密封后落盘）。
 final credentialStoreProvider = Provider<CredentialStore>(
-  (ref) => SecureCredentialStore(),
+  (ref) => FileCredentialStore(),
 );
 
 final settingsRepositoryProvider = Provider<SettingsRepository>(
@@ -166,22 +168,22 @@ final remoteServiceProvider = Provider<RemoteService>((ref) {
   return routing;
 });
 
-/// 压缩产物清单：每个任务一个 JSON，落在应用支持目录下。
+/// 压缩产物清单：每个任务一个 JSON，落在 `AppData/config/compress`。
 ///
 /// 差异预览与运行共用同一份清单，避免「预览说跳过、执行又重建」。
 final compressSnapshotStoreProvider = FutureProvider<CompressSnapshotStore>((
   ref,
 ) async {
-  final support = await getApplicationSupportDirectory();
-  return FileCompressSnapshotStore(p.join(support.path, 'compress'));
+  final config = await AppPaths.config();
+  return FileCompressSnapshotStore(p.join(config.path, 'compress'));
 }, retry: noAutoRetry);
 
 /// 压缩任务快照：`<taskId>.ctask.json`，记录源文件与压缩包两边的校验值。
 final compressTaskSnapshotStoreProvider =
     FutureProvider<CompressTaskSnapshotStore>((ref) async {
-      final support = await getApplicationSupportDirectory();
+      final config = await AppPaths.config();
       return CompressTaskSnapshotStore(
-        p.join(support.path, 'compress', 'tasks'),
+        p.join(config.path, 'compress', 'tasks'),
       );
     }, retry: noAutoRetry);
 
@@ -194,15 +196,15 @@ final localCompressRunServiceProvider = FutureProvider<LocalCompressRunService>(
   retry: noAutoRetry,
 );
 
-/// 远端下载的任务记录：`downloads/tasks.json`，永久保留（最多 100 条）。
+/// 远端下载的任务记录：`temp/downloads/tasks.json`，最多 100 条。
 ///
 /// 下载不写 runs 表（没有 Task、清单、校验），但用户要能在进度页里回看，
-/// 所以单独落一份轻量记录。
+/// 所以单独落一份轻量记录。它不参与备份还原，放 temp。
 final downloadTaskStoreProvider = FutureProvider<DownloadTaskStore>((
   ref,
 ) async {
-  final support = await getApplicationSupportDirectory();
-  return DownloadTaskStore(p.join(support.path, 'downloads', 'tasks.json'));
+  final temp = await AppPaths.temp();
+  return DownloadTaskStore(p.join(temp.path, 'downloads', 'tasks.json'));
 }, retry: noAutoRetry);
 
 /// 源目录扫描：默认后台 isolate，测试可替换成同步实现。

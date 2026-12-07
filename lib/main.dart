@@ -27,7 +27,12 @@ Future<void> main(List<String> args) async {
   // 命令行模式：不建界面、不跑 runApp，执行完直接退出。
   // Windows runner 只在收到 ready（或超时兜底）后才显示窗口，这条路径全程无窗口。
   if (args.contains('--cli')) {
-    await AppLogger.instance.init(enabled: true);
+    // 日志目录建不出来也不能让 CLI 直接起不来：没日志照样跑。
+    try {
+      await AppLogger.instance.init(enabled: true);
+    } on Object {
+      // 忽略：下面写 CLI 结果照样能输出到控制台。
+    }
     AppLogger.instance.info('cli', 'start', {'args': args.join(' ')});
     var code = 70;
     try {

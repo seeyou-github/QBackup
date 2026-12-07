@@ -2,8 +2,8 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
+import '../app_paths.dart';
 import 'log_rotation.dart';
 
 enum LogLevel { debug, info, warn, error }
@@ -12,7 +12,7 @@ enum LogLevel { debug, info, warn, error }
 ///
 /// 两个硬约束（按需求）：
 /// 1. **开关关闭时既不写文件也不打控制台**——任何输出都在 [_write] 里先判断；
-/// 2. 文件落在 **exe 同级的 `logs/` 目录**（桌面端），装到只读目录时退回应用支持目录。
+/// 2. 文件落在 `AppData/temp/logs/`（桌面端跟 exe 同级，见 [AppPaths]）。
 ///
 /// 格式刻意做成「时间 | 级别 | 模块 | 事件 key=value」，异常另起两行写
 /// `error:` 与 `stack:`，方便直接把文件丢给人看。
@@ -311,26 +311,9 @@ bool _stdoutAvailable() {
   }
 }
 
-/// 日志目录：桌面端放 exe 同级 `logs/`，不可写时退回应用支持目录。
+/// 日志目录：固定 `AppData/temp/logs`。
 ///
-/// 需求是「输出到 exe 所在目录」——装到 `Program Files` 时那里不可写，
-/// 所以先探一下，写不进去再退，避免日志整个失效。
-Future<Directory> defaultLogDirectory() async {
-  if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-    try {
-      final exe = File(Platform.resolvedExecutable);
-      final dir = Directory(p.join(exe.parent.path, 'logs'));
-      await dir.create(recursive: true);
-      final probe = File(p.join(dir.path, '.write-probe'));
-      await probe.writeAsString('ok', flush: true);
-      await probe.delete();
-      return dir;
-    } on FileSystemException {
-      // 落到下面的应用支持目录。
-    }
-  }
-  final support = await getApplicationSupportDirectory();
-  final dir = Directory(p.join(support.path, 'logs'));
-  await dir.create(recursive: true);
-  return dir;
-}
+/// 日志属于「不重要、不参与备份还原」的内容，跟 exe 放一起会污染安装目录。
+/// 目录建不出来时直接让 [AppLogger.init] 失败（调用方都按「日志不可用」处理）：
+/// 宁可没日志，也不往系统临时目录之类的别处散落文件。
+Future<Directory> defaultLogDirectory() => AppPaths.logs();

@@ -3,9 +3,9 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3_flutter_libs/sqlite3_flutter_libs.dart';
 
+import '../../core/app_paths.dart';
 import 'tables.dart';
 
 part 'app_database.g.dart';
@@ -45,6 +45,9 @@ class AppDatabase extends _$AppDatabase {
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
+      // 排序/去重等操作的临时表放内存：默认会写系统临时目录，
+      // 那是应用数据目录之外的位置。
+      await customStatement('PRAGMA temp_store = MEMORY');
     },
   );
 }
@@ -53,9 +56,10 @@ QueryExecutor _open() => LazyDatabase(() async {
   if (Platform.isAndroid) {
     applyWorkaroundToOpenSqlite3OnOldAndroidVersions();
   }
-  final dir = await getApplicationSupportDirectory();
-  await dir.create(recursive: true);
+  // 数据库固定落在 `<exe目录>/AppData/config/db`：设置、任务配置、运行历史
+  // 全在这一个库里，用户换机时整目录拷走即可。
+  final dir = await AppPaths.database();
   return NativeDatabase.createInBackground(
-    File(p.join(dir.path, 'qbackup.sqlite')),
+    File(p.join(dir.path, AppPaths.databaseFileName)),
   );
 });

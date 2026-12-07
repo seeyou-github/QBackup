@@ -4,9 +4,9 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../app/providers.dart';
+import '../core/app_paths.dart';
 import '../core/errors/auto_retry.dart';
 import '../core/logging/app_logger.dart';
 import '../data/db/app_database.dart';
@@ -264,9 +264,11 @@ class CliRunner {
     return container;
   }
 
+  /// CLI 自己的库放 `AppData/temp/cli`：它是脚本/验收用的，不属于用户数据，
+  /// 既不进 config（不参与备份还原），也不跟真实任务库混在一起。
   static Future<String> _defaultDbPath() async {
-    final support = await getApplicationSupportDirectory();
-    return p.join(support.path, 'cli', 'qbackup-cli.sqlite');
+    final temp = await AppPaths.temp();
+    return p.join(temp.path, 'cli', 'qbackup-cli.sqlite');
   }
 }
 

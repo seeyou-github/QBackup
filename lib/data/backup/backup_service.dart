@@ -115,11 +115,11 @@ class BackupService {
   /// 还原前快照：与 `collect(allScopes)` 等价，单独命名以表达用途。
   Future<BackupBundle> preSnapshot() => collect();
 
-  /// 把只存在系统安全存储里的口令补进配置（只补缺，不覆盖）。
+  /// 把口令补进配置（只补缺，不覆盖）。
   ///
-  /// 早期版本把口令放在 `flutter_secure_storage`（按机器加密），只留一个
-  /// `passwordRef` 指向它。这种配置导出的包不含口令，换台机器还原就用不了。
-  /// 这里在生成包之前把它封一次写进配置，让口令跟着包走。
+  /// 配置里可能只有 `passwordRef`、没有密文（手工导入的配置就常见这种情况），
+  /// 那样导出的包不带口令，换台机器还原就用不了。这里在出包前按 ref 取一次
+  /// 口令、封好写进配置，让口令跟着包走。
   ///
   /// 幂等：有密文的直接跳过；读不到口令的也跳过。任何异常都不影响出包。
   Future<void> _ensureSealedPasswords() async {

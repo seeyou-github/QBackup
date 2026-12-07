@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:intl/intl.dart';
 
+import '../../core/app_paths.dart';
 import '../../core/errors/app_error.dart';
 import '../../domain/backup/bundle.dart';
 import '../../domain/models/remote.dart';
@@ -186,7 +187,7 @@ class WebDavBackupStore {
         ? autoFileNameFor(platform)
         : fileNameFor(platform: platform, at: bundle.manifest.exportedAt);
     final target = pathFor(name);
-    final dir = await Directory.systemTemp.createTemp('qbackup_bundle');
+    final dir = await AppPaths.createTemp('qbackup_bundle');
     try {
       // 远端名带冒号（用户要求的时间格式），但 Windows 本地文件名不允许冒号，
       // 临时文件改用本地安全名，上传目标仍是带冒号的远端路径。
@@ -231,7 +232,7 @@ class WebDavBackupStore {
 
   /// 下载并解码。口令错误 → `auth`；包结构非法 → `config`。
   Future<BackupBundle> download(BackupEntry entry, {String? password}) async {
-    final dir = await Directory.systemTemp.createTemp('qbackup_bundle');
+    final dir = await AppPaths.createTemp('qbackup_bundle');
     try {
       // 远端名里有冒号，落本地临时文件时必须换成安全名（Windows 不允许冒号）。
       final file = File(
