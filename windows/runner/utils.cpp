@@ -3,22 +3,29 @@
 #include <flutter_windows.h>
 #include <io.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <windows.h>
 
 #include <iostream>
 #include <string>
+#include <vector>
 
 namespace {
 
-// 数据目录跟 Dart 侧（lib/core/app_paths.dart）保持一致：
-// <exe 目录>\AppData\config\settings.json。**不写注册表**——应用的全部状态
-// 都留在自己的目录里，用户拷走 exe 旁边的 AppData 就是完整的一份配置。
+// 窗口尺寸**单独一份文件**：`<exe 目录>\AppData\config\window.json`。
 //
-// 这个文件平时由 Dart 侧（JsonFileStore）整份写；这里只负责 window 这一段：
-// 启动时读出来定初始尺寸，关闭/缩放结束时把新尺寸写回去，其余内容原样保留。
+// 为什么不塞进 settings.json：那份文件由 Dart 侧（JsonFileStore）整份读改写成，
+// runner 再来改其中一段，两边就会互相盖掉对方的改动——窗口缩放结束的一瞬间
+// 正好有设置在保存，用户刚改的设置就没了。这份文件只有 runner 读写，不存在
+// 竞争。
+//
+// 装到 `Program Files` 这类只读位置时 exe 同级写不进去，退到
+// `%LOCALAPPDATA%\QBackup`：窗口尺寸是纯本机 UI 状态，不参与备份，落在这里
+// 也不会跟 Dart 的数据根打架。
 constexpr const wchar_t kDataFolder[] = L"AppData";
 constexpr const wchar_t kConfigFolder[] = L"config";
-constexpr const wchar_t kSettingsFileName[] = L"settings.json";
+constexpr const wchar_t kWindowFileName[] = L"window.json";
+constexpr const wchar_t kFallbackFolderName[] = L"QBackup";
 
 const std::string::size_type kNotFound = std::string::npos;
 
@@ -37,13 +44,22 @@ std::wstring ExecutableDirectory() {
   return path.substr(0, slash + 1);
 }
 
-// <exe 目录>\AppData\config\settings.json；取不到 exe 路径时返回空串。
-std::wstring SettingsFilePath() {
+// <exe 目录>\AppData\config；取不到 exe 路径时返回空串。
+std::wstring PrimaryWindowDirectory() {
   const std::wstring dir = ExecutableDirectory();
   if (dir.empty()) {
     return std::wstring();
   }
-  return dir + kDataFolder + L"\\" + kConfigFolder + L"\\" + kSettingsFileName;
+  return dir + kDataFolder + L"\\" + kConfigFolder;
+}
+
+// %LOCALAPPDATA%\QBackup；环境变量缺失时返回空串。
+std::wstring FallbackWindowDirectory() {
+  const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
+  if (local == nullptr || local[0] == L'\0') {
+    return std::wstring();
+  }
+  return std::wstring(local) + L"\\" + kFallbackFolderName;
 }
 
 // 逐级建目录（CreateDirectory 不会自动建父级）。
@@ -67,7 +83,7 @@ size_t SkipSpace(const std::string& text, size_t pos) {
 
 // 整个文件读进内存；不存在或超过上限（8MB）返回 false。
 bool ReadFileText(const std::wstring& path, std::string* out) {
-  // 允许别人同时读写：Dart 侧可能正在替换这个文件。
+  // 允许别人同时读写：文件可能正被替换。
   HANDLE file = ::CreateFileW(
       path.c_str(), GENERIC_READ,
       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
@@ -96,7 +112,7 @@ bool ReadFileText(const std::wstring& path, std::string* out) {
   return true;
 }
 
-// 跳过 UTF-8 BOM：用户用记事本改过文件时可能会带上。
+// 跳过 UTF-8 BOM：用户手改过文件时可能会带上。
 size_t SkipBom(const std::string& text) {
   if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF &&
       static_cast<unsigned char>(text[1]) == 0xBB &&
@@ -120,23 +136,6 @@ size_t FindMemberValue(const std::string& text, const char* key, size_t from) {
   return kNotFound;
 }
 
-// 从 open（指向 '{'）起做括号配对，返回匹配的 '}' 下标。
-// window 段里只有数字，不涉及字符串转义，按字符计数即可。
-size_t MatchBrace(const std::string& text, size_t open) {
-  int depth = 0;
-  for (size_t i = open; i < text.size(); ++i) {
-    if (text[i] == '{') {
-      ++depth;
-    } else if (text[i] == '}') {
-      --depth;
-      if (depth == 0) {
-        return i;
-      }
-    }
-  }
-  return kNotFound;
-}
-
 // 在 [begin, end) 内读一个正整数成员；没有或不是数字返回 0。
 int ReadPositiveInt(const std::string& text, size_t begin, size_t end,
                     const char* key) {
@@ -154,7 +153,7 @@ int ReadPositiveInt(const std::string& text, size_t begin, size_t end,
   return has_digit ? value : 0;
 }
 
-// 先写 .tmp 再整体替换：写到一半崩掉不会留下半个配置文件。
+// 先写 .tmp 再整体替换：写到一半崩掉不会留下半个文件。
 bool WriteTextAtomically(const std::wstring& path, const std::string& text) {
   const std::wstring tmp = path + L".tmp";
   HANDLE file = ::CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr,
@@ -179,91 +178,67 @@ bool WriteTextAtomically(const std::wstring& path, const std::string& text) {
   return true;
 }
 
+// 候选目录：先 exe 同级，再 %LOCALAPPDATA%。
+std::vector<std::wstring> WindowDirectories() {
+  std::vector<std::wstring> dirs;
+  const std::wstring primary = PrimaryWindowDirectory();
+  if (!primary.empty()) {
+    dirs.push_back(primary);
+  }
+  const std::wstring fallback = FallbackWindowDirectory();
+  if (!fallback.empty()) {
+    dirs.push_back(fallback);
+  }
+  return dirs;
+}
+
 }  // namespace
 
 bool LoadWindowSize(int* width, int* height) {
   if (width == nullptr || height == nullptr) {
     return false;
   }
-  const std::wstring path = SettingsFilePath();
-  if (path.empty()) {
-    return false;
+  // 只读不建目录：没有记录就用默认尺寸，别为了读一个尺寸去动安装目录。
+  for (const std::wstring& dir : WindowDirectories()) {
+    std::string text;
+    if (!ReadFileText(dir + L"\\" + kWindowFileName, &text)) {
+      continue;
+    }
+    const size_t base = SkipBom(text);
+    const int saved_width = ReadPositiveInt(text, base, text.size(), "width");
+    const int saved_height = ReadPositiveInt(text, base, text.size(), "height");
+    // 太小或者大得离谱（换了显示器/分辨率）就当没有记录，用默认尺寸。
+    if (saved_width < 320 || saved_height < 240 || saved_width > 20000 ||
+        saved_height > 20000) {
+      continue;
+    }
+    *width = saved_width;
+    *height = saved_height;
+    return true;
   }
-  std::string text;
-  if (!ReadFileText(path, &text)) {
-    return false;
-  }
-  const size_t base = SkipBom(text);
-  const size_t value = FindMemberValue(text, "window", base);
-  if (value == kNotFound || value >= text.size() || text[value] != '{') {
-    return false;
-  }
-  const size_t close = MatchBrace(text, value);
-  if (close == kNotFound) {
-    return false;
-  }
-  const int saved_width = ReadPositiveInt(text, value, close, "width");
-  const int saved_height = ReadPositiveInt(text, value, close, "height");
-  // 太小或者大得离谱（换了显示器/分辨率）就当没有记录，用默认尺寸。
-  if (saved_width < 320 || saved_height < 240 || saved_width > 20000 ||
-      saved_height > 20000) {
-    return false;
-  }
-  *width = saved_width;
-  *height = saved_height;
-  return true;
+  return false;
 }
 
 void SaveWindowSize(int width, int height) {
   if (width <= 0 || height <= 0) {
     return;
   }
-  const std::wstring path = SettingsFilePath();
-  if (path.empty()) {
-    return;
-  }
-  const std::wstring dir = ExecutableDirectory();
-  if (dir.empty()) {
-    return;
-  }
-  EnsureDirectory(dir + kDataFolder);
-  EnsureDirectory(dir + kDataFolder + L"\\" + kConfigFolder);
-
-  const std::string block = "{\n    \"width\": " + std::to_string(width) +
-                            ",\n    \"height\": " + std::to_string(height) +
-                            "\n  }";
-  std::string text;
-  const bool existing = ReadFileText(path, &text);
-  const size_t base = existing ? SkipBom(text) : 0;
-
-  if (!existing || SkipSpace(text, base) == text.size()) {
-    // Dart 还没写过配置文件（首次启动或文件为空）：起一份最小的，
-    // 之后 Dart 写设置时会在这个基础上补齐其它段。
-    text = std::string("{\n  \"version\": 1,\n  \"window\": ") + block + "\n}\n";
-  } else {
-    const size_t value = FindMemberValue(text, "window", base);
-    const size_t close = (value != kNotFound && value < text.size() &&
-                          text[value] == '{')
-                             ? MatchBrace(text, value)
-                             : kNotFound;
-    if (close != kNotFound) {
-      text.replace(value, close - value + 1, block);
+  const std::string text = "{\n  \"width\": " + std::to_string(width) +
+                           ",\n  \"height\": " + std::to_string(height) +
+                           "\n}\n";
+  const std::wstring exe_dir = ExecutableDirectory();
+  for (const std::wstring& dir : WindowDirectories()) {
+    // 主位置要先补出 AppData 与 config 两层；回落位置只有一层。
+    if (!exe_dir.empty() && dir.rfind(exe_dir, 0) == 0) {
+      EnsureDirectory(exe_dir + kDataFolder);
+      EnsureDirectory(exe_dir + kDataFolder + L"\\" + kConfigFolder);
     } else {
-      // 还没有 window 段：插到顶层对象的开头，保证它是第一个成员——
-      // 下次读取取到的就是这个，不会跟设置里的同名字段混淆。
-      const size_t brace = text.find('{', base);
-      if (brace == kNotFound) {
-        return;
-      }
-      const size_t next = SkipSpace(text, brace + 1);
-      const bool empty = next < text.size() && text[next] == '}';
-      const std::string member =
-          empty ? std::string("\n  \"window\": ") + block + "\n"
-                : std::string("\n  \"window\": ") + block + ",";
-      text.insert(brace + 1, member);
+      EnsureDirectory(dir);
+    }
+    if (WriteTextAtomically(dir + L"\\" + kWindowFileName, text)) {
+      return;
     }
   }
-  WriteTextAtomically(path, text);
 }
 
 void CenterWindow(HWND window) {
