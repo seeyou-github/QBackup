@@ -251,11 +251,11 @@ class BackupService {
           files: {...current.files, ...bundle.excludes.files}.toList(),
         );
         await excludes.replaceAll(merged);
-        ruleCount = merged.dirs.length + merged.files.length;
       } else {
         await excludes.replaceAll(bundle.excludes);
-        ruleCount = bundle.excludes.dirs.length + bundle.excludes.files.length;
       }
+      // 计数口径与任务/远端一致：都报「包里带来了几条」，不是合并后的总数。
+      ruleCount = bundle.excludes.dirs.length + bundle.excludes.files.length;
     }
 
     if (scope.contains(BackupScope.compressSnapshot)) {

@@ -80,6 +80,22 @@ BackupBundle _bundle({
   excludes: excludes,
 );
 
+/// 写设置时失败一次的设置仓储：还原的最后一个域，用来验证整体回滚。
+class _FailingSettings extends SettingsRepository {
+  _FailingSettings(super.file);
+
+  bool fail = true;
+
+  @override
+  Future<void> setString(String key, String value) {
+    if (fail) {
+      fail = false;
+      throw StateError('injected settings failure');
+    }
+    return super.setString(key, value);
+  }
+}
+
 void main() {
   late TaskRepository tasks;
   late RemoteRepository remotes;
@@ -305,18 +321,32 @@ void main() {
   test('restore 失败时整体回滚，现有数据不变', () async {
     await seed();
 
-    // 两个同名任务会撞 tasks.name 的 UNIQUE 约束，触发事务内异常
-    final broken = _bundle(
-      tasks: [
-        _task(id: 't8', name: '重复名'),
-        _task(id: 't9', name: '重复名'),
-      ],
+    // 设置是还原的**最后一个**域：让它在这里炸掉，前面已经写进去的任务/远端
+    // 必须被撤回到还原前的样子（以前靠 tasks.name 的 UNIQUE 约束制造异常，
+    // 存储改成 JSON 文件后没有约束可撞了，改成显式注入失败）。
+    final failing = BackupService(
+      tasks: tasks,
+      remotes: remotes,
+      excludes: excludes,
+      settings: _FailingSettings(tmpSettings()),
+      snapshotStore: () async => snapshotStore,
+      platform: 'windows',
+      clock: () => DateTime.utc(2026, 12, 2, 9),
     );
 
-    await expectLater(service.restore(broken), throwsA(isA<Object>()));
+    await expectLater(
+      failing.restore(
+        _bundle(
+          tasks: [_task(id: 't9', name: '新任务')],
+          settings: const {'verify.mode': 'fast'},
+        ),
+      ),
+      throwsA(isA<Object>()),
+    );
 
     expect((await tasks.list()).single.id, 't1');
     expect((await remotes.list()).single.id, 'r1');
+    expect((await settings.readAll())['verify.mode'], 'strict');
   });
 
   test('缺口令的远端被列出来', () async {
