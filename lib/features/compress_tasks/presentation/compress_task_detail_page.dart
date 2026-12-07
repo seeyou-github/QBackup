@@ -264,6 +264,7 @@ class _CompressTaskDetailPageState
                               root,
                               index,
                               scanning: controller.scanningRoot == root,
+                              isFile: controller.isFileItem(root),
                             );
                           }
                           return _buildRow(l10n, controller, row, index);
@@ -293,6 +294,7 @@ class _CompressTaskDetailPageState
     String root,
     int index, {
     required bool scanning,
+    required bool isFile,
   }) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -313,8 +315,11 @@ class _CompressTaskDetailPageState
                 width: compact ? 28 : 44,
                 child: Row(
                   children: [
+                    // 散文件不压缩、也不展开：这里用文件图标代替箭头。
                     Icon(
-                      Icons.chevron_right,
+                      isFile
+                          ? Icons.insert_drive_file_outlined
+                          : Icons.chevron_right,
                       size: 16,
                       color: scheme.onSurfaceVariant.withAlpha(90),
                     ),
@@ -414,8 +419,15 @@ class _CompressTaskDetailPageState
                   width: compact ? 28 : 44,
                   child: Row(
                     children: [
-                      // 不可展开的行不摆箭头，免得看着像能点。
-                      if (expandable)
+                      // 散文件行不压缩、也不展开，用文件图标代替展开箭头；
+                      // 不可展开的文件夹行同样不摆箭头（免得看着像能点）。
+                      if (row.isFile)
+                        Icon(
+                          Icons.insert_drive_file_outlined,
+                          size: 16,
+                          color: scheme.onSurfaceVariant,
+                        )
+                      else if (expandable)
                         Icon(
                           expanded ? Icons.expand_more : Icons.chevron_right,
                           size: 16,
@@ -449,7 +461,7 @@ class _CompressTaskDetailPageState
                 Expanded(flex: 3, child: _archivesCell(theme, l10n, row)),
                 SizedBox(
                   width: statusWidth,
-                  child: _statusChip(theme, l10n, row.status, running),
+                  child: _statusChip(theme, l10n, row, running),
                 ),
                 SizedBox(
                   width: actionWidth,
@@ -498,7 +510,10 @@ class _CompressTaskDetailPageState
             children: [
               Flexible(
                 child: Text(
-                  '${archive.name} [${formatBytes(archive.size)}]',
+                  // 散文件行的输出就是「它自己」：只报大小，别再重复一遍文件名。
+                  row.isFile
+                      ? formatBytes(archive.size)
+                      : '${archive.name} [${formatBytes(archive.size)}]',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -535,7 +550,7 @@ class _CompressTaskDetailPageState
   Widget _statusChip(
     ThemeData theme,
     AppLocalizations l10n,
-    CompressRowStatus status,
+    CompressRow row,
     bool running,
   ) {
     if (running) {
@@ -551,7 +566,9 @@ class _CompressTaskDetailPageState
         ],
       );
     }
-    final (label, color) = switch (status) {
+    // 散文件行没有压缩包：同一套状态换个说法（副本 / 文件而不是压缩包 / 文件夹）。
+    final isFile = row.isFile;
+    final (label, color) = switch (row.status) {
       CompressRowStatus.unchanged => (
         l10n.compressStatusUnchanged,
         theme.colorScheme.onSurfaceVariant,
@@ -565,11 +582,15 @@ class _CompressTaskDetailPageState
         theme.colorScheme.error,
       ),
       CompressRowStatus.archiveMissing => (
-        l10n.compressStatusArchiveMissing,
+        isFile
+            ? l10n.compressStatusCopyMissing
+            : l10n.compressStatusArchiveMissing,
         theme.colorScheme.error,
       ),
       CompressRowStatus.folderDeleted => (
-        l10n.compressStatusFolderDeleted,
+        isFile
+            ? l10n.compressStatusFileDeleted
+            : l10n.compressStatusFolderDeleted,
         theme.colorScheme.error,
       ),
     };
@@ -593,7 +614,12 @@ class _CompressTaskDetailPageState
     final label = switch (row.action) {
       CompressRowAction.compress => l10n.compressActionCompress,
       CompressRowAction.recompress => l10n.compressActionRecompress,
-      CompressRowAction.deleteArchive => l10n.compressActionDeleteArchive,
+      // 散文件不压缩：动作是「复制」；源文件没了则是「删除副本」。
+      CompressRowAction.copyFile => l10n.compressActionCopy,
+      CompressRowAction.deleteArchive =>
+        row.isFile
+            ? l10n.compressActionDeleteCopy
+            : l10n.compressActionDeleteArchive,
       CompressRowAction.none => '',
     };
     return TextButton(
@@ -712,8 +738,10 @@ class _CompressTaskDetailPageState
 ///
 /// 变动文件为空时展开只有一句「没有需要处理的变动」，不如不让点；
 /// 但「压缩包被删」虽然没有文件变动，也需要展开看到那句说明。
+/// 散文件行整行就是一个文件，没有更细的东西可看，永远不展开。
 bool _hasExpandableContent(CompressRow row) =>
-    row.changes.isNotEmpty || row.status == CompressRowStatus.archiveMissing;
+    !row.isFile &&
+    (row.changes.isNotEmpty || row.status == CompressRowStatus.archiveMissing);
 
 class _SummaryBar extends StatelessWidget {
   const _SummaryBar({required this.plan, required this.firstRun});
@@ -725,13 +753,18 @@ class _SummaryBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
+    // 散文件是「复制」不是「压缩」：单独报一句，别混进待压缩里。
+    final summary = [
+      l10n.compressDetailSummary(plan.compressCount, plan.deleteCount),
+      if (plan.copyCount > 0) l10n.compressDetailSyncCount(plan.copyCount),
+    ].join(' · ');
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
       child: Row(
         children: [
           Expanded(
             child: Text(
-              l10n.compressDetailSummary(plan.compressCount, plan.deleteCount),
+              summary,
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: plan.hasWork
                     ? theme.colorScheme.primary

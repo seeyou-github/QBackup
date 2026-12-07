@@ -34,8 +34,8 @@ class CompressItemResult {
 
   /// 本次生成的压缩包（含大小/加密标记）。
   ///
-  /// 详情页靠它在一行压完的瞬间就把「输出压缩包」列换成新包，不用等收尾的
-  /// 全量重检。
+  /// 详情页靠它在一行压完的瞬间就把「输出」列换成新包，不用等收尾的
+  /// 全量重检。散文件行（不压缩直接复制）这里是同步过去的副本。
   final List<SnapshotArchive> archives;
 
   /// 本次删掉的压缩包名。
@@ -141,6 +141,19 @@ class LocalCompressRunService {
               );
               current = outcome.snapshot;
               // 每完成一行就落盘：快照是「哪些行已经处理过」的唯一依据。
+              await store.save(task.id, current);
+              results.add(outcome.result);
+              onItem?.call(index, outcome.result);
+            case CompressRowAction.copyFile:
+              // 根目录下的散文件：不压缩，原样复制（覆盖）到保存文件夹。
+              final outcome = await _copyRow(
+                task: task,
+                config: config,
+                row: row,
+                snapshot: current,
+                cancel: cancel,
+              );
+              current = outcome.snapshot;
               await store.save(task.id, current);
               results.add(outcome.result);
               onItem?.call(index, outcome.result);
@@ -315,6 +328,108 @@ class LocalCompressRunService {
     );
   }
 
+  /// 散文件：不压缩，直接复制到保存文件夹（同名覆盖）。
+  ///
+  /// 源目录里的非文件夹条目（`D:/A/a.txt`）不参与压缩，执行时同步成
+  /// `D:/B/a.txt`。复制完把源文件的记录写进 `files`、副本的记录写进
+  /// `copies`，下次比对才能同时回答「源文件动了没」和「副本还在不在」。
+  Future<_RowOutcome> _copyRow({
+    required Task task,
+    required CompressConfig config,
+    required CompressRow row,
+    required CompressTaskSnapshot snapshot,
+    required CancellationToken? cancel,
+  }) async {
+    cancel?.throwIfCancelled();
+    final name = row.rootRelPath;
+    final sourcePath = _sourcePath(task.local.path, name);
+    final source = File(sourcePath);
+    final target = File(_join(config.outputPath, name));
+
+    final sourceStat = await _statOrThrow(source, sourcePath);
+    try {
+      await target.parent.create(recursive: true);
+      // File.copy 覆盖同名文件：这就是「有变化就同步过去，不问新旧」的语义。
+      await source.copy(target.path);
+    } on FileSystemException catch (error) {
+      throw AppError(
+        AppErrorCategory.disk,
+        code: 'compress.copyFailed',
+        message: '${error.message}: $sourcePath',
+      );
+    }
+    final targetStat = await _statOrThrow(target, target.path);
+
+    // 源文件摘要：没动过就沿用旧值，别为了复制一遍再读一次大文件。
+    final digest = policyUsesDigest(task.checksum);
+    final old = snapshot.files[name];
+    final reuse =
+        digest &&
+        old != null &&
+        old.size == sourceStat.size &&
+        sameModifiedAtSecond(old.modified, sourceStat.modified) &&
+        old.checksum.isNotEmpty;
+    // 副本与源文件字节相同，摘要直接复用，不再读一遍目标文件。
+    final checksum = !digest
+        ? ''
+        : reuse
+        ? old.checksum
+        : await hashFile(sourcePath, task.checksum);
+
+    final files = {
+      ...snapshot.files,
+      name: SnapshotFile(
+        size: sourceStat.size,
+        modified: sourceStat.modified,
+        checksum: checksum,
+      ),
+    };
+    final copies = {
+      ...snapshot.copies,
+      name: SnapshotFile(
+        size: targetStat.size,
+        modified: targetStat.modified,
+        checksum: checksum,
+      ),
+    };
+
+    return _RowOutcome(
+      snapshot: snapshot.copyWith(
+        files: files,
+        copies: copies,
+        checksumPolicy: task.checksum.name,
+      ),
+      result: CompressItemResult(
+        rootRelPath: name,
+        action: row.action,
+        written: [name],
+        // 这里放的是「保存文件夹里的副本」，界面据此在同一列显示它的大小。
+        // 它不会写进 snapshot.archives：那一份只记压缩包。
+        archives: [
+          SnapshotArchive(
+            name: name,
+            rootRelPath: name,
+            size: targetStat.size,
+            checksum: checksum,
+            modified: targetStat.modified,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<FileStat> _statOrThrow(File file, String path) async {
+    try {
+      return await file.stat();
+    } on FileSystemException catch (error) {
+      throw AppError(
+        AppErrorCategory.disk,
+        code: 'compress.copyFailed',
+        message: '${error.message}: $path',
+      );
+    }
+  }
+
   Future<List<String>> _deleteArchives(
     CompressConfig config,
     CompressRow row,
@@ -352,12 +467,19 @@ class LocalCompressRunService {
     return snapshot.copyWith(
       files: {
         for (final entry in snapshot.files.entries)
-          if (prefix.isNotEmpty && !entry.key.startsWith(prefix))
+          if (entry.key != rootRelPath &&
+              (prefix.isEmpty || !entry.key.startsWith(prefix)))
             entry.key: entry.value,
       },
       archives: {
         for (final entry in snapshot.archives.entries)
           if (entry.value.rootRelPath != rootRelPath) entry.key: entry.value,
+      },
+      // 散文件行：源文件被删时，副本基准一起清掉（记录还在的话下次又会被判成
+      // 「副本被删」重新复制一遍）。
+      copies: {
+        for (final entry in snapshot.copies.entries)
+          if (entry.key != rootRelPath) entry.key: entry.value,
       },
     );
   }
