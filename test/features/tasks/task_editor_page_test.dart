@@ -1,11 +1,9 @@
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:qbackup/app/providers.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
@@ -90,13 +88,9 @@ Future<void> _pumpEditor(
   tester.view.physicalSize = const Size(900, 1600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  // 编辑页会读全局设置（并发等），需要一份内存库
-  final db = AppDatabase(executor: NativeDatabase.memory());
-  addTearDown(db.close);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        appDatabaseProvider.overrideWithValue(db),
         taskServiceProvider.overrideWithValue(service),
         remotesProvider.overrideWith((ref) async => remotes),
         pathPickerProvider.overrideWithValue(picker ?? _FakePathPicker()),

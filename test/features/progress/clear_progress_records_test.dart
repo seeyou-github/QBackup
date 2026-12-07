@@ -1,9 +1,6 @@
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:qbackup/app/providers.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/run_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
@@ -17,6 +14,7 @@ import 'package:qbackup/features/progress/presentation/progress_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/localization_delegates.dart';
+import '../../support/tmp_config.dart';
 
 class _FakeRunController extends RunController {
   _FakeRunController(this._initial);
@@ -72,18 +70,16 @@ RunRecord _record() => RunRecord(
 );
 
 void main() {
-  late AppDatabase db;
   late _FakeRunController runs;
   late _FakeDownloadTasksController downloads;
 
-  setUp(() {
-    db = AppDatabase(executor: NativeDatabase.memory());
+  setUp(() async {
+    await resetTmpConfig();
     runs = _FakeRunController(const RunViewState());
     downloads = _FakeDownloadTasksController(
       const DownloadTasksState(loaded: true),
     );
   });
-  tearDown(() => db.close());
 
   /// 「清空」按钮在外壳顶栏，这里只把动作挂在一个按钮上，页面用真的，
   /// 断言才看得到记录有没有真的消失。
@@ -95,7 +91,6 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          appDatabaseProvider.overrideWithValue(db),
           runControllerProvider.overrideWith(() => runs),
           downloadTasksProvider.overrideWith(() => downloads),
         ],
@@ -124,8 +119,8 @@ void main() {
   }
 
   testWidgets('确认后删掉运行记录、收起运行卡片并清空下载记录', (tester) async {
-    await TaskRepository(db).insert(_task());
-    await RunRepository(db).save(_record());
+    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
+    await RunRepository.inDirectory(await tmpRunDirectory()).save(_record());
     await pumpHost(tester);
 
     expect(find.byKey(const Key('run-status-run-old')), findsOneWidget);
@@ -138,15 +133,18 @@ void main() {
     await tester.tap(find.byKey(const Key('progress-clear-confirm')));
     await tester.pumpAndSettle();
 
-    expect(await RunRepository(db).listRecent(), isEmpty);
+    expect(
+      await RunRepository.inDirectory(await tmpRunDirectory()).listRecent(),
+      isEmpty,
+    );
     expect(find.byKey(const Key('run-status-run-old')), findsNothing);
     expect(runs.dismissCalls, 1);
     expect(downloads.clearCalls, 1);
   });
 
   testWidgets('取消不动任何记录', (tester) async {
-    await TaskRepository(db).insert(_task());
-    await RunRepository(db).save(_record());
+    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
+    await RunRepository.inDirectory(await tmpRunDirectory()).save(_record());
     await pumpHost(tester);
 
     await tester.tap(find.byKey(const Key('clear')));
@@ -154,7 +152,10 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
 
-    expect(await RunRepository(db).listRecent(), hasLength(1));
+    expect(
+      await RunRepository.inDirectory(await tmpRunDirectory()).listRecent(),
+      hasLength(1),
+    );
     expect(find.byKey(const Key('run-status-run-old')), findsOneWidget);
     expect(runs.dismissCalls, 0);
     expect(downloads.clearCalls, 0);

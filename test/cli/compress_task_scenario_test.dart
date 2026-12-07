@@ -1,13 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/cli/scenario.dart';
 import 'package:qbackup/core/errors/auto_retry.dart';
-import 'package:qbackup/data/db/app_database.dart';
 
 /// CLI 场景的「正式」用例：与 `qbackup.exe --cli selftest` 跑的是同一份
 /// JSON 和同一个执行器，这里只是把它搬进单元测试，省去打包 exe。
@@ -22,14 +19,9 @@ void main() {
     expect(steps, isA<List>());
 
     final temp = await Directory.systemTemp.createTemp('qbackup-cli-compress');
-    final db = AppDatabase(executor: NativeDatabase.memory());
-    final container = ProviderContainer(
-      retry: noAutoRetry,
-      overrides: [appDatabaseProvider.overrideWithValue(db)],
-    );
+    final container = ProviderContainer(retry: noAutoRetry);
     addTearDown(() async {
       container.dispose();
-      await db.close();
       try {
         if (await temp.exists()) await temp.delete(recursive: true);
       } on FileSystemException {

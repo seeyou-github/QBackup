@@ -1,13 +1,14 @@
-import 'package:drift/native.dart';
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:qbackup/app/providers.dart';
+import 'package:qbackup/core/app_paths.dart';
 import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/core/security/local_field_codec.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/remote_health.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
@@ -19,19 +20,15 @@ import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/fake_webdav_service.dart';
 import '../../support/localization_delegates.dart';
-
-AppDatabase _database() => AppDatabase(executor: NativeDatabase.memory());
+import '../../support/tmp_config.dart';
 
 void main() {
-  late AppDatabase db;
   late FakeWebDavRemoteService service;
 
-  setUp(() {
-    db = _database();
+  setUp(() async {
+    await resetTmpConfig();
     service = FakeWebDavRemoteService();
   });
-
-  tearDown(() => db.close());
 
   Future<void> pumpList(WidgetTester tester) async {
     tester.view.physicalSize = const Size(900, 1600);
@@ -58,10 +55,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          webdavRemoteServiceProvider.overrideWithValue(service),
-        ],
+        overrides: [webdavRemoteServiceProvider.overrideWithValue(service)],
         child: MaterialApp.router(
           routerConfig: router,
           locale: const Locale('zh'),
@@ -79,7 +73,7 @@ void main() {
     String url = 'https://dav.example.com/dav/',
     String? secret = 'pass',
   }) async {
-    await RemoteRepository(db).save(
+    await RemoteRepository(tmpJsonFile('remotes')).save(
       RemoteConfig(
         id: id,
         name: name,
@@ -135,15 +129,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('NAS'), findsOneWidget);
-    final remotes = await RemoteRepository(db).list();
+    final remotes = await RemoteRepository(tmpJsonFile('remotes')).list();
     final remote = remotes.single;
     expect(remote.name, 'NAS');
     expect(remote.webdav?.username, 'alice');
     // 口令只以密文存在配置里。
     expect(remote.webdav?.password, 'secret');
 
-    final rows = await db.select(db.remoteRows).get();
-    expect(rows.single.configJson.contains('secret'), isFalse);
+    // 文件里只能是密文，不能出现明文口令。
+    final raw = await File(await AppPaths.configFile('remotes.json'))
+        .readAsString();
+    expect(raw.contains('secret'), isFalse);
   });
 
   testWidgets('validates name and rejects plain HTTP URLs', (tester) async {
@@ -164,7 +160,7 @@ void main() {
     await tester.pumpAndSettle();
     // 只支持 https，明文 http 直接被拒，页面也不再提供「允许 HTTP」开关
     expect(find.text('仅支持 https:// 地址，不支持 HTTP'), findsOneWidget);
-    expect(await RemoteRepository(db).list(), isEmpty);
+    expect(await RemoteRepository(tmpJsonFile('remotes')).list(), isEmpty);
 
     await tester.enterText(
       find.byType(TextFormField).at(1),
@@ -173,7 +169,9 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
-    final remote = (await RemoteRepository(db).list()).single;
+    final remote = (await RemoteRepository(
+      tmpJsonFile('remotes'),
+    ).list()).single;
     expect(remote.webdav?.url, 'https://example.com/dav/');
     expect(remote.webdav?.allowInsecureHttp, isFalse);
     expect(remote.webdav?.vendor, isNull);
@@ -198,16 +196,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('NAS 2'), findsOneWidget);
-    expect((await RemoteRepository(db).list()).single.name, 'NAS 2');
+    expect(
+      (await RemoteRepository(tmpJsonFile('remotes')).list()).single.name,
+      'NAS 2',
+    );
     // 没重填口令时沿用原来那份密文。
-    expect((await RemoteRepository(db).list()).single.webdav?.password, 'pass');
+    expect(
+      (await RemoteRepository(
+        tmpJsonFile('remotes'),
+      ).list()).single.webdav?.password,
+      'pass',
+    );
   });
 
   testWidgets('deletes a device with its secret and health marker', (
     tester,
   ) async {
     await seedRemote();
-    await RemoteHealth(SettingsRepository(db))
+    await RemoteHealth(SettingsRepository(tmpJsonFile('settings')))
         .markAvailable('r1', DateTime.utc(2026, 12, 1));
     await pumpList(tester);
     expect(find.byTooltip('最近测试成功'), findsOneWidget);
@@ -220,9 +226,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('还没有远端设备'), findsOneWidget);
-    expect(await RemoteRepository(db).list(), isEmpty);
+    expect(await RemoteRepository(tmpJsonFile('remotes')).list(), isEmpty);
     expect(
-      await SettingsRepository(db).getString(RemoteHealth.key('r1')),
+      await SettingsRepository(tmpJsonFile('settings'))
+          .getString(RemoteHealth.key('r1')),
       isNull,
     );
   });
@@ -241,7 +248,8 @@ void main() {
     expect(find.text('可写'), findsOneWidget);
     expect(service.lastProbed?.username, 'alice');
 
-    final settings = await SettingsRepository(db).readAll();
+    final settings = await SettingsRepository(tmpJsonFile('settings'))
+        .readAll();
     final keys = settings.keys.where(
       (key) => key.startsWith('remote.lastSeen.'),
     );
@@ -261,7 +269,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('连接失败（webdav.network）'), findsOneWidget);
-    final settings = await SettingsRepository(db).readAll();
+    final settings = await SettingsRepository(tmpJsonFile('settings'))
+        .readAll();
     expect(
       settings.keys.where((key) => key.startsWith('remote.lastSeen.')),
       isEmpty,

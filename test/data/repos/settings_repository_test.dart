@@ -1,17 +1,15 @@
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
 
+import '../../support/tmp_config.dart';
+
 void main() {
-  late AppDatabase db;
   late SettingsRepository repo;
 
-  setUp(() {
-    db = AppDatabase(executor: NativeDatabase.memory());
-    repo = SettingsRepository(db);
+  setUp(() async {
+    await resetTmpConfig();
+    repo = SettingsRepository(tmpJsonFile('settings'));
   });
-  tearDown(() => db.close());
 
   test('读取不存在的键返回 null', () async {
     expect(await repo.getString('theme'), isNull);

@@ -1,13 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/cli/scenario.dart';
 import 'package:qbackup/core/errors/auto_retry.dart';
-import 'package:qbackup/data/db/app_database.dart';
 
 /// 「文件大小与修改时间」档的端到端场景：与 `--cli selftest` 跑同一份 JSON。
 ///
@@ -23,14 +20,9 @@ void main() {
     expect(steps, isA<List>());
 
     final temp = await Directory.systemTemp.createTemp('qbackup-cli-size');
-    final db = AppDatabase(executor: NativeDatabase.memory());
-    final container = ProviderContainer(
-      retry: noAutoRetry,
-      overrides: [appDatabaseProvider.overrideWithValue(db)],
-    );
+    final container = ProviderContainer(retry: noAutoRetry);
     addTearDown(() async {
       container.dispose();
-      await db.close();
       try {
         if (await temp.exists()) await temp.delete(recursive: true);
       } on FileSystemException {

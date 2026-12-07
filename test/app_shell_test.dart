@@ -1,5 +1,4 @@
 import 'package:flutter/gestures.dart';
-import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qbackup/app/app.dart';
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/app/router.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/domain/models/compress_config.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
@@ -17,9 +15,8 @@ import 'package:qbackup/domain/models/task.dart';
 
 import 'support/fakes.dart';
 
-ProviderContainer _container(AppDatabase db) => ProviderContainer(
+ProviderContainer _container() => ProviderContainer(
   overrides: [
-    appDatabaseProvider.overrideWithValue(db),
     taskServiceProvider.overrideWithValue(FakeTaskService()),
     remotesProvider.overrideWith((ref) async => const <RemoteConfig>[]),
   ],
@@ -29,19 +26,14 @@ Widget _app(ProviderContainer container) =>
     UncontrolledProviderScope(container: container, child: const QBackupApp());
 
 void main() {
-  late AppDatabase db;
-
   setUp(() {
-    db = AppDatabase(executor: NativeDatabase.memory());
     // appRouter 是全局单例，用例之间会残留上一次的位置；
     // 启动默认页是「压缩」，与 product 行为保持一致。
     appRouter.go('/compress');
   });
 
-  tearDown(() => db.close());
-
   testWidgets('外壳默认进入压缩页并可切换到我的页', (tester) async {
-    final container = _container(db);
+    final container = _container();
     addTearDown(container.dispose);
 
     await tester.pumpWidget(_app(container));
@@ -68,7 +60,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final container = _container(db);
+    final container = _container();
     addTearDown(container.dispose);
 
     await tester.pumpWidget(_app(container));
@@ -99,7 +91,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final container = _container(db);
+    final container = _container();
     addTearDown(container.dispose);
 
     await tester.pumpWidget(_app(container));
@@ -130,7 +122,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    final container = _container(db);
+    final container = _container();
     addTearDown(container.dispose);
 
     await tester.pumpWidget(_app(container));
@@ -158,7 +150,6 @@ void main() {
 
     final container = ProviderContainer(
       overrides: [
-        appDatabaseProvider.overrideWithValue(db),
         taskServiceProvider.overrideWithValue(
           FakeTaskService([
             Task(

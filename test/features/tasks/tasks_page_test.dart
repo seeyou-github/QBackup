@@ -1,11 +1,9 @@
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:qbackup/app/providers.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/run_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/domain/models/remote.dart';
@@ -20,6 +18,7 @@ import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/fakes.dart';
 import '../../support/localization_delegates.dart';
+import '../../support/tmp_config.dart';
 
 Task _task(String id, {String? name}) => Task(
   id: id,
@@ -34,12 +33,9 @@ Task _task(String id, {String? name}) => Task(
 Widget _app({
   required TaskService service,
   List<RemoteConfig> remotes = const [],
-  AppDatabase? database,
 }) {
-  database ??= AppDatabase(executor: NativeDatabase.memory());
   return ProviderScope(
     overrides: [
-      appDatabaseProvider.overrideWithValue(database),
       taskServiceProvider.overrideWithValue(service),
       remotesProvider.overrideWith((ref) async => remotes),
     ],
@@ -80,10 +76,8 @@ class _FakeRunController extends RunController {
 Widget _routerApp({
   required TaskService service,
   List<RemoteConfig> remotes = const [],
-  AppDatabase? database,
   RunController? runController,
 }) {
-  database ??= AppDatabase(executor: NativeDatabase.memory());
   final router = GoRouter(
     initialLocation: '/tasks',
     routes: [
@@ -104,7 +98,6 @@ Widget _routerApp({
   );
   return ProviderScope(
     overrides: [
-      appDatabaseProvider.overrideWithValue(database),
       taskServiceProvider.overrideWithValue(service),
       remotesProvider.overrideWith((ref) async => remotes),
       if (runController != null)
@@ -120,6 +113,8 @@ Widget _routerApp({
 }
 
 void main() {
+  setUp(resetTmpConfig);
+
   testWidgets('shows empty state when no tasks exist', (tester) async {
     await tester.pumpWidget(_app(service: FakeTaskService()));
     await tester.pumpAndSettle();
@@ -223,10 +218,9 @@ void main() {
   });
 
   testWidgets('interrupted run offers resume', (tester) async {
-    final db = AppDatabase(executor: NativeDatabase.memory());
     final task = _task('a', name: '照片备份');
-    await TaskRepository(db).insert(task);
-    final runs = RunRepository(db);
+    await TaskRepository(tmpJsonFile('tasks')).insert(task);
+    final runs = RunRepository.inDirectory(await tmpRunDirectory());
     await runs.save(
       RunRecord(
         id: 'run-old',
@@ -236,9 +230,7 @@ void main() {
         startedAt: DateTime.utc(2026, 1, 2),
       ),
     );
-    await tester.pumpWidget(
-      _routerApp(service: FakeTaskService([task]), database: db),
-    );
+    await tester.pumpWidget(_routerApp(service: FakeTaskService([task])));
     await tester.pumpAndSettle();
 
     // 中断状态不再单独占一行文字，靠按钮文案「继续」表达。

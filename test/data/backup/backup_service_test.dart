@@ -1,7 +1,5 @@
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/data/backup/backup_service.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/exclude_repository.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
@@ -13,6 +11,8 @@ import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/core/security/local_field_codec.dart';
 import 'package:qbackup/domain/rules/rule_codec.dart';
+
+import '../../support/tmp_config.dart';
 
 const _remote = RemoteConfig(
   id: 'r1',
@@ -56,21 +56,19 @@ BackupBundle _bundle({
 );
 
 void main() {
-  late AppDatabase db;
   late TaskRepository tasks;
   late RemoteRepository remotes;
   late ExcludeRepository excludes;
   late SettingsRepository settings;
   late BackupService service;
 
-  setUp(() {
-    db = AppDatabase(executor: NativeDatabase.memory());
-    tasks = TaskRepository(db);
-    remotes = RemoteRepository(db);
-    excludes = ExcludeRepository(db);
-    settings = SettingsRepository(db);
+  setUp(() async {
+    await resetTmpConfig();
+    tasks = TaskRepository(tmpJsonFile('tasks'));
+    remotes = RemoteRepository(tmpJsonFile('remotes'));
+    excludes = ExcludeRepository(tmpJsonFile('excludes'));
+    settings = SettingsRepository(tmpJsonFile('settings'));
     service = BackupService(
-      db: db,
       tasks: tasks,
       remotes: remotes,
       excludes: excludes,
@@ -79,8 +77,6 @@ void main() {
       clock: () => DateTime.utc(2026, 12, 2, 9),
     );
   });
-
-  tearDown(() => db.close());
 
   Future<void> seed() async {
     await remotes.save(_remote);

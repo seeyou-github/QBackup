@@ -1,11 +1,9 @@
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qbackup/app/providers.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/domain/models/compress_config.dart';
 import 'package:qbackup/domain/models/fs_entry.dart';
@@ -21,6 +19,7 @@ import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/fake_remote_service.dart';
 import '../../support/localization_delegates.dart';
+import '../../support/tmp_config.dart';
 
 const _remote = RemoteConfig(
   id: 'r1',
@@ -33,22 +32,20 @@ const _remote = RemoteConfig(
 );
 
 void main() {
-  late AppDatabase db;
   late FakeRemoteService service;
   late MemoryCompressSnapshotStore store;
   late Directory dir;
 
   setUp(() async {
-    db = AppDatabase(executor: NativeDatabase.memory());
+    await resetTmpConfig();
     service = FakeRemoteService();
     store = MemoryCompressSnapshotStore();
-    await RemoteRepository(db).save(_remote);
+    await RemoteRepository(tmpJsonFile('remotes')).save(_remote);
     dir = await Directory.systemTemp.createTemp('compress_diff_page');
   });
 
   tearDown(() async {
     await dir.delete(recursive: true);
-    await db.close();
   });
 
   Task task({List<RootSelection>? roots}) => Task(
@@ -107,7 +104,6 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          appDatabaseProvider.overrideWithValue(db),
           remoteServiceProvider.overrideWithValue(service),
           compressSnapshotStoreProvider.overrideWith((ref) async => store),
         ],

@@ -1,19 +1,17 @@
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 
+import '../../support/tmp_config.dart';
+
 void main() {
-  late AppDatabase db;
   late RemoteRepository repo;
 
-  setUp(() {
-    db = AppDatabase(executor: NativeDatabase.memory());
-    repo = RemoteRepository(db);
+  setUp(() async {
+    await resetTmpConfig();
+    repo = RemoteRepository(tmpJsonFile('remotes'));
   });
-  tearDown(() => db.close());
 
   const webdav = RemoteConfig(
     id: 'r1',
@@ -50,24 +48,6 @@ void main() {
     await repo.save(lan);
     final loaded = await repo.findById('d1');
     expect(loaded!.toJson(), lan.toJson());
-  });
-
-  test('保存更新名称但保留创建时间', () async {
-    await repo.save(webdav);
-    final before = await db.select(db.remoteRows).getSingle();
-
-    await repo.save(
-      const RemoteConfig(
-        id: 'r1',
-        name: 'NAS 改名',
-        kind: RemoteKind.webdav,
-        webdav: WebDavRemoteConfig(url: 'https://nas.example.com/dav/'),
-      ),
-    );
-    final after = await db.select(db.remoteRows).getSingle();
-    expect(after.name, 'NAS 改名');
-    expect(after.createdAt, before.createdAt);
-    expect(after.updatedAt, greaterThanOrEqualTo(before.updatedAt));
   });
 
   test('删除远端', () async {

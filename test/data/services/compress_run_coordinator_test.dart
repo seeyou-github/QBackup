@@ -1,10 +1,8 @@
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/data/archive/archive_engine.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/run_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
@@ -22,6 +20,8 @@ import 'package:qbackup/domain/run/compress_run.dart';
 import 'package:qbackup/domain/run/progress.dart';
 import 'package:qbackup/domain/scanning/local_scanner.dart';
 import 'package:qbackup/domain/services/remote_service.dart';
+
+import '../../support/tmp_config.dart';
 
 const _remote = RemoteConfig(
   id: 'r1',
@@ -84,7 +84,6 @@ void main() {
   late Directory localDir;
   late Directory outputDir;
   late _FakeRemote remote;
-  late AppDatabase db;
   late RunRepository runs;
   late MemoryCompressSnapshotStore store;
   late CompressRunCoordinator coordinator;
@@ -112,6 +111,7 @@ void main() {
   );
 
   setUp(() async {
+    await resetTmpConfig();
     root = await Directory.systemTemp.createTemp('compress_coordinator');
     localDir = Directory('${root.path}/local');
     outputDir = Directory('${root.path}/out');
@@ -129,11 +129,10 @@ void main() {
 
     remote = _FakeRemote();
     store = MemoryCompressSnapshotStore();
-    db = AppDatabase(executor: NativeDatabase.memory());
-    runs = RunRepository(db);
-    await RemoteRepository(db).save(_remote);
+    runs = RunRepository.inDirectory(await tmpRunDirectory());
+    await RemoteRepository(tmpJsonFile('remotes')).save(_remote);
     // runs.task_id 有外键约束，先落任务行。
-    await TaskRepository(db).insert(task());
+    await TaskRepository(tmpJsonFile('tasks')).insert(task());
     coordinator = CompressRunCoordinator(
       compress: CompressRunService(
         engine: DartArchiveEngine(useIsolate: false),
@@ -142,7 +141,7 @@ void main() {
         planner: const CompressPlanner(),
       ),
       service: remote,
-      remotes: RemoteRepository(db),
+      remotes: RemoteRepository(tmpJsonFile('remotes')),
       runs: runs,
       delete: (cfg, path) async => remote.deletes.add(path),
       clock: () => DateTime.utc(2026, 12, 2, 10),
@@ -151,7 +150,6 @@ void main() {
   });
 
   tearDown(() async {
-    await db.close();
     if (await root.exists()) await root.delete(recursive: true);
   });
 

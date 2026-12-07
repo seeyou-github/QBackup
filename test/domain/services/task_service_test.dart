@@ -1,12 +1,12 @@
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/core/errors/app_error.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/services/task_service.dart';
+
+import '../../support/tmp_config.dart';
 
 Task buildTask({
   String id = '',
@@ -34,15 +34,14 @@ Future<AppError> captureError(Future<Object?> Function() action) async {
 }
 
 void main() {
-  late AppDatabase db;
   late TaskRepository repo;
   late TaskServiceImpl service;
   late DateTime current;
   var sequence = 0;
 
-  setUp(() {
-    db = AppDatabase(executor: NativeDatabase.memory());
-    repo = TaskRepository(db);
+  setUp(() async {
+    await resetTmpConfig();
+    repo = TaskRepository(tmpJsonFile('tasks'));
     current = DateTime.utc(2026, 3, 1, 12);
     sequence = 0;
     service = TaskServiceImpl(
@@ -51,7 +50,6 @@ void main() {
       idGenerator: () => 'gen-${++sequence}',
     );
   });
-  tearDown(() => db.close());
 
   test('创建时补 id 并写入时间戳', () async {
     final created = await service.create(buildTask());

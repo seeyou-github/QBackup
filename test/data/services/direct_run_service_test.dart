@@ -1,10 +1,8 @@
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/core/errors/app_error.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/run_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
@@ -22,6 +20,7 @@ import 'package:qbackup/domain/run/progress.dart';
 import 'package:qbackup/domain/services/remote_service.dart';
 
 import '../../support/fake_remote_service.dart';
+import '../../support/tmp_config.dart';
 
 class _TrackingService extends FakeRemoteService {
   final List<String> uploads = [];
@@ -157,7 +156,6 @@ Task _task(
 );
 
 void main() {
-  late AppDatabase db;
   late RemoteRepository remotes;
   late TaskRepository tasks;
   late RunRepository runs;
@@ -167,10 +165,10 @@ void main() {
   late Directory dir;
 
   setUp(() async {
-    db = AppDatabase(executor: NativeDatabase.memory());
-    remotes = RemoteRepository(db);
-    tasks = TaskRepository(db);
-    runs = RunRepository(db);
+    await resetTmpConfig();
+    remotes = RemoteRepository(tmpJsonFile('remotes'));
+    tasks = TaskRepository(tmpJsonFile('tasks'));
+    runs = RunRepository.inDirectory(await tmpRunDirectory());
     service = _TrackingService();
     deletes = [];
     await remotes.save(_remote);
@@ -196,7 +194,6 @@ void main() {
   });
   tearDown(() async {
     await dir.delete(recursive: true);
-    await db.close();
   });
 
   Future<void> write(String name, String content) async {

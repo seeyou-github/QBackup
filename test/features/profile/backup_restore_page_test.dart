@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/data/backup/local_bundle_store.dart';
 import 'package:qbackup/data/backup/webdav_backup.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/domain/backup/bundle.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
@@ -23,6 +21,7 @@ import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/fake_remote_service.dart';
 import '../../support/localization_delegates.dart';
+import '../../support/tmp_config.dart';
 
 const _remote = RemoteConfig(
   id: 'r1',
@@ -139,28 +138,25 @@ class _FakeStore extends FakeRemoteService implements RemoteFileRemover {
 }
 
 void main() {
-  late AppDatabase db;
   late _FakeStore remote;
   late _FakeFilePicker picker;
   late ProviderContainer container;
 
   setUp(() async {
-    db = AppDatabase(executor: NativeDatabase.memory());
+    await resetTmpConfig();
     remote = _FakeStore();
     picker = _FakeFilePicker();
-    await RemoteRepository(db).save(_remote);
+    await RemoteRepository(tmpJsonFile('remotes')).save(_remote);
     remote.seedDir('QBackup');
     remote.seedDir('QBackup/2026');
     container = ProviderContainer(
       overrides: [
-        appDatabaseProvider.overrideWithValue(db),
         remoteServiceProvider.overrideWithValue(remote),
         localBundleStoreProvider.overrideWith((ref) async => _FakeLocalStore()),
         localFilePickerProvider.overrideWithValue(picker),
       ],
     );
     addTearDown(container.dispose);
-    addTearDown(() => db.close());
   });
 
   Future<void> pump(WidgetTester tester) async {
@@ -178,8 +174,9 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<AutoBackupConfig> stored() async =>
-      AutoBackupConfig.fromSettings(await SettingsRepository(db).readAll());
+  Future<AutoBackupConfig> stored() async => AutoBackupConfig.fromSettings(
+    await SettingsRepository(tmpJsonFile('settings')).readAll(),
+  );
 
   testWidgets('版面按设计稿：无重试/保存目标按钮，也无历史与本地导出列表', (tester) async {
     await pump(tester);

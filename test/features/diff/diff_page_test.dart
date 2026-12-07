@@ -1,13 +1,11 @@
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/core/errors/app_error.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
@@ -20,6 +18,7 @@ import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/fake_remote_service.dart';
 import '../../support/localization_delegates.dart';
+import '../../support/tmp_config.dart';
 
 const _remote = RemoteConfig(
   id: 'r1',
@@ -59,20 +58,18 @@ class _RecordingRunController extends RunController {
 }
 
 void main() {
-  late AppDatabase db;
   late FakeRemoteService service;
   late Directory dir;
 
   setUp(() async {
-    db = AppDatabase(executor: NativeDatabase.memory());
+    await resetTmpConfig();
     service = FakeRemoteService();
-    await RemoteRepository(db).save(_remote);
+    await RemoteRepository(tmpJsonFile('remotes')).save(_remote);
     dir = await Directory.systemTemp.createTemp('diff_page');
   });
 
   tearDown(() async {
     await dir.delete(recursive: true);
-    await db.close();
   });
 
   /// `testWidgets` 体内处于 fake-async 区，真实文件 IO 必须放进 `runAsync`，
@@ -119,10 +116,7 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          remoteServiceProvider.overrideWithValue(service),
-        ],
+        overrides: [remoteServiceProvider.overrideWithValue(service)],
         child: MaterialApp(
           home: DiffPage(task: task),
           locale: const Locale('zh'),
@@ -377,7 +371,6 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          appDatabaseProvider.overrideWithValue(db),
           remoteServiceProvider.overrideWithValue(service),
           runControllerProvider.overrideWith(() => run),
         ],

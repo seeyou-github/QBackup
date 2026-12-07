@@ -1,12 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/data/archive/archive_engine.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/local/compress_task_snapshot_store.dart';
 import 'package:qbackup/data/repos/run_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
@@ -25,6 +23,8 @@ import 'package:qbackup/domain/scanning/local_scanner.dart';
 import 'package:qbackup/features/compress_tasks/application/compress_task_runner.dart';
 import 'package:qbackup/features/tasks/application/task_run_result.dart';
 
+import '../../support/tmp_config.dart';
+
 /// 卡片上的「执行」必须和详情页顶部那个按钮走同一条链路。
 ///
 /// 这里盯的就是当初出问题的地方：源目录里没变的一级子文件夹不能被重压，
@@ -34,7 +34,6 @@ void main() {
   late CompressTaskSnapshotStore store;
   late Task task;
   late ProviderContainer container;
-  late AppDatabase db;
   // 只在需要卡住扫描的用例里赋值；其余用例保持 null（不 late，否则没赋值的
   // 用例一读就抛 LateInitializationError，扫描会静默失败）。
   Completer<void>? scanGate;
@@ -52,7 +51,7 @@ void main() {
   }
 
   setUp(() async {
-    db = AppDatabase(executor: NativeDatabase.memory());
+    await resetTmpConfig();
     root = await Directory.systemTemp.createTemp('qbackup-card-run');
     for (final name in ['Docs', 'Pics']) {
       await Directory('${root.path}/src/$name').create(recursive: true);
@@ -119,12 +118,11 @@ void main() {
       updatedAt: DateTime.utc(2026, 1, 1),
     );
     // runs.task_id 外键指向 tasks：历史记录要落库，任务本身得先在库里。
-    await TaskRepository(db).insert(task);
+    await TaskRepository(tmpJsonFile('tasks')).insert(task);
 
     container = ProviderContainer(
       overrides: [
         // 运行历史要真的落库：卡片执行必须和详情页一样往进度页里记一条。
-        appDatabaseProvider.overrideWithValue(db),
         compressTaskSnapshotStoreProvider.overrideWith((ref) async => store),
         localCompressRunServiceProvider.overrideWith(
           (ref) async => LocalCompressRunService(
@@ -147,7 +145,6 @@ void main() {
 
   tearDown(() async {
     container.dispose();
-    await db.close();
     scanGate = null;
     scanStarted = null;
     try {
@@ -179,7 +176,7 @@ void main() {
     expect(snapshot.archives['Pics.zip']!.size, picsZipContent.length);
 
     // 历史也写进去了：只有真动过的包才进明细（Pics 没动就不该出现）。
-    final runs = RunRepository(db);
+    final runs = RunRepository.inDirectory(await tmpRunDirectory());
     final record = (await runs.listRecent()).single;
     expect(record.taskId, 't1');
     expect(record.status, RunStatus.success);
@@ -198,7 +195,7 @@ void main() {
     await runner.run(task);
     final docsZip = File('${root.path}/out/Docs.zip');
     final docsBytes = docsZip.readAsBytesSync();
-    final runs = RunRepository(db);
+    final runs = RunRepository.inDirectory(await tmpRunDirectory());
     final firstRun = (await runs.listRecent()).single;
     final firstItems = (await runs.listItems(firstRun.id)).length;
 

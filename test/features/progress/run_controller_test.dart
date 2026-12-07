@@ -1,11 +1,9 @@
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/core/errors/app_error.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/run_repository.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
@@ -20,6 +18,7 @@ import 'package:qbackup/domain/services/remote_service.dart';
 import 'package:qbackup/features/progress/application/run_controller.dart';
 
 import '../../support/fake_remote_service.dart';
+import '../../support/tmp_config.dart';
 
 class _TrackingService extends FakeRemoteService {
   final List<String> uploads = [];
@@ -87,32 +86,27 @@ Task _task(
 );
 
 void main() {
-  late AppDatabase db;
   late _TrackingService service;
   late ProviderContainer container;
   late Directory dir;
 
   setUp(() async {
-    db = AppDatabase(executor: NativeDatabase.memory());
+    await resetTmpConfig();
     service = _TrackingService();
-    await RemoteRepository(db).save(_remote);
+    await RemoteRepository(tmpJsonFile('remotes')).save(_remote);
     // 串行传输：cancel 用例断言「只完成了 a.txt」，并发会把两个文件一起传完。
-    final settings = SettingsRepository(db);
+    final settings = SettingsRepository(tmpJsonFile('settings'));
     await settings.setString(uploadConcurrencyKey, '1');
     await settings.setString(downloadConcurrencyKey, '1');
     dir = await Directory.systemTemp.createTemp('run_controller');
     container = ProviderContainer(
-      overrides: [
-        appDatabaseProvider.overrideWithValue(db),
-        remoteServiceProvider.overrideWithValue(service),
-      ],
+      overrides: [remoteServiceProvider.overrideWithValue(service)],
     );
   });
 
   tearDown(() async {
     container.dispose();
     await dir.delete(recursive: true);
-    await db.close();
   });
 
   Future<void> write(String name, String content) async {
@@ -125,7 +119,7 @@ void main() {
     await write('a.txt', 'abc');
     await write('b.txt', 'hello');
     final task = _task(dir.path);
-    await TaskRepository(db).insert(task);
+    await TaskRepository(tmpJsonFile('tasks')).insert(task);
 
     await container.read(runControllerProvider.notifier).start(task);
 
@@ -159,7 +153,7 @@ void main() {
     await write('b.txt', 'b');
     await write('c.txt', 'c');
     final task = _task(dir.path);
-    await TaskRepository(db).insert(task);
+    await TaskRepository(tmpJsonFile('tasks')).insert(task);
     final controller = container.read(runControllerProvider.notifier);
 
     container.listen(runControllerProvider, (previous, next) {
@@ -180,7 +174,7 @@ void main() {
   test('auth 失败结束运行并保留错误码', () async {
     await write('a.txt', 'a');
     final task = _task(dir.path);
-    await TaskRepository(db).insert(task);
+    await TaskRepository(tmpJsonFile('tasks')).insert(task);
     service.uploadError = const AppError(
       AppErrorCategory.auth,
       code: 'auth.invalid',
@@ -198,8 +192,8 @@ void main() {
     await write('a.txt', 'abc');
     await write('b.txt', 'hello');
     final task = _task(dir.path);
-    await TaskRepository(db).insert(task);
-    final runs = RunRepository(db);
+    await TaskRepository(tmpJsonFile('tasks')).insert(task);
+    final runs = RunRepository.inDirectory(await tmpRunDirectory());
     final seeded = RunRecord(
       id: 'run-old',
       taskId: task.id,
@@ -237,8 +231,8 @@ void main() {
 
   test('abandon 把中断运行标记为 cancelled', () async {
     final task = _task(dir.path);
-    await TaskRepository(db).insert(task);
-    final runs = RunRepository(db);
+    await TaskRepository(tmpJsonFile('tasks')).insert(task);
+    final runs = RunRepository.inDirectory(await tmpRunDirectory());
     final seeded = RunRecord(
       id: 'run-old',
       taskId: task.id,
@@ -264,7 +258,7 @@ void main() {
     // 界面就停在「传输」不动（进度条满格、取消按钮还在）。
     await write('a.txt', 'a');
     final task = _task(dir.path);
-    await TaskRepository(db).insert(task);
+    await TaskRepository(tmpJsonFile('tasks')).insert(task);
     service.uploadFailure = const FileSystemException(
       'Cannot copy file',
       'D:/Download/Test/a.txt',
@@ -295,7 +289,7 @@ void main() {
     test('清单写失败后只补写清单，记录从 partial 改回 success', () async {
       await write('a.txt', 'abc');
       final task = _task(dir.path);
-      await TaskRepository(db).insert(task);
+      await TaskRepository(tmpJsonFile('tasks')).insert(task);
       service.failManifest = true;
 
       final notifier = container.read(runControllerProvider.notifier);
@@ -319,7 +313,9 @@ void main() {
       // 业务文件没有重传。
       expect(service.payloads, ['backup/a.txt']);
       // 落库的也是修好的那条记录。
-      final persisted = (await RunRepository(db).find(state.record!.id))!;
+      final persisted = (await RunRepository.inDirectory(
+        await tmpRunDirectory(),
+      ).find(state.record!.id))!;
       expect(persisted.status, RunStatus.success);
       expect(persisted.error, isNull);
     });
@@ -327,7 +323,7 @@ void main() {
     test('补写仍失败时保持 partial 并带回错误码', () async {
       await write('a.txt', 'abc');
       final task = _task(dir.path);
-      await TaskRepository(db).insert(task);
+      await TaskRepository(tmpJsonFile('tasks')).insert(task);
       service.failManifest = true;
 
       final notifier = container.read(runControllerProvider.notifier);
@@ -344,7 +340,7 @@ void main() {
     test('错误码不是清单问题时拒绝补写', () async {
       await write('a.txt', 'abc');
       final task = _task(dir.path);
-      await TaskRepository(db).insert(task);
+      await TaskRepository(tmpJsonFile('tasks')).insert(task);
       service.uploadError = const AppError(
         AppErrorCategory.auth,
         code: 'webdav.unauthorized',

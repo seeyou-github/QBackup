@@ -1,20 +1,17 @@
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
 import 'package:qbackup/features/remote/application/download_dir_store.dart';
 
+import '../../support/tmp_config.dart';
+
 void main() {
-  late AppDatabase db;
   late DownloadDirStore store;
 
-  setUp(() {
-    db = AppDatabase(executor: NativeDatabase.memory());
-    store = DownloadDirStore(SettingsRepository(db));
+  setUp(() async {
+    await resetTmpConfig();
+    store = DownloadDirStore(SettingsRepository(tmpJsonFile('settings')));
   });
-
-  tearDown(() => db.close());
 
   test('没选过目录时返回 null', () async {
     expect(await store.last(), isNull);
@@ -25,7 +22,8 @@ void main() {
 
     expect(await store.last(), 'D:/Downloads/QBackup');
     expect(
-      await SettingsRepository(db).getString(DownloadDirStore.settingKey),
+      await SettingsRepository(tmpJsonFile('settings'))
+          .getString(DownloadDirStore.settingKey),
       'D:/Downloads/QBackup',
     );
   });

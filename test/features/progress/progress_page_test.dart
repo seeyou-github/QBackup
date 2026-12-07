@@ -1,10 +1,7 @@
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:qbackup/app/providers.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/run_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/domain/models/download_task.dart';
@@ -20,6 +17,7 @@ import 'package:qbackup/features/compress_tasks/application/compress_task_runner
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/localization_delegates.dart';
+import '../../support/tmp_config.dart';
 
 class _FakeRunController extends RunController {
   _FakeRunController(this._initial);
@@ -85,12 +83,9 @@ Task _task({
 );
 
 void main() {
-  late AppDatabase db;
-
-  setUp(() {
-    db = AppDatabase(executor: NativeDatabase.memory());
+  setUp(() async {
+    await resetTmpConfig();
   });
-  tearDown(() => db.close());
 
   Future<void> pumpPage(
     WidgetTester tester,
@@ -105,7 +100,6 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          appDatabaseProvider.overrideWithValue(db),
           runControllerProvider.overrideWith(() => fake),
           compressTaskRunnerProvider.overrideWith(
             () =>
@@ -313,8 +307,8 @@ void main() {
   });
 
   testWidgets('下载与运行历史按时间混排，不再置顶', (tester) async {
-    await TaskRepository(db).insert(_task());
-    final runs = RunRepository(db);
+    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
+    final runs = RunRepository.inDirectory(await tmpRunDirectory());
     await runs.save(
       RunRecord(
         id: 'run-early',
@@ -611,9 +605,9 @@ void main() {
         direction: SyncDirection.remoteToLocalCopy,
       ),
     ];
-    final runs = RunRepository(db);
+    final runs = RunRepository.inDirectory(await tmpRunDirectory());
     for (final task in tasks) {
-      await TaskRepository(db).insert(task);
+      await TaskRepository(tmpJsonFile('tasks')).insert(task);
       await runs.save(
         RunRecord(
           id: 'run-${task.id}',
@@ -638,8 +632,8 @@ void main() {
   });
 
   testWidgets('lists recent runs with task names', (tester) async {
-    await TaskRepository(db).insert(_task());
-    await RunRepository(db).save(
+    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
+    await RunRepository.inDirectory(await tmpRunDirectory()).save(
       RunRecord(
         id: 'run-old',
         taskId: 't1',
@@ -664,8 +658,8 @@ void main() {
   });
 
   testWidgets('tapping a recent run opens the detail sheet', (tester) async {
-    await TaskRepository(db).insert(_task());
-    final runs = RunRepository(db);
+    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
+    final runs = RunRepository.inDirectory(await tmpRunDirectory());
     await runs.save(
       RunRecord(
         id: 'run-fail',
@@ -712,8 +706,9 @@ void main() {
   });
 
   testWidgets('压缩历史按压缩包计数，点开只列压缩包的增删改', (tester) async {
-    await TaskRepository(db).insert(_task(mode: TransferMode.compress));
-    final runs = RunRepository(db);
+    await TaskRepository(tmpJsonFile('tasks'))
+        .insert(_task(mode: TransferMode.compress));
+    final runs = RunRepository.inDirectory(await tmpRunDirectory());
     final started = DateTime.utc(2026, 12, 7, 9);
     await runs.save(
       RunRecord(
@@ -773,8 +768,8 @@ void main() {
   });
 
   testWidgets('运行明细按目录收成文件树，可折叠', (tester) async {
-    await TaskRepository(db).insert(_task());
-    final runs = RunRepository(db);
+    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
+    final runs = RunRepository.inDirectory(await tmpRunDirectory());
     final started = DateTime.utc(2026, 12, 7, 12, 16);
     await runs.save(
       RunRecord(
@@ -823,9 +818,9 @@ void main() {
   });
 
   testWidgets('运行详情显示总大小、平均网速与总耗时', (tester) async {
-    await TaskRepository(db).insert(_task());
+    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
     final started = DateTime.utc(2026, 12, 1, 8);
-    await RunRepository(db).save(
+    await RunRepository.inDirectory(await tmpRunDirectory()).save(
       RunRecord(
         id: 'run-meta',
         taskId: 't1',
@@ -858,7 +853,7 @@ void main() {
   });
 
   testWidgets('成功后不再重复顶一张 100% 的进度卡片，只在历史里留一条', (tester) async {
-    await TaskRepository(db).insert(_task());
+    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
     final started = DateTime.utc(2026, 12, 7, 12, 16);
     final record = RunRecord(
       id: 'run-done',
@@ -871,7 +866,7 @@ void main() {
       doneFiles: 14,
       doneBytes: 768000,
     );
-    await RunRepository(db).save(record);
+    await RunRepository.inDirectory(await tmpRunDirectory()).save(record);
 
     await pumpPage(
       tester,
@@ -901,7 +896,7 @@ void main() {
   });
 
   testWidgets('清单写失败时进度页留一个补写入口', (tester) async {
-    await TaskRepository(db).insert(_task());
+    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
     final record = RunRecord(
       id: 'run-manifest',
       taskId: 't1',
@@ -911,7 +906,7 @@ void main() {
     );
     // 历史里也有这条：失败/部分完成不参与「去重」，卡片必须留着，否则
     // 「补写清单」这个入口就没地方点了。
-    await RunRepository(db).save(record);
+    await RunRepository.inDirectory(await tmpRunDirectory()).save(record);
     final fake = _FakeRunController(
       RunViewState(task: _task(), errorCode: manifestErrorCode, record: record),
     );

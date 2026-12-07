@@ -1,11 +1,9 @@
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/data/backup/local_bundle_store.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/exclude_repository.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
@@ -20,6 +18,7 @@ import 'package:qbackup/domain/services/remote_service.dart';
 import 'package:qbackup/features/profile/backup_restore/application/backup_controller.dart';
 
 import '../../support/fake_remote_service.dart';
+import '../../support/tmp_config.dart';
 
 class _FakeStore extends FakeRemoteService implements RemoteFileRemover {
   final Map<String, List<int>> files = {};
@@ -94,19 +93,17 @@ Task _task({String id = 't1', String name = '照片备份'}) => Task(
 );
 
 void main() {
-  late AppDatabase db;
   late _FakeStore remote;
   late Directory localDir;
   late ProviderContainer container;
 
   setUp(() async {
-    db = AppDatabase(executor: NativeDatabase.memory());
+    await resetTmpConfig();
     remote = _FakeStore();
     localDir = await Directory.systemTemp.createTemp('backup_ctrl');
-    await RemoteRepository(db).save(_remote);
+    await RemoteRepository(tmpJsonFile('remotes')).save(_remote);
     container = ProviderContainer(
       overrides: [
-        appDatabaseProvider.overrideWithValue(db),
         remoteServiceProvider.overrideWithValue(remote),
         localBundleStoreProvider.overrideWith(
           (ref) async => LocalBundleStore(directory: localDir),
@@ -114,7 +111,6 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    addTearDown(() => db.close());
     addTearDown(() => localDir.delete(recursive: true));
   });
 
@@ -137,7 +133,7 @@ void main() {
   });
 
   test('备份到 WebDAV 后出现在历史里', () async {
-    await TaskRepository(db).insert(_task());
+    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
     await configureTarget();
     await container.read(backupControllerProvider.future);
 
@@ -151,7 +147,7 @@ void main() {
   });
 
   test('从远端备份还原会写回任务配置', () async {
-    final tasks = TaskRepository(db);
+    final tasks = TaskRepository(tmpJsonFile('tasks'));
     await tasks.insert(_task());
     await configureTarget();
     await container.read(backupControllerProvider.future);
@@ -173,11 +169,14 @@ void main() {
     expect(state.notice, 'restore.done');
     expect(state.lastRestore!.tasks, 1);
     expect((await tasks.list()).single.name, '照片备份');
-    expect((await ExcludeRepository(db).load()).isEmpty, isTrue);
+    expect(
+      (await ExcludeRepository(tmpJsonFile('excludes')).load()).isEmpty,
+      isTrue,
+    );
   });
 
   test('导出到本地后可再从本地导入', () async {
-    await TaskRepository(db).insert(_task());
+    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
     await configureTarget();
     await container.read(backupControllerProvider.future);
 
@@ -187,8 +186,8 @@ void main() {
     expect(state.notice, 'export.done');
     expect(state.localEntries, hasLength(1));
 
-    for (final task in await TaskRepository(db).list()) {
-      await TaskRepository(db).delete(task.id);
+    for (final task in await TaskRepository(tmpJsonFile('tasks')).list()) {
+      await TaskRepository(tmpJsonFile('tasks')).delete(task.id);
     }
 
     await container
@@ -197,7 +196,7 @@ void main() {
 
     state = container.read(backupControllerProvider).value!;
     expect(state.lastRestore!.tasks, 1);
-    expect((await TaskRepository(db).list()).single.id, 't1');
+    expect((await TaskRepository(tmpJsonFile('tasks')).list()).single.id, 't1');
   });
 
   test('删除远端历史后列表清空', () async {
@@ -230,7 +229,7 @@ void main() {
           ),
         );
 
-    final all = await SettingsRepository(db).readAll();
+    final all = await SettingsRepository(tmpJsonFile('settings')).readAll();
     expect(all['backup.auto.enabled'], 'true');
     expect(all['backup.auto.remoteId'], 'r1');
     expect(all['backup.auto.path'], 'cfg');

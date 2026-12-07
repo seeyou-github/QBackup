@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -8,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/core/errors/app_error.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
 import 'package:qbackup/domain/models/remote.dart';
@@ -25,6 +23,7 @@ import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/fake_remote_service.dart';
 import '../../support/localization_delegates.dart';
+import '../../support/tmp_config.dart';
 
 /// 内存版目录记忆：widget 测试里不碰数据库，只验证「选完记住、下次带上」。
 class _MemoryDownloadDirStore extends DownloadDirStore {
@@ -91,9 +90,8 @@ class _DeletingFakeService extends FakeRemoteService
   }
 }
 
-AppDatabase _database() => AppDatabase(executor: NativeDatabase.memory());
-Future<void> _saveRemote(AppDatabase db, String id, String name) =>
-    RemoteRepository(db).save(
+Future<void> _saveRemote(String id, String name) =>
+    RemoteRepository(tmpJsonFile('remotes')).save(
       RemoteConfig(
         id: id,
         name: name,
@@ -106,19 +104,17 @@ Future<void> _saveRemote(AppDatabase db, String id, String name) =>
     );
 
 void main() {
-  late AppDatabase db;
   late FakeRemoteService service;
   late Directory downloadDir;
 
   setUp(() async {
-    db = _database();
+    await resetTmpConfig();
     service = FakeRemoteService();
     // 真实 I/O 必须在 setUp 里做：testWidgets 的假异步环境下 await 文件系统会挂住。
     downloadDir = await Directory.systemTemp.createTemp('remote_dl');
   });
 
   tearDown(() async {
-    await db.close();
     if (await downloadDir.exists()) await downloadDir.delete(recursive: true);
   });
 
@@ -146,7 +142,6 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          appDatabaseProvider.overrideWithValue(db),
           remoteServiceProvider.overrideWithValue(service),
           ...overrides,
         ],
@@ -174,7 +169,7 @@ void main() {
   testWidgets('lists entries with folders first and file metadata', (
     tester,
   ) async {
-    await _saveRemote(db, 'r1', 'NAS');
+    await _saveRemote('r1', 'NAS');
     service.seed('r1', '', [
       RemoteEntry(
         path: 'a.txt',
@@ -199,7 +194,7 @@ void main() {
   });
 
   testWidgets('long press opens the row menu below the entry', (tester) async {
-    await _saveRemote(db, 'r1', 'NAS');
+    await _saveRemote('r1', 'NAS');
     service.seed('r1', '', [
       const RemoteEntry(path: 'Photos', isDirectory: true),
       const RemoteEntry(path: 'a.txt', isDirectory: false),
@@ -223,7 +218,7 @@ void main() {
   });
 
   testWidgets('多选删除成功后底部工具栏自动收起', (tester) async {
-    await _saveRemote(db, 'r1', 'NAS');
+    await _saveRemote('r1', 'NAS');
     final remover = _DeletingFakeService();
     // 复用 pumpPage 里的 service 覆盖，避免同一个 provider 覆盖两次。
     service = remover;
@@ -250,8 +245,8 @@ void main() {
   });
 
   testWidgets('switches device and resets the path', (tester) async {
-    await _saveRemote(db, 'r1', 'NAS');
-    await _saveRemote(db, 'r2', 'Backup');
+    await _saveRemote('r1', 'NAS');
+    await _saveRemote('r2', 'Backup');
     service.seed('r1', '', [
       const RemoteEntry(path: 'Photos', isDirectory: true),
     ]);
@@ -287,7 +282,7 @@ void main() {
   testWidgets('breadcrumb navigates into folders and back to root', (
     tester,
   ) async {
-    await _saveRemote(db, 'r1', 'NAS');
+    await _saveRemote('r1', 'NAS');
     service.seed('r1', '', [
       const RemoteEntry(path: 'Photos', isDirectory: true),
     ]);
@@ -319,7 +314,7 @@ void main() {
   });
 
   testWidgets('shows a placeholder for an empty folder', (tester) async {
-    await _saveRemote(db, 'r1', 'NAS');
+    await _saveRemote('r1', 'NAS');
     service.seed('r1', '', const []);
     await pumpPage(tester);
 
@@ -327,7 +322,7 @@ void main() {
   });
 
   testWidgets('surfaces listing errors and retries', (tester) async {
-    await _saveRemote(db, 'r1', 'NAS');
+    await _saveRemote('r1', 'NAS');
     service.listError = const AppError(
       AppErrorCategory.network,
       code: 'webdav.network',
@@ -347,7 +342,7 @@ void main() {
   testWidgets('creates a folder and rejects invalid or duplicate names', (
     tester,
   ) async {
-    await _saveRemote(db, 'r1', 'NAS');
+    await _saveRemote('r1', 'NAS');
     service.seed('r1', '', const []);
     await pumpPage(tester);
 
@@ -379,7 +374,7 @@ void main() {
   testWidgets('serves cached listings and refresh invalidates them', (
     tester,
   ) async {
-    await _saveRemote(db, 'r1', 'NAS');
+    await _saveRemote('r1', 'NAS');
     service.seed('r1', '', [
       const RemoteEntry(path: 'Photos', isDirectory: true),
     ]);
@@ -401,14 +396,15 @@ void main() {
   });
 
   testWidgets('下载：选目录 → 记住路径 → 作为下载任务留着（多条不覆盖）', (tester) async {
-    await _saveRemote(db, 'r1', 'NAS');
+    await _saveRemote('r1', 'NAS');
     service.seed('r1', '', [
       const RemoteEntry(path: 'a.txt', isDirectory: false, size: 12),
     ]);
     final picker = _FakeLocalPicker(downloadDir.path);
     // 预置一个「上次选的目录」，避开测试环境里拿不到系统下载目录的兜底分支。
-    final dirStore = _MemoryDownloadDirStore(SettingsRepository(db))
-      ..value = '/previous/place';
+    final dirStore = _MemoryDownloadDirStore(
+      SettingsRepository(tmpJsonFile('settings')),
+    )..value = '/previous/place';
 
     await pumpPage(
       tester,

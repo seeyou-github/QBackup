@@ -1,12 +1,12 @@
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/domain/models/compress_config.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/rules/rule_codec.dart';
+
+import '../../support/tmp_config.dart';
 
 Task buildTask({
   String id = 't1',
@@ -36,14 +36,12 @@ Task buildTask({
 );
 
 void main() {
-  late AppDatabase db;
   late TaskRepository repo;
 
-  setUp(() {
-    db = AppDatabase(executor: NativeDatabase.memory());
-    repo = TaskRepository(db);
+  setUp(() async {
+    await resetTmpConfig();
+    repo = TaskRepository(tmpJsonFile('tasks'));
   });
-  tearDown(() => db.close());
 
   test('插入后可读回完整任务（直连）', () async {
     final task = buildTask();

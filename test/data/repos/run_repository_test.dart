@@ -1,12 +1,13 @@
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/run_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
+import 'package:qbackup/domain/models/run_item.dart';
 import 'package:qbackup/domain/models/run_record.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
+
+import '../../support/tmp_config.dart';
 
 RunRecord record(
   String id, {
@@ -29,13 +30,12 @@ RunRecord record(
 );
 
 void main() {
-  late AppDatabase db;
   late RunRepository repo;
 
   setUp(() async {
-    db = AppDatabase(executor: NativeDatabase.memory());
-    repo = RunRepository(db);
-    await TaskRepository(db).insert(
+    await resetTmpConfig();
+    repo = RunRepository.inDirectory(await tmpRunDirectory());
+    await TaskRepository(tmpJsonFile('tasks')).insert(
       Task(
         id: 't1',
         name: '任务',
@@ -46,7 +46,7 @@ void main() {
         updatedAt: DateTime.utc(2026, 12, 1),
       ),
     );
-    await TaskRepository(db).insert(
+    await TaskRepository(tmpJsonFile('tasks')).insert(
       Task(
         id: 't2',
         name: '另一任务',
@@ -58,7 +58,6 @@ void main() {
       ),
     );
   });
-  tearDown(() => db.close());
 
   test('save/find 往返（含检查点与错误摘要）', () async {
     final original =
@@ -134,9 +133,9 @@ void main() {
       bytes: 42,
     );
 
-    final rows = await db.select(db.runItemRows).get();
-    expect(rows.single.runId, 'run-1');
-    expect(rows.single.relPath, 'a.txt');
-    expect(rows.single.bytes, 42);
+    final items = await repo.listItems('run-1');
+    expect(items.single.relPath, 'a.txt');
+    expect(items.single.size, 42);
+    expect(items.single.status, RunItemStatus.ok);
   });
 }

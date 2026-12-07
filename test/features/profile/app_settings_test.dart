@@ -1,29 +1,23 @@
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/core/logging/app_logger.dart';
 import 'package:qbackup/core/theme/theme_mode_provider.dart';
-import 'package:qbackup/data/db/app_database.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
 import 'package:qbackup/domain/models/transfer_settings.dart';
 import 'package:qbackup/features/profile/application/log_settings_controller.dart';
 import 'package:qbackup/features/profile/application/transfer_settings_controller.dart';
 
+import '../../support/tmp_config.dart';
+
 void main() {
-  late AppDatabase db;
   late ProviderContainer container;
 
-  setUp(() {
-    db = AppDatabase(executor: NativeDatabase.memory());
-    container = ProviderContainer(
-      overrides: [appDatabaseProvider.overrideWithValue(db)],
-    );
+  setUp(() async {
+    await resetTmpConfig();
+    container = ProviderContainer();
     addTearDown(container.dispose);
   });
-
-  tearDown(() => db.close());
 
   group('主题', () {
     test('默认跟随系统', () async {
@@ -35,19 +29,19 @@ void main() {
       await container.read(themeModeProvider.notifier).set(ThemeMode.dark);
 
       expect(
-        await SettingsRepository(db).getString(themeModeSettingKey),
+        await SettingsRepository(tmpJsonFile('settings'))
+            .getString(themeModeSettingKey),
         'dark',
       );
 
-      final fresh = ProviderContainer(
-        overrides: [appDatabaseProvider.overrideWithValue(db)],
-      );
+      final fresh = ProviderContainer();
       addTearDown(fresh.dispose);
       expect(await fresh.read(themeModeProvider.future), ThemeMode.dark);
     });
 
     test('坏值退回跟随系统', () async {
-      await SettingsRepository(db).setString(themeModeSettingKey, 'neon');
+      await SettingsRepository(tmpJsonFile('settings'))
+          .setString(themeModeSettingKey, 'neon');
 
       expect(await container.read(themeModeProvider.future), ThemeMode.system);
     });
@@ -67,7 +61,8 @@ void main() {
       await container.read(logEnabledProvider.notifier).set(true);
       expect(AppLogger.instance.enabled, isTrue);
       expect(
-        await SettingsRepository(db).getString(logEnabledSettingKey),
+        await SettingsRepository(tmpJsonFile('settings'))
+            .getString(logEnabledSettingKey),
         'true',
       );
 
@@ -93,7 +88,11 @@ void main() {
       final off = await container.read(transferSettingsProvider.future);
       expect(off.segmentSizeBytes, 0);
       expect(off.segmentEnabled, isFalse);
-      expect(await SettingsRepository(db).getString(segmentSizeKey), '0');
+      expect(
+        await SettingsRepository(tmpJsonFile('settings'))
+            .getString(segmentSizeKey),
+        '0',
+      );
     });
   });
 }

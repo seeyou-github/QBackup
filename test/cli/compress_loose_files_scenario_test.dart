@@ -1,13 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/cli/scenario.dart';
 import 'package:qbackup/core/errors/auto_retry.dart';
-import 'package:qbackup/data/db/app_database.dart';
 
 /// 根目录散文件：不压缩，直接复制（覆盖）到压缩包保存文件夹。
 ///
@@ -22,14 +19,9 @@ void main() {
     expect(steps, isA<List>());
 
     final temp = await Directory.systemTemp.createTemp('qbackup-cli-loose');
-    final db = AppDatabase(executor: NativeDatabase.memory());
-    final container = ProviderContainer(
-      retry: noAutoRetry,
-      overrides: [appDatabaseProvider.overrideWithValue(db)],
-    );
+    final container = ProviderContainer(retry: noAutoRetry);
     addTearDown(() async {
       container.dispose();
-      await db.close();
       try {
         if (await temp.exists()) await temp.delete(recursive: true);
       } on FileSystemException {
