@@ -20,6 +20,7 @@ abstract class TaskService {
 class TaskServiceImpl implements TaskService {
   TaskServiceImpl(
     this._repo, {
+    this.onDeleted,
     DateTime Function()? clock,
     String Function()? idGenerator,
   }) : _clock = clock ?? (() => DateTime.now().toUtc()),
@@ -28,6 +29,14 @@ class TaskServiceImpl implements TaskService {
            (() => 'task_${DateTime.now().microsecondsSinceEpoch}');
 
   final TaskRepository _repo;
+
+  /// 任务删除后的清理（压缩快照等）。
+  ///
+  /// 任务没了，挂在它上面的快照必须一起消失——否则下次同 id 任务出现时会
+  /// 继承一份过期基准，或者干脆变成孤儿数据。清理失败只记日志：任务已经删了，
+  /// 残留最多是垃圾，不该让删除操作报错。
+  final Future<void> Function(String id)? onDeleted;
+
   final DateTime Function() _clock;
   final String Function() _idGenerator;
 
@@ -73,6 +82,17 @@ class TaskServiceImpl implements TaskService {
   Future<void> delete(String id) async {
     final removed = await _repo.delete(id);
     if (removed == 0) throw _error('task.notFound');
+    try {
+      await onDeleted?.call(id);
+    } on Object catch (error, stack) {
+      AppLogger.instance.exception(
+        'task',
+        'delete.cleanupFailed',
+        error,
+        stack,
+        {'taskId': id},
+      );
+    }
     AppLogger.instance.info('task', 'delete', {'taskId': id});
   }
 

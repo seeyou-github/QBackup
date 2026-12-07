@@ -162,9 +162,8 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
     );
     if (confirmed != true) return;
     try {
+      // 快照由 TaskService 在删除时一并清理，这里不用再单独删。
       await ref.read(taskServiceProvider).delete(task.id);
-      final store = await ref.read(compressTaskSnapshotStoreProvider.future);
-      await store.delete(task.id);
     } on AppError catch (error) {
       if (mounted) showAppAlert(context, l10n.saveFailed(error.code ?? ''));
     }

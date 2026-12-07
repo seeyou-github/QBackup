@@ -4,9 +4,10 @@ import '../../core/app_info.dart';
 import '../../core/errors/app_error.dart';
 import '../../core/logging/app_logger.dart';
 import '../../domain/backup/bundle.dart';
-import '../../domain/models/compress_task_snapshot.dart';
+import '../../domain/backup/snapshot_backup.dart';
 import '../../domain/models/remote.dart';
 import '../../domain/models/remote_config.dart';
+import '../../domain/models/task.dart';
 import '../../domain/rules/rule_codec.dart';
 import '../local/compress_task_snapshot_store.dart';
 import '../repos/exclude_repository.dart';
@@ -93,6 +94,7 @@ class BackupService {
     final remoteList = includeRemotes
         ? await remotes.list()
         : const <RemoteConfig>[];
+    final taskList = includeTasks ? await tasks.list() : const <Task>[];
     return BackupBundle(
       manifest: BackupManifest(
         schemaVersion: BackupBundle.currentSchemaVersion,
@@ -112,23 +114,37 @@ class BackupService {
             }
           : const {},
       remotes: remoteList,
-      tasks: includeTasks ? await tasks.list() : const [],
+      tasks: taskList,
       excludes: scope.contains(BackupScope.excludes)
           ? await excludes.load()
           : const ExcludeRuleSet(),
-      snapshots: includeSnapshots ? await _snapshots() : const {},
+      snapshots: includeSnapshots ? await _snapshots(taskList) : const [],
     );
   }
 
-  /// 读出全部压缩任务快照。
+  /// 读出「能绑定到任务」的压缩快照。
+  ///
+  /// 快照不能单独存在：只导出 [tasks] 里确实存在的 taskId，其余（任务已删、
+  /// 快照残留）一律不带进包。
   ///
   /// 读失败直接抛错：宁可这次备份/还原失败，也不能产出「快照为空」的包——
-  /// 拿那样一份包还原会把本地快照清掉，所有压缩任务都要全量重压。
-  Future<Map<String, CompressTaskSnapshot>> _snapshots() async {
+  /// 那样包里就少了一整段数据，用户会以为已经备份好了。
+  Future<List<SnapshotBackup>> _snapshots(List<Task> tasks) async {
     final open = snapshotStore;
-    if (open == null) return const {};
+    if (open == null || tasks.isEmpty) return const [];
     try {
-      return await (await open()).loadAll();
+      final all = await (await open()).loadAll();
+      final byId = {for (final task in tasks) task.id: task};
+      return [
+        for (final entry in all.entries)
+          if (byId[entry.key] != null)
+            SnapshotBackup(
+              taskId: entry.key,
+              taskName: byId[entry.key]!.name,
+              updatedAt: entry.value.updatedAt,
+              snapshot: entry.value.snapshot,
+            ),
+      ];
     } on Object catch (error, stack) {
       AppLogger.instance.exception(
         'backup',
@@ -148,7 +164,9 @@ class BackupService {
 
   /// 还原：只处理包里声明过的域，未声明的域保持现状。
   ///
-  /// 任何一步抛错都会尽力把现有配置写回去——调用方据此提示「现有数据未变」。
+  /// 语义是**合并**：任务、远端、排除规则并进来，本地多出来的保留；压缩快照
+  /// 逐个任务比较时间，包里的更新才覆盖。任何一步抛错都会把现有配置按「覆盖」
+  /// 方式写回去——调用方据此提示「现有数据未变」。
   Future<RestoreResult> restore(BackupBundle bundle) async {
     final before = await collect();
     try {
@@ -156,7 +174,8 @@ class BackupService {
     } on Object catch (error, stack) {
       AppLogger.instance.exception('backup', 'restore.failed', error, stack);
       try {
-        await _apply(before);
+        // 回滚必须覆盖式：合并写法只会往里加，撤不掉这次新写入的任务/远端。
+        await _apply(before, merge: false);
       } on Object catch (rollbackError, rollbackStack) {
         // 回滚也失败只能记日志：此时配置可能是半新半旧的，界面会重新读一遍。
         AppLogger.instance.exception(
@@ -170,7 +189,11 @@ class BackupService {
     }
   }
 
-  Future<RestoreResult> _apply(BackupBundle bundle) async {
+  /// 写入配置。
+  ///
+  /// [merge] 为真（还原的正常路径）时只增改、不删除本地已有数据；为假
+  /// （失败回滚）时按「覆盖」写回，把这次新增的条目一并清掉。
+  Future<RestoreResult> _apply(BackupBundle bundle, {bool merge = true}) async {
     final scope = bundle.manifest.scope;
     var taskCount = 0;
     var remoteCount = 0;
@@ -179,9 +202,11 @@ class BackupService {
     var snapshotCount = 0;
 
     if (scope.contains(BackupScope.remotes)) {
-      final keep = {for (final remote in bundle.remotes) remote.id};
-      for (final existing in await remotes.list()) {
-        if (!keep.contains(existing.id)) await remotes.delete(existing.id);
+      if (!merge) {
+        final keep = {for (final remote in bundle.remotes) remote.id};
+        for (final existing in await remotes.list()) {
+          if (!keep.contains(existing.id)) await remotes.delete(existing.id);
+        }
       }
       for (final remote in bundle.remotes) {
         await remotes.save(remote);
@@ -190,9 +215,11 @@ class BackupService {
     }
 
     if (scope.contains(BackupScope.tasks)) {
-      final keep = {for (final task in bundle.tasks) task.id};
-      for (final existing in await tasks.list()) {
-        if (!keep.contains(existing.id)) await tasks.delete(existing.id);
+      if (!merge) {
+        final keep = {for (final task in bundle.tasks) task.id};
+        for (final existing in await tasks.list()) {
+          if (!keep.contains(existing.id)) await tasks.delete(existing.id);
+        }
       }
       for (final task in bundle.tasks) {
         final found = await tasks.findById(task.id);
@@ -206,16 +233,52 @@ class BackupService {
     }
 
     if (scope.contains(BackupScope.excludes)) {
-      await excludes.replaceAll(bundle.excludes);
-      ruleCount = bundle.excludes.dirs.length + bundle.excludes.files.length;
+      if (merge) {
+        // 合并：本地规则一条不丢，包里的并进来；重复的由 Set 去掉。
+        final current = await excludes.load();
+        final merged = ExcludeRuleSet(
+          dirs: {...current.dirs, ...bundle.excludes.dirs}.toList(),
+          files: {...current.files, ...bundle.excludes.files}.toList(),
+        );
+        await excludes.replaceAll(merged);
+        ruleCount = merged.dirs.length + merged.files.length;
+      } else {
+        await excludes.replaceAll(bundle.excludes);
+        ruleCount = bundle.excludes.dirs.length + bundle.excludes.files.length;
+      }
     }
 
     if (scope.contains(BackupScope.compressSnapshot)) {
       final open = snapshotStore;
       if (open != null) {
-        // 覆盖式：包里没有的任务，本地快照一并清掉。
-        await (await open()).replaceAll(bundle.snapshots);
-        snapshotCount = bundle.snapshots.length;
+        final store = await open();
+        // 快照必须挂在真实任务上：任务域已在上面合并过，这里再兜一次底。
+        final taskIds = {for (final task in await tasks.list()) task.id};
+        final local = await store.loadAll();
+        if (!merge) {
+          final keep = {for (final item in bundle.snapshots) item.taskId};
+          for (final taskId in local.keys) {
+            if (!keep.contains(taskId)) await store.delete(taskId);
+          }
+        }
+        var applied = 0;
+        for (final item in bundle.snapshots) {
+          if (!taskIds.contains(item.taskId)) continue;
+          final existing = local[item.taskId];
+          // 同一个任务：包里的快照更旧（或一样旧）说明本地压过更新的，不覆盖。
+          if (merge &&
+              existing != null &&
+              !item.updatedAt.isAfter(existing.updatedAt)) {
+            continue;
+          }
+          await store.restore(
+            item.taskId,
+            item.snapshot,
+            updatedAt: item.updatedAt,
+          );
+          applied++;
+        }
+        snapshotCount = applied;
       }
     }
 

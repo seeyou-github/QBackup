@@ -1,6 +1,16 @@
 import '../../domain/models/compress_task_snapshot.dart';
 import 'compress_snapshot_database.dart';
 
+/// 一个任务的快照 + 最后一次写入时间。
+///
+/// 备份包里这两样必须一起走：还原时要判断「包里的快照是不是比本地的旧」。
+class StoredSnapshot {
+  const StoredSnapshot({required this.snapshot, required this.updatedAt});
+
+  final CompressTaskSnapshot snapshot;
+  final DateTime updatedAt;
+}
+
 /// 压缩任务快照的读写（SQLite，一个任务一批行）。
 ///
 /// **为什么不再是一个任务一份 JSON**：11 万个文件条目的快照约 14MB，
@@ -21,29 +31,34 @@ class CompressTaskSnapshotStore {
   /// 该任务有记录的一级文件夹（含源文件夹已被删除、只剩旧包的）。
   List<String> roots(String taskId) => _db.rootsOf(taskId);
 
-  /// 全部任务的快照（备份包导出用）。
-  Future<Map<String, CompressTaskSnapshot>> loadAll() async {
-    final result = <String, CompressTaskSnapshot>{};
-    for (final taskId in _db.taskIds()) {
-      final snapshot = await load(taskId);
-      if (snapshot != null) result[taskId] = snapshot;
+  /// 全部任务的快照与各自的写入时间（备份包导出用）。
+  Future<Map<String, StoredSnapshot>> loadAll() async {
+    final result = <String, StoredSnapshot>{};
+    for (final stamp in _db.taskStamps()) {
+      final snapshot = await load(stamp.taskId);
+      if (snapshot == null) continue;
+      result[stamp.taskId] = StoredSnapshot(
+        snapshot: snapshot,
+        updatedAt: stamp.updatedAt,
+      );
     }
     return result;
   }
 
-  /// 用包里的数据整体替换全库（备份还原用）。
+  /// 用备份包里的数据整体替换**一个任务**的快照（还原用）。
   ///
-  /// 覆盖式：包里没有的任务，本地快照一并清掉——还原后的状态就是备份那一刻
-  /// 的状态，不做任何合并。
-  Future<void> replaceAll(Map<String, CompressTaskSnapshot> snapshots) async {
-    _db.replaceAll({
-      for (final entry in snapshots.entries)
-        entry.key: (
-          policy: entry.value.checksumPolicy,
-          roots: _groupByRoot(entry.value),
-        ),
-    });
-  }
+  /// [updatedAt] 保留包里记录的时间：还原后再导出，时间不会因为「刚刚写过」
+  /// 而变新，跨设备合并时才能正确判断谁更新。
+  Future<void> restore(
+    String taskId,
+    CompressTaskSnapshot snapshot, {
+    required DateTime updatedAt,
+  }) async => _db.replaceTask(
+    taskId,
+    checksumPolicy: snapshot.checksumPolicy,
+    updatedAt: updatedAt,
+    roots: _groupByRoot(snapshot),
+  );
 
   Future<CompressTaskSnapshot?> load(String taskId) async {
     final policy = _db.policyOf(taskId);
@@ -101,25 +116,25 @@ class CompressTaskSnapshotStore {
     String taskId,
     CompressTaskSnapshot snapshot, {
     String? root,
+    DateTime? updatedAt,
   }) async {
+    final at = updatedAt ?? DateTime.now().toUtc();
     if (root != null) {
       _db.replaceRoot(
         taskId,
         root,
         checksumPolicy: snapshot.checksumPolicy,
         rows: _rowsOf(snapshot, root),
+        updatedAt: at,
       );
       return;
     }
-    _db.deleteTask(taskId);
-    for (final entry in _groupByRoot(snapshot).entries) {
-      _db.replaceRoot(
-        taskId,
-        entry.key,
-        checksumPolicy: snapshot.checksumPolicy,
-        rows: entry.value,
-      );
-    }
+    _db.replaceTask(
+      taskId,
+      checksumPolicy: snapshot.checksumPolicy,
+      updatedAt: at,
+      roots: _groupByRoot(snapshot),
+    );
   }
 
   Future<void> delete(String taskId) async => _db.deleteTask(taskId);

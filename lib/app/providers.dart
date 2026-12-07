@@ -96,7 +96,14 @@ final excludeRepositoryProvider = Provider<ExcludeRepository>(
 );
 
 final taskServiceProvider = Provider<TaskService>(
-  (ref) => TaskServiceImpl(ref.watch(taskRepositoryProvider)),
+  (ref) => TaskServiceImpl(
+    ref.watch(taskRepositoryProvider),
+    // 任务删除后同步清掉它的压缩快照：快照不能脱离任务存在。
+    onDeleted: (id) async {
+      final store = await ref.read(compressTaskSnapshotStoreProvider.future);
+      await store.delete(id);
+    },
+  ),
 );
 
 final tasksProvider = FutureProvider<List<Task>>(

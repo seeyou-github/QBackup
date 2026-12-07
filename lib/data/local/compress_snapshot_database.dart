@@ -51,9 +51,20 @@ class CompressSnapshotDatabase {
     _db.execute('''
       CREATE TABLE IF NOT EXISTS snap_meta (
         task_id TEXT PRIMARY KEY,
-        checksum_policy TEXT NOT NULL DEFAULT 'size'
+        checksum_policy TEXT NOT NULL DEFAULT 'size',
+        updated_at INTEGER NOT NULL DEFAULT 0
       )
     ''');
+    // 早期版本没有 updated_at：补一列而不是重建表，免得几十万条快照白丢。
+    final columns = {
+      for (final row in _db.select('PRAGMA table_info(snap_meta)'))
+        row['name'] as String,
+    };
+    if (!columns.contains('updated_at')) {
+      _db.execute(
+        'ALTER TABLE snap_meta ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0',
+      );
+    }
     // 一张条目表容纳三类记录：file / copy / archive。
     // root 是一级文件夹名（散文件用自身文件名），按它整块替换。
     _db.execute('''
@@ -83,13 +94,34 @@ class CompressSnapshotDatabase {
     [taskId],
   );
 
-  /// 有快照记录的任务 id（导出备份包时按任务读取）。
-  List<String> taskIds() => [
+  /// 有快照记录的任务与「快照写入时间」（导出备份包时按任务读取）。
+  ///
+  /// 时间取最后一次写入的墙钟时间：还原时用它判断「包里的快照是不是更旧」。
+  List<({String taskId, DateTime updatedAt})> taskStamps() => [
     for (final row in _db.select(
-      'SELECT task_id FROM snap_meta ORDER BY task_id',
+      'SELECT task_id, updated_at FROM snap_meta ORDER BY task_id',
     ))
-      row['task_id'] as String,
+      (
+        taskId: row['task_id'] as String,
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(
+          (row['updated_at'] as int?) ?? 0,
+          isUtc: true,
+        ),
+      ),
   ];
+
+  /// 快照写入时间；没有该任务时返回 null。
+  DateTime? stampOf(String taskId) {
+    final rows = _db.select(
+      'SELECT updated_at FROM snap_meta WHERE task_id = ?',
+      [taskId],
+    );
+    if (rows.isEmpty) return null;
+    return DateTime.fromMillisecondsSinceEpoch(
+      (rows.first['updated_at'] as int?) ?? 0,
+      isUtc: true,
+    );
+  }
 
   String? policyOf(String taskId) {
     final rows = _db.select(
@@ -117,6 +149,7 @@ class CompressSnapshotDatabase {
     String root, {
     required String checksumPolicy,
     required List<SnapshotRow> rows,
+    DateTime? updatedAt,
   }) {
     _db.execute('BEGIN');
     try {
@@ -147,9 +180,12 @@ class CompressSnapshotDatabase {
         insert.close();
       }
       _db.execute(
-        'INSERT INTO snap_meta (task_id, checksum_policy) VALUES (?, ?) '
-        'ON CONFLICT(task_id) DO UPDATE SET checksum_policy = excluded.checksum_policy',
-        [taskId, checksumPolicy],
+        'INSERT INTO snap_meta (task_id, checksum_policy, updated_at) '
+        'VALUES (?, ?, ?) '
+        'ON CONFLICT(task_id) DO UPDATE SET '
+        'checksum_policy = excluded.checksum_policy, '
+        'updated_at = excluded.updated_at',
+        [taskId, checksumPolicy, _millisOf(updatedAt)],
       );
       _db.execute('COMMIT');
     } on Object {
@@ -158,54 +194,60 @@ class CompressSnapshotDatabase {
     }
   }
 
-  /// 整体替换全库（一个事务）：还原备份包时用。
+  /// 整体替换一个任务的全部记录（一个事务）：还原备份包时用。
   ///
-  /// [tasks] 是 taskId → (校验策略, 一级文件夹 → 行)。先清空，避免包里没有的
-  /// 任务在本地留下旧记录。
-  void replaceAll(
-    Map<String, ({String policy, Map<String, List<SnapshotRow>> roots})> tasks,
-  ) {
+  /// 与逐 root 调 [replaceRoot] 的区别：只开一次事务，写入时间由调用方给定
+  /// （还原要保留包里的快照时间，不能写成「现在」）。
+  void replaceTask(
+    String taskId, {
+    required String checksumPolicy,
+    required DateTime updatedAt,
+    required Map<String, List<SnapshotRow>> roots,
+  }) {
     _db.execute('BEGIN');
     try {
-      _db.execute('DELETE FROM snap_entry');
-      _db.execute('DELETE FROM snap_meta');
+      _db.execute('DELETE FROM snap_entry WHERE task_id = ?', [taskId]);
       final insert = _db.prepare(
         'INSERT OR REPLACE INTO snap_entry '
         '(task_id, kind, root, name, size, mtime, checksum, hot, encrypted) '
         'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       );
-      final meta = _db.prepare(
-        'INSERT INTO snap_meta (task_id, checksum_policy) VALUES (?, ?)',
-      );
       try {
-        for (final task in tasks.entries) {
-          meta.execute([task.key, task.value.policy]);
-          for (final root in task.value.roots.entries) {
-            for (final row in root.value) {
-              insert.execute([
-                task.key,
-                row.kind,
-                root.key,
-                row.name,
-                row.size,
-                row.mtime,
-                row.checksum,
-                row.hot ? 1 : 0,
-                row.encrypted ? 1 : 0,
-              ]);
-            }
+        for (final root in roots.entries) {
+          for (final row in root.value) {
+            insert.execute([
+              taskId,
+              row.kind,
+              root.key,
+              row.name,
+              row.size,
+              row.mtime,
+              row.checksum,
+              row.hot ? 1 : 0,
+              row.encrypted ? 1 : 0,
+            ]);
           }
         }
       } finally {
         insert.close();
-        meta.close();
       }
+      _db.execute(
+        'INSERT INTO snap_meta (task_id, checksum_policy, updated_at) '
+        'VALUES (?, ?, ?) '
+        'ON CONFLICT(task_id) DO UPDATE SET '
+        'checksum_policy = excluded.checksum_policy, '
+        'updated_at = excluded.updated_at',
+        [taskId, checksumPolicy, updatedAt.millisecondsSinceEpoch],
+      );
       _db.execute('COMMIT');
     } on Object {
       _db.execute('ROLLBACK');
       rethrow;
     }
   }
+
+  static int _millisOf(DateTime? value) =>
+      (value ?? DateTime.now().toUtc()).millisecondsSinceEpoch;
 
   void deleteTask(String taskId) {
     _db.execute('BEGIN');

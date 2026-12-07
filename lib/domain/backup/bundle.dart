@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import '../../core/errors/app_error.dart';
-import '../models/compress_task_snapshot.dart';
 import '../models/remote.dart';
 import '../models/task.dart';
 import '../rules/rule_codec.dart';
+import 'snapshot_backup.dart';
 
 /// 备份包覆盖的数据域（设计文档 §6.10）。
 ///
@@ -95,7 +95,7 @@ typedef BundleMigrator = Map<String, List<int>> Function(
 /// remotes.json    [RemoteConfig...]
 /// tasks.json      [Task...]
 /// excludes.json   {"dirs": [...], "files": [...]}
-/// compress_snapshot.json  {"version": 1, "tasks": {"<taskId>": {...}}}
+/// compress_snapshot.json  {"version": 1, "tasks": {"<taskId>": {name, updatedAt, …}}}
 /// ```
 ///
 /// 包内是按域拆开的**导出格式**，与本地 `config/settings.json` 的分段结构不同：
@@ -107,7 +107,7 @@ class BackupBundle {
     this.remotes = const [],
     this.tasks = const [],
     this.excludes = const ExcludeRuleSet(),
-    this.snapshots = const {},
+    this.snapshots = const [],
   });
 
   /// 当前写出的包版本。
@@ -129,8 +129,8 @@ class BackupBundle {
   final List<Task> tasks;
   final ExcludeRuleSet excludes;
 
-  /// 压缩任务快照：taskId → 该任务上次执行后的源文件/压缩包状态。
-  final Map<String, CompressTaskSnapshot> snapshots;
+  /// 压缩任务快照：每项都绑定一个任务（taskId + 任务名 + 快照时间）。
+  final List<SnapshotBackup> snapshots;
 
   bool get isEmpty =>
       tasks.isEmpty &&
@@ -178,10 +178,7 @@ class BackupBundle {
       // 快照为空也要写：还原据此清空本地快照，而不是「猜着保留」。
       files[snapshotFile] = _encodeJson({
         'version': 1,
-        'tasks': {
-          for (final entry in snapshots.entries)
-            entry.key: entry.value.toJson(),
-        },
+        'tasks': {for (final item in snapshots) item.taskId: item.toJson()},
       });
     }
     return files;
@@ -231,7 +228,7 @@ class BackupBundle {
           : const ExcludeRuleSet(),
       snapshots: manifest.covers(BackupScope.compressSnapshot)
           ? _readSnapshots(upgraded.files)
-          : const {},
+          : const [],
     );
   }
 
@@ -316,22 +313,21 @@ class BackupBundle {
   ///
   /// 声明了该域却没有文件（旧包或手工裁剪过）：当空快照处理，让整包仍能还原，
   /// 只是压缩任务会按首次执行重建。
-  static Map<String, CompressTaskSnapshot> _readSnapshots(
-    Map<String, List<int>> files,
-  ) {
+  static List<SnapshotBackup> _readSnapshots(Map<String, List<int>> files) {
     final bytes = files[snapshotFile];
-    if (bytes == null) return const {};
+    if (bytes == null) return const [];
     final json = _decodeObject(bytes);
     final tasks = json['tasks'];
-    if (tasks is! Map) return const {};
+    if (tasks is! Map) return const [];
     try {
-      return {
+      return [
         for (final entry in tasks.entries)
           if (entry.value is Map)
-            entry.key.toString(): CompressTaskSnapshot.fromJson(
+            SnapshotBackup.fromJson(
+              entry.key.toString(),
               Map<String, Object?>.from(entry.value! as Map),
             ),
-      };
+      ];
     } on Object catch (error) {
       throw AppError(
         AppErrorCategory.config,
