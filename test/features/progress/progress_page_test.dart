@@ -53,10 +53,11 @@ class _FakeDownloadTasksController extends DownloadTasksController {
   void cancel(String id) => cancelled.add(id);
 }
 
-Task _task() => Task(
+Task _task({TransferMode mode = TransferMode.direct}) => Task(
   id: 't1',
   name: '照片备份',
   direction: SyncDirection.localToRemoteSync,
+  mode: mode,
   local: const LocalRoot.path('/data'),
   remote: const WebDavTarget(remoteId: 'r1', path: 'backup'),
   createdAt: DateTime.utc(2026, 12, 1),
@@ -108,7 +109,8 @@ void main() {
     tester,
   ) async {
     final controllerState = RunViewState(
-      task: _task(),
+      // 日志只给压缩看，所以这里用压缩任务。
+      task: _task(mode: TransferMode.compress),
       running: true,
       progress: const RunProgress(
         phase: RunPhase.transfer,
@@ -145,6 +147,32 @@ void main() {
 
     await tester.tap(find.text('取消运行'));
     expect(fake.cancelCalls, 1);
+  });
+
+  testWidgets('同步任务不摆日志下拉框', (tester) async {
+    final fake = _FakeRunController(
+      RunViewState(
+        task: _task(),
+        running: true,
+        progress: const RunProgress(
+          phase: RunPhase.transfer,
+          totalFiles: 2,
+          doneFiles: 1,
+          failedFiles: 0,
+          totalBytes: 20,
+          doneBytes: 10,
+          speed: 0,
+        ),
+        log: const [
+          RunLogEvent.phase(RunPhase.scan),
+          RunLogEvent.file('a.txt', true),
+        ],
+      ),
+    );
+    await pumpPage(tester, fake);
+
+    expect(find.text('照片备份 · 传输'), findsOneWidget);
+    expect(find.text('日志'), findsNothing);
   });
 
   testWidgets('下载任务单独成行：进度、状态与时间，且没有日志下拉框', (tester) async {

@@ -7,6 +7,7 @@ import '../../../core/format/byte_format.dart';
 import '../../../core/widgets/app_alert.dart';
 import '../../../domain/models/download_task.dart';
 import '../../../domain/models/run_record.dart';
+import '../../../domain/models/task.dart';
 import '../../../domain/run/progress.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../application/download_tasks_controller.dart';
@@ -307,20 +308,25 @@ Color _downloadStatusColor(ThemeData theme, DownloadTaskStatus status) =>
     };
 
 /// 活跃运行卡片：外壳只负责排版，每一块自己订阅需要的状态。
-class _ActiveRun extends StatelessWidget {
+class _ActiveRun extends ConsumerWidget {
   const _ActiveRun();
 
   @override
-  Widget build(BuildContext context) {
-    return const Column(
+  Widget build(BuildContext context, WidgetRef ref) {
+    // 日志只给压缩看：一次要产好几个包、耗时也长，出问题得知道卡在哪一步。
+    // 同步任务的信息（阶段、文件数、大小、失败数）全都已经在进度条和错误行
+    // 里了，再挂个折叠日志只是噪音。
+    final mode = ref.watch(runControllerProvider.select((s) => s.task?.mode));
+
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _ActiveHeader(),
-        SizedBox(height: 12),
-        _ActiveProgress(),
-        _ActiveError(),
-        _ActiveQueue(),
-        _ActiveLog(),
+        const _ActiveHeader(),
+        const SizedBox(height: 12),
+        const _ActiveProgress(),
+        const _ActiveError(),
+        const _ActiveQueue(),
+        if (mode == TransferMode.compress) const _ActiveLog(),
       ],
     );
   }
