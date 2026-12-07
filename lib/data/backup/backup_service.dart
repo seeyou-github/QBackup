@@ -1,7 +1,9 @@
 import 'dart:io' show Platform;
 
 import '../../core/app_info.dart';
+import '../../core/security/local_field_codec.dart';
 import '../../domain/backup/bundle.dart';
+import '../../domain/models/remote.dart';
 import '../../domain/models/remote_config.dart';
 import '../../domain/rules/rule_codec.dart';
 import '../db/app_database.dart';
@@ -80,6 +82,10 @@ class BackupService {
   Future<BackupBundle> collect({Set<BackupScope> scope = allScopes}) async {
     final includeTasks = scope.contains(BackupScope.tasks);
     final includeRemotes = scope.contains(BackupScope.remotes);
+    if (includeRemotes) await _ensureSealedPasswords();
+    final remoteList = includeRemotes
+        ? await remotes.list()
+        : const <RemoteConfig>[];
     return BackupBundle(
       manifest: BackupManifest(
         schemaVersion: BackupBundle.currentSchemaVersion,
@@ -87,6 +93,10 @@ class BackupService {
         platform: platform ?? currentPlatform,
         exportedAt: _clock().toUtc(),
         scope: scope,
+        // 远端口令以密文随包走（见 local_field_codec），这里如实标记。
+        includesCredentials: remoteList.any(
+          (remote) => remote.webdav?.password.isNotEmpty ?? false,
+        ),
       ),
       settings: scope.contains(BackupScope.settings)
           ? {
@@ -94,7 +104,7 @@ class BackupService {
                 if (isBackedUpSetting(entry.key)) entry.key: entry.value,
             }
           : const {},
-      remotes: includeRemotes ? await remotes.list() : const [],
+      remotes: remoteList,
       tasks: includeTasks ? await tasks.list() : const [],
       excludes: scope.contains(BackupScope.excludes)
           ? await excludes.load()
@@ -104,6 +114,31 @@ class BackupService {
 
   /// 还原前快照：与 `collect(allScopes)` 等价，单独命名以表达用途。
   Future<BackupBundle> preSnapshot() => collect();
+
+  /// 把只存在系统安全存储里的口令补进配置（只补缺，不覆盖）。
+  ///
+  /// 早期版本把口令放在 `flutter_secure_storage`（按机器加密），只留一个
+  /// `passwordRef` 指向它。这种配置导出的包不含口令，换台机器还原就用不了。
+  /// 这里在生成包之前把它封一次写进配置，让口令跟着包走。
+  ///
+  /// 幂等：有密文的直接跳过；读不到口令的也跳过。任何异常都不影响出包。
+  Future<void> _ensureSealedPasswords() async {
+    final store = credentials;
+    if (store == null) return;
+    try {
+      for (final remote in await remotes.list()) {
+        final webdav = remote.webdav;
+        if (webdav == null) continue;
+        if (webdav.passwordSealed.isNotEmpty) continue;
+        if (webdav.passwordRef.isEmpty) continue;
+        final plain = await store.read(webdav.passwordRef);
+        if (plain == null || plain.isEmpty) continue;
+        await remotes.save(remote.withWebDavPasswordSealed(sealField(plain)));
+      }
+    } on Object {
+      // 补密文失败不该拦备份：包照出，只是这台设备的命令牌需要重填。
+    }
+  }
 
   /// 事务式还原：只处理包里声明过的域，未声明的域保持现状。
   ///
@@ -177,8 +212,13 @@ class BackupService {
     if (store == null) return const [];
     final missing = <String>[];
     for (final remote in bundle.remotes) {
+      final webdav = remote.webdav;
       final ref = switch (remote.kind) {
-        RemoteKind.webdav => remote.webdav?.passwordRef ?? '',
+        // 有密文就说明口令跟着配置走了，不算缺。
+        RemoteKind.webdav =>
+          webdav == null
+              ? ''
+              : (webdav.password.isNotEmpty ? '' : webdav.passwordRef),
         RemoteKind.lan => '',
         // 本机文件夹目标不需要凭据。
         RemoteKind.local => '',

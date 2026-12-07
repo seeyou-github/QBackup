@@ -109,6 +109,21 @@ void main() {
     expect(bundle.settings['verify.mode'], 'strict');
   });
 
+  test('只存在安全存储里的口令，出包前补成密文（且只补一次）', () async {
+    await seed();
+    // 老版本形态：库里只有引用键，口令在系统安全存储里。
+    await credentials.write('remote.r1.password', 'secret');
+
+    final first = await service.collect();
+    expect(first.remotes.single.webdav!.password, 'secret');
+    expect(first.remotes.single.webdav!.passwordSealed, startsWith('qb1:'));
+    expect(first.manifest.includesCredentials, isTrue);
+
+    // 补一次就够：再出包内容不能变，否则自动备份的「没变就不传」会一直失效。
+    final second = await service.collect();
+    expect(second.digest, first.digest);
+  });
+
   test('collect 按 scope 只取需要的域', () async {
     await seed();
 

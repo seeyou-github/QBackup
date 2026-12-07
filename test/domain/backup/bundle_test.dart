@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/core/errors/app_error.dart';
+import 'package:qbackup/core/security/local_field_codec.dart';
 import 'package:qbackup/domain/backup/bundle.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
@@ -85,11 +86,44 @@ void main() {
     expect(manifest['schemaVersion'], 1);
     expect(manifest['includesCredentials'], isFalse);
 
-    // 任何文件里都不应出现口令键
+    // 口令只以密文出现：没有口令的设备不该凭空多出一个 password 字段。
     for (final bytes in files.values) {
       final text = utf8.decode(bytes);
-      expect(text.contains('"password"'), isFalse, reason: '包内不得含口令字段');
+      expect(text.contains('"password"'), isFalse, reason: '没存口令就不该有口令字段');
     }
+  });
+
+  test('远端口令以密文随包，包里读不到明文', () {
+    final withPassword = RemoteConfig(
+      id: 'r1',
+      name: 'NAS',
+      kind: RemoteKind.webdav,
+      webdav: WebDavRemoteConfig(
+        url: 'https://nas.example.com/dav/',
+        username: 'alice',
+        passwordRef: 'remote.r1.password',
+        passwordSealed: sealField('s3cret'),
+      ),
+    );
+    final files = BackupBundle(
+      manifest: BackupManifest(
+        schemaVersion: BackupBundle.currentSchemaVersion,
+        appVersion: '0.1.0',
+        platform: 'windows',
+        exportedAt: DateTime.utc(2026, 12, 2),
+        scope: const {BackupScope.remotes},
+        includesCredentials: true,
+      ),
+      remotes: [withPassword],
+    ).encodeFiles();
+
+    final text = utf8.decode(files[BackupBundle.remotesFile]!);
+    expect(text, contains('"password"'));
+    expect(text, isNot(contains('s3cret')), reason: '包里不能出现明文口令');
+
+    // 换台机器还原后能解回原口令——这正是「导出包可迁移」的前提。
+    final restored = BackupBundle.decode(files);
+    expect(restored.remotes.single.webdav!.password, 's3cret');
   });
 
   test('scope 决定包内文件集合', () {
