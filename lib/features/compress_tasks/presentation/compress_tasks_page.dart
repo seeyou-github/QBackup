@@ -91,18 +91,25 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
 
   Task get task => widget.task;
 
-  /// 执行整条压缩任务：挡并发 → 过 Zip 口令 → 比对 → 只处理有变动的行。
+  /// 执行整条压缩任务：挡并发 → 比对 → 只在真有加密变动时过口令 → 压变动的行。
   ///
   /// 这里刻意和详情页顶部「执行」用同一条链路（[CompressTaskRunner]），
   /// 不走老压缩管线：老管线按自己的口径把一级子文件夹全压一遍，写的是另一
   /// 份产物清单，压完再进详情页看到的还是「已变更」。
   Future<void> _run() async {
     if (!_ensureIdle()) return;
-    final grant = await requestZipPassword(context, task);
-    if (!grant.granted || !mounted) return;
     await ref
         .read(compressTaskRunnerProvider.notifier)
-        .run(task, password: grant.password);
+        .run(
+          task,
+          // 口令框不在开跑时弹：执行器扫完、确认有加密产物要重建才会调这个回调。
+          requestPassword: () async {
+            if (!mounted) return null;
+            final grant = await requestZipPassword(context, task);
+            if (!grant.granted || !mounted) return null;
+            return grant.password;
+          },
+        );
   }
 
   /// 已经有任务在跑时再点「执行」不能静默丢弃。

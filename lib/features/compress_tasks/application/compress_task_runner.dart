@@ -57,9 +57,14 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
 
   /// 比对 + 执行整条压缩任务；返回卡片上要显示的结论。
   ///
-  /// 返回 null 表示这次点击没跑起来（已经有任务在跑）。调用方负责先过口令
-  /// 门禁与并发检查。
-  Future<TaskRunResult?> run(Task task, {String? password}) async {
+  /// 返回 null 表示这次点击没跑起来（已经有任务在跑）；并发检查由调用方做。
+  ///
+  /// [requestPassword] 是**按需**调用的：先扫描比对，只有真有加密产物要重建
+  /// 时才向用户索取口令。返回 null 表示用户关掉了口令框，这次执行按取消处理。
+  Future<TaskRunResult?> run(
+    Task task, {
+    Future<String?> Function()? requestPassword,
+  }) async {
     if (state.busy) return null;
     final token = CancellationToken();
     _token = token;
@@ -70,7 +75,6 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
     AppLogger.instance.info('ui', 'compressTask.run', {
       'taskId': task.id,
       'name': task.name,
-      'encrypted': password != null,
     });
 
     CompressTaskDetailController? controller;
@@ -84,10 +88,11 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
         controller.addListener(_publish);
         // 和详情页一样：先比对（只读源目录 + 快照），再只处理有变动的行。
         await controller.load(cancel: token);
-        // 比对中途被叫停：没有完整计划，不能拿半张表去压。
-        result = token.isCancelled
-            ? const TaskRunResult(outcome: TaskRunOutcome.cancelled)
-            : await _execute(controller, password: password, token: token);
+        result = await _runAfterLoad(
+          controller,
+          token: token,
+          requestPassword: requestPassword,
+        );
       }
     } on Object catch (error, stack) {
       AppLogger.instance.exception(
@@ -115,6 +120,37 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
     ref.invalidate(runHistoryProvider);
     ref.invalidate(latestRunProvider(task.id));
     return result;
+  }
+
+  /// 扫描比对完成后才决定要不要问口令，然后执行。
+  ///
+  /// 任务开了加密不等于这次有加密产物要重建——没变的加密文件不重压，
+  /// 自然不该在刚点执行时就弹口令框。
+  Future<TaskRunResult> _runAfterLoad(
+    CompressTaskDetailController controller, {
+    required CancellationToken token,
+    Future<String?> Function()? requestPassword,
+  }) async {
+    // 比对中途被叫停：没有完整计划，不能拿半张表去压。
+    if (token.isCancelled) {
+      return const TaskRunResult(outcome: TaskRunOutcome.cancelled);
+    }
+    String? password;
+    if (controller.plan?.needsZipPassword ?? false) {
+      final ask = requestPassword;
+      if (ask == null) {
+        return const TaskRunResult(
+          outcome: TaskRunOutcome.failure,
+          code: 'compress.password.required',
+        );
+      }
+      password = await ask();
+      if (password == null || token.isCancelled) {
+        // 用户关掉了口令框 / 等待期间点了停止，都按取消处理。
+        return const TaskRunResult(outcome: TaskRunOutcome.cancelled);
+      }
+    }
+    return _execute(controller, password: password, token: token);
   }
 
   /// 停止这一轮：已经压好的行不会重做，剩下的行下次比对时还是「待处理」。

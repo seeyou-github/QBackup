@@ -60,7 +60,10 @@ class _FakeRunner extends CompressTaskRunner {
   CompressTaskRunState build() => const CompressTaskRunState();
 
   @override
-  Future<TaskRunResult?> run(Task task, {String? password}) async {
+  Future<TaskRunResult?> run(
+    Task task, {
+    Future<String?> Function()? requestPassword,
+  }) async {
     runCalls++;
     final result = onRun(this, task);
     // 真实实现也在这里写结论；卡片只负责显示 taskRunResults 里那一行。

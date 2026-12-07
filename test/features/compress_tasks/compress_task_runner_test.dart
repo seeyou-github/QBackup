@@ -219,6 +219,68 @@ void main() {
     expect((await runs.listItems(firstRun.id)).length, firstItems);
   });
 
+  test('加密任务但没有加密产物变动：不索取口令', () async {
+    // Pics 没变但被标成加密：整条任务开了加密，这次却没有加密产物要重建。
+    task = task.copyWith(
+      compress: CompressConfig(
+        outputPath: task.compress!.outputPath,
+        roots: const [
+          RootSelection(relPath: 'Docs'),
+          RootSelection(relPath: 'Pics', encrypt: ZipEncryptScope.all),
+        ],
+        // 加密后缀留空：只改加密范围、不改包名。否则旧包会变成「待清理」
+        // 而触发重建，就不是「没变动」的用例了。
+        encryptedSuffix: '',
+        password: const PasswordSpec(hash: 'x'),
+      ),
+    );
+    var asks = 0;
+
+    final result = await container
+        .read(compressTaskRunnerProvider.notifier)
+        .run(
+          task,
+          requestPassword: () async {
+            asks++;
+            return 'secret';
+          },
+        );
+
+    expect(result!.outcome, TaskRunOutcome.success);
+    expect(asks, 0);
+  });
+
+  test('有加密产物变动：扫描比对完成后才索取口令', () async {
+    scanStarted = Completer<void>();
+    task = task.copyWith(
+      compress: CompressConfig(
+        outputPath: task.compress!.outputPath,
+        roots: const [
+          RootSelection(relPath: 'Docs', encrypt: ZipEncryptScope.all),
+          RootSelection(relPath: 'Pics'),
+        ],
+        encryptedSuffix: '',
+        password: const PasswordSpec(hash: 'x'),
+      ),
+    );
+    var asks = 0;
+
+    final result = await container
+        .read(compressTaskRunnerProvider.notifier)
+        .run(
+          task,
+          requestPassword: () async {
+            // 口令框是在 load()（含扫描）之后才弹的，不是一点击就问。
+            expect(scanStarted!.isCompleted, isTrue);
+            asks++;
+            return 'secret';
+          },
+        );
+
+    expect(result!.outcome, TaskRunOutcome.success);
+    expect(asks, 1);
+  });
+
   test('执行中能停下，结论是已取消', () async {
     scanGate = Completer<void>();
     scanStarted = Completer<void>();

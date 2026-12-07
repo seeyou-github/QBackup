@@ -10,10 +10,12 @@ import '../compress_settings/presentation/password_prompt_dialog.dart';
 /// [password] 为空表示这个任务根本不需要口令（没开加密），执行器不校验它。
 typedef ZipPasswordGrant = ({bool granted, String? password});
 
-/// 压缩任务执行前的口令门禁：加密任务弹框校验，其余直接放行。
+/// 口令框的统一入口：确认本次真需要口令后调用它做校验。
 ///
-/// 详情页顶部「执行」、压缩列表卡片「执行」、差异预览的执行都走这里，
-/// 免得三处各写一遍之后再走偏（例如某处忘了校验口令直接开跑）。
+/// 调用方先用 `CompressTaskPlan.needsZipPassword` 判断「要不要问」，
+/// 这里只管「怎么问」。
+/// 详情页顶部「执行」与压缩列表卡片「执行」共用这两个函数，免得两处各写
+/// 一遍之后走偏（例如某处在扫描前就把框弹出来）。
 Future<ZipPasswordGrant> requestZipPassword(
   BuildContext context,
   Task task,

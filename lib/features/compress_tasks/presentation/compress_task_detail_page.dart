@@ -107,11 +107,19 @@ class _CompressTaskDetailPageState
   Future<void> _run({CompressRow? only}) async {
     final controller = _controller;
     if (controller == null) return;
-    // 口令门禁与卡片上的「执行」共用同一个入口，两边行为不会走偏。
-    final grant = await requestZipPassword(context, widget.task);
-    if (!grant.granted || !mounted) return;
+    String? password;
+    // 和卡片上的「执行」一样：只有这次真要重建加密产物才问口令。
+    // 表格里只跑一行时，只看那一行的产物（别的行要不要加密与本次无关）。
+    final needsPassword = only == null
+        ? controller.plan?.needsZipPassword ?? false
+        : only.needsZipPassword;
+    if (needsPassword) {
+      final grant = await requestZipPassword(context, widget.task);
+      if (!grant.granted || !mounted) return;
+      password = grant.password;
+    }
     final l10n = AppLocalizations.of(context)!;
-    final outcome = await controller.run(password: grant.password, only: only);
+    final outcome = await controller.run(password: password, only: only);
     // 页面已经退掉就别再碰 ref 了（历史照样已经落库，进度页下次进会读到）。
     if (!mounted) return;
     // 历史记录是这次执行写进去的：不失效的话进度页还拿着旧列表。

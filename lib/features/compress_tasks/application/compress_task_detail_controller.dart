@@ -452,7 +452,9 @@ class CompressTaskDetailController extends ChangeNotifier {
             scannedFiles: plan.scannedFiles,
           );
     if (!effective.hasWork) return null;
-    if (config.hasEncryption && (password == null || password.isEmpty)) {
+    // 只有这次真要重建加密产物才要口令。任务开了加密但加密文件没变时，
+    // 调用方不必弹框，这里也不拦。
+    if (effective.needsZipPassword && (password == null || password.isEmpty)) {
       _errorCode = 'compress.password.required';
       _notify();
       return null;

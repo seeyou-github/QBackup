@@ -164,6 +164,10 @@ class CompressRow {
   List<CompressArtifactInfo> get rebuildArtifacts =>
       artifacts.where((artifact) => artifact.rebuild).toList();
 
+  /// 这一行本次要不要口令：只有要重建的产物里有加密包才需要。
+  bool get needsZipPassword =>
+      rebuildArtifacts.any((artifact) => artifact.encrypted);
+
   /// 展示用：当前应有的压缩包 + 快照里记录的压缩包。
   final List<CompressRowArchive> archives;
 
@@ -217,6 +221,11 @@ class CompressTaskPlan {
       rows.fold(0, (sum, row) => sum + row.changes.length);
 
   bool get hasWork => workRows.isNotEmpty;
+
+  /// 整条任务本次要不要口令：任何一行有要重建的加密包都算。
+  ///
+  /// 任务「配置了加密」不等于这次要口令——没变的加密文件不重压，就不必弹框。
+  bool get needsZipPassword => rows.any((row) => row.needsZipPassword);
 
   int get totalArchiveBytes =>
       rows.fold(0, (sum, row) => sum + row.archiveBytes);
