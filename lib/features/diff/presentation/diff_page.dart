@@ -201,7 +201,6 @@ class _DiffBody extends StatelessWidget {
 
     return Column(
       children: [
-        _StatsBar(snapshot: snapshot),
         SwitchListTile(
           dense: true,
           title: Text(l10n.diffOnlyChanges),
@@ -240,73 +239,6 @@ class _DiffBody extends StatelessWidget {
   static String _parentOf(String path) {
     final index = path.lastIndexOf('/');
     return index < 0 ? '' : path.substring(0, index);
-  }
-}
-
-class _StatsBar extends StatelessWidget {
-  const _StatsBar({required this.snapshot});
-
-  final DiffSnapshot snapshot;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
-    final plan = snapshot.plan;
-    final chips = <Widget>[
-      _StatChip(
-        label: l10n.diffAdded(plan.added),
-        color: Colors.green.shade700,
-      ),
-      _StatChip(
-        label: l10n.diffModified(plan.modified),
-        color: Colors.blue.shade700,
-      ),
-      _StatChip(
-        label: l10n.diffDeleted(plan.deleteCount),
-        color: theme.colorScheme.error,
-      ),
-      _StatChip(
-        label: l10n.diffUnchanged(plan.unchanged),
-        color: theme.colorScheme.onSurfaceVariant,
-      ),
-      if (!snapshot.direction.deletesExtras && plan.extrasKept > 0)
-        _StatChip(
-          label: l10n.diffExtrasKept(plan.extrasKept),
-          color: theme.colorScheme.outline,
-        ),
-      if (snapshot.excludedFiles > 0)
-        _StatChip(
-          label: l10n.diffExcluded(snapshot.excludedFiles),
-          color: theme.colorScheme.outline,
-        ),
-    ];
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      child: Wrap(spacing: 8, runSpacing: 8, children: chips),
-    );
-  }
-}
-
-class _StatChip extends StatelessWidget {
-  const _StatChip({required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withAlpha(31),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(color: color),
-      ),
-    );
   }
 }
 

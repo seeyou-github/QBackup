@@ -120,7 +120,7 @@ void main() {
     await settleScan(tester);
   }
 
-  testWidgets('shows stats, grouped rows and delete hint', (tester) async {
+  testWidgets('groups rows and shows delete hint', (tester) async {
     await write(tester, 'sub/a.txt', 'hello');
     service.seed('r1', 'backup', [
       const RemoteEntry(path: 'backup/old.txt', isDirectory: false, size: 9),
@@ -129,9 +129,9 @@ void main() {
     await pumpPage(tester, _task(dir.path));
 
     expect(find.text('差异：照片备份'), findsOneWidget);
-    expect(find.text('新增 1'), findsOneWidget);
-    expect(find.text('删除 1'), findsOneWidget);
-    expect(find.text('未变 0'), findsOneWidget);
+    // 统计条已删：计数只按行内的标签表达。
+    expect(find.text('未变 0'), findsNothing);
+    expect(find.text('新增 1'), findsNothing);
     // 执行按钮在顶栏，不再贴底。
     expect(
       find.descendant(of: find.byType(AppBar), matching: find.text('开始执行')),
@@ -155,7 +155,6 @@ void main() {
 
     await pumpPage(tester, _task(dir.path));
 
-    expect(find.text('未变 1'), findsOneWidget);
     expect(find.text('keep.txt'), findsNothing);
 
     await tester.tap(find.text('仅显示差异'));
@@ -174,9 +173,8 @@ void main() {
       _task(dir.path, direction: SyncDirection.localToRemoteCopy),
     );
 
-    expect(find.text('保留 1'), findsOneWidget);
     expect(find.textContaining('复制模式保留'), findsOneWidget);
-    expect(find.text('删除 0'), findsOneWidget);
+    expect(find.text('extra.txt'), findsOneWidget);
   });
 
   testWidgets('shows up-to-date state when nothing differs', (tester) async {
@@ -209,17 +207,17 @@ void main() {
 
   testWidgets('refresh action recomputes the diff', (tester) async {
     await pumpPage(tester, _task(dir.path));
-    expect(find.text('新增 0'), findsOneWidget);
+    expect(find.text('已是最新'), findsOneWidget);
 
     await write(tester, 'new.txt', 'content');
     await tester.tap(find.byTooltip('刷新'));
     await settleScan(
       tester,
-      until: () => find.text('新增 1').evaluate().isNotEmpty,
+      until: () => find.text('new.txt').evaluate().isNotEmpty,
       reason: '刷新后没有重新扫描出新增文件',
     );
 
-    expect(find.text('新增 1'), findsOneWidget);
     expect(find.text('new.txt'), findsOneWidget);
+    expect(find.text('已是最新'), findsNothing);
   });
 }
