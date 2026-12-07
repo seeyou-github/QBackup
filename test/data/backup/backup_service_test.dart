@@ -64,10 +64,10 @@ void main() {
 
   setUp(() async {
     await resetTmpConfig();
-    tasks = TaskRepository(tmpJsonFile('tasks'));
-    remotes = RemoteRepository(tmpJsonFile('remotes'));
-    excludes = ExcludeRepository(tmpJsonFile('excludes'));
-    settings = SettingsRepository(tmpJsonFile('settings'));
+    tasks = TaskRepository(tmpTasks());
+    remotes = RemoteRepository(tmpRemotes());
+    excludes = ExcludeRepository(tmpExcludes());
+    settings = SettingsRepository(tmpSettings());
     service = BackupService(
       tasks: tasks,
       remotes: remotes,

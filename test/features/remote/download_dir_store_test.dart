@@ -10,7 +10,7 @@ void main() {
 
   setUp(() async {
     await resetTmpConfig();
-    store = DownloadDirStore(SettingsRepository(tmpJsonFile('settings')));
+    store = DownloadDirStore(SettingsRepository(tmpSettings()));
   });
 
   test('没选过目录时返回 null', () async {
@@ -22,7 +22,7 @@ void main() {
 
     expect(await store.last(), 'D:/Downloads/QBackup');
     expect(
-      await SettingsRepository(tmpJsonFile('settings'))
+      await SettingsRepository(tmpSettings())
           .getString(DownloadDirStore.settingKey),
       'D:/Downloads/QBackup',
     );

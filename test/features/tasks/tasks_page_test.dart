@@ -219,7 +219,7 @@ void main() {
 
   testWidgets('interrupted run offers resume', (tester) async {
     final task = _task('a', name: '照片备份');
-    await TaskRepository(tmpJsonFile('tasks')).insert(task);
+    await TaskRepository(tmpTasks()).insert(task);
     final runs = RunRepository.inDirectory(await tmpRunDirectory());
     await runs.save(
       RunRecord(

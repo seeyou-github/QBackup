@@ -73,7 +73,7 @@ void main() {
     String url = 'https://dav.example.com/dav/',
     String? secret = 'pass',
   }) async {
-    await RemoteRepository(tmpJsonFile('remotes')).save(
+    await RemoteRepository(tmpRemotes()).save(
       RemoteConfig(
         id: id,
         name: name,
@@ -129,7 +129,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('NAS'), findsOneWidget);
-    final remotes = await RemoteRepository(tmpJsonFile('remotes')).list();
+    final remotes = await RemoteRepository(tmpRemotes()).list();
     final remote = remotes.single;
     expect(remote.name, 'NAS');
     expect(remote.webdav?.username, 'alice');
@@ -137,7 +137,7 @@ void main() {
     expect(remote.webdav?.password, 'secret');
 
     // 文件里只能是密文，不能出现明文口令。
-    final raw = await File(await AppPaths.configFile('remotes.json'))
+    final raw = await File(await AppPaths.configFile('settings.json'))
         .readAsString();
     expect(raw.contains('secret'), isFalse);
   });
@@ -160,7 +160,7 @@ void main() {
     await tester.pumpAndSettle();
     // 只支持 https，明文 http 直接被拒，页面也不再提供「允许 HTTP」开关
     expect(find.text('仅支持 https:// 地址，不支持 HTTP'), findsOneWidget);
-    expect(await RemoteRepository(tmpJsonFile('remotes')).list(), isEmpty);
+    expect(await RemoteRepository(tmpRemotes()).list(), isEmpty);
 
     await tester.enterText(
       find.byType(TextFormField).at(1),
@@ -169,9 +169,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
     await tester.pumpAndSettle();
 
-    final remote = (await RemoteRepository(
-      tmpJsonFile('remotes'),
-    ).list()).single;
+    final remote = (await RemoteRepository(tmpRemotes()).list()).single;
     expect(remote.webdav?.url, 'https://example.com/dav/');
     expect(remote.webdav?.allowInsecureHttp, isFalse);
     expect(remote.webdav?.vendor, isNull);
@@ -196,15 +194,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('NAS 2'), findsOneWidget);
-    expect(
-      (await RemoteRepository(tmpJsonFile('remotes')).list()).single.name,
-      'NAS 2',
-    );
+    expect((await RemoteRepository(tmpRemotes()).list()).single.name, 'NAS 2');
     // 没重填口令时沿用原来那份密文。
     expect(
-      (await RemoteRepository(
-        tmpJsonFile('remotes'),
-      ).list()).single.webdav?.password,
+      (await RemoteRepository(tmpRemotes()).list()).single.webdav?.password,
       'pass',
     );
   });
@@ -213,7 +206,7 @@ void main() {
     tester,
   ) async {
     await seedRemote();
-    await RemoteHealth(SettingsRepository(tmpJsonFile('settings')))
+    await RemoteHealth(SettingsRepository(tmpSettings()))
         .markAvailable('r1', DateTime.utc(2026, 12, 1));
     await pumpList(tester);
     expect(find.byTooltip('最近测试成功'), findsOneWidget);
@@ -226,10 +219,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('还没有远端设备'), findsOneWidget);
-    expect(await RemoteRepository(tmpJsonFile('remotes')).list(), isEmpty);
+    expect(await RemoteRepository(tmpRemotes()).list(), isEmpty);
     expect(
-      await SettingsRepository(tmpJsonFile('settings'))
-          .getString(RemoteHealth.key('r1')),
+      await SettingsRepository(tmpSettings()).getString(RemoteHealth.key('r1')),
       isNull,
     );
   });
@@ -248,8 +240,7 @@ void main() {
     expect(find.text('可写'), findsOneWidget);
     expect(service.lastProbed?.username, 'alice');
 
-    final settings = await SettingsRepository(tmpJsonFile('settings'))
-        .readAll();
+    final settings = await SettingsRepository(tmpSettings()).readAll();
     final keys = settings.keys.where(
       (key) => key.startsWith('remote.lastSeen.'),
     );
@@ -269,8 +260,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('连接失败（webdav.network）'), findsOneWidget);
-    final settings = await SettingsRepository(tmpJsonFile('settings'))
-        .readAll();
+    final settings = await SettingsRepository(tmpSettings()).readAll();
     expect(
       settings.keys.where((key) => key.startsWith('remote.lastSeen.')),
       isEmpty,

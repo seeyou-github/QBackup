@@ -40,7 +40,7 @@ void main() {
     await resetTmpConfig();
     service = FakeRemoteService();
     store = MemoryCompressSnapshotStore();
-    await RemoteRepository(tmpJsonFile('remotes')).save(_remote);
+    await RemoteRepository(tmpRemotes()).save(_remote);
     dir = await Directory.systemTemp.createTemp('compress_diff_page');
   });
 

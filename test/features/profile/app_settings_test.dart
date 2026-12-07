@@ -29,8 +29,7 @@ void main() {
       await container.read(themeModeProvider.notifier).set(ThemeMode.dark);
 
       expect(
-        await SettingsRepository(tmpJsonFile('settings'))
-            .getString(themeModeSettingKey),
+        await SettingsRepository(tmpSettings()).getString(themeModeSettingKey),
         'dark',
       );
 
@@ -40,7 +39,7 @@ void main() {
     });
 
     test('坏值退回跟随系统', () async {
-      await SettingsRepository(tmpJsonFile('settings'))
+      await SettingsRepository(tmpSettings())
           .setString(themeModeSettingKey, 'neon');
 
       expect(await container.read(themeModeProvider.future), ThemeMode.system);
@@ -61,8 +60,7 @@ void main() {
       await container.read(logEnabledProvider.notifier).set(true);
       expect(AppLogger.instance.enabled, isTrue);
       expect(
-        await SettingsRepository(tmpJsonFile('settings'))
-            .getString(logEnabledSettingKey),
+        await SettingsRepository(tmpSettings()).getString(logEnabledSettingKey),
         'true',
       );
 
@@ -89,8 +87,7 @@ void main() {
       expect(off.segmentSizeBytes, 0);
       expect(off.segmentEnabled, isFalse);
       expect(
-        await SettingsRepository(tmpJsonFile('settings'))
-            .getString(segmentSizeKey),
+        await SettingsRepository(tmpSettings()).getString(segmentSizeKey),
         '0',
       );
     });

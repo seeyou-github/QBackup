@@ -35,7 +35,7 @@ void main() {
   setUp(() async {
     await resetTmpConfig();
     repo = RunRepository.inDirectory(await tmpRunDirectory());
-    await TaskRepository(tmpJsonFile('tasks')).insert(
+    await TaskRepository(tmpTasks()).insert(
       Task(
         id: 't1',
         name: '任务',
@@ -46,7 +46,7 @@ void main() {
         updatedAt: DateTime.utc(2026, 12, 1),
       ),
     );
-    await TaskRepository(tmpJsonFile('tasks')).insert(
+    await TaskRepository(tmpTasks()).insert(
       Task(
         id: 't2',
         name: '另一任务',

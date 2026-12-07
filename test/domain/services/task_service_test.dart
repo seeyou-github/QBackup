@@ -41,7 +41,7 @@ void main() {
 
   setUp(() async {
     await resetTmpConfig();
-    repo = TaskRepository(tmpJsonFile('tasks'));
+    repo = TaskRepository(tmpTasks());
     current = DateTime.utc(2026, 3, 1, 12);
     sequence = 0;
     service = TaskServiceImpl(

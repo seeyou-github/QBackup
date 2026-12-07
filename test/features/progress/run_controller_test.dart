@@ -93,9 +93,9 @@ void main() {
   setUp(() async {
     await resetTmpConfig();
     service = _TrackingService();
-    await RemoteRepository(tmpJsonFile('remotes')).save(_remote);
+    await RemoteRepository(tmpRemotes()).save(_remote);
     // 串行传输：cancel 用例断言「只完成了 a.txt」，并发会把两个文件一起传完。
-    final settings = SettingsRepository(tmpJsonFile('settings'));
+    final settings = SettingsRepository(tmpSettings());
     await settings.setString(uploadConcurrencyKey, '1');
     await settings.setString(downloadConcurrencyKey, '1');
     dir = await Directory.systemTemp.createTemp('run_controller');
@@ -119,7 +119,7 @@ void main() {
     await write('a.txt', 'abc');
     await write('b.txt', 'hello');
     final task = _task(dir.path);
-    await TaskRepository(tmpJsonFile('tasks')).insert(task);
+    await TaskRepository(tmpTasks()).insert(task);
 
     await container.read(runControllerProvider.notifier).start(task);
 
@@ -153,7 +153,7 @@ void main() {
     await write('b.txt', 'b');
     await write('c.txt', 'c');
     final task = _task(dir.path);
-    await TaskRepository(tmpJsonFile('tasks')).insert(task);
+    await TaskRepository(tmpTasks()).insert(task);
     final controller = container.read(runControllerProvider.notifier);
 
     container.listen(runControllerProvider, (previous, next) {
@@ -174,7 +174,7 @@ void main() {
   test('auth 失败结束运行并保留错误码', () async {
     await write('a.txt', 'a');
     final task = _task(dir.path);
-    await TaskRepository(tmpJsonFile('tasks')).insert(task);
+    await TaskRepository(tmpTasks()).insert(task);
     service.uploadError = const AppError(
       AppErrorCategory.auth,
       code: 'auth.invalid',
@@ -192,7 +192,7 @@ void main() {
     await write('a.txt', 'abc');
     await write('b.txt', 'hello');
     final task = _task(dir.path);
-    await TaskRepository(tmpJsonFile('tasks')).insert(task);
+    await TaskRepository(tmpTasks()).insert(task);
     final runs = RunRepository.inDirectory(await tmpRunDirectory());
     final seeded = RunRecord(
       id: 'run-old',
@@ -231,7 +231,7 @@ void main() {
 
   test('abandon 把中断运行标记为 cancelled', () async {
     final task = _task(dir.path);
-    await TaskRepository(tmpJsonFile('tasks')).insert(task);
+    await TaskRepository(tmpTasks()).insert(task);
     final runs = RunRepository.inDirectory(await tmpRunDirectory());
     final seeded = RunRecord(
       id: 'run-old',
@@ -258,7 +258,7 @@ void main() {
     // 界面就停在「传输」不动（进度条满格、取消按钮还在）。
     await write('a.txt', 'a');
     final task = _task(dir.path);
-    await TaskRepository(tmpJsonFile('tasks')).insert(task);
+    await TaskRepository(tmpTasks()).insert(task);
     service.uploadFailure = const FileSystemException(
       'Cannot copy file',
       'D:/Download/Test/a.txt',
@@ -289,7 +289,7 @@ void main() {
     test('清单写失败后只补写清单，记录从 partial 改回 success', () async {
       await write('a.txt', 'abc');
       final task = _task(dir.path);
-      await TaskRepository(tmpJsonFile('tasks')).insert(task);
+      await TaskRepository(tmpTasks()).insert(task);
       service.failManifest = true;
 
       final notifier = container.read(runControllerProvider.notifier);
@@ -323,7 +323,7 @@ void main() {
     test('补写仍失败时保持 partial 并带回错误码', () async {
       await write('a.txt', 'abc');
       final task = _task(dir.path);
-      await TaskRepository(tmpJsonFile('tasks')).insert(task);
+      await TaskRepository(tmpTasks()).insert(task);
       service.failManifest = true;
 
       final notifier = container.read(runControllerProvider.notifier);
@@ -340,7 +340,7 @@ void main() {
     test('错误码不是清单问题时拒绝补写', () async {
       await write('a.txt', 'abc');
       final task = _task(dir.path);
-      await TaskRepository(tmpJsonFile('tasks')).insert(task);
+      await TaskRepository(tmpTasks()).insert(task);
       service.uploadError = const AppError(
         AppErrorCategory.auth,
         code: 'webdav.unauthorized',

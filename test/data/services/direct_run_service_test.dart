@@ -166,8 +166,8 @@ void main() {
 
   setUp(() async {
     await resetTmpConfig();
-    remotes = RemoteRepository(tmpJsonFile('remotes'));
-    tasks = TaskRepository(tmpJsonFile('tasks'));
+    remotes = RemoteRepository(tmpRemotes());
+    tasks = TaskRepository(tmpTasks());
     runs = RunRepository.inDirectory(await tmpRunDirectory());
     service = _TrackingService();
     deletes = [];

@@ -1,6 +1,6 @@
 import '../config/json_file_store.dart';
 
-/// 应用设置：`AppData/config/settings.json`，扁平 key-value。
+/// 应用设置：`AppData/config/settings.json` 的 `settings` 段，扁平 key-value。
 ///
 /// 只做字符串编解码，键语义由调用方定义。设置量很小（几十条），
 /// 整份读进内存、改完原子写回即可。

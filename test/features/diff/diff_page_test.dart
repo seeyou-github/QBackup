@@ -64,7 +64,7 @@ void main() {
   setUp(() async {
     await resetTmpConfig();
     service = FakeRemoteService();
-    await RemoteRepository(tmpJsonFile('remotes')).save(_remote);
+    await RemoteRepository(tmpRemotes()).save(_remote);
     dir = await Directory.systemTemp.createTemp('diff_page');
   });
 

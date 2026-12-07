@@ -21,7 +21,8 @@ class CompressSnapshotDatabase {
   /// 打开（不存在则创建）快照库。`path` 省略时落在 `AppData/config/db`。
   static Future<CompressSnapshotDatabase> open([String? path]) async {
     final target =
-        path ?? p.join((await AppPaths.database()).path, 'compress.sqlite');
+        path ??
+        p.join((await AppPaths.database()).path, AppPaths.snapshotFileName);
     // 老 Android 上系统自带的 libsqlite3 太旧，需要换成打包进来的那份。
     if (Platform.isAndroid) applyWorkaroundToOpenSqlite3OnOldAndroidVersions();
     // sqlite3 只建库文件、不建目录：首次运行或测试临时目录都得先铺好。

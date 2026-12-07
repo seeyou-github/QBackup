@@ -27,7 +27,7 @@ Future<void> _pumpPage(WidgetTester tester) async {
 }
 
 Future<void> _seed(ExcludeRuleSet rules) =>
-    ExcludeRepository(tmpJsonFile('excludes')).replaceAll(rules);
+    ExcludeRepository(tmpExcludes()).replaceAll(rules);
 
 /// 新增一条规则：点分区右上角的「+」，输入后直接保存。
 Future<void> _addRule(WidgetTester tester, String scope, String text) async {
@@ -64,7 +64,7 @@ void main() {
     await _addRule(tester, 'dirs', 'cache');
 
     expect(find.text('cache'), findsOneWidget);
-    final stored = await ExcludeRepository(tmpJsonFile('excludes')).load();
+    final stored = await ExcludeRepository(tmpExcludes()).load();
     expect(stored.dirs, ['cache']);
     expect(stored.files, isEmpty);
   });
@@ -75,7 +75,7 @@ void main() {
     await _addRule(tester, 'files', '*.log');
 
     expect(find.text('*.log'), findsOneWidget);
-    final stored = await ExcludeRepository(tmpJsonFile('excludes')).load();
+    final stored = await ExcludeRepository(tmpExcludes()).load();
     expect(stored.files, ['*.log']);
   });
 
@@ -101,7 +101,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('规则已存在'), findsOneWidget);
 
-    final stored = await ExcludeRepository(tmpJsonFile('excludes')).load();
+    final stored = await ExcludeRepository(tmpExcludes()).load();
     expect(stored.dirs, ['cache']);
   });
 
@@ -115,7 +115,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('cache2'), findsOneWidget);
-    final stored = await ExcludeRepository(tmpJsonFile('excludes')).load();
+    final stored = await ExcludeRepository(tmpExcludes()).load();
     expect(stored.dirs, ['cache2']);
   });
 
@@ -129,7 +129,7 @@ void main() {
 
     expect(find.text('*.log'), findsNothing);
     expect(find.text('暂无规则，点右上角 + 新增'), findsNWidgets(2));
-    final stored = await ExcludeRepository(tmpJsonFile('excludes')).load();
+    final stored = await ExcludeRepository(tmpExcludes()).load();
     expect(stored.files, isEmpty);
   });
 

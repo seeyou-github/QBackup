@@ -101,7 +101,7 @@ void main() {
     await resetTmpConfig();
     remote = _FakeStore();
     localDir = await Directory.systemTemp.createTemp('backup_ctrl');
-    await RemoteRepository(tmpJsonFile('remotes')).save(_remote);
+    await RemoteRepository(tmpRemotes()).save(_remote);
     container = ProviderContainer(
       overrides: [
         remoteServiceProvider.overrideWithValue(remote),
@@ -133,7 +133,7 @@ void main() {
   });
 
   test('备份到 WebDAV 后出现在历史里', () async {
-    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
+    await TaskRepository(tmpTasks()).insert(_task());
     await configureTarget();
     await container.read(backupControllerProvider.future);
 
@@ -147,7 +147,7 @@ void main() {
   });
 
   test('从远端备份还原会写回任务配置', () async {
-    final tasks = TaskRepository(tmpJsonFile('tasks'));
+    final tasks = TaskRepository(tmpTasks());
     await tasks.insert(_task());
     await configureTarget();
     await container.read(backupControllerProvider.future);
@@ -169,14 +169,11 @@ void main() {
     expect(state.notice, 'restore.done');
     expect(state.lastRestore!.tasks, 1);
     expect((await tasks.list()).single.name, '照片备份');
-    expect(
-      (await ExcludeRepository(tmpJsonFile('excludes')).load()).isEmpty,
-      isTrue,
-    );
+    expect((await ExcludeRepository(tmpExcludes()).load()).isEmpty, isTrue);
   });
 
   test('导出到本地后可再从本地导入', () async {
-    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
+    await TaskRepository(tmpTasks()).insert(_task());
     await configureTarget();
     await container.read(backupControllerProvider.future);
 
@@ -186,8 +183,8 @@ void main() {
     expect(state.notice, 'export.done');
     expect(state.localEntries, hasLength(1));
 
-    for (final task in await TaskRepository(tmpJsonFile('tasks')).list()) {
-      await TaskRepository(tmpJsonFile('tasks')).delete(task.id);
+    for (final task in await TaskRepository(tmpTasks()).list()) {
+      await TaskRepository(tmpTasks()).delete(task.id);
     }
 
     await container
@@ -196,7 +193,7 @@ void main() {
 
     state = container.read(backupControllerProvider).value!;
     expect(state.lastRestore!.tasks, 1);
-    expect((await TaskRepository(tmpJsonFile('tasks')).list()).single.id, 't1');
+    expect((await TaskRepository(tmpTasks()).list()).single.id, 't1');
   });
 
   test('删除远端历史后列表清空', () async {
@@ -229,7 +226,7 @@ void main() {
           ),
         );
 
-    final all = await SettingsRepository(tmpJsonFile('settings')).readAll();
+    final all = await SettingsRepository(tmpSettings()).readAll();
     expect(all['backup.auto.enabled'], 'true');
     expect(all['backup.auto.remoteId'], 'r1');
     expect(all['backup.auto.path'], 'cfg');

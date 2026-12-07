@@ -41,10 +41,10 @@ void main() {
     final root = Directory(p.join(workspace.path, 'AppData'));
     AppPaths.overrideRoot(root);
 
-    final configFile = await AppPaths.configFile('window.ini');
+    final configFile = await AppPaths.configFile('settings.json');
     final tempFile = await AppPaths.tempFile('downloads/tasks.json');
 
-    expect(configFile, p.join(root.path, 'config', 'window.ini'));
+    expect(configFile, p.join(root.path, 'config', 'settings.json'));
     expect(tempFile, p.join(root.path, 'temp', 'downloads', 'tasks.json'));
     expect(await Directory(p.join(root.path, 'config')).exists(), isTrue);
     expect(await Directory(p.join(root.path, 'temp')).exists(), isTrue);

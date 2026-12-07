@@ -307,7 +307,7 @@ void main() {
   });
 
   testWidgets('下载与运行历史按时间混排，不再置顶', (tester) async {
-    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
+    await TaskRepository(tmpTasks()).insert(_task());
     final runs = RunRepository.inDirectory(await tmpRunDirectory());
     await runs.save(
       RunRecord(
@@ -607,7 +607,7 @@ void main() {
     ];
     final runs = RunRepository.inDirectory(await tmpRunDirectory());
     for (final task in tasks) {
-      await TaskRepository(tmpJsonFile('tasks')).insert(task);
+      await TaskRepository(tmpTasks()).insert(task);
       await runs.save(
         RunRecord(
           id: 'run-${task.id}',
@@ -632,7 +632,7 @@ void main() {
   });
 
   testWidgets('lists recent runs with task names', (tester) async {
-    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
+    await TaskRepository(tmpTasks()).insert(_task());
     await RunRepository.inDirectory(await tmpRunDirectory()).save(
       RunRecord(
         id: 'run-old',
@@ -658,7 +658,7 @@ void main() {
   });
 
   testWidgets('tapping a recent run opens the detail sheet', (tester) async {
-    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
+    await TaskRepository(tmpTasks()).insert(_task());
     final runs = RunRepository.inDirectory(await tmpRunDirectory());
     await runs.save(
       RunRecord(
@@ -706,8 +706,7 @@ void main() {
   });
 
   testWidgets('压缩历史按压缩包计数，点开只列压缩包的增删改', (tester) async {
-    await TaskRepository(tmpJsonFile('tasks'))
-        .insert(_task(mode: TransferMode.compress));
+    await TaskRepository(tmpTasks()).insert(_task(mode: TransferMode.compress));
     final runs = RunRepository.inDirectory(await tmpRunDirectory());
     final started = DateTime.utc(2026, 12, 7, 9);
     await runs.save(
@@ -768,7 +767,7 @@ void main() {
   });
 
   testWidgets('运行明细按目录收成文件树，可折叠', (tester) async {
-    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
+    await TaskRepository(tmpTasks()).insert(_task());
     final runs = RunRepository.inDirectory(await tmpRunDirectory());
     final started = DateTime.utc(2026, 12, 7, 12, 16);
     await runs.save(
@@ -818,7 +817,7 @@ void main() {
   });
 
   testWidgets('运行详情显示总大小、平均网速与总耗时', (tester) async {
-    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
+    await TaskRepository(tmpTasks()).insert(_task());
     final started = DateTime.utc(2026, 12, 1, 8);
     await RunRepository.inDirectory(await tmpRunDirectory()).save(
       RunRecord(
@@ -853,7 +852,7 @@ void main() {
   });
 
   testWidgets('成功后不再重复顶一张 100% 的进度卡片，只在历史里留一条', (tester) async {
-    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
+    await TaskRepository(tmpTasks()).insert(_task());
     final started = DateTime.utc(2026, 12, 7, 12, 16);
     final record = RunRecord(
       id: 'run-done',
@@ -896,7 +895,7 @@ void main() {
   });
 
   testWidgets('清单写失败时进度页留一个补写入口', (tester) async {
-    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
+    await TaskRepository(tmpTasks()).insert(_task());
     final record = RunRecord(
       id: 'run-manifest',
       taskId: 't1',

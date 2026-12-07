@@ -8,7 +8,7 @@ void main() {
 
   setUp(() async {
     await resetTmpConfig();
-    repo = SettingsRepository(tmpJsonFile('settings'));
+    repo = SettingsRepository(tmpSettings());
   });
 
   test('读取不存在的键返回 null', () async {

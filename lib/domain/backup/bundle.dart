@@ -92,6 +92,9 @@ typedef BundleMigrator = Map<String, List<int>> Function(
 /// tasks.json      [Task...]
 /// excludes.json   {"dirs": [...], "files": [...]}
 /// ```
+///
+/// 包内是按域拆开的**导出格式**，与本地 `config/settings.json` 的分段结构不同：
+/// 导入时由各仓储分别写回自己那一段。
 class BackupBundle {
   const BackupBundle({
     required this.manifest,

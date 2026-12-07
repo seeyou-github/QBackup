@@ -1,11 +1,10 @@
 import '../../domain/models/task.dart';
 import '../config/json_file_store.dart';
 
-/// 同步任务与压缩任务：`AppData/config/tasks.json`。
+/// 同步任务与压缩任务：`AppData/config/settings.json` 的 `tasks` 段。
 ///
-/// 结构 `{"version": 1, "tasks": [ ... ]}`，每条就是 `Task.toJson()`——
-/// 任务配置本身就是一份完整快照（含压缩配置、目标、守卫阈值），
-/// 文件化之后「拷走 config 目录」就是完整的任务列表。
+/// 结构 `"tasks": [ ... ]`，每条就是 `Task.toJson()`——任务配置本身就是一份
+/// 完整快照（含压缩配置、目标、守卫阈值），「拷走 config 目录」就是完整列表。
 class TaskRepository {
   TaskRepository(this._file);
 
@@ -69,7 +68,6 @@ class TaskRepository {
   });
 
   void _writeBack(Map<String, Object?> data, List<Task> tasks) {
-    data['version'] = 1;
     data['tasks'] = [for (final task in tasks) task.toJson()];
   }
 }

@@ -10,7 +10,7 @@ void main() {
 
   setUp(() async {
     await resetTmpConfig();
-    repo = RemoteRepository(tmpJsonFile('remotes'));
+    repo = RemoteRepository(tmpRemotes());
   });
 
   const webdav = RemoteConfig(

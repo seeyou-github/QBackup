@@ -118,7 +118,7 @@ void main() {
       updatedAt: DateTime.utc(2026, 1, 1),
     );
     // runs.task_id 外键指向 tasks：历史记录要落库，任务本身得先在库里。
-    await TaskRepository(tmpJsonFile('tasks')).insert(task);
+    await TaskRepository(tmpTasks()).insert(task);
 
     container = ProviderContainer(
       overrides: [

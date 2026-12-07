@@ -130,9 +130,9 @@ void main() {
     remote = _FakeRemote();
     store = MemoryCompressSnapshotStore();
     runs = RunRepository.inDirectory(await tmpRunDirectory());
-    await RemoteRepository(tmpJsonFile('remotes')).save(_remote);
+    await RemoteRepository(tmpRemotes()).save(_remote);
     // runs.task_id 有外键约束，先落任务行。
-    await TaskRepository(tmpJsonFile('tasks')).insert(task());
+    await TaskRepository(tmpTasks()).insert(task());
     coordinator = CompressRunCoordinator(
       compress: CompressRunService(
         engine: DartArchiveEngine(useIsolate: false),
@@ -141,7 +141,7 @@ void main() {
         planner: const CompressPlanner(),
       ),
       service: remote,
-      remotes: RemoteRepository(tmpJsonFile('remotes')),
+      remotes: RemoteRepository(tmpRemotes()),
       runs: runs,
       delete: (cfg, path) async => remote.deletes.add(path),
       clock: () => DateTime.utc(2026, 12, 2, 10),

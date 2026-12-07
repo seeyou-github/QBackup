@@ -9,7 +9,7 @@ void main() {
 
   setUp(() async {
     await resetTmpConfig();
-    repo = ExcludeRepository(tmpJsonFile('excludes'));
+    repo = ExcludeRepository(tmpExcludes());
   });
 
   test('空表读出空规则集', () async {

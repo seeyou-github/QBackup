@@ -146,7 +146,7 @@ void main() {
     await resetTmpConfig();
     remote = _FakeStore();
     picker = _FakeFilePicker();
-    await RemoteRepository(tmpJsonFile('remotes')).save(_remote);
+    await RemoteRepository(tmpRemotes()).save(_remote);
     remote.seedDir('QBackup');
     remote.seedDir('QBackup/2026');
     container = ProviderContainer(
@@ -175,7 +175,7 @@ void main() {
   }
 
   Future<AutoBackupConfig> stored() async => AutoBackupConfig.fromSettings(
-    await SettingsRepository(tmpJsonFile('settings')).readAll(),
+    await SettingsRepository(tmpSettings()).readAll(),
   );
 
   testWidgets('版面按设计稿：无重试/保存目标按钮，也无历史与本地导出列表', (tester) async {

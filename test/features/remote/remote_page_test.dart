@@ -91,7 +91,7 @@ class _DeletingFakeService extends FakeRemoteService
 }
 
 Future<void> _saveRemote(String id, String name) =>
-    RemoteRepository(tmpJsonFile('remotes')).save(
+    RemoteRepository(tmpRemotes()).save(
       RemoteConfig(
         id: id,
         name: name,
@@ -402,9 +402,8 @@ void main() {
     ]);
     final picker = _FakeLocalPicker(downloadDir.path);
     // 预置一个「上次选的目录」，避开测试环境里拿不到系统下载目录的兜底分支。
-    final dirStore = _MemoryDownloadDirStore(
-      SettingsRepository(tmpJsonFile('settings')),
-    )..value = '/previous/place';
+    final dirStore = _MemoryDownloadDirStore(SettingsRepository(tmpSettings()))
+      ..value = '/previous/place';
 
     await pumpPage(
       tester,

@@ -23,7 +23,7 @@ void main() {
     await container.read(proxySettingsProvider.notifier).set(false);
 
     expect(
-      await SettingsRepository(tmpJsonFile('settings'))
+      await SettingsRepository(tmpSettings())
           .getString(ProxySettingsController.settingKey),
       'off',
     );
@@ -39,7 +39,7 @@ void main() {
     await container.read(proxySettingsProvider.notifier).set(true);
 
     expect(
-      await SettingsRepository(tmpJsonFile('settings'))
+      await SettingsRepository(tmpSettings())
           .getString(ProxySettingsController.settingKey),
       'on',
     );

@@ -40,12 +40,17 @@ import '../features/profile/application/transfer_settings_controller.dart';
 import '../features/profile/backup_restore/application/auto_backup_config_controller.dart';
 import '../platform/system_proxy.dart';
 
-/// 配置文件：每个文件一个 store 实例，写入按文件串行、落盘原子。
-JsonFileStore _configFile(String name) =>
-    JsonFileStore(() => AppPaths.configFile(name));
+/// 唯一的配置文件：`config/settings.json`。
+///
+/// 设置、窗口尺寸（runner 直接改这个文件）、远端、任务、排除规则都在同一份里；
+/// 各仓储用 [JsonFileStore.section] 只碰自己那段，写入共享同一个串行队列，
+/// 所以不会互相覆盖。落盘仍是「写 tmp 再 rename」，与是否分文件无关。
+final configStoreProvider = Provider<JsonFileStore>(
+  (ref) => JsonFileStore(() => AppPaths.configFile('settings.json')),
+);
 
 final taskRepositoryProvider = Provider<TaskRepository>(
-  (ref) => TaskRepository(_configFile('tasks.json')),
+  (ref) => TaskRepository(ref.watch(configStoreProvider).section('tasks')),
 );
 
 /// 运行记录（同步/压缩任务的历史）：`temp/runs/`。
@@ -82,11 +87,12 @@ final runItemsProvider = FutureProvider.autoDispose
     );
 
 final remoteRepositoryProvider = Provider<RemoteRepository>(
-  (ref) => RemoteRepository(_configFile('remotes.json')),
+  (ref) => RemoteRepository(ref.watch(configStoreProvider).section('remotes')),
 );
 
 final excludeRepositoryProvider = Provider<ExcludeRepository>(
-  (ref) => ExcludeRepository(_configFile('excludes.json')),
+  (ref) =>
+      ExcludeRepository(ref.watch(configStoreProvider).section('excludes')),
 );
 
 final taskServiceProvider = Provider<TaskService>(
@@ -124,7 +130,8 @@ final globalExcludesProvider = FutureProvider<ExcludeRuleSet>(
 );
 
 final settingsRepositoryProvider = Provider<SettingsRepository>(
-  (ref) => SettingsRepository(_configFile('settings.json')),
+  (ref) =>
+      SettingsRepository(ref.watch(configStoreProvider).section('settings')),
 );
 
 final remoteHealthProvider = Provider<RemoteHealth>(

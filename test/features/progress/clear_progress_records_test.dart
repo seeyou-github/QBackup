@@ -119,7 +119,7 @@ void main() {
   }
 
   testWidgets('确认后删掉运行记录、收起运行卡片并清空下载记录', (tester) async {
-    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
+    await TaskRepository(tmpTasks()).insert(_task());
     await RunRepository.inDirectory(await tmpRunDirectory()).save(_record());
     await pumpHost(tester);
 
@@ -143,7 +143,7 @@ void main() {
   });
 
   testWidgets('取消不动任何记录', (tester) async {
-    await TaskRepository(tmpJsonFile('tasks')).insert(_task());
+    await TaskRepository(tmpTasks()).insert(_task());
     await RunRepository.inDirectory(await tmpRunDirectory()).save(_record());
     await pumpHost(tester);
 

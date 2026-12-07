@@ -9,7 +9,8 @@ import 'package:path_provider/path_provider.dart';
 ///
 /// ```
 /// <exe 所在目录>/AppData/
-///   config/            设置、任务配置、凭据、窗口尺寸（参与备份还原）
+///   config/            settings.json（设置 / 窗口尺寸 / 远端 / 任务 / 排除规则）
+///                      ——整份参与备份还原
 ///   config/db/         SQLite 数据库
 ///   temp/              日志、下载记录等不参与备份还原的中间产物
 /// ```
@@ -24,8 +25,8 @@ class AppPaths {
   /// 数据根目录名，与 exe 同级。
   static const rootFolderName = 'AppData';
 
-  /// 数据库文件名。
-  static const databaseFileName = 'qbackup.sqlite';
+  /// 压缩任务快照库文件名（`config/db/` 下唯一的数据文件）。
+  static const snapshotFileName = 'compress.sqlite';
 
   static const _configName = 'config';
   static const _tempName = 'temp';
@@ -41,7 +42,7 @@ class AppPaths {
   /// 数据根目录。同一进程内只解析一次。
   static Future<Directory> root() => _rootFuture ??= _pickRoot();
 
-  /// `config/`：设置、压缩/同步任务配置、凭据、窗口尺寸。
+  /// `config/`：唯一的配置文件 `settings.json` 与快照库子目录。
   static Future<Directory> config() => _sub(_configName);
 
   /// `config/db/`：数据库文件单独一层，备份时能整目录带走。

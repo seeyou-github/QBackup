@@ -40,7 +40,7 @@ void main() {
 
   setUp(() async {
     await resetTmpConfig();
-    repo = TaskRepository(tmpJsonFile('tasks'));
+    repo = TaskRepository(tmpTasks());
   });
 
   test('插入后可读回完整任务（直连）', () async {
