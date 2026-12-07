@@ -89,12 +89,16 @@ class RunRepository implements RunHistoryWriter {
   Future<void> save(RunRecord record) => _writeRecord(record);
 
   @override
-  Future<void> update(RunRecord record) async {
+  Future<void> update(RunRecord record) {
+    // 终态立即落盘：进程随时可能被关掉，最后的状态不该只躺在缓冲里，
+    // 读完缓冲再丢一半就说不清「这轮到底成没成」。
+    if (record.status != RunStatus.running) return _writeRecord(record);
     _pending[record.id] = record;
     _flushTimer ??= Timer(flushDelay, () {
       _flushTimer = null;
       unawaited(_flushPending());
     });
+    return Future<void>.value();
   }
 
   /// 把攒下的进度更新一次性写进 index.json。
