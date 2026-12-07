@@ -230,11 +230,81 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('变动文件 1 个'), findsOneWidget);
-    expect(find.text('Docs/a.txt'), findsOneWidget);
+    // 变动文件按目录收成树：目录行 + 文件行，文件只显示末段名字。
+    expect(find.byKey(const Key('compress-change-Docs')), findsOneWidget);
+    expect(find.byKey(const Key('compress-change-Docs/a.txt')), findsOneWidget);
+    expect(find.text('a.txt'), findsOneWidget);
+    expect(find.text('Docs/a.txt'), findsNothing);
+    // 与差异页同款的「修改」标签。
+    expect(find.text('修改'), findsOneWidget);
+
+    // 点目录收起这一支。
+    await tester.tap(find.byKey(const Key('compress-change-Docs')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('compress-change-Docs/a.txt')), findsNothing);
+    expect(find.byKey(const Key('compress-change-Docs')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('compress-row-toggle-Docs')));
     await tester.pumpAndSettle();
-    expect(find.text('Docs/a.txt'), findsNothing);
+    expect(find.byKey(const Key('compress-change-Docs')), findsNothing);
+    controller.dispose();
+  });
+
+  testWidgets('变动文件树的增删改标志与差异页一致', (tester) async {
+    final when = DateTime.utc(2026, 1, 1);
+    final snapshot = CompressTaskSnapshot(
+      checksumPolicy: 'md5',
+      files: {
+        'Docs/mod.txt': SnapshotFile(size: 1, modified: when, checksum: 'old'),
+        'Docs/del.txt': SnapshotFile(size: 3, modified: when, checksum: 'old'),
+      },
+      archives: {
+        'Docs.zip': SnapshotArchive(
+          name: 'Docs.zip',
+          rootRelPath: 'Docs',
+          size: 1,
+          checksum: 'old',
+        ),
+      },
+    );
+    FsEntry file(String path, int size) =>
+        FsEntry(path: path, isDirectory: false, size: size, modified: when);
+    final controller = CompressTaskDetailController(
+      task: _task(),
+      snapshotStore: _MemoryStore(snapshot),
+      runService: LocalCompressRunService(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: _MemoryStore(null),
+      ),
+      globalExcludes: const ExcludeRuleSet(),
+      topLevels: (_) async => const ['Docs'],
+      scan: (path) async => {
+        'mod.txt': file('mod.txt', 2),
+        'new.txt': file('new.txt', 3),
+      },
+      archiveStats: (_, _) async => {'Docs.zip': const ArchiveStat(size: 1)},
+      hasher: (_, _) async => 'hash',
+    );
+    await controller.load();
+    expect(
+      controller.rowOf('Docs')!.changes.map((change) => change.status).toSet(),
+      {
+        CompressFileChangeStatus.modified,
+        CompressFileChangeStatus.added,
+        CompressFileChangeStatus.deleted,
+      },
+    );
+
+    await pump(tester, controller);
+    await tester.tap(find.byKey(const Key('compress-row-toggle-Docs')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('新增'), findsOneWidget);
+    expect(find.text('修改'), findsOneWidget);
+    expect(find.text('删除'), findsOneWidget);
+    for (final path in ['Docs/mod.txt', 'Docs/new.txt', 'Docs/del.txt']) {
+      expect(find.byKey(Key('compress-change-$path')), findsOneWidget);
+    }
     controller.dispose();
   });
 

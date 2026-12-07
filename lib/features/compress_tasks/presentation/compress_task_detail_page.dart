@@ -5,6 +5,7 @@ import '../../../app/providers.dart';
 import '../../../core/format/byte_format.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/widgets/app_alert.dart';
+import '../../../core/widgets/file_tree.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/compress_task_planner.dart';
@@ -42,6 +43,9 @@ class _CompressTaskDetailPageState
   /// 只有页面自己建的控制器才由页面销毁；外部注入的归调用方管。
   bool _ownsController = false;
   final Set<String> _expanded = {};
+
+  /// 变动文件树里收起的目录；路径带一级子文件夹前缀，不同行之间不会撞。
+  final Set<String> _collapsedChanges = {};
 
   @override
   void initState() {
@@ -606,11 +610,17 @@ class _CompressTaskDetailPageState
     Object? result,
   ) {
     final scheme = theme.colorScheme;
+    // 变动文件按目录收成树，行样式与同步任务差异页共用 [FileTreeRow]：
+    // 增删改各有图标、颜色与标签，目录可折叠。
+    final root = buildFileTree<CompressFileChange>({
+      for (final change in row.changes) change.path: change,
+    });
+    final lines = flattenFileTree(root, _collapsedChanges);
     return Container(
       color: scheme.surfaceContainerHighest.withAlpha(40),
       padding: const EdgeInsets.fromLTRB(56, 8, 16, 10),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             row.changes.isEmpty
@@ -621,38 +631,8 @@ class _CompressTaskDetailPageState
             ),
           ),
           const SizedBox(height: 4),
-          for (final change in row.changes)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 1),
-              child: Row(
-                children: [
-                  Icon(
-                    switch (change.status) {
-                      CompressFileChangeStatus.added =>
-                        Icons.add_circle_outline,
-                      CompressFileChangeStatus.modified => Icons.edit_outlined,
-                      CompressFileChangeStatus.deleted =>
-                        Icons.remove_circle_outline,
-                    },
-                    size: 14,
-                    color: switch (change.status) {
-                      CompressFileChangeStatus.added => scheme.primary,
-                      CompressFileChangeStatus.modified => scheme.tertiary,
-                      CompressFileChangeStatus.deleted => scheme.error,
-                    },
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      change.path,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          for (final line in lines)
+            _changeRow(l10n, theme, line.node, line.depth),
           if (row.status == CompressRowStatus.archiveMissing &&
               row.changes.isEmpty)
             Padding(
@@ -664,6 +644,59 @@ class _CompressTaskDetailPageState
             ),
         ],
       ),
+    );
+  }
+
+  Widget _changeRow(
+    AppLocalizations l10n,
+    ThemeData theme,
+    FileTreeNode<CompressFileChange> node,
+    int depth,
+  ) {
+    final scheme = theme.colorScheme;
+    final key = Key('compress-change-${node.path}');
+    if (!node.isFile) {
+      return FileTreeRow(
+        key: key,
+        name: node.name,
+        depth: depth,
+        isDirectory: true,
+        collapsed: _collapsedChanges.contains(node.path),
+        onTap: () => setState(() {
+          if (!_collapsedChanges.remove(node.path)) {
+            _collapsedChanges.add(node.path);
+          }
+        }),
+      );
+    }
+
+    // 与差异页同款：新增绿 / 修改红 / 删除灰 + 删除线。
+    final (icon, color, tag) = switch (node.data!.status) {
+      CompressFileChangeStatus.added => (
+        Icons.add_circle_outline,
+        fileTreeAddedColor(theme),
+        l10n.diffTagAdded,
+      ),
+      CompressFileChangeStatus.modified => (
+        Icons.edit_outlined,
+        scheme.error,
+        l10n.diffTagModified,
+      ),
+      CompressFileChangeStatus.deleted => (
+        Icons.remove_circle_outline,
+        scheme.onSurfaceVariant,
+        l10n.diffTagDeleted,
+      ),
+    };
+    return FileTreeRow(
+      key: key,
+      name: node.name,
+      depth: depth,
+      isDirectory: false,
+      icon: icon,
+      color: color,
+      tag: tag,
+      strikethrough: node.data!.status == CompressFileChangeStatus.deleted,
     );
   }
 }
