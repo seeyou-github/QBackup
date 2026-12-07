@@ -77,8 +77,11 @@ final configStoreProvider = Provider<JsonFileStore>(
   ),
 );
 
+/// 任务与远端在文件里是**顶层列表**（`"tasks": [...]` / `"remotes": [...]`），
+/// 所以拿整份文件视图、按顶层键读写——`section()` 只适用于对象形态的段
+/// （`settings`、`excludes`），套在列表段上会多出一层 `tasks.tasks`。
 final taskRepositoryProvider = Provider<TaskRepository>(
-  (ref) => TaskRepository(ref.watch(configStoreProvider).section('tasks')),
+  (ref) => TaskRepository(ref.watch(configStoreProvider)),
 );
 
 /// 运行记录（同步/压缩任务的历史）：`temp/runs/`。
@@ -115,7 +118,7 @@ final runItemsProvider = FutureProvider.autoDispose
     );
 
 final remoteRepositoryProvider = Provider<RemoteRepository>(
-  (ref) => RemoteRepository(ref.watch(configStoreProvider).section('remotes')),
+  (ref) => RemoteRepository(ref.watch(configStoreProvider)),
 );
 
 final excludeRepositoryProvider = Provider<ExcludeRepository>(

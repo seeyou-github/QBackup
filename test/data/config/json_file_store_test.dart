@@ -22,13 +22,12 @@ void main() {
     await tmpConfigStore()
         .section('settings')
         .update((data) => data['theme'] = 'dark');
-    await tmpConfigStore()
-        .section('tasks')
-        .update(
-          (data) => data['tasks'] = [
-            {'id': 't1'},
-          ],
-        );
+    // 任务段是顶层列表：用整份文件视图，按顶层键写。
+    await tmpConfigStore().update(
+      (data) => data['tasks'] = [
+        {'id': 't1'},
+      ],
+    );
 
     final raw = await readFile();
     expect(raw['version'], 1);
@@ -39,11 +38,11 @@ void main() {
   });
 
   test('不存在的段读到空表，写入时才创建', () async {
-    final section = tmpConfigStore().section('remotes');
-    expect(await section.read(), isEmpty);
+    final store = tmpConfigStore();
+    expect(await store.read(), isEmpty);
     expect(await file.exists(), isFalse);
 
-    await section.update((data) => data['remotes'] = <Object?>[]);
+    await store.update((data) => data['remotes'] = <Object?>[]);
     expect(await readFile(), {'version': 1, 'remotes': <Object?>[]});
   });
 
