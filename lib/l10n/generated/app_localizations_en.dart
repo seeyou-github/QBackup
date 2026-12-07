@@ -602,6 +602,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get diffOpenFailed => 'Can\'t open this path';
 
   @override
+  String get diffTagAdded => 'Added';
+
+  @override
+  String get diffTagModified => 'Modified';
+
+  @override
+  String get diffTagDeleted => 'Deleted';
+
+  @override
+  String get diffTagKept => 'Kept';
+
+  @override
   String get diffUpToDateTitle => 'Up to date';
 
   @override

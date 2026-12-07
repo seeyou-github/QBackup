@@ -120,7 +120,7 @@ void main() {
     await settleScan(tester);
   }
 
-  testWidgets('groups rows and shows delete hint', (tester) async {
+  testWidgets('rows carry the status tag', (tester) async {
     await write(tester, 'sub/a.txt', 'hello');
     service.seed('r1', 'backup', [
       const RemoteEntry(path: 'backup/old.txt', isDirectory: false, size: 9),
@@ -143,8 +143,39 @@ void main() {
 
     expect(find.text('sub'), findsOneWidget);
     expect(find.text('a.txt'), findsOneWidget);
-    expect(find.textContaining('同步将删除'), findsOneWidget);
     expect(find.text('old.txt'), findsOneWidget);
+    // 删除用行尾标签表达，不再走「· 同步将删除」这行小字。
+    expect(find.text('删除'), findsOneWidget);
+    expect(find.textContaining('同步将删除'), findsNothing);
+  });
+
+  testWidgets('each status gets its own name color and tag', (tester) async {
+    await write(tester, 'new.txt', 'a');
+    await write(tester, 'mod.txt', 'changed content');
+    service.seed('r1', 'backup', [
+      const RemoteEntry(path: 'backup/mod.txt', isDirectory: false, size: 2),
+      const RemoteEntry(path: 'backup/gone.txt', isDirectory: false, size: 3),
+    ]);
+
+    await pumpPage(tester, _task(dir.path));
+
+    expect(find.text('新增'), findsOneWidget);
+    expect(find.text('修改'), findsOneWidget);
+    expect(find.text('删除'), findsOneWidget);
+
+    TextStyle? styleOf(String name) =>
+        tester.widget<Text>(find.text(name)).style;
+    // 三种状态三种颜色：绿 / 红 / 灰。
+    expect(
+      {
+        styleOf('new.txt')?.color,
+        styleOf('mod.txt')?.color,
+        styleOf('gone.txt')?.color,
+      }.length,
+      3,
+    );
+    expect(styleOf('gone.txt')?.decoration, TextDecoration.lineThrough);
+    expect(styleOf('new.txt')?.decoration, isNot(TextDecoration.lineThrough));
   });
 
   testWidgets('folders nest and can be collapsed', (tester) async {
@@ -198,7 +229,8 @@ void main() {
       _task(dir.path, direction: SyncDirection.localToRemoteCopy),
     );
 
-    expect(find.textContaining('复制模式保留'), findsOneWidget);
+    expect(find.textContaining('复制模式保留'), findsNothing);
+    expect(find.text('保留'), findsOneWidget);
     expect(find.text('extra.txt'), findsOneWidget);
   });
 

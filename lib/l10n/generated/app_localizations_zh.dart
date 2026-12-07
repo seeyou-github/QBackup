@@ -584,6 +584,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diffOpenFailed => '打不开这个路径';
 
   @override
+  String get diffTagAdded => '新增';
+
+  @override
+  String get diffTagModified => '修改';
+
+  @override
+  String get diffTagDeleted => '删除';
+
+  @override
+  String get diffTagKept => '保留';
+
+  @override
   String get diffUpToDateTitle => '已是最新';
 
   @override

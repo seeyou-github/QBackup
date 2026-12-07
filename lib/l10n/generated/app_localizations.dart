@@ -1166,6 +1166,30 @@ abstract class AppLocalizations {
   /// **'打不开这个路径'**
   String get diffOpenFailed;
 
+  /// No description provided for @diffTagAdded.
+  ///
+  /// In zh, this message translates to:
+  /// **'新增'**
+  String get diffTagAdded;
+
+  /// No description provided for @diffTagModified.
+  ///
+  /// In zh, this message translates to:
+  /// **'修改'**
+  String get diffTagModified;
+
+  /// No description provided for @diffTagDeleted.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除'**
+  String get diffTagDeleted;
+
+  /// No description provided for @diffTagKept.
+  ///
+  /// In zh, this message translates to:
+  /// **'保留'**
+  String get diffTagKept;
+
   /// No description provided for @diffUpToDateTitle.
   ///
   /// In zh, this message translates to:

@@ -365,27 +365,42 @@ class _DiffRow extends StatelessWidget {
     }
 
     final status = node.status!;
-    final (icon, color) = switch (status) {
-      DiffFileStatus.added => (Icons.add_circle_outline, Colors.green.shade700),
-      DiffFileStatus.modified => (Icons.edit_outlined, Colors.blue.shade700),
+    // 三种「变了」的状态各占一个颜色：新增绿、修改红、删除灰（文字再加删除线）。
+    // 绿色在深色底上用浅一档，否则 shade700 压得太暗；红色直接借主题的 error，
+    // 深浅两套都已经是可读的红。
+    final green = theme.brightness == Brightness.dark
+        ? Colors.green.shade400
+        : Colors.green.shade700;
+    final (icon, color, tag) = switch (status) {
+      DiffFileStatus.added => (
+        Icons.add_circle_outline,
+        green,
+        l10n.diffTagAdded,
+      ),
+      DiffFileStatus.modified => (
+        Icons.edit_outlined,
+        scheme.error,
+        l10n.diffTagModified,
+      ),
       DiffFileStatus.deleted => (
         Icons.remove_circle_outline,
         scheme.onSurfaceVariant,
+        l10n.diffTagDeleted,
       ),
-      DiffFileStatus.extraKept => (Icons.link_off, scheme.outline),
+      DiffFileStatus.extraKept => (
+        Icons.link_off,
+        scheme.outline,
+        l10n.diffTagKept,
+      ),
       DiffFileStatus.unchanged => (
         Icons.insert_drive_file_outlined,
         scheme.onSurfaceVariant,
+        null,
       ),
-    };
-    final hint = switch (status) {
-      DiffFileStatus.deleted => ' · ${l10n.diffDeleteHint}',
-      DiffFileStatus.extraKept => ' · ${l10n.diffExtraKeptHint}',
-      _ => '',
     };
     return Padding(
       key: Key('diff-tree-${node.path}'),
-      padding: EdgeInsets.fromLTRB(indent + _leading, 7, 12, 7),
+      padding: EdgeInsets.fromLTRB(indent + _leading, 6, 12, 6),
       child: Row(
         children: [
           Icon(icon, size: 18, color: color),
@@ -395,17 +410,51 @@ class _DiffRow extends StatelessWidget {
               node.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                // 只有真变了的文件才染色；未变的留在默认前景色上当背景。
+                color: status == DiffFileStatus.unchanged ? null : color,
+                decoration: status == DiffFileStatus.deleted
+                    ? TextDecoration.lineThrough
+                    : null,
+                decorationColor: color,
+              ),
             ),
           ),
           const SizedBox(width: 12),
           Text(
-            '${formatBytes(size)}$hint',
+            formatBytes(size),
             style: theme.textTheme.bodySmall?.copyWith(
               color: scheme.onSurfaceVariant,
             ),
           ),
+          if (tag != null) ...[
+            const SizedBox(width: 8),
+            _StatusTag(label: tag, color: color),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+/// 行尾的状态标签：浅色底 + 同色文字，和行内文件名同色系。
+class _StatusTag extends StatelessWidget {
+  const _StatusTag({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withAlpha(31),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color),
       ),
     );
   }
