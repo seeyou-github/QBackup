@@ -192,6 +192,24 @@ void main() {
       find.byKey(const Key('compress-detail-open-archive')),
       findsOneWidget,
     );
+    // 顶栏的次要入口始终只显示图标，靠 tooltip 说明；宽屏也不占文字宽度。
+    final openSource = tester.widget<IconButton>(
+      find.byKey(const Key('compress-detail-open-source')),
+    );
+    expect(openSource.tooltip, '打开源文件夹');
+    expect((openSource.icon as Icon).icon, Icons.folder_open_outlined);
+    final openArchive = tester.widget<IconButton>(
+      find.byKey(const Key('compress-detail-open-archive')),
+    );
+    expect(openArchive.tooltip, '打开压缩文件夹');
+    expect((openArchive.icon as Icon).icon, Icons.archive_outlined);
+    final redetect = tester.widget<IconButton>(
+      find.byKey(const Key('compress-detail-redetect')),
+    );
+    expect(redetect.tooltip, '重新检测');
+    expect(find.text('打开源文件夹'), findsNothing);
+    expect(find.text('打开压缩文件夹'), findsNothing);
+    expect(find.text('重新检测'), findsNothing);
     expect(find.byKey(const Key('compress-detail-redetect')), findsOneWidget);
 
     // 新增 / 已变更 / 已删除 统一用错误色（红）。
@@ -475,8 +493,8 @@ void main() {
     await controller.load();
     await pump(tester, controller, size: const Size(420, 900));
 
-    expect(find.byIcon(Icons.folder_open), findsOneWidget);
-    expect(find.byIcon(Icons.folder_zip_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.folder_open_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.archive_outlined), findsOneWidget);
     expect(find.byIcon(Icons.refresh), findsOneWidget);
     // 窄屏不显示序号列，但状态与操作仍在
     expect(find.text('已变更'), findsOneWidget);

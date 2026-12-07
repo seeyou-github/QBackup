@@ -125,28 +125,21 @@ class _CompressTaskDetailPageState
     showAppAlert(context, l10n.compressDetailFailed(outcome.failed.length));
   }
 
-  /// 窄屏（手机）上顶栏放不下四个带文字的按钮，退化成图标 + tooltip。
+  /// 窄屏（手机）的紧凑布局：表格隐藏序号列，状态/操作列收窄。
   bool get _compact => MediaQuery.sizeOf(context).width < 720;
 
+  /// 顶栏次要动作：始终只显示图标，含义由 tooltip 说明。
   Widget _topAction({
     required Key key,
     required IconData icon,
     required String label,
     required VoidCallback? onPressed,
   }) {
-    if (_compact) {
-      return IconButton(
-        key: key,
-        tooltip: label,
-        icon: Icon(icon, size: 20),
-        onPressed: onPressed,
-      );
-    }
-    return TextButton.icon(
+    return IconButton(
       key: key,
+      tooltip: label,
+      icon: Icon(icon, size: 20),
       onPressed: onPressed,
-      icon: Icon(icon, size: 18),
-      label: Text(label),
     );
   }
 
@@ -162,13 +155,15 @@ class _CompressTaskDetailPageState
         actions: [
           _topAction(
             key: const Key('compress-detail-open-source'),
-            icon: Icons.folder_open,
+            // 打开的源目录：用「打开的文件夹」表示原始位置。
+            icon: Icons.folder_open_outlined,
             label: l10n.compressDetailOpenSource,
             onPressed: () => _openFolder(widget.task.local.path),
           ),
           _topAction(
             key: const Key('compress-detail-open-archive'),
-            icon: Icons.folder_zip_outlined,
+            // 输出目录里放的是压缩包：用归档箱和源文件夹区分开。
+            icon: Icons.archive_outlined,
             label: l10n.compressDetailOpenArchive,
             onPressed: () =>
                 _openFolder(widget.task.compress?.outputPath ?? ''),
