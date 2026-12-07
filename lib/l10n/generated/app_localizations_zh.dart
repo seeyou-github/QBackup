@@ -797,9 +797,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get progressClearBody => '将删除全部运行历史与已结束的下载记录。正在进行的任务不受影响。';
 
   @override
-  String get progressDownloads => '下载任务';
-
-  @override
   String get downloadStatusRunning => '下载中';
 
   @override

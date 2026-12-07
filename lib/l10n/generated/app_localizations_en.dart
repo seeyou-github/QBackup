@@ -818,9 +818,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'All run history and finished downloads will be deleted. Running tasks are not affected.';
 
   @override
-  String get progressDownloads => 'Downloads';
-
-  @override
   String get downloadStatusRunning => 'Downloading';
 
   @override

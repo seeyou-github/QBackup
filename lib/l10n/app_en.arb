@@ -473,7 +473,6 @@
   "progressClear": "Clear",
   "progressClearTitle": "Clear records",
   "progressClearBody": "All run history and finished downloads will be deleted. Running tasks are not affected.",
-  "progressDownloads": "Downloads",
   "downloadStatusRunning": "Downloading",
   "progressListing": "Listing files…",
   "progressDownloadFailedFiles": "{count} files failed",

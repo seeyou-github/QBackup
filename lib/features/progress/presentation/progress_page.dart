@@ -68,6 +68,22 @@ class ProgressPage extends ConsumerWidget {
     };
     final records = history.asData?.value ?? const <RunRecord>[];
 
+    // 下载任务和运行历史是同一个时间线：都按「结束（或开始）时间」倒序排，
+    // 不再把下载单独置顶成一组。左侧统一挂任务类型标签。
+    final entries = <({DateTime time, Widget widget})>[
+      for (final record in records)
+        (
+          time: record.finishedAt ?? record.startedAt,
+          widget: _HistoryTile(
+            record: record,
+            taskName: taskNames[record.taskId],
+            type: taskKinds[record.taskId],
+          ),
+        ),
+      for (final task in downloads)
+        (time: task.displayTime, widget: _DownloadTile(taskId: task.id)),
+    ]..sort((a, b) => b.time.compareTo(a.time));
+
     // 跑完、结果只是「成功 / 已取消」、而且历史列表里已经有这条记录时，顶部
     // 那张卡片就不再显示：下面已经有一条一模一样的记录，再顶一张 100% 的进度
     // 条纯属重复。失败 / 部分完成 / 已中断仍要留着——失败原因和「补写清单」
@@ -101,48 +117,15 @@ class ProgressPage extends ConsumerWidget {
               child: Padding(padding: EdgeInsets.all(16), child: _ActiveRun()),
             ),
           if (hasActive) const SizedBox(height: 24),
-          if (downloads.isNotEmpty) ...[
-            _SectionTitle(
-              title: AppLocalizations.of(context)!.progressDownloads,
-            ),
-            for (final task in downloads) _DownloadTile(taskId: task.id),
-            if (records.isNotEmpty) const SizedBox(height: 8),
-          ],
-          if (records.isNotEmpty) ...[
-            for (final record in records)
-              _HistoryTile(
-                record: record,
-                taskName: taskNames[record.taskId],
-                type: taskKinds[record.taskId],
-              ),
-          ],
+          for (final entry in entries) entry.widget,
         ],
       ),
     );
   }
 }
 
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Text(
-        title,
-        style: theme.textTheme.titleSmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-      ),
-    );
-  }
-}
-
-/// 一条下载任务：左名称/明细，右「结果 + 时间」两行；在跑时下面带进度与取消。
+/// 一条下载任务：左侧「下载」标签 + 名称/明细，右侧「结果 + 时间」两行；
+/// 在跑时下面带进度与取消。和历史记录排在同一条时间线上，不再单独成组。
 ///
 /// 下载没有日志下拉框：它的信息（文件数、大小、状态）都在这一行里，日志只会
 /// 把用户的视线从进度上带走。
@@ -180,13 +163,10 @@ class _DownloadTile extends ConsumerWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // 左侧统一是任务类型标签（和历史行对齐），状态看右边那行。
               Padding(
                 padding: const EdgeInsets.only(top: 2),
-                child: Icon(
-                  _downloadIcon(task.status),
-                  size: 18,
-                  color: status,
-                ),
+                child: _TaskTypeTag(type: _TaskType.download),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -332,15 +312,6 @@ class _DownloadTile extends ConsumerWidget {
     return parts.join(' · ');
   }
 }
-
-IconData _downloadIcon(DownloadTaskStatus status) => switch (status) {
-  DownloadTaskStatus.running => Icons.downloading_outlined,
-  DownloadTaskStatus.success => Icons.check_circle_outline,
-  DownloadTaskStatus.partial => Icons.error_outline,
-  DownloadTaskStatus.failed => Icons.error_outline,
-  DownloadTaskStatus.cancelled => Icons.cancel_outlined,
-  DownloadTaskStatus.interrupted => Icons.pause_circle_outline,
-};
 
 Color _downloadStatusColor(ThemeData theme, DownloadTaskStatus status) =>
     switch (status) {

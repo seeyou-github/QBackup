@@ -1544,12 +1544,6 @@ abstract class AppLocalizations {
   /// **'将删除全部运行历史与已结束的下载记录。正在进行的任务不受影响。'**
   String get progressClearBody;
 
-  /// No description provided for @progressDownloads.
-  ///
-  /// In zh, this message translates to:
-  /// **'下载任务'**
-  String get progressDownloads;
-
   /// No description provided for @downloadStatusRunning.
   ///
   /// In zh, this message translates to:

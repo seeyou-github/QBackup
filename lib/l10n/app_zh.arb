@@ -473,7 +473,6 @@
   "progressClear": "清空",
   "progressClearTitle": "清空记录",
   "progressClearBody": "将删除全部运行历史与已结束的下载记录。正在进行的任务不受影响。",
-  "progressDownloads": "下载任务",
   "downloadStatusRunning": "下载中",
   "progressListing": "正在列举文件…",
   "progressDownloadFailedFiles": "{count} 个文件失败",

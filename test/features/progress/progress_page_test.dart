@@ -214,7 +214,9 @@ void main() {
       downloads: downloads,
     );
 
-    expect(find.text('下载任务'), findsOneWidget);
+    // 不再有「下载任务」分组标题，左侧统一挂「下载」类型标签。
+    expect(find.text('下载任务'), findsNothing);
+    expect(find.text('下载'), findsOneWidget);
     expect(find.text('Test-src'), findsOneWidget);
     // 右上方是执行结果，下一行是日期和时间。
     expect(find.byKey(const Key('download-status-dl-run')), findsOneWidget);
@@ -235,6 +237,50 @@ void main() {
 
     await tester.tap(find.byKey(const Key('download-cancel-dl-run')));
     expect(downloads.cancelled, ['dl-run']);
+  });
+
+  testWidgets('下载与运行历史按时间混排，不再置顶', (tester) async {
+    await TaskRepository(db).insert(_task());
+    final runs = RunRepository(db);
+    await runs.save(
+      RunRecord(
+        id: 'run-early',
+        taskId: 't1',
+        status: RunStatus.success,
+        phase: RunPhase.finalize,
+        startedAt: DateTime.utc(2026, 12, 7, 12, 10),
+        finishedAt: DateTime.utc(2026, 12, 7, 12, 16),
+      ),
+    );
+    final downloads = _FakeDownloadTasksController(
+      DownloadTasksState(
+        tasks: [
+          DownloadTask(
+            id: 'dl-late',
+            label: '新下载',
+            status: DownloadTaskStatus.cancelled,
+            startedAt: DateTime.utc(2026, 12, 7, 14, 18),
+            finishedAt: DateTime.utc(2026, 12, 7, 14, 19),
+          ),
+        ],
+        loaded: true,
+      ),
+    );
+
+    await pumpPage(
+      tester,
+      _FakeRunController(const RunViewState()),
+      downloads: downloads,
+    );
+
+    final downloadTop = tester
+        .getTopLeft(find.byKey(const Key('download-status-dl-late')))
+        .dy;
+    final historyTop = tester
+        .getTopLeft(find.byKey(const Key('run-status-run-early')))
+        .dy;
+    // 14:19 的下载排在 12:16 的历史前面，而不是固定置顶/置底。
+    expect(downloadTop, lessThan(historyTop));
   });
 
   testWidgets('下载下完：状态写「成功」，时间用结束时间', (tester) async {
