@@ -48,13 +48,10 @@ dependencies:
   # 读 Windows 系统代理（Internet 选项）要走 advapi32 的 RegGetValueW。
   ffi: ^2.0.0
 
-  # 本地数据库（设计文档 §7.2）。生成代码由「Drift 代码生成」工作流产出入库，
-  # 本地与常规 CI 不运行 build_runner。
-  drift: ^2.20.0
-  sqlite3_flutter_libs: ^0.5.0
-
-  # 压缩任务快照：11 万文件的规模不适合整份 JSON，直接走原生 SQLite 行级读写。
+  # SQLite 运行时（压缩任务快照用）。11 万文件的规模不适合整份 JSON，
+  # 直接走行级读写；这里只引入原生绑定，不用 ORM。
   sqlite3: ^3.9.2
+  sqlite3_flutter_libs: ^0.5.0
 
   # 压缩引擎（设计文档 §6.7）：流式 zip、AES-256（WinZip AE-1）、ZIP64。
   archive: ^4.7.1
@@ -68,9 +65,6 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-
-  drift_dev: ^2.20.0
-  build_runner: ^2.4.0
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is

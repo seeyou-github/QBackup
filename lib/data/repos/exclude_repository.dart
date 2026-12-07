@@ -1,50 +1,33 @@
-import 'package:drift/drift.dart' show OrderingTerm, Value;
-
 import '../../domain/rules/rule_codec.dart';
-import '../db/app_database.dart';
+import '../config/json_file_store.dart';
 
-/// 全局排除规则仓储：行级存储（kind + pattern），对外按规则集合读写。
+/// 全局排除规则：`AppData/config/excludes.json`。
+///
+/// 结构 `{"version": 1, "dirs": [...], "files": [...]}`，与
+/// `ExcludeRuleSet.toJson()` 同形，用户可以直接打开文件批量改规则。
 class ExcludeRepository {
-  ExcludeRepository(this._db);
+  ExcludeRepository(this._file);
 
-  final AppDatabase _db;
+  final JsonFileStore _file;
 
   Future<ExcludeRuleSet> load() async {
-    final rows = await (_db.select(
-      _db.globalExcludeRows,
-    )..orderBy([(row) => OrderingTerm.asc(row.createdAt)])).get();
-    final dirs = <String>[];
-    final files = <String>[];
-    for (final row in rows) {
-      (row.kind == 'dir' ? dirs : files).add(row.pattern);
-    }
-    return ExcludeRuleSet(dirs: dirs, files: files);
+    final data = await _file.read();
+    return ExcludeRuleSet(
+      dirs: [
+        for (final item in JsonFileStore.listOf(data, 'dirs'))
+          if (item is String) item,
+      ],
+      files: [
+        for (final item in JsonFileStore.listOf(data, 'files'))
+          if (item is String) item,
+      ],
+    );
   }
 
-  /// 设置页整表保存：单事务内清空并重写。
-  Future<void> replaceAll(ExcludeRuleSet rules) async {
-    await _db.transaction(() async {
-      await _db.delete(_db.globalExcludeRows).go();
-      final base = DateTime.now().microsecondsSinceEpoch;
-      var index = 0;
-      for (final dir in rules.dirs) {
-        await _insert('dir', dir, base + index++);
-      }
-      for (final file in rules.files) {
-        await _insert('file', file, base + index++);
-      }
-    });
-  }
-
-  Future<void> _insert(String kind, String pattern, int createdAt) => _db
-      .into(_db.globalExcludeRows)
-      .insert(
-        GlobalExcludeRowsCompanion(
-          id: Value('${kind}_$createdAt'),
-          kind: Value(kind),
-          pattern: Value(pattern),
-          isRegex: Value(ExcludeRuleCodec.regexBodyOf(pattern) != null),
-          createdAt: Value(createdAt),
-        ),
-      );
+  /// 设置页整表保存：一次性替换两份列表。
+  Future<void> replaceAll(ExcludeRuleSet rules) => _file.update((data) {
+    data['version'] = 1;
+    data['dirs'] = List<String>.of(rules.dirs);
+    data['files'] = List<String>.of(rules.files);
+  });
 }

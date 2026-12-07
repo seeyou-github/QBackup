@@ -33,6 +33,37 @@ class RunItem {
   final String? errorCode;
   final int durationMs;
 
+  Map<String, Object?> toJson() => {
+    'relPath': relPath,
+    'action': action.name,
+    'status': status.name,
+    'size': size,
+    if (modified != null) 'modified': modified!.toUtc().toIso8601String(),
+    if (errorCode != null) 'error': errorCode,
+    if (durationMs != 0) 'durationMs': durationMs,
+  };
+
+  factory RunItem.fromJson(Map<String, Object?> json) => RunItem(
+    relPath: json['relPath'] as String? ?? '',
+    action: RunItemAction.values.firstWhere(
+      (value) => value.name == json['action'],
+      orElse: () => RunItemAction.add,
+    ),
+    status: RunItemStatus.values.firstWhere(
+      (value) => value.name == json['status'],
+      orElse: () => RunItemStatus.pending,
+    ),
+    size: (json['size'] as num?)?.toInt() ?? 0,
+    modified: _dateOf(json['modified']),
+    errorCode: json['error'] as String?,
+    durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
+  );
+
+  static DateTime? _dateOf(Object? value) {
+    if (value is! String || value.isEmpty) return null;
+    return DateTime.tryParse(value)?.toUtc();
+  }
+
   RunItem copyWith({RunItemStatus? status, String? errorCode}) => RunItem(
     relPath: relPath,
     action: action,

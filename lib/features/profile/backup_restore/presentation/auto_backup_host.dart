@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,7 +11,7 @@ import '../../../../domain/backup/scheduler.dart';
 import '../application/backup_controller.dart';
 
 /// 自动备份的宿主（设计文档 §6.10）：挂在应用根部，负责
-/// 「监听配置变更 → 建调度器 → 监听 DB 写入 → 冷启动补备」。
+/// 「建调度器 → 感知配置变化 → 冷启动补备」。
 ///
 /// 放在 UI 树根部而不是某个页面里，页面来回切换不会打断防抖窗口。
 class AutoBackupHost extends ConsumerStatefulWidget {
@@ -26,7 +25,7 @@ class AutoBackupHost extends ConsumerStatefulWidget {
 
 class _AutoBackupHostState extends ConsumerState<AutoBackupHost> {
   AutoBackupScheduler? _scheduler;
-  StreamSubscription<Object?>? _changes;
+  Timer? _changes;
   bool _paused = false;
 
   @override
@@ -55,7 +54,7 @@ class _AutoBackupHostState extends ConsumerState<AutoBackupHost> {
   }
 
   Future<void> _rebuild(AutoBackupConfig config) async {
-    await _changes?.cancel();
+    _changes?.cancel();
     _changes = null;
     _scheduler?.dispose();
     _scheduler = null;
@@ -85,17 +84,13 @@ class _AutoBackupHostState extends ConsumerState<AutoBackupHost> {
     );
     _scheduler = scheduler;
 
-    final db = ref.read(appDatabaseProvider);
-    _changes = db
-        .tableUpdates(
-          TableUpdateQuery.onAllTables([
-            db.taskRows,
-            db.remoteRows,
-            db.globalExcludeRows,
-            db.settingRows,
-          ]),
-        )
-        .listen((_) => _scheduler?.markChanged());
+    // 配置是 `config/*.json` 文件，没有表更新事件可订阅。改成低频轮询：
+    // 每 2 分钟提醒调度器一次，它自己会比对内容摘要，没变就不会真的上传。
+    // 自动备份本来就是小时级的事，这个节奏既不漏变化，也不给启动路径添负担。
+    _changes = Timer.periodic(
+      const Duration(minutes: 2),
+      (_) => _scheduler?.markChanged(),
+    );
 
     if (_paused) scheduler.pause();
     await scheduler.start();

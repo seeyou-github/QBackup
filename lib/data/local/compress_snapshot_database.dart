@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
+import 'package:sqlite3_flutter_libs/sqlite3_flutter_libs.dart';
 
 import '../../core/app_paths.dart';
 
@@ -21,6 +22,8 @@ class CompressSnapshotDatabase {
   static Future<CompressSnapshotDatabase> open([String? path]) async {
     final target =
         path ?? p.join((await AppPaths.database()).path, 'compress.sqlite');
+    // 老 Android 上系统自带的 libsqlite3 太旧，需要换成打包进来的那份。
+    if (Platform.isAndroid) applyWorkaroundToOpenSqlite3OnOldAndroidVersions();
     // sqlite3 只建库文件、不建目录：首次运行或测试临时目录都得先铺好。
     await Directory(p.dirname(target)).create(recursive: true);
     final db = sqlite3.open(target);

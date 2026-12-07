@@ -1,11 +1,11 @@
 import 'dart:io' show Platform;
 
 import '../../core/app_info.dart';
+import '../../core/logging/app_logger.dart';
 import '../../domain/backup/bundle.dart';
 import '../../domain/models/remote.dart';
 import '../../domain/models/remote_config.dart';
 import '../../domain/rules/rule_codec.dart';
-import '../db/app_database.dart';
 import '../repos/exclude_repository.dart';
 import '../repos/remote_repository.dart';
 import '../repos/settings_repository.dart';
@@ -30,11 +30,12 @@ class RestoreResult {
   final List<String> remotesMissingCredentials;
 }
 
-/// 应用配置的备份/还原（设计文档 §6.10）：从各仓储汇总成 [BackupBundle]，
-/// 还原时在**单个 DB 事务**内替换，失败整体回滚。
+/// 应用配置的备份/还原（设计文档 §6.10）：从各仓储汇总成 [BackupBundle]。
+///
+/// 配置现在是 `config/*.json` 文件，没有数据库事务可用；[restore] 用
+/// 「先留一份当前配置，失败时写回」来保证「还原失败，现有数据不变」。
 class BackupService {
   BackupService({
-    required this.db,
     required this.tasks,
     required this.remotes,
     required this.excludes,
@@ -44,7 +45,6 @@ class BackupService {
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
-  final AppDatabase db;
   final TaskRepository tasks;
   final RemoteRepository remotes;
   final ExcludeRepository excludes;
@@ -109,63 +109,82 @@ class BackupService {
   /// 还原前快照：与 `collect(allScopes)` 等价，单独命名以表达用途。
   Future<BackupBundle> preSnapshot() => collect();
 
-  /// 事务式还原：只处理包里声明过的域，未声明的域保持现状。
+  /// 还原：只处理包里声明过的域，未声明的域保持现状。
   ///
-  /// 任何一步抛错都会让整次还原回滚——调用方据此提示「现有数据未变」。
+  /// 任何一步抛错都会尽力把现有配置写回去——调用方据此提示「现有数据未变」。
   Future<RestoreResult> restore(BackupBundle bundle) async {
+    final before = await collect();
+    try {
+      return await _apply(bundle);
+    } on Object catch (error, stack) {
+      AppLogger.instance.exception('backup', 'restore.failed', error, stack);
+      try {
+        await _apply(before);
+      } on Object catch (rollbackError, rollbackStack) {
+        // 回滚也失败只能记日志：此时配置可能是半新半旧的，界面会重新读一遍。
+        AppLogger.instance.exception(
+          'backup',
+          'restore.rollbackFailed',
+          rollbackError,
+          rollbackStack,
+        );
+      }
+      rethrow;
+    }
+  }
+
+  Future<RestoreResult> _apply(BackupBundle bundle) async {
     final scope = bundle.manifest.scope;
     var taskCount = 0;
     var remoteCount = 0;
     var ruleCount = 0;
     var settingCount = 0;
 
-    await db.transaction(() async {
-      if (scope.contains(BackupScope.remotes)) {
-        final keep = {for (final remote in bundle.remotes) remote.id};
-        for (final existing in await remotes.list()) {
-          if (!keep.contains(existing.id)) await remotes.delete(existing.id);
-        }
-        for (final remote in bundle.remotes) {
-          await remotes.save(remote);
-        }
-        remoteCount = bundle.remotes.length;
+    if (scope.contains(BackupScope.remotes)) {
+      final keep = {for (final remote in bundle.remotes) remote.id};
+      for (final existing in await remotes.list()) {
+        if (!keep.contains(existing.id)) await remotes.delete(existing.id);
       }
+      for (final remote in bundle.remotes) {
+        await remotes.save(remote);
+      }
+      remoteCount = bundle.remotes.length;
+    }
 
-      if (scope.contains(BackupScope.tasks)) {
-        final keep = {for (final task in bundle.tasks) task.id};
-        for (final existing in await tasks.list()) {
-          if (!keep.contains(existing.id)) await tasks.delete(existing.id);
-        }
-        for (final task in bundle.tasks) {
-          final found = await tasks.findById(task.id);
-          if (found == null) {
-            await tasks.insert(task);
-          } else {
-            await tasks.update(task);
-          }
-        }
-        taskCount = bundle.tasks.length;
+    if (scope.contains(BackupScope.tasks)) {
+      final keep = {for (final task in bundle.tasks) task.id};
+      for (final existing in await tasks.list()) {
+        if (!keep.contains(existing.id)) await tasks.delete(existing.id);
       }
+      for (final task in bundle.tasks) {
+        final found = await tasks.findById(task.id);
+        if (found == null) {
+          await tasks.insert(task);
+        } else {
+          await tasks.update(task);
+        }
+      }
+      taskCount = bundle.tasks.length;
+    }
 
-      if (scope.contains(BackupScope.excludes)) {
-        await excludes.replaceAll(bundle.excludes);
-        ruleCount = bundle.excludes.dirs.length + bundle.excludes.files.length;
-      }
+    if (scope.contains(BackupScope.excludes)) {
+      await excludes.replaceAll(bundle.excludes);
+      ruleCount = bundle.excludes.dirs.length + bundle.excludes.files.length;
+    }
 
-      if (scope.contains(BackupScope.settings)) {
-        final current = await settings.readAll();
-        for (final key in current.keys) {
-          // 内部簿记键不随还原删除：它们描述的是本机状态，不是用户配置。
-          if (!isBackedUpSetting(key)) continue;
-          if (!bundle.settings.containsKey(key)) await settings.remove(key);
-        }
-        for (final entry in bundle.settings.entries) {
-          if (!isBackedUpSetting(entry.key)) continue;
-          await settings.setString(entry.key, entry.value);
-        }
-        settingCount = bundle.settings.length;
+    if (scope.contains(BackupScope.settings)) {
+      final current = await settings.readAll();
+      for (final key in current.keys) {
+        // 内部簿记键不随还原删除：它们描述的是本机状态，不是用户配置。
+        if (!isBackedUpSetting(key)) continue;
+        if (!bundle.settings.containsKey(key)) await settings.remove(key);
       }
-    });
+      for (final entry in bundle.settings.entries) {
+        if (!isBackedUpSetting(entry.key)) continue;
+        await settings.setString(entry.key, entry.value);
+      }
+      settingCount = bundle.settings.length;
+    }
 
     return RestoreResult(
       tasks: taskCount,

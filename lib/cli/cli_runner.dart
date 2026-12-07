@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
@@ -9,7 +8,6 @@ import '../app/providers.dart';
 import '../core/app_paths.dart';
 import '../core/errors/auto_retry.dart';
 import '../core/logging/app_logger.dart';
-import '../data/db/app_database.dart';
 import '../data/webdav/webdav_remote_service.dart';
 import '../domain/models/remote_capabilities.dart';
 import 'bench_context.dart';
@@ -222,24 +220,22 @@ class CliRunner {
   // ------------------------------------------------------------------ 启动
 
   static Future<ProviderContainer> _bootstrap(
-    String? dbPath, {
+    String? dataPath, {
     int? chunkThreshold,
     int? chunkSize,
     int? segmentSize,
   }) async {
-    final path = dbPath ?? await _defaultDbPath();
-    final file = File(path);
-    await file.parent.create(recursive: true);
-    // 每次跑测试都用一份独立数据库：不能污染用户真实的「任务」列表。
-    // 场景文件靠固定 task id 复用，所以不需要每次清库。
-    final database = AppDatabase(executor: NativeDatabase(file));
+    // CLI 的全部数据（配置文件 + 快照库）都落在独立目录里：不能污染用户真实的
+    // `AppData`。默认在 `temp/cli/data`，`--db` 可指定别处（当成数据目录用）。
+    final root = Directory(
+      dataPath ?? p.join((await AppPaths.temp()).path, 'cli', 'data'),
+    );
+    await root.create(recursive: true);
+    AppPaths.overrideRoot(root);
+
     final container = ProviderContainer(
       retry: noAutoRetry,
       overrides: [
-        appDatabaseProvider.overrideWith((ref) {
-          ref.onDispose(database.close);
-          return database;
-        }),
         // 阈值默认 256MiB、块/段默认 10MiB，真实网络下拿默认值测不到分块/分段；
         // 这里按需调小。传输并发/段长走 [cliTransferOverride]，场景可在运行中改。
         webdavRemoteServiceProvider.overrideWith((ref) {
@@ -255,19 +251,8 @@ class CliRunner {
         }),
       ],
     );
-    // 先读一次 provider，把 onDispose 注册上，容器销毁时才会关库。
-    final db = container.read(appDatabaseProvider);
-    // 触发一次建表，避免第一步就撞上「表不存在」。
-    await db.customSelect('SELECT 1').get();
-    AppLogger.instance.info('cli', 'bootstrap', {'db': path});
+    AppLogger.instance.info('cli', 'bootstrap', {'data': root.path});
     return container;
-  }
-
-  /// CLI 自己的库放 `AppData/temp/cli`：它是脚本/验收用的，不属于用户数据，
-  /// 既不进 config（不参与备份还原），也不跟真实任务库混在一起。
-  static Future<String> _defaultDbPath() async {
-    final temp = await AppPaths.temp();
-    return p.join(temp.path, 'cli', 'qbackup-cli.sqlite');
   }
 }
 

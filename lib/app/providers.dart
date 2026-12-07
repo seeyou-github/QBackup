@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
@@ -7,7 +10,7 @@ import '../data/backup/auto_backup_state_store.dart';
 import '../data/backup/backup_service.dart';
 import '../data/archive/archive_engine.dart';
 import '../data/backup/local_bundle_store.dart';
-import '../data/db/app_database.dart';
+import '../data/config/json_file_store.dart';
 import '../data/local/compress_task_snapshot_store.dart';
 import '../data/local/download_task_store.dart';
 import '../data/local/local_remote_service.dart';
@@ -37,19 +40,29 @@ import '../features/profile/application/transfer_settings_controller.dart';
 import '../features/profile/backup_restore/application/auto_backup_config_controller.dart';
 import '../platform/system_proxy.dart';
 
-final appDatabaseProvider = Provider<AppDatabase>((ref) {
-  final database = AppDatabase();
-  ref.onDispose(database.close);
-  return database;
-});
+/// 配置文件：每个文件一个 store 实例，写入按文件串行、落盘原子。
+JsonFileStore _configFile(String name) =>
+    JsonFileStore(() => AppPaths.configFile(name));
 
 final taskRepositoryProvider = Provider<TaskRepository>(
-  (ref) => TaskRepository(ref.watch(appDatabaseProvider)),
+  (ref) => TaskRepository(_configFile('tasks.json')),
 );
 
-final runRepositoryProvider = Provider<RunRepository>(
-  (ref) => RunRepository(ref.watch(appDatabaseProvider)),
-);
+/// 运行记录（同步/压缩任务的历史）：`temp/runs/`。
+///
+/// 摘要一份 `index.json`，文件级明细按 runId 追加成 `.items.jsonl`——
+/// 11 万个文件明细整份重写会爆，追加写是 O(1)。
+final runRepositoryProvider = Provider<RunRepository>((ref) {
+  Future<String> runsDir() async =>
+      p.join((await AppPaths.temp()).path, 'runs');
+  final repository = RunRepository(
+    JsonFileStore(() async => p.join(await runsDir(), 'index.json')),
+    () async => Directory(await runsDir()),
+  );
+  // 进度更新是攒着写的：容器销毁前把最后一批落盘。
+  ref.onDispose(() => unawaited(repository.dispose()));
+  return repository;
+});
 
 final latestRunProvider = FutureProvider.autoDispose.family<RunRecord?, String>(
   (ref, taskId) => ref.watch(runRepositoryProvider).latestForTask(taskId),
@@ -69,11 +82,11 @@ final runItemsProvider = FutureProvider.autoDispose
     );
 
 final remoteRepositoryProvider = Provider<RemoteRepository>(
-  (ref) => RemoteRepository(ref.watch(appDatabaseProvider)),
+  (ref) => RemoteRepository(_configFile('remotes.json')),
 );
 
 final excludeRepositoryProvider = Provider<ExcludeRepository>(
-  (ref) => ExcludeRepository(ref.watch(appDatabaseProvider)),
+  (ref) => ExcludeRepository(_configFile('excludes.json')),
 );
 
 final taskServiceProvider = Provider<TaskService>(
@@ -111,7 +124,7 @@ final globalExcludesProvider = FutureProvider<ExcludeRuleSet>(
 );
 
 final settingsRepositoryProvider = Provider<SettingsRepository>(
-  (ref) => SettingsRepository(ref.watch(appDatabaseProvider)),
+  (ref) => SettingsRepository(_configFile('settings.json')),
 );
 
 final remoteHealthProvider = Provider<RemoteHealth>(
@@ -217,7 +230,6 @@ final compressBatchHasherProvider =
 /// 应用配置的备份/还原（设计文档 §6.10）。
 final backupServiceProvider = Provider<BackupService>(
   (ref) => BackupService(
-    db: ref.watch(appDatabaseProvider),
     tasks: ref.watch(taskRepositoryProvider),
     remotes: ref.watch(remoteRepositoryProvider),
     excludes: ref.watch(excludeRepositoryProvider),
