@@ -108,12 +108,27 @@ Future<void> _bootstrap(
 
   // 显示门：等「第一帧已栅格化」再显示窗口。
   //
-  // `endOfFrame` 只保证这一帧交给了栅格线程，像素真正能看还要走完栅格化与合成；
+  // `endOfFrame` 只保证这一帧交给了栅格线程，像素真正能看还要走完栅格化与合成。
   // 窗口在这之前显示，用户看到的就是「窗口出来了、只有一块底色，控件过一会儿
-  // 才浮出来」。所以宁可晚几十毫秒显示，也要让界面跟着窗口一起出现。
+  // 才浮出来」。实测（Impeller 关掉后）从首帧提交到栅格化完成约 120ms，正好是
+  // 那段空窗期的长度；等它完成再显示，窗口一出现就带着界面。
+  //
+  // 超时给 1 秒：只防「报告永不到来」这种病态情况——那种时候必须照旧显示窗口，
+  // 而 `_bootstrap` 后面的事（中断残留运行、绑任务栏通知）也不能被卡住。
   final rasterized = await _waitFirstFrameRasterized();
   final showWindowMs = DateTime.now().difference(startedAt).inMilliseconds;
   await WindowBridge().ready();
+
+  if (!rasterized) {
+    // 走了超时兜底：单独记一笔首帧真正栅格化的时刻，好知道空窗期到底多长。
+    unawaited(
+      WidgetsBinding.instance.waitUntilFirstFrameRasterized.then((_) {
+        log.info('app', 'frame.rasterized', {
+          'rasterizedMs': DateTime.now().difference(startedAt).inMilliseconds,
+        });
+      }),
+    );
+  }
 
   // 这两件事互不依赖，并行等：
   // - 中断残留运行是后台整理，晚一点没有代价；
@@ -125,7 +140,7 @@ Future<void> _bootstrap(
 
   log.info('app', 'boot.ready', {
     'bootMs': DateTime.now().difference(startedAt).inMilliseconds,
-    // 窗口可以显示的时刻，以及有没有等到栅格化（false = 走了超时兜底）。
+    // 窗口可以显示的时刻（不含进程/引擎启动），以及有没有等到栅格化。
     'showWindowMs': showWindowMs,
     'rasterized': rasterized,
   });
@@ -161,15 +176,13 @@ Future<void> _preloadTheme(ProviderContainer container, AppLogger log) async {
 
 /// 等引擎报告「第一帧已栅格化」。
 ///
-/// 正常路径只要两三个 vsync 就返回——Flutter 官方 Windows 模板用的是同一个
-/// 时机（`SetNextFrameCallback` 里才 `ShowWindow`），说明隐藏着的窗口也会照常
-/// 栅格化。
+/// 实测：隐藏着的窗口照样会栅格化，Impeller 关掉后从首帧提交到栅格化完成约
+/// 120ms；这个信号可用，等它完成再显示窗口，界面就是跟着窗口一起出现的。
 ///
-/// [timeout] 只防「这个报告永远不来」：那种情况下窗口显示会一直等着，而
-/// `_bootstrap` 后面的事（中断残留运行、绑任务栏通知）也就永远不跑了。真等不到
-/// 就返回 false，窗口照旧显示，最多慢一点，不会卡死；runner 那边还有 4 秒兜底。
+/// [timeout] 只防「报告永不到来」：真等不到就返回 false，窗口照旧显示，最多慢
+/// 一点，不会把窗口和后续的启动收尾一起卡死；runner 那边还有 4 秒兜底。
 Future<bool> _waitFirstFrameRasterized({
-  Duration timeout = const Duration(seconds: 2),
+  Duration timeout = const Duration(seconds: 1),
 }) async {
   try {
     await Future.any<void>([
