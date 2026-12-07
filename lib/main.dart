@@ -19,6 +19,9 @@ import 'platform/foreground_service.dart';
 import 'platform/window_bridge.dart';
 
 Future<void> main(List<String> args) async {
+  // 启动计时起点（Dart 入口）。到首帧、到收尾完成各记一笔，写进 app.start，
+  // 以后调优有数可看，而不是凭感觉。
+  final startedAt = DateTime.now();
   WidgetsFlutterBinding.ensureInitialized();
 
   // 命令行模式：不建界面、不跑 runApp，执行完直接退出。
@@ -47,30 +50,48 @@ Future<void> main(List<String> args) async {
   // 那几件事都要开 SQLite、碰文件系统，首帧被拖到几秒之后，用户看到的就是
   // 「窗口透明 → 一片白 → 才出现控件」。
   _installErrorHandlers();
+
+  // 打开数据库是首帧之后最贵的一步（后台 isolate + 建连接 + 版本校验）。
+  // 在 runApp 之前先起个头，让它和首帧的构建/光栅化重叠：等界面真要查任务时
+  // 连接多半已经就绪，用户面前的转圈能少转一截。
+  final prewarmedLogEnabled = _prewarmSettings(container);
+
   runApp(
     UncontrolledProviderScope(container: container, child: const QBackupApp()),
   );
-  unawaited(_bootstrap(container));
+  unawaited(_bootstrap(container, prewarmedLogEnabled, startedAt));
 }
 
-/// 首帧之后的启动收尾：这些都是「慢但可以等」的活。
-Future<void> _bootstrap(ProviderContainer container) async {
-  // 等首帧真正画出来，再让 runner 把窗口显示出来（Windows）。
-  await WidgetsBinding.instance.endOfFrame;
-  await WindowBridge().ready();
-
-  final log = AppLogger.instance;
-  // 日志开关是「启动即生效」的：先读设置再初始化，否则关闭状态下会先写几行。
-  var logEnabled = false;
+/// 预热：打开数据库并读一次设置（日志开关）。
+///
+/// 只需要「把数据库打开」这个副作用——顺手读的设置正好是日志开关，省一次查询。
+/// 任何失败都按「日志关闭」处理，绝不拦启动。
+Future<bool> _prewarmSettings(ProviderContainer container) async {
   try {
-    logEnabled =
-        await container
+    return await container
             .read(settingsRepositoryProvider)
             .getString(logEnabledSettingKey) ==
         'true';
   } on Object {
-    // 读不到就按关闭处理。
+    return false;
   }
+}
+
+/// 首帧之后的启动收尾：这些都是「慢但可以等」的活。
+Future<void> _bootstrap(
+  ProviderContainer container,
+  Future<bool> prewarmedLogEnabled,
+  DateTime startedAt,
+) async {
+  // 等首帧真正画出来，再让 runner 把窗口显示出来（Windows）。
+  await WidgetsBinding.instance.endOfFrame;
+  final firstFrameMs = DateTime.now().difference(startedAt).inMilliseconds;
+  await WindowBridge().ready();
+
+  final log = AppLogger.instance;
+  // 日志开关是「启动即生效」的：先读设置再初始化，否则关闭状态下会先写几行。
+  // 这个 future 在 main 里就已经起跑，这里通常直接拿到结果。
+  final logEnabled = await prewarmedLogEnabled;
   try {
     await AppLogger.instance.init(enabled: logEnabled);
   } on Object {
@@ -81,8 +102,30 @@ Future<void> _bootstrap(ProviderContainer container) async {
     'platform': Platform.operatingSystem,
     'os': Platform.operatingSystemVersion,
     'logFile': log.logFilePath ?? '(unavailable)',
+    // 从 Dart 入口到首帧（窗口可以显示的时刻）；不含进程/引擎启动。
+    'firstFrameMs': firstFrameMs,
   });
 
+  // 这两件事互不依赖，并行等：
+  // - 中断残留运行是后台整理，晚一点没有代价；
+  // - 预载主题决定界面外观，越早落地，「首帧跟随系统」的跳变时间越短。
+  await Future.wait([
+    _interruptRunning(container, log),
+    _preloadTheme(container, log),
+  ]);
+
+  log.info('app', 'boot.ready', {
+    'bootMs': DateTime.now().difference(startedAt).inMilliseconds,
+  });
+
+  _bindForegroundService();
+}
+
+/// 把上次进程遗留的 running 记录标记为 interrupted。
+Future<void> _interruptRunning(
+  ProviderContainer container,
+  AppLogger log,
+) async {
   try {
     final count = await container
         .read(runRepositoryProvider)
@@ -93,14 +136,15 @@ Future<void> _bootstrap(ProviderContainer container) async {
   } on Object catch (error, stack) {
     log.exception('app', 'run.interruptFailed', error, stack);
   }
-  // 预载主题设置：避免首帧用 system 再跳变，看起来像闪一下。
+}
+
+/// 预载主题设置：避免首帧用 system 再跳变，看起来像闪一下。
+Future<void> _preloadTheme(ProviderContainer container, AppLogger log) async {
   try {
     await container.read(themeModeProvider.future);
   } on Object catch (error, stack) {
     log.exception('app', 'settings.preloadFailed', error, stack);
   }
-
-  _bindForegroundService();
 }
 
 /// 任务栏通知与界面之间的两条通路。
