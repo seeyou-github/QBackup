@@ -587,9 +587,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get diffOnlyChanges => 'Changes only';
-
-  @override
   String get diffStart => 'Start run';
 
   @override

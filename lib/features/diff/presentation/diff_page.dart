@@ -30,8 +30,6 @@ class DiffPage extends ConsumerStatefulWidget {
 }
 
 class _DiffPageState extends ConsumerState<DiffPage> {
-  bool _onlyChanges = true;
-
   void _start() {
     AppLogger.instance.info('ui', 'diff.start', {
       'taskId': widget.task.id,
@@ -203,8 +201,6 @@ class _DiffPageState extends ConsumerState<DiffPage> {
       ),
       data: (snapshot) => _DiffBody(
         snapshot: snapshot,
-        onlyChanges: _onlyChanges,
-        onOnlyChangesChanged: (value) => setState(() => _onlyChanges = value),
         onRefresh: () => ref.invalidate(diffProvider(widget.task)),
       ),
     );
@@ -212,17 +208,13 @@ class _DiffPageState extends ConsumerState<DiffPage> {
 }
 
 /// 差异列表：按目录层级摊成一棵可折叠的文件树。
+///
+/// 只列**变了的**文件：差异页要回答的就是「这次会动什么」，没变的文件混在
+/// 里面只会把真正的变动淹掉，所以不再提供「显示全部」的开关。
 class _DiffBody extends StatefulWidget {
-  const _DiffBody({
-    required this.snapshot,
-    required this.onlyChanges,
-    required this.onOnlyChangesChanged,
-    required this.onRefresh,
-  });
+  const _DiffBody({required this.snapshot, required this.onRefresh});
 
   final DiffSnapshot snapshot;
-  final bool onlyChanges;
-  final ValueChanged<bool> onOnlyChangesChanged;
   final VoidCallback onRefresh;
 
   @override
@@ -242,49 +234,36 @@ class _DiffBodyState extends State<_DiffBody> {
 
     final root = _TreeNode.dir('', '');
     for (final entry in plan.statuses.entries) {
-      if (widget.onlyChanges && entry.value == DiffFileStatus.unchanged) {
-        continue;
-      }
+      // 未变的文件不进树：差异页只回答「这次会动什么」。
+      if (entry.value == DiffFileStatus.unchanged) continue;
       _insert(root, entry.key, entry.value);
     }
     final rows = <_FlatRow>[];
     _flatten(root, 0, rows);
 
-    return Column(
-      children: [
-        SwitchListTile(
-          dense: true,
-          title: Text(l10n.diffOnlyChanges),
-          value: widget.onlyChanges,
-          onChanged: widget.onOnlyChangesChanged,
-        ),
-        const Divider(height: 1),
-        Expanded(
-          child: rows.isEmpty
-              ? EmptyState(
-                  icon: Icons.check_circle_outline,
-                  title: l10n.diffUpToDateTitle,
-                  body: l10n.diffUpToDateBody,
-                  actionLabel: l10n.refresh,
-                  onAction: widget.onRefresh,
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.only(top: 4, bottom: 12),
-                  itemCount: rows.length,
-                  itemBuilder: (context, index) {
-                    final row = rows[index];
-                    final node = row.node;
-                    return _DiffRow(
-                      node: node,
-                      depth: row.depth,
-                      size: snapshot.sizes[node.path] ?? 0,
-                      collapsed: _collapsed.contains(node.path),
-                      onToggle: () => _toggle(node.path),
-                    );
-                  },
-                ),
-        ),
-      ],
+    if (rows.isEmpty) {
+      return EmptyState(
+        icon: Icons.check_circle_outline,
+        title: l10n.diffUpToDateTitle,
+        body: l10n.diffUpToDateBody,
+        actionLabel: l10n.refresh,
+        onAction: widget.onRefresh,
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.only(top: 4, bottom: 12),
+      itemCount: rows.length,
+      itemBuilder: (context, index) {
+        final row = rows[index];
+        final node = row.node;
+        return _DiffRow(
+          node: node,
+          depth: row.depth,
+          size: snapshot.sizes[node.path] ?? 0,
+          collapsed: _collapsed.contains(node.path),
+          onToggle: () => _toggle(node.path),
+        );
+      },
     );
   }
 

@@ -309,7 +309,6 @@
       }
     }
   },
-  "diffOnlyChanges": "仅显示差异",
   "diffStart": "开始执行",
   "diffOpenLocal": "打开本地路径",
   "diffOpenRemote": "打开远端路径",

@@ -569,9 +569,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get diffOnlyChanges => '仅显示差异';
-
-  @override
   String get diffStart => '开始执行';
 
   @override

@@ -1136,12 +1136,6 @@ abstract class AppLocalizations {
   /// **'排除 {count}'**
   String diffExcluded(int count);
 
-  /// No description provided for @diffOnlyChanges.
-  ///
-  /// In zh, this message translates to:
-  /// **'仅显示差异'**
-  String get diffOnlyChanges;
-
   /// No description provided for @diffStart.
   ///
   /// In zh, this message translates to:

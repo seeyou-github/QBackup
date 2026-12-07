@@ -228,7 +228,7 @@ void main() {
     expect(find.text('远端路径'), findsNothing);
   });
 
-  testWidgets('changes-only switch reveals unchanged files', (tester) async {
+  testWidgets('没有「仅显示差异」开关：未变的文件始终不列', (tester) async {
     await write(tester, 'keep.txt', 'same');
     service.seed('r1', 'backup', [
       const RemoteEntry(path: 'backup/keep.txt', isDirectory: false, size: 4),
@@ -236,11 +236,12 @@ void main() {
 
     await pumpPage(tester, _task(dir.path));
 
+    // 开关已经撤掉，默认（也是唯一）行为就是只看差异。
+    expect(find.byType(SwitchListTile), findsNothing);
+    expect(find.text('仅显示差异'), findsNothing);
     expect(find.text('keep.txt'), findsNothing);
-
-    await tester.tap(find.text('仅显示差异'));
-    await tester.pumpAndSettle();
-    expect(find.text('keep.txt'), findsOneWidget);
+    // 全都一样时直接给「已是最新」。
+    expect(find.text('已是最新'), findsOneWidget);
   });
 
   testWidgets('copy mode keeps remote extras', (tester) async {

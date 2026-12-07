@@ -309,7 +309,6 @@
       }
     }
   },
-  "diffOnlyChanges": "Changes only",
   "diffStart": "Start run",
   "diffOpenLocal": "Open local folder",
   "diffOpenRemote": "Open remote folder",
