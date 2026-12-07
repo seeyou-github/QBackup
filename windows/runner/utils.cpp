@@ -55,11 +55,19 @@ std::wstring PrimaryWindowDirectory() {
 
 // %LOCALAPPDATA%\QBackup；环境变量缺失时返回空串。
 std::wstring FallbackWindowDirectory() {
-  const wchar_t* local = _wgetenv(L"LOCALAPPDATA");
-  if (local == nullptr || local[0] == L'\0') {
+  // GetEnvironmentVariableW 没有 _wgetenv 的 C4996 弃用告警：CI 把告警当错误。
+  const DWORD size = ::GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
+  if (size == 0) {
     return std::wstring();
   }
-  return std::wstring(local) + L"\\" + kFallbackFolderName;
+  std::wstring local(size, L'\0');
+  const DWORD written = ::GetEnvironmentVariableW(
+      L"LOCALAPPDATA", local.data(), size);
+  if (written == 0 || written >= size) {
+    return std::wstring();
+  }
+  local.resize(written);
+  return local + L"\\" + kFallbackFolderName;
 }
 
 // 逐级建目录（CreateDirectory 不会自动建父级）。
