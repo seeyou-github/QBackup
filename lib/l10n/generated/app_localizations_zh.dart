@@ -786,6 +786,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get progressLog => '日志';
 
   @override
+  String get progressClear => '清空';
+
+  @override
+  String get progressClearTitle => '清空记录';
+
+  @override
+  String get progressClearBody => '将删除全部运行历史与已结束的下载记录。正在进行的任务不受影响。';
+
+  @override
   String get progressDownloads => '下载任务';
 
   @override

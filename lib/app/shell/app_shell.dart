@@ -1,9 +1,11 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/widgets/hover_box_button.dart';
+import '../../features/progress/presentation/clear_progress_records.dart';
 import '../../l10n/generated/app_localizations.dart';
 
 /// 应用外壳：桌面端左侧常驻导航栏 + 右侧面板自带顶栏；移动端底部导航 + AppBar。
@@ -11,7 +13,7 @@ import '../../l10n/generated/app_localizations.dart';
 /// 顶栏归属（重要）：根页面（压缩/同步/进度/远端/我的）的标题由外壳渲染在右侧
 /// 面板顶部，二级页面则保留自己的 [AppBar]（自带返回箭头）。二者互斥，
 /// 不会出现双顶栏。
-class AppShell extends StatelessWidget {
+class AppShell extends ConsumerWidget {
   const AppShell({super.key, required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
@@ -80,6 +82,7 @@ class AppShell extends StatelessWidget {
   /// 每个分类的「新建」入口与文案：压缩建压缩任务，同步建同步任务。
   Widget? _addButton(
     BuildContext context,
+    WidgetRef ref,
     AppLocalizations l10n,
     int branch, {
     required bool mobile,
@@ -97,12 +100,22 @@ class AppShell extends StatelessWidget {
         icon: Icons.add,
         onPressed: () => context.push('/tasks/edit'),
       ),
+      // 进度页没有「新建」，右上是「清空」：根页面里唯一一个破坏性操作，
+      // 所以走确认框，不做成随手一点。
+      2 => HoverBoxButton(
+        key: Key(
+          mobile ? 'shell-clear-progress-mobile' : 'shell-clear-progress',
+        ),
+        tooltip: l10n.progressClear,
+        icon: Icons.delete_sweep_outlined,
+        onPressed: () => clearProgressRecords(context, ref),
+      ),
       _ => null,
     };
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final labels = _labels(l10n);
     final index = navigationShell.currentIndex;
@@ -111,13 +124,14 @@ class AppShell extends StatelessWidget {
       behavior: HitTestBehavior.translucent,
       onPointerDown: (event) => _onPointerDown(context, event),
       child: _isDesktop
-          ? _buildDesktop(context, l10n, labels, index)
-          : _buildMobile(context, l10n, labels, index),
+          ? _buildDesktop(context, ref, l10n, labels, index)
+          : _buildMobile(context, ref, l10n, labels, index),
     );
   }
 
   Widget _buildDesktop(
     BuildContext context,
+    WidgetRef ref,
     AppLocalizations l10n,
     List<String> labels,
     int index,
@@ -127,7 +141,7 @@ class AppShell extends StatelessWidget {
     // 由页面自己的 AppBar 提供标题与返回箭头，外壳不再重复画一条顶栏。
     final location = GoRouter.of(context).state.uri.path;
     final isRoot = _rootPaths.contains(location);
-    final addButton = _addButton(context, l10n, index, mobile: false);
+    final addButton = _addButton(context, ref, l10n, index, mobile: false);
 
     return Scaffold(
       body: Row(
@@ -187,12 +201,13 @@ class AppShell extends StatelessWidget {
 
   Widget _buildMobile(
     BuildContext context,
+    WidgetRef ref,
     AppLocalizations l10n,
     List<String> labels,
     int index,
   ) {
     final position = _mobileOrder.indexOf(index);
-    final addButton = _addButton(context, l10n, index, mobile: true);
+    final addButton = _addButton(context, ref, l10n, index, mobile: true);
     return Scaffold(
       appBar: AppBar(
         title: Text(labels[index]),

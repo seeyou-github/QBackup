@@ -63,6 +63,12 @@ class RunRepository implements RunStore {
         ),
       );
 
+  /// 清空全部运行记录（明细跟着一起删）。进度页右上角「清空」用。
+  Future<void> clearAll() async {
+    await _db.delete(_db.runItemRows).go();
+    await _db.delete(_db.runRows).go();
+  }
+
   /// 放弃中断的运行：标记为 cancelled 并补 finishedAt。
   Future<int> abandon(String runId) =>
       (_db.update(_db.runRows)

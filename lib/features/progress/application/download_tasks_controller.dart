@@ -158,6 +158,21 @@ class DownloadTasksController extends Notifier<DownloadTasksState> {
     }
   }
 
+  /// 进度页「清空」：丢掉已结束的下载记录并落盘。
+  ///
+  /// 还在跑的留着——那不是「记录」，是一条正在写的任务；清空顺手把它掐掉
+  /// 只会让人以为点了删除把文件也删了。
+  Future<void> clearFinished() async {
+    await _ready;
+    final keep = [
+      for (final task in state.tasks)
+        if (task.active) task,
+    ];
+    if (keep.length == state.tasks.length) return;
+    _publish(tasks: keep);
+    await _persist();
+  }
+
   Future<void> _run(
     DownloadTask task,
     RemoteConfig remote,

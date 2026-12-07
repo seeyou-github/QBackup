@@ -806,6 +806,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get progressLog => 'Log';
 
   @override
+  String get progressClear => 'Clear';
+
+  @override
+  String get progressClearTitle => 'Clear records';
+
+  @override
+  String get progressClearBody =>
+      'All run history and finished downloads will be deleted. Running tasks are not affected.';
+
+  @override
   String get progressDownloads => 'Downloads';
 
   @override

@@ -1526,6 +1526,24 @@ abstract class AppLocalizations {
   /// **'日志'**
   String get progressLog;
 
+  /// No description provided for @progressClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空'**
+  String get progressClear;
+
+  /// No description provided for @progressClearTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空记录'**
+  String get progressClearTitle;
+
+  /// No description provided for @progressClearBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将删除全部运行历史与已结束的下载记录。正在进行的任务不受影响。'**
+  String get progressClearBody;
+
   /// No description provided for @progressDownloads.
   ///
   /// In zh, this message translates to:

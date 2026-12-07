@@ -199,6 +199,15 @@ class RunController extends Notifier<RunViewState> {
     ref.invalidate(runHistoryProvider);
   }
 
+  /// 进度页「清空」：把已经结束的那次运行从卡片上撤掉。
+  ///
+  /// 正在跑的不动——清历史不是停任务，用户点「清空」时最不想看到的是自己的
+  /// 传输被顺手掐掉。
+  void dismissFinished() {
+    if (state.running) return;
+    state = const RunViewState();
+  }
+
   /// 文件都传完了、只有校验清单没写进去时，只补写清单。
   ///
   /// 返回是否补写成功；成功后把运行记录改回 success 并清掉错误码，任务列表里
