@@ -149,6 +149,36 @@ class _AbortableUploadService extends _UploadService
   }
 }
 
+/// 列举（定计划）可以挂在闸门上的下载服务：验证「计划阶段被打断」。
+///
+/// `src` 下有两个子目录；第二个子目录的列举会挂住——此刻点暂停，计划里只有
+/// 第一个子目录的文件，是一份不完整的清单。
+class _GatedListDownloadService extends _DownloadService {
+  static const _tree = <String, List<RemoteEntry>>{
+    'src': [
+      RemoteEntry(path: 'src/d1', isDirectory: true, size: 0),
+      RemoteEntry(path: 'src/d2', isDirectory: true, size: 0),
+    ],
+    'src/d1': [RemoteEntry(path: 'src/d1/a.txt', isDirectory: false, size: 10)],
+    'src/d2': [RemoteEntry(path: 'src/d2/b.txt', isDirectory: false, size: 20)],
+  };
+
+  /// 列举到 `src/d2` 时完成：此刻已经有一项进了计划。
+  final Completer<void> planning = Completer<void>();
+
+  /// 放行 `src/d2` 的列举。
+  final Completer<void> listGate = Completer<void>();
+
+  @override
+  Future<List<RemoteEntry>> list(RemoteConfig cfg, String path) async {
+    if (path == 'src/d2') {
+      if (!planning.isCompleted) planning.complete();
+      await listGate.future;
+    }
+    return List.of(_tree[path] ?? const []);
+  }
+}
+
 void main() {
   late Directory dir;
   late _MemoryStore store;
@@ -479,6 +509,50 @@ void main() {
     expect(done.status, TransferTaskStatus.success);
     expect(done.doneFiles, 2);
     expect(downloader.downloads, ['src/a.txt', 'src/b.txt']);
+  });
+
+  test('计划阶段点暂停：清单没列完，按取消处理，不留一份缺文件的剩余计划', () async {
+    final lister = _GatedListDownloadService();
+    container.dispose();
+    container = ProviderContainer(
+      overrides: [
+        transferTaskStoreProvider.overrideWith((ref) async => store),
+        remoteServiceProvider.overrideWithValue(lister),
+      ],
+    );
+
+    final running = container
+        .read(transferTasksProvider.notifier)
+        .startDownload(
+          remote: _remote,
+          entries: const [
+            RemoteEntry(path: 'src', isDirectory: true, size: 0),
+          ],
+          targetDir: '${dir.path}/out',
+          label: 'src',
+        );
+    // 第一个子目录已经列完，第二个子目录的列举挂住：此刻点暂停。
+    await lister.planning.future;
+    final id = state().tasks.single.id;
+    container.read(transferTasksProvider.notifier).pause(id);
+    // 计划被打断时清单不完整，没有可续的剩余项：按取消收尾，界面也给「正在取消」。
+    expect(state().cancelling, contains(id));
+    expect(state().pausing, isNot(contains(id)));
+    lister.listGate.complete();
+    await running;
+
+    final task = state().tasks.single;
+    // 不能记成「暂停 + 剩余计划」：否则继续只补 src/d1/a.txt，
+    // src/d2/b.txt 被静默丢掉，整条任务还会以成功收尾。
+    expect(task.status, TransferTaskStatus.cancelled);
+    expect(task.paused, isFalse);
+    expect(task.plan, isEmpty);
+    expect(store.saved.single.plan, isEmpty);
+    expect(lister.downloads, isEmpty);
+    // 没有可续的计划：继续入口什么都不做。
+    await container.read(transferTasksProvider.notifier).resume(id);
+    expect(lister.downloads, isEmpty);
+    expect(state().tasks.single.status, TransferTaskStatus.cancelled);
   });
 
   test('重启后记录还在；没跑完的那条标成「已中断」', () async {

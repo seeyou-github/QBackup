@@ -73,6 +73,13 @@ class _RunningTransfer {
 
   /// 停止的原因是「暂停」：收尾记 paused 并保留计划，界面给「继续」。
   bool pausing = false;
+
+  /// 正处在定计划阶段（上传逐个 stat 本地文件 / 下载列举远端目录树）。
+  ///
+  /// 这期间被叫停时，两个计划实现都会提前收手，返回的清单是**不完整**的；
+  /// 拿它当「剩余计划」继续，没被列到的文件会被静默丢掉。所以计划阶段的暂停
+  /// 按取消处理（见 [TransferTasksController.pause]）。
+  bool planning = false;
 }
 
 /// 一批传输的收尾数字。
@@ -405,17 +412,33 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   }
 
   /// 暂停一条还在跑的传输：断连收尾，记下「还剩哪些文件」等用户点继续。
+  ///
+  /// 例外：还在定计划（列举 / stat）时不能暂停。计划实现被叫停会提前收手，
+  /// 返回的清单缺了后面还没列到的部分；拿它当剩余计划继续，那些文件永远
+  /// 不会被传，而任务还会以成功收尾。所以这期间的暂停按取消处理。
   void pause(String id) {
     final running = _running[id];
     if (running == null || running.stopped) return;
     running.stopped = true;
-    running.pausing = true;
+    final resumable = !running.planning;
+    running.pausing = resumable;
     _abort(running);
-    _publish(
-      pausing: {...state.pausing, id},
-      cancelling: {...state.cancelling}..remove(id),
+    if (resumable) {
+      _publish(
+        pausing: {...state.pausing, id},
+        cancelling: {...state.cancelling}..remove(id),
+      );
+    } else {
+      _publish(
+        cancelling: {...state.cancelling, id},
+        pausing: {...state.pausing}..remove(id),
+      );
+    }
+    AppLogger.instance.info(
+      'transfer',
+      resumable ? 'pause' : 'pause.duringPlan',
+      {'id': id},
     );
-    AppLogger.instance.info('transfer', 'pause', {'id': id});
   }
 
   /// 取消全部在跑的传输（Android 通知上的「取消」按钮）。
@@ -443,7 +466,8 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   /// 跑一批传输：先定计划（列举 / stat），再逐项传，最后定性收尾。
   ///
   /// 暂停与取消都会让 [plan]/[run] 提前返回；收尾按 [running] 的意图落状态：
-  /// 暂停保留剩余计划（继续时接着跑），取消直接丢掉。
+  /// 暂停保留剩余计划（继续时接着跑），取消直接丢掉。计划阶段被打断时清单不
+  /// 完整，[pause] 已经把这次停止降级成取消，这里不会留下一份缺文件的计划。
   Future<void> _execute(
     TransferTask task,
     _RunningTransfer running, {
@@ -460,7 +484,12 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     var items = const <TransferPlanItem>[];
     final completed = <String>{};
     try {
-      items = await plan();
+      running.planning = true;
+      try {
+        items = await plan();
+      } finally {
+        running.planning = false;
+      }
       if (running.stopped) {
         await _finishStopped(
           task,
