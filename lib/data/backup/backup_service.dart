@@ -14,6 +14,7 @@ import '../repos/exclude_repository.dart';
 import '../repos/remote_repository.dart';
 import '../repos/settings_repository.dart';
 import '../repos/task_repository.dart';
+import '../repos/window_size_repository.dart';
 
 /// 还原结果：写入了多少条，以及哪些远端设备缺口令需要重新输入。
 class RestoreResult {
@@ -51,6 +52,7 @@ class BackupService {
     required this.remotes,
     required this.excludes,
     required this.settings,
+    this.windowSize,
     this.snapshotStore,
     this.appVersion = AppInfo.version,
     this.platform,
@@ -61,6 +63,9 @@ class BackupService {
   final RemoteRepository remotes;
   final ExcludeRepository excludes;
   final SettingsRepository settings;
+
+  /// `settings.json` 顶层 `window` 段；为空时包里不含窗口尺寸（CLI 等场合）。
+  final WindowSizeRepository? windowSize;
 
   /// 压缩任务快照库。为空时包里不含快照域（CLI、纯配置测试用）。
   final Future<CompressTaskSnapshotStore> Function()? snapshotStore;
@@ -91,6 +96,7 @@ class BackupService {
 
   /// 汇总当前配置。
   Future<BackupBundle> collect({Set<BackupScope> scope = allScopes}) async {
+    final includeSettings = scope.contains(BackupScope.settings);
     final includeTasks = scope.contains(BackupScope.tasks);
     final includeRemotes = scope.contains(BackupScope.remotes);
     final includeSnapshots = scope.contains(BackupScope.compressSnapshot);
@@ -110,12 +116,15 @@ class BackupService {
           (remote) => remote.webdav?.password.isNotEmpty ?? false,
         ),
       ),
-      settings: scope.contains(BackupScope.settings)
+      settings: includeSettings
           ? {
               for (final entry in (await settings.readAll()).entries)
                 if (isBackedUpSetting(entry.key)) entry.key: entry.value,
             }
           : const {},
+      // 窗口尺寸属于设置域：一键导出与 WebDAV 备份都走 collect，这里带上后
+      // 两种备份包都会包含它。
+      window: includeSettings ? await windowSize?.load() : null,
       remotes: remoteList,
       tasks: taskList,
       excludes: scope.contains(BackupScope.excludes)
@@ -304,6 +313,15 @@ class BackupService {
         await settings.setString(entry.key, entry.value);
       }
       settingCount = bundle.settings.length;
+
+      // 窗口尺寸跟随设置域。旧包 / Android 包没有这个文件：合并还原时保留
+      // 本机尺寸；失败回滚（merge=false）则把这次新写的那段删掉。
+      final size = bundle.window;
+      if (size != null) {
+        await windowSize?.save(size);
+      } else if (!merge) {
+        await windowSize?.clear();
+      }
     }
 
     return RestoreResult(

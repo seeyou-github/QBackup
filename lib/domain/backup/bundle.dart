@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import '../../core/errors/app_error.dart';
 import '../models/remote.dart';
 import '../models/task.dart';
+import '../models/window_size.dart';
 import '../rules/rule_codec.dart';
 import 'snapshot_backup.dart';
 
@@ -92,6 +93,7 @@ typedef BundleMigrator = Map<String, List<int>> Function(
 /// ```
 /// manifest.json   {type, schemaVersion, appVersion, platform, exportedAt, scope}
 /// settings.json   {"<key>": "<value>", ...}
+/// window.json     {"width": 1280, "height": 720}
 /// remotes.json    [RemoteConfig...]
 /// tasks.json      [Task...]
 /// excludes.json   {"dirs": [...], "files": [...]}
@@ -99,11 +101,13 @@ typedef BundleMigrator = Map<String, List<int>> Function(
 /// ```
 ///
 /// 包内是按域拆开的**导出格式**，与本地 `config/settings.json` 的分段结构不同：
-/// 导入时由各仓储分别写回自己那一段。
+/// 导入时由各仓储分别写回自己那一段。`window.json` 属于设置域：本机窗口
+/// 尺寸跟着包走，换机还原后下次启动就是同样的窗口大小。
 class BackupBundle {
   const BackupBundle({
     required this.manifest,
     this.settings = const {},
+    this.window,
     this.remotes = const [],
     this.tasks = const [],
     this.excludes = const ExcludeRuleSet(),
@@ -115,6 +119,7 @@ class BackupBundle {
 
   static const manifestFile = 'manifest.json';
   static const settingsFile = 'settings.json';
+  static const windowFile = 'window.json';
   static const remotesFile = 'remotes.json';
   static const tasksFile = 'tasks.json';
   static const excludesFile = 'excludes.json';
@@ -125,6 +130,9 @@ class BackupBundle {
 
   final BackupManifest manifest;
   final Map<String, String> settings;
+
+  /// 窗口还原尺寸；旧包或非 Windows 平台产出的包为 null（还原时保留本机值）。
+  final WindowSize? window;
   final List<RemoteConfig> remotes;
   final List<Task> tasks;
   final ExcludeRuleSet excludes;
@@ -136,6 +144,7 @@ class BackupBundle {
       tasks.isEmpty &&
       remotes.isEmpty &&
       settings.isEmpty &&
+      window == null &&
       excludes.isEmpty &&
       snapshots.isEmpty;
 
@@ -192,6 +201,11 @@ class BackupBundle {
         _encodeJson([for (final task in tasks) task.toJson()]),
       );
     }
+    // 没有记录（旧包 / 非 Windows）就不写这个文件；解码时缺文件也是 null。
+    final size = window;
+    if (manifest.covers(BackupScope.settings) && size != null) {
+      yield MapEntry(windowFile, _encodeJson(size.toJson()));
+    }
   }
 
   /// 文件名 → UTF-8 内容（一次收齐）。测试与需要随机访问的调用方用。
@@ -230,6 +244,9 @@ class BackupBundle {
       settings: manifest.covers(BackupScope.settings)
           ? _readSettings(upgraded.files)
           : const {},
+      window: manifest.covers(BackupScope.settings)
+          ? _readWindow(upgraded.files)
+          : null,
       remotes: manifest.covers(BackupScope.remotes)
           ? _readList(upgraded.files, remotesFile, RemoteConfig.fromJson)
           : const [],
@@ -295,6 +312,18 @@ class BackupBundle {
       for (final entry in json.entries)
         if (entry.value is String) entry.key: entry.value! as String,
     };
+  }
+
+  /// 读窗口尺寸。缺文件（旧包或非 Windows 包）返回 null；文件在但内容坏了
+  /// 也按「没记录」处理，不因为一个非关键字段让整包还原失败。
+  static WindowSize? _readWindow(Map<String, List<int>> files) {
+    final bytes = files[windowFile];
+    if (bytes == null) return null;
+    try {
+      return WindowSize.fromJson(_decodeObject(bytes));
+    } on AppError {
+      return null;
+    }
   }
 
   static List<T> _readList<T>(

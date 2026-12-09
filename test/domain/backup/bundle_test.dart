@@ -10,6 +10,7 @@ import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
+import 'package:qbackup/domain/models/window_size.dart';
 import 'package:qbackup/domain/rules/rule_codec.dart';
 
 const _remote = RemoteConfig(
@@ -42,6 +43,7 @@ BackupBundle _bundle({
     BackupScope.excludes,
   },
   Map<String, String> settings = const {'verify.mode': 'strict'},
+  WindowSize? window,
   List<Task>? tasks,
   List<RemoteConfig> remotes = const [_remote],
   ExcludeRuleSet excludes = const ExcludeRuleSet(
@@ -57,6 +59,7 @@ BackupBundle _bundle({
     scope: scope,
   ),
   settings: settings,
+  window: window,
   remotes: remotes,
   tasks: tasks ?? [_task()],
   excludes: excludes,
@@ -76,6 +79,45 @@ void main() {
     expect(restored.tasks.single.checksum, ChecksumPolicy.sha256);
     expect(restored.excludes.dirs, ['cache']);
     expect(restored.excludes.files, ['*.tmp']);
+    expect(restored.window, isNull);
+  });
+
+  test('窗口尺寸写成独立文件并能原样读回', () {
+    final size = const WindowSize(width: 1600, height: 900);
+    final files = _bundle(window: size).encodeFiles();
+
+    expect(files, contains(BackupBundle.windowFile));
+    final restored = BackupBundle.decode(files);
+    expect(restored.window, size);
+  });
+
+  test('没有窗口尺寸时不写 window.json（旧包也一样）', () {
+    final files = _bundle().encodeFiles();
+
+    expect(files, isNot(contains(BackupBundle.windowFile)));
+    expect(BackupBundle.decode(files).window, isNull);
+  });
+
+  test('非设置域不写窗口尺寸', () {
+    final files = _bundle(
+      scope: {BackupScope.tasks},
+      window: const WindowSize(width: 1600, height: 900),
+    ).encodeFiles();
+
+    expect(files, isNot(contains(BackupBundle.windowFile)));
+    expect(BackupBundle.decode(files).window, isNull);
+  });
+
+  test('window.json 损坏时按没有记录处理，其余内容仍能读出', () {
+    final files = _bundle(window: const WindowSize(width: 1600, height: 900))
+        .encodeFiles();
+    files[BackupBundle.windowFile] = utf8.encode('{"width": "bad"');
+
+    final restored = BackupBundle.decode(files);
+
+    expect(restored.window, isNull);
+    expect(restored.settings, {'verify.mode': 'strict'});
+    expect(restored.tasks, isNotEmpty);
   });
 
   test('manifest 声明 type=qbackup 且不含口令', () {

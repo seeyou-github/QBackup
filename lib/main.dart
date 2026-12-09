@@ -11,6 +11,7 @@ import 'app/providers.dart';
 import 'app/router.dart';
 import 'cli/cli_runner.dart';
 import 'core/app_info.dart';
+import 'core/app_paths.dart';
 import 'core/errors/auto_retry.dart';
 import 'core/logging/app_logger.dart';
 import 'core/theme/theme_mode_provider.dart';
@@ -120,6 +121,16 @@ Future<void> _bootstrap(
   final rasterized = await _waitFirstFrameRasterized();
   final showWindowMs = DateTime.now().difference(startedAt).inMilliseconds;
   await WindowBridge().ready();
+
+  // exe 同级 AppData 是唯一的数据根，没有任何回退。建不出来就只弹框报错，
+  // 不再往系统应用支持目录写文件。
+  try {
+    await AppPaths.root();
+  } on Object catch (error, stack) {
+    log.exception('app', 'dataRoot.failed', error, stack);
+    container.read(configWriteErrorProvider.notifier).report(error);
+    return;
+  }
 
   if (!rasterized) {
     // 走了超时兜底：单独记一笔首帧真正栅格化的时刻，好知道空窗期到底多长。

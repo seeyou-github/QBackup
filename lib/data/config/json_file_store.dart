@@ -16,6 +16,7 @@ import '../../core/logging/app_logger.dart';
 /// ```json
 /// {
 ///   "version": 1,
+///   "window":   { "width": 1280, "height": 720 },
 ///   "settings": { ... },
 ///   "remotes":  [ ... ],
 ///   "tasks":    [ ... ],
@@ -28,16 +29,28 @@ import '../../core/logging/app_logger.dart';
 ///
 /// 大块或高频的数据不走这里：压缩快照存 SQLite，运行记录写 `temp/` 下的追加文件。
 ///
-/// 窗口尺寸不在这份文件里：它由 Windows runner（`windows/runner/utils.cpp`）
-/// 自己写在 `config/window.json`。两处都改同一份文件，早晚会把对方的改动盖掉。
+/// 顶层 `window` 段由 Windows runner（`windows/runner/utils.cpp`）写入。为免两
+/// 个进程基于旧快照互相覆盖，配置文件（`configStoreProvider`）打开
+/// [crossProcessLock]：写之前锁住同目录的 `settings.json.lock`，runner 也锁同一
+/// 个文件。普通测试/内存存储不需要跨进程语义，保持默认关闭。
 class JsonFileStore {
   /// [onChanged] 在**每次写盘成功后**调用（一份文件一个回调，各 section 共用）。
   ///
   /// 自动备份靠它精确感知「配置真的变了」：设置、任务、远端、排除规则都写这份
   /// 文件，挂在这里就不必为每个仓储各接一根线，也不用轮询。
-  JsonFileStore(Future<String> Function() path, {void Function()? onChanged})
-    : _shared = _Shared(path, onChanged),
-      _section = const [];
+  ///
+  /// [crossProcessLock] 为真时，每次 [update] 都先尝试独占锁住 `<路径>.lock`，
+  /// 并在写前重新读盘：Windows runner 可能刚改过顶层 `window` 段。
+  ///
+  /// [onWriteFailed] 在落盘失败时调用，供界面层弹框告知用户；错误仍会继续
+  /// 向上抛，调用方原有的错误处理不受影响。
+  JsonFileStore(
+    Future<String> Function() path, {
+    void Function()? onChanged,
+    void Function(Object error)? onWriteFailed,
+    bool crossProcessLock = false,
+  }) : _shared = _Shared(path, onChanged, onWriteFailed, crossProcessLock),
+       _section = const [];
 
   JsonFileStore._(this._shared, this._section);
 
@@ -65,20 +78,31 @@ class JsonFileStore {
   /// 抛异常则不写盘，改动随深拷贝一起丢弃，内存缓存保持原样。
   Future<T> update<T>(FutureOr<T> Function(Map<String, Object?> data) action) {
     return _shared.serialize(() async {
-      // 先把这一段的路径与内容拷出来再改：写盘失败时缓存还是上一次落盘的
-      // 状态，不会出现「内存里已经是新值、磁盘上还是旧值」。
-      final root = _cloneWithSection(await _shared.load());
-      final target = _target(root, create: true);
-      final result = await action(target);
-      root['version'] = 1;
+      final lock = await _shared.acquireLock();
       try {
-        await _shared.write(root);
-      } on Object {
-        // 落盘失败：丢掉缓存，下次读盘拿磁盘上的真实内容。
-        _shared.invalidate();
-        rethrow;
+        // 先把这一段的路径与内容拷出来再改：写盘失败时缓存还是上一次落盘的
+        // 状态，不会出现「内存里已经是新值、磁盘上还是旧值」。
+        //
+        // 开启了跨进程锁时总是重读：另一个进程（Windows runner）可能刚写过
+        // 顶层 `window` 段，拿锁外的旧缓存写回就会把它盖掉。锁没拿到也重读——
+        // 写盘本身是原子替换，读到的至少是一份完整文件。
+        final root = _cloneWithSection(
+          await _shared.load(reload: _shared.crossProcessLock),
+        );
+        final target = _target(root, create: true);
+        final result = await action(target);
+        root['version'] = 1;
+        try {
+          await _shared.write(root);
+        } on Object {
+          // 落盘失败：丢掉缓存，下次读盘拿磁盘上的真实内容。
+          _shared.invalidate();
+          rethrow;
+        }
+        return result;
+      } finally {
+        await _shared.releaseLock(lock);
       }
-      return result;
     });
   }
 
@@ -160,12 +184,26 @@ class JsonFileStore {
 ///
 /// 各 section 视图共用同一个实例，所以「按文件串行」和「一份缓存」都成立。
 class _Shared {
-  _Shared(this._path, [this._onChanged]);
+  _Shared(
+    this._path, [
+    this._onChanged,
+    this._onWriteFailed,
+    this._crossProcessLock = false,
+  ]);
 
   final Future<String> Function() _path;
 
   /// 写盘成功后通知（一份文件一个，各 section 视图共用）。
   final void Function()? _onChanged;
+
+  /// 写盘失败时通知界面层（一份文件一个，各 section 视图共用）。
+  final void Function(Object error)? _onWriteFailed;
+
+  /// 是否与外部进程（Windows runner）共用 `<路径>.lock`。
+  final bool _crossProcessLock;
+
+  /// 写前是否总是重新读盘（见 [crossProcessLock] 参数）。
+  bool get crossProcessLock => _crossProcessLock;
 
   Map<String, Object?>? _cache;
   DateTime? _stamp;
@@ -177,7 +215,38 @@ class _Shared {
     _stamp = null;
   }
 
-  Future<Map<String, Object?>> load() async {
+  /// 独占锁住 `<路径>.lock`；未开启跨进程锁或锁不可用时返回 null。
+  ///
+  /// 锁文件单独一个：真实配置靠 tmp+rename 替换，锁在目标文件上会随 rename
+  /// 一起失效。拿不到锁不拦保存，只是退回单进程串行。
+  Future<RandomAccessFile?> acquireLock() async {
+    if (!_crossProcessLock) return null;
+    RandomAccessFile? handle;
+    try {
+      final path = await _path();
+      final lock = File('$path.lock');
+      await lock.parent.create(recursive: true);
+      handle = await lock.open(mode: FileMode.append);
+      await handle.lock(FileLock.blockingExclusive);
+      return handle;
+    } on Object {
+      await handle?.close();
+      return null;
+    }
+  }
+
+  Future<void> releaseLock(RandomAccessFile? handle) async {
+    if (handle == null) return;
+    try {
+      await handle.unlock();
+    } on Object {
+      // 进程退出时系统也会释放；解锁失败不该冒到保存调用上。
+    } finally {
+      await handle.close();
+    }
+  }
+
+  Future<Map<String, Object?>> load({bool reload = false}) async {
     final path = await _path();
     final file = File(path);
     // 文件被外部改过就重读：用户可以手工编辑配置，测试里也可能有另一个
@@ -189,7 +258,7 @@ class _Shared {
       stamp = null;
     }
     final cached = _cache;
-    if (cached != null && stamp == _stamp) return cached;
+    if (!reload && cached != null && stamp == _stamp) return cached;
 
     final data = <String, Object?>{};
     try {
@@ -209,16 +278,26 @@ class _Shared {
   }
 
   Future<void> write(Map<String, Object?> data) async {
-    final path = await _path();
-    final tmp = File('$path.tmp');
-    await tmp.parent.create(recursive: true);
-    await tmp.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(data),
-      flush: true,
-    );
-    await tmp.rename(path);
-    _stamp = (await File(path).stat()).modified;
-    _cache = data;
+    try {
+      final path = await _path();
+      final tmp = File('$path.tmp');
+      await tmp.parent.create(recursive: true);
+      await tmp.writeAsString(
+        const JsonEncoder.withIndent('  ').convert(data),
+        flush: true,
+      );
+      await tmp.rename(path);
+      _stamp = (await File(path).stat()).modified;
+      _cache = data;
+    } on Object catch (error) {
+      // 先通知界面层弹框，再把原始错误抛给调用方。
+      try {
+        _onWriteFailed?.call(error);
+      } on Object {
+        // 监听方自己的问题不该盖住真正的写盘错误。
+      }
+      rethrow;
+    }
     // 落盘之后才通知：自动备份据此认为「配置真的变了」，写失败时不该吵它。
     try {
       _onChanged?.call();

@@ -6,6 +6,7 @@ import 'package:qbackup/data/repos/exclude_repository.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
+import 'package:qbackup/data/repos/window_size_repository.dart';
 import 'package:qbackup/domain/backup/bundle.dart';
 import 'package:qbackup/domain/backup/snapshot_backup.dart';
 import 'package:qbackup/domain/models/compress_task_snapshot.dart';
@@ -13,6 +14,7 @@ import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
+import 'package:qbackup/domain/models/window_size.dart';
 import 'package:qbackup/core/security/local_field_codec.dart';
 import 'package:qbackup/domain/rules/rule_codec.dart';
 
@@ -65,6 +67,7 @@ BackupBundle _bundle({
   List<RemoteConfig> remotes = const [],
   ExcludeRuleSet excludes = const ExcludeRuleSet(),
   Map<String, String> settings = const {},
+  WindowSize? window,
   List<SnapshotBackup> snapshots = const [],
 }) => BackupBundle(
   manifest: BackupManifest(
@@ -75,6 +78,7 @@ BackupBundle _bundle({
     scope: scope,
   ),
   settings: settings,
+  window: window,
   remotes: remotes,
   tasks: tasks,
   excludes: excludes,
@@ -101,6 +105,7 @@ void main() {
   late RemoteRepository remotes;
   late ExcludeRepository excludes;
   late SettingsRepository settings;
+  late WindowSizeRepository windowSize;
   late CompressSnapshotDatabase snapshotDb;
   late CompressTaskSnapshotStore snapshotStore;
   late BackupService service;
@@ -111,6 +116,7 @@ void main() {
     remotes = RemoteRepository(tmpRemotes());
     excludes = ExcludeRepository(tmpExcludes());
     settings = SettingsRepository(tmpSettings());
+    windowSize = WindowSizeRepository(tmpConfigStore());
     snapshotDb = CompressSnapshotDatabase.inMemory();
     snapshotStore = CompressTaskSnapshotStore(snapshotDb);
     service = BackupService(
@@ -118,6 +124,7 @@ void main() {
       remotes: remotes,
       excludes: excludes,
       settings: settings,
+      windowSize: windowSize,
       snapshotStore: () async => snapshotStore,
       platform: 'windows',
       clock: () => DateTime.utc(2026, 12, 2, 9),
@@ -146,6 +153,49 @@ void main() {
     expect(bundle.remotes.single.id, 'r1');
     expect(bundle.excludes.dirs, ['cache']);
     expect(bundle.settings['verify.mode'], 'strict');
+  });
+
+  test('collect 把顶层 window 段带进设置域，导出包里有 window.json', () async {
+    await seed();
+    await windowSize.save(const WindowSize(width: 1600, height: 900));
+
+    final bundle = await service.collect();
+
+    expect(bundle.window, const WindowSize(width: 1600, height: 900));
+    expect(bundle.encodeFiles(), contains(BackupBundle.windowFile));
+  });
+
+  test('只取非设置域时，窗口尺寸不进包', () async {
+    await seed();
+    await windowSize.save(const WindowSize(width: 1600, height: 900));
+
+    final bundle = await service.collect(scope: {BackupScope.tasks});
+
+    expect(bundle.window, isNull);
+    expect(bundle.encodeFiles(), isNot(contains(BackupBundle.windowFile)));
+  });
+
+  test('restore 把包里的窗口尺寸写回 settings.json 顶层', () async {
+    await seed();
+    await windowSize.save(const WindowSize(width: 1024, height: 768));
+
+    await service.restore(
+      _bundle(window: const WindowSize(width: 1920, height: 1080)),
+    );
+
+    expect(
+      await windowSize.load(),
+      const WindowSize(width: 1920, height: 1080),
+    );
+  });
+
+  test('旧包没有窗口尺寸时保留本机值', () async {
+    await seed();
+    await windowSize.save(const WindowSize(width: 1280, height: 720));
+
+    await service.restore(_bundle());
+
+    expect(await windowSize.load(), const WindowSize(width: 1280, height: 720));
   });
 
   test('collect 按 scope 只取需要的域', () async {
@@ -329,6 +379,7 @@ void main() {
       remotes: remotes,
       excludes: excludes,
       settings: _FailingSettings(tmpSettings()),
+      windowSize: windowSize,
       snapshotStore: () async => snapshotStore,
       platform: 'windows',
       clock: () => DateTime.utc(2026, 12, 2, 9),

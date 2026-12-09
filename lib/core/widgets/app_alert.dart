@@ -24,11 +24,32 @@ enum AppAlertKind {
   info,
 }
 
+/// 同一时刻只留一个提示框。
+///
+/// 写盘失败会同时走全局监听（给没人接的错误兜底）和各页面自己的 catch，
+/// 两处都弹就会叠出两层对话框。先出现的那个已经把失败说清楚了，后来的直接
+/// 忽略，用户点掉「确定」后后续操作会重新触发。
+bool _alertVisible = false;
+
 /// 弹一个只有「确定」按钮的对话框。
 ///
 /// [context] 必须仍然挂载——调用方在 `await` 之后要先判 `mounted`，
 /// 否则会往一个已经销毁的页面里 push 路由。
 Future<void> showAppAlert(
+  BuildContext context,
+  String message, {
+  AppAlertKind kind = AppAlertKind.error,
+}) async {
+  if (_alertVisible) return;
+  _alertVisible = true;
+  try {
+    await _showAppAlert(context, message, kind: kind);
+  } finally {
+    _alertVisible = false;
+  }
+}
+
+Future<void> _showAppAlert(
   BuildContext context,
   String message, {
   AppAlertKind kind = AppAlertKind.error,

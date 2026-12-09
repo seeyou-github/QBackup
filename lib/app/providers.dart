@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/app_paths.dart';
+import '../core/errors/app_error.dart';
 import '../core/errors/auto_retry.dart';
 import '../data/backup/auto_backup_state_store.dart';
 import '../data/backup/backup_service.dart';
@@ -20,6 +21,7 @@ import '../data/repos/remote_repository.dart';
 import '../data/repos/run_repository.dart';
 import '../data/repos/settings_repository.dart';
 import '../data/repos/task_repository.dart';
+import '../data/repos/window_size_repository.dart';
 import '../data/services/local_compress_run_service.dart';
 import '../data/services/routing_remote_service.dart';
 import '../data/verify/hash.dart';
@@ -58,20 +60,56 @@ final configRevisionProvider = NotifierProvider<ConfigRevision, int>(
   ConfigRevision.new,
 );
 
+/// 配置写盘失败：界面层监听后弹框，避免只在日志里留一行。
+///
+/// 写操作本身仍然把原始异常抛给调用方；这里只负责让用户看见。
+class ConfigWriteError extends Notifier<AppError?> {
+  @override
+  AppError? build() => null;
+
+  void report(Object error) {
+    state = error is AppError
+        ? error
+        : AppError(
+            AppErrorCategory.disk,
+            code: 'config.writeFailed',
+            message: '$error',
+          );
+  }
+
+  void clear() => state = null;
+}
+
+final configWriteErrorProvider = NotifierProvider<ConfigWriteError, AppError?>(
+  ConfigWriteError.new,
+);
+
 /// 唯一的配置文件：`config/settings.json`。
 ///
-/// 设置、远端、任务、排除规则都在同一份里；各仓储用 [JsonFileStore.section]
-/// 只碰自己那段，写入共享同一个串行队列，所以不会互相覆盖。落盘仍是「写 tmp
-/// 再 rename」。窗口尺寸不在这里（runner 自己写 `config/window.json`）。
+/// 设置、远端、任务、排除规则、窗口尺寸都在同一份里；各仓储用
+/// [JsonFileStore.section] 只碰自己那段，写入共享同一个串行队列，所以不会
+/// 互相覆盖。落盘仍是「写 tmp 再 rename」。
+///
+/// 顶层 `window` 段也会被 Windows runner 读改写，所以这里开启跨进程锁：
+/// 两边都锁 `settings.json.lock`，不会拿旧快照把对方刚保存的内容盖掉。
 final configStoreProvider = Provider<JsonFileStore>(
   (ref) => JsonFileStore(
     () => AppPaths.configFile('settings.json'),
+    crossProcessLock: true,
     onChanged: () {
       // 写盘成功才走到这里。容器可能已经销毁（退出中），那样就不必再通知。
       try {
         ref.read(configRevisionProvider.notifier).bump();
       } on Object {
         // 忽略：没人听本次改动。
+      }
+    },
+    onWriteFailed: (error) {
+      // 界面层会弹框；容器已销毁时没有人看，错误仍会向上抛给调用方。
+      try {
+        ref.read(configWriteErrorProvider.notifier).report(error);
+      } on Object {
+        // 忽略：退出过程中不再打扰用户。
       }
     },
   ),
@@ -170,6 +208,11 @@ final globalExcludesProvider = FutureProvider<ExcludeRuleSet>(
 final settingsRepositoryProvider = Provider<SettingsRepository>(
   (ref) =>
       SettingsRepository(ref.watch(configStoreProvider).section('settings')),
+);
+
+/// `settings.json` 顶层 `window` 段：Windows runner 与 Dart 共用。
+final windowSizeRepositoryProvider = Provider<WindowSizeRepository>(
+  (ref) => WindowSizeRepository(ref.watch(configStoreProvider)),
 );
 
 final remoteHealthProvider = Provider<RemoteHealth>(
@@ -279,6 +322,7 @@ final backupServiceProvider = Provider<BackupService>(
     remotes: ref.watch(remoteRepositoryProvider),
     excludes: ref.watch(excludeRepositoryProvider),
     settings: ref.watch(settingsRepositoryProvider),
+    windowSize: ref.watch(windowSizeRepositoryProvider),
     snapshotStore: () => ref.read(compressTaskSnapshotStoreProvider.future),
   ),
 );

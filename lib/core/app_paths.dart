@@ -3,24 +3,25 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'errors/app_error.dart';
+
 /// 应用数据的唯一落脚点。
 ///
 /// 全部收在 exe 同级的 `AppData` 下，按用途分三层：
 ///
 /// ```
 /// <exe 所在目录>/AppData/
-///   config/            settings.json（设置 / 远端 / 任务 / 排除规则）
-///                      ——整份参与备份还原
-///   config/window.json 窗口尺寸。只由 Windows runner 读写（见 runner/utils.cpp），
-///                      Dart 侧不碰：两处都改同一份文件早晚会盖掉对方的改动。
+///   config/            settings.json（设置 / 窗口尺寸 / 远端 / 任务 / 排除规则）
+///                      ——整份参与备份还原；顶层 `window` 段由 Windows runner
+///                      与 Dart 共用，写入时通过 settings.json.lock 串行化。
 ///   config/db/         压缩任务快照库（compress.sqlite），备份时按任务导出成 JSON
 ///   temp/              日志、运行记录、下载记录等不参与备份还原的中间产物
 /// ```
 ///
 /// 除了用户自己在对话框里选的路径，应用**不往别处写任何文件**。
-///
-/// 唯一的例外：装到 `Program Files` 这类只读位置时 exe 同级写不进去，
-/// 退回系统应用支持目录，否则应用直接起不来。
+/// 桌面端只能是 exe 同级 `AppData`，建不出来或不可写时直接抛错并弹框，
+/// **不回落**到系统应用支持目录；Android 没有 exe 同级目录，使用系统分配的
+/// 应用私有目录（与之前一致）。
 class AppPaths {
   AppPaths._();
 
@@ -92,9 +93,11 @@ class AppPaths {
     return dir;
   }
 
-  /// 根目录：exe 同级 `AppData`，写不进去才退回系统目录。
+  /// 根目录：桌面端只能是 exe 同级 `AppData`，不可写直接抛错，不回落；
+  /// Android 使用系统分配的应用私有目录。
   static Future<Directory> _pickRoot() async {
     // 单测环境没有「exe 目录」，也不该往 Flutter SDK 里写东西。
+    // 这是测试进程专用分支，桌面应用不会走到。
     if (Platform.environment['FLUTTER_TEST'] == 'true') {
       final dir = Directory(
         p.join(Directory.systemTemp.path, 'qbackup-test-data'),
@@ -103,14 +106,18 @@ class AppPaths {
       return dir;
     }
     if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-      try {
-        final exe = File(Platform.resolvedExecutable);
-        final dir = Directory(p.join(exe.parent.path, rootFolderName));
-        if (await _writable(dir)) return dir;
-      } on Object {
-        // 落到下面的系统目录。
+      final exe = File(Platform.resolvedExecutable);
+      final dir = Directory(p.join(exe.parent.path, rootFolderName));
+      if (!await _writable(dir)) {
+        throw AppError(
+          AppErrorCategory.permission,
+          code: 'appdata.notWritable',
+          message: dir.path,
+        );
       }
+      return dir;
     }
+    // Android/iOS 没有「exe 所在目录」：使用系统分配的应用私有目录。
     final support = await getApplicationSupportDirectory();
     await support.create(recursive: true);
     return support;
