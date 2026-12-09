@@ -175,6 +175,7 @@
     }
   },
   "taskResultCancelled": "Cancelled",
+  "taskResultPaused": "Paused",
   "taskAlreadyRunning": "A task is already running. Wait for it to finish or cancel it first.",
   "resumeRun": "Resume",
   "abandonRun": "Abandon run",
@@ -388,8 +389,12 @@
   "runStatusPartial": "Partial",
   "runStatusFailed": "Failed",
   "runStatusCancelled": "Cancelled",
+  "runStatusPaused": "Paused",
   "runStatusInterrupted": "Interrupted",
   "progressCancel": "Cancel run",
+  "progressPause": "Pause",
+  "progressResume": "Resume",
+  "progressPausing": "Pausing…",
   "progressCancelling": "Cancelling…",
   "progressSpeed": "{speed}/s",
   "@progressSpeed": {

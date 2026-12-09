@@ -54,13 +54,17 @@ Future<TaskRunResult?> runTaskFromCard(
   // 新一次执行先把上一轮结论擦掉：运行中挂着「上次成功」会误导。
   results.clear(task.id);
 
-  final resume = allowResume && latest?.status == RunStatus.interrupted;
+  final resume =
+      allowResume &&
+      (latest?.status == RunStatus.interrupted ||
+          latest?.status == RunStatus.paused);
   if (resume) {
     AppLogger.instance.info('ui', 'task.resume', {
       'taskId': task.id,
       'runId': latest!.id,
+      'status': latest.status.name,
     });
-    await controller.resume(task, latest);
+    await controller.resume(task, latest, password: password);
   } else {
     AppLogger.instance.info('ui', 'task.run', {
       'taskId': task.id,
@@ -135,6 +139,14 @@ TaskRunResult? resultOfRun(RunViewState state, String taskId) {
       bytes: record?.doneBytes ?? 0,
     );
   }
+  // 暂停不是失败：卡片上单独一句「已暂停」，点执行/继续可以接着跑。
+  if (record?.status == RunStatus.paused) {
+    return TaskRunResult(
+      outcome: TaskRunOutcome.paused,
+      files: record?.doneFiles ?? 0,
+      bytes: record?.doneBytes ?? 0,
+    );
+  }
   final code = state.errorCode ?? record?.error?.code;
   final ok = state.errorCode == null && record?.status == RunStatus.success;
   return TaskRunResult(
@@ -161,6 +173,7 @@ class RunResultLabel extends StatelessWidget {
       TaskRunOutcome.success => Colors.green.shade700,
       TaskRunOutcome.failure => theme.colorScheme.error,
       TaskRunOutcome.cancelled => theme.colorScheme.onSurfaceVariant,
+      TaskRunOutcome.paused => theme.colorScheme.onSurfaceVariant,
     };
     final code = result.code ?? '';
     final text = switch (result.outcome) {
@@ -170,6 +183,7 @@ class RunResultLabel extends StatelessWidget {
             ? l10n.taskResultFailed
             : l10n.taskResultFailedWithCode(code),
       TaskRunOutcome.cancelled => l10n.taskResultCancelled,
+      TaskRunOutcome.paused => l10n.taskResultPaused,
     };
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 260),

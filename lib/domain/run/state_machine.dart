@@ -5,7 +5,8 @@ import '../models/task.dart';
 ///
 /// ```
 /// idle → preflight → scan → plan → transfer → verify → finalize
-/// any → failed / cancelled
+/// any → failed / cancelled / paused
+/// paused → (resume) scan… | (abandon) cancelled
 /// running → interrupted → (resume) scan… | (abandon) cancelled
 /// ```
 class RunStateMachine {
@@ -81,13 +82,19 @@ class RunStateMachine {
     status = RunStatus.cancelled;
   }
 
+  /// 用户暂停：保留检查点与当前阶段，界面据此给「继续」。
+  void pause() {
+    if (isTerminal) return;
+    status = RunStatus.paused;
+  }
+
   void appKilled() {
     if (status != RunStatus.running) return;
     status = RunStatus.interrupted;
   }
 
   void resume() {
-    if (status != RunStatus.interrupted) {
+    if (status != RunStatus.interrupted && status != RunStatus.paused) {
       throw StateError('Cannot resume from ${status.name}');
     }
     status = RunStatus.running;
@@ -95,7 +102,7 @@ class RunStateMachine {
   }
 
   void abandon() {
-    if (status != RunStatus.interrupted) {
+    if (status != RunStatus.interrupted && status != RunStatus.paused) {
       throw StateError('Cannot abandon from ${status.name}');
     }
     status = RunStatus.cancelled;

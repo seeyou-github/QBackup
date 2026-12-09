@@ -812,6 +812,12 @@ abstract class AppLocalizations {
   /// **'已取消'**
   String get taskResultCancelled;
 
+  /// No description provided for @taskResultPaused.
+  ///
+  /// In zh, this message translates to:
+  /// **'已暂停'**
+  String get taskResultPaused;
+
   /// No description provided for @taskAlreadyRunning.
   ///
   /// In zh, this message translates to:
@@ -1424,6 +1430,12 @@ abstract class AppLocalizations {
   /// **'已取消'**
   String get runStatusCancelled;
 
+  /// No description provided for @runStatusPaused.
+  ///
+  /// In zh, this message translates to:
+  /// **'已暂停'**
+  String get runStatusPaused;
+
   /// No description provided for @runStatusInterrupted.
   ///
   /// In zh, this message translates to:
@@ -1435,6 +1447,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'取消运行'**
   String get progressCancel;
+
+  /// No description provided for @progressPause.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂停'**
+  String get progressPause;
+
+  /// No description provided for @progressResume.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续'**
+  String get progressResume;
+
+  /// No description provided for @progressPausing.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在暂停…'**
+  String get progressPausing;
 
   /// No description provided for @progressCancelling.
   ///

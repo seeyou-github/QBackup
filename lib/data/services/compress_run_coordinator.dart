@@ -53,6 +53,19 @@ class CompressRunCoordinator {
   /// 同时断掉在途连接：压缩产物上传可能是一个几百 MB 的流，只置令牌停不下来。
   void cancel(String runId) {
     _tokens[runId]?.cancel();
+    _abortInFlight();
+  }
+
+  /// 暂停：动作与取消相同（必须断连），收尾记成 `paused` 而不是 `cancelled`。
+  ///
+  /// 压缩没有「半个 zip 接着写」这回事：停在一半的产物不会写进快照，续跑时
+  /// 重新比对会把它判成待压缩，从头再压一遍。
+  void pause(String runId) {
+    _tokens[runId]?.pause();
+    _abortInFlight();
+  }
+
+  void _abortInFlight() {
     final abort = service is RemoteTransferAbort
         ? service as RemoteTransferAbort
         : null;
@@ -472,18 +485,27 @@ class CompressRunCoordinator {
         'code': appError.code ?? '',
       });
       if (appError.category == AppErrorCategory.cancelled) {
-        machine.cancel();
+        if (token.isPaused) {
+          machine.pause();
+        } else {
+          machine.cancel();
+        }
       } else {
         machine.fail();
       }
+      // 暂停不是失败：不留错误摘要，进度页只显示「已暂停 + 继续」。
+      final paused = machine.status == RunStatus.paused;
       record = record.copyWith(
         status: machine.status,
         phase: machine.phase,
         finishedAt: _clock(),
-        error: AppErrorSummary(
-          code: appError.code ?? 'run.failed',
-          message: appError.message ?? '',
-        ),
+        error: paused
+            ? null
+            : AppErrorSummary(
+                code: appError.code ?? 'run.failed',
+                message: appError.message ?? '',
+              ),
+        clearError: paused,
       );
       await flushQueue;
       await runs.update(record);

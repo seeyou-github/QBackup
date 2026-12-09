@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// 一次执行的收尾结论：决定卡片上那行结果文字的颜色与文案。
-enum TaskRunOutcome { success, failure, cancelled }
+enum TaskRunOutcome { success, failure, cancelled, paused }
 
 /// 任务卡片上的「本次执行结果」。
 ///

@@ -65,6 +65,51 @@ void main() {
     expect(loaded[0].targetDir, 'D:/dl');
   });
 
+  test('暂停的任务把剩余计划和远端设备 id 一起存下来', () async {
+    final store = TransferTaskStore('${dir.path}/downloads/tasks.json');
+    final paused = TransferTask(
+      id: 'dl-paused',
+      label: 'Photos',
+      remoteId: 'r1',
+      targetDir: 'D:/dl',
+      status: TransferTaskStatus.paused,
+      startedAt: DateTime.utc(2026, 12, 8, 10),
+      totalFiles: 3,
+      doneFiles: 1,
+      totalBytes: 300,
+      doneBytes: 100,
+      plan: const [
+        TransferPlanItem(local: 'D:/dl/b.txt', remote: 'src/b.txt', size: 100),
+        TransferPlanItem(local: 'D:/dl/c.txt', remote: 'src/c.txt', size: 100),
+      ],
+    );
+
+    await store.save([paused]);
+    final loaded = (await store.load()).single;
+
+    // 继续时要靠这三样重新起一轮：状态、远端设备、还没传完的项。
+    expect(loaded.status, TransferTaskStatus.paused);
+    expect(loaded.paused, isTrue);
+    expect(loaded.remoteId, 'r1');
+    expect(
+      [for (final item in loaded.plan) item.remote],
+      ['src/b.txt', 'src/c.txt'],
+    );
+    expect(loaded.plan.first.size, 100);
+    // 进度条停在暂停那一刻，不是 0 也不是满格。
+    expect(loaded.fraction, closeTo(1 / 3, 0.001));
+  });
+
+  test('跑完的任务不再驮着计划，文件里也不写这个字段', () async {
+    final store = TransferTaskStore('${dir.path}/done/tasks.json');
+    await store.save([_task('dl-1')]);
+
+    // plan 为空就不落盘：一条历史记录没必要背着几万条路径。
+    final raw = File('${dir.path}/done/tasks.json').readAsStringSync();
+    expect(raw.contains('"plan"'), isFalse);
+    expect((await store.load()).single.plan, isEmpty);
+  });
+
   test('旧记录没有 kind 字段时按下载处理', () async {
     final legacy = File('${dir.path}/legacy/tasks.json')
       ..parent.createSync(recursive: true)

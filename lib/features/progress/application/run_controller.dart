@@ -80,6 +80,7 @@ class RunViewState {
     this.compressQueue = const [],
     this.running = false,
     this.cancelling = false,
+    this.pausing = false,
     this.errorCode,
   });
 
@@ -97,7 +98,14 @@ class RunViewState {
   /// 断连是异步的：点了取消到真正停下之间可能有一两秒，界面必须立刻给出
   /// 反馈（按钮变「正在取消…」），否则用户会以为点了没反应。
   final bool cancelling;
+
+  /// 已点暂停、但还在等当前文件/连接收尾；停下来之后记录会变成 `paused`，
+  /// 界面换成「继续」。
+  final bool pausing;
   final String? errorCode;
+
+  /// 这次运行是用户暂停的（不是取消、也不是失败）：进度页给「继续」。
+  bool get paused => record?.status == RunStatus.paused;
 
   RunViewState copyWith({
     Task? task,
@@ -107,7 +115,9 @@ class RunViewState {
     List<CompressQueueItem>? compressQueue,
     bool? running,
     bool? cancelling,
+    bool? pausing,
     String? errorCode,
+    bool clearError = false,
   }) => RunViewState(
     task: task ?? this.task,
     record: record ?? this.record,
@@ -116,7 +126,8 @@ class RunViewState {
     compressQueue: compressQueue ?? this.compressQueue,
     running: running ?? this.running,
     cancelling: cancelling ?? this.cancelling,
-    errorCode: errorCode ?? this.errorCode,
+    pausing: pausing ?? this.pausing,
+    errorCode: clearError ? null : (errorCode ?? this.errorCode),
   );
 }
 
@@ -171,9 +182,17 @@ class RunController extends Notifier<RunViewState> {
     );
   }
 
-  /// 继续一次 interrupted 运行：跳过已完成路径，重新扫描未完成部分。
-  Future<void> resume(Task task, RunRecord record) async {
+  /// 继续一次 paused / interrupted 运行：跳过已完成路径，重新扫描未完成部分。
+  ///
+  /// 压缩任务没有检查点可续（协调器每次重新比对，只重压有变动的产物），所以
+  /// 用同一个 runId 重新起一轮：停在一半的那个压缩包没有写进快照，续跑时会被
+  /// 判成「待压缩」从头再压一遍。
+  Future<void> resume(Task task, RunRecord record, {String? password}) async {
     if (state.running) return;
+    if (task.mode == TransferMode.compress) {
+      await _startCompress(task, password, runId: record.id);
+      return;
+    }
     final service = await _buildService();
     _runId = record.id;
     await _execute(
@@ -255,14 +274,21 @@ class RunController extends Notifier<RunViewState> {
   }
 
   /// 压缩模式：协调器负责状态机与 RunRecord，控制器只做事件转译。
-  Future<void> _startCompress(Task task, String? password) async {
-    final runId =
+  ///
+  /// [runId] 由「继续」传入：复用暂停的那条记录，历史里不会多出一条半截的。
+  Future<void> _startCompress(
+    Task task,
+    String? password, {
+    String? runId,
+  }) async {
+    final id =
+        runId ??
         'run-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
     // 先把运行态立起来：后面的 store 初始化、协调器构建都可能抛异常或很慢，
     // 不先置位的话界面会停在上一屏，看起来像「点了没反应」。
     _queue.clear();
     _lastPhase = RunPhase.preflight;
-    _runId = runId;
+    _runId = id;
     state = RunViewState(
       task: task,
       running: true,
@@ -270,7 +296,8 @@ class RunController extends Notifier<RunViewState> {
     );
     AppLogger.instance.info('run', 'compress.start', {
       'taskId': task.id,
-      'runId': runId,
+      'runId': id,
+      'resumed': runId != null,
       'output': task.compress?.outputPath ?? '',
       'local': task.local.path,
       'remote': task.remote.path,
@@ -298,7 +325,7 @@ class RunController extends Notifier<RunViewState> {
       final record = await coordinator.run(
         task,
         password: password,
-        runId: runId,
+        runId: id,
         onRunProgress: _onProgress,
         onPhase: _appendPhase,
         onArtifactStart: _onArtifactStart,
@@ -306,9 +333,14 @@ class RunController extends Notifier<RunViewState> {
         onArtifact: _onArtifactDone,
         onArtifactDeleted: _onArtifactDeleted,
       );
-      state = state.copyWith(record: record, running: false, cancelling: false);
+      state = state.copyWith(
+        record: record,
+        running: false,
+        cancelling: false,
+        pausing: false,
+      );
     } on Object catch (error, stack) {
-      await _failRun(error, stack, task: task, runId: runId);
+      await _failRun(error, stack, task: task, runId: id);
     } finally {
       _coordinator = null;
       _runId = null;
@@ -424,7 +456,12 @@ class RunController extends Notifier<RunViewState> {
     await _foreground.start(taskName: task.name);
     try {
       final record = await invoke();
-      state = state.copyWith(record: record, running: false, cancelling: false);
+      state = state.copyWith(
+        record: record,
+        running: false,
+        cancelling: false,
+        pausing: false,
+      );
     } on Object catch (error, stack) {
       // 只捕 AppError 是不够的：任何漏网的 IO/断言异常都会让 running 永远
       // 停在 true，界面就卡在「传输」不动（进度条满格但永远不结束）。
@@ -473,11 +510,16 @@ class RunController extends Notifier<RunViewState> {
         {'runId': runId},
       );
     }
+    // 暂停走的是同一条异常通道（断连会抛网络错误），但它不是失败：
+    // 记录已经是 paused，界面只该显示「已暂停 + 继续」。
+    final paused = record?.status == RunStatus.paused;
     state = state.copyWith(
       record: record,
       running: false,
       cancelling: false,
-      errorCode: appError.code,
+      pausing: false,
+      errorCode: paused ? null : appError.code,
+      clearError: paused,
     );
   }
 
@@ -495,9 +537,21 @@ class RunController extends Notifier<RunViewState> {
     if (runId == null) return;
     if (state.cancelling) return;
     // 先亮出「正在取消」，再去断连接：断连到真正停下之间有一两秒空窗。
-    state = state.copyWith(cancelling: true);
+    state = state.copyWith(cancelling: true, pausing: false);
     _coordinator?.cancel(runId);
     _service?.cancel(runId);
+  }
+
+  /// 暂停：动作与取消相同（立刻断连），区别是收尾记成 `paused` 并保留检查点。
+  ///
+  /// 停下来之后进度页那张卡片换成「继续」，续跑跳过已完成文件，停在半路的
+  /// 那个文件从头重传。
+  void pause() {
+    final runId = _runId;
+    if (runId == null || state.pausing || !state.running) return;
+    state = state.copyWith(pausing: true, cancelling: false);
+    _coordinator?.pause(runId);
+    _service?.pause(runId);
   }
 
   void _appendPhase(RunPhase phase) {

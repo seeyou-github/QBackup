@@ -23,9 +23,10 @@ enum CompressRunPhase {
 /// 进度页顶部那张卡上——那才是「看进度」的地方，卡片列表不必跟着抖。
 class CompressTaskRunState {
   const CompressTaskRunState({
-    this.taskId,
+    this.task,
     this.taskName,
     this.running = false,
+    this.paused = false,
     this.phase = CompressRunPhase.inspecting,
     this.progress,
     this.done = 0,
@@ -34,13 +35,16 @@ class CompressTaskRunState {
     this.cancelling = false,
   });
 
-  /// 正在跑的任务 id；为空表示此刻没有压缩任务在跑。
-  final String? taskId;
+  /// 正在跑（或已暂停）的任务：暂停后「继续」要拿它重新起一轮。
+  final Task? task;
 
   /// 任务名：进度页那张卡片的标题要用它。
   final String? taskName;
 
   final bool running;
+
+  /// 用户暂停：卡片留在进度页上，给「继续」；停下后已压好的包不会重做。
+  final bool paused;
 
   /// 当前阶段（比对 / 执行）。
   final CompressRunPhase phase;
@@ -63,7 +67,13 @@ class CompressTaskRunState {
   /// 已点停止、还在等当前压缩包收尾。
   final bool cancelling;
 
-  bool get busy => taskId != null;
+  String? get taskId => task?.id;
+
+  /// 运行中才算忙：暂停的卡片不该一直挡着别的任务启动。
+  bool get busy => running;
+
+  /// 卡片要不要留在进度页上（运行中或已暂停）。
+  bool get visible => running || paused;
 }
 
 final compressTaskRunnerProvider =
@@ -104,7 +114,7 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
     // 新一次执行先把上一轮结论擦掉：运行中挂着「上次成功」会误导。
     results.clear(task.id);
     state = CompressTaskRunState(
-      taskId: task.id,
+      task: task,
       taskName: task.name,
       running: true,
       phase: CompressRunPhase.inspecting,
@@ -119,7 +129,7 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
     try {
       controller = await _createController(task);
       if (token.isCancelled) {
-        result = const TaskRunResult(outcome: TaskRunOutcome.cancelled);
+        result = _interruptedResult(token);
       } else {
         _controller = controller;
         controller.addListener(_publish);
@@ -149,7 +159,19 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
       controller?.dispose();
       _controller = null;
       _token = null;
-      state = const CompressTaskRunState();
+      // 暂停：卡片留着（带「继续」），其余收尾照常；取消/失败/完成则清空。
+      state = token.isPaused
+          ? CompressTaskRunState(
+              task: task,
+              taskName: state.taskName,
+              paused: true,
+              phase: state.phase,
+              progress: state.progress,
+              done: state.done,
+              total: state.total,
+              doneBytes: state.doneBytes,
+            )
+          : const CompressTaskRunState();
     }
 
     results.record(task.id, result);
@@ -165,6 +187,45 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
     return result;
   }
 
+  /// 继续被暂停的那一轮：压缩没有「半个 zip 接着写」，重新比对后只压有变动的
+  /// 行——停在半路的那个包没写进快照，会被判成待压缩，从头再压一遍。
+  Future<TaskRunResult?> resume({
+    Future<String?> Function()? requestPassword,
+  }) async {
+    final task = state.task;
+    if (task == null || state.busy) return null;
+    AppLogger.instance.info('ui', 'compressTask.resume', {'taskId': task.id});
+    return run(task, requestPassword: requestPassword);
+  }
+
+  /// 暂停这一轮：正在压的那个包会中断（下次从头再压），已压好的不重做。
+  void pause() {
+    final token = _token;
+    if (token == null || token.isCancelled) return;
+    AppLogger.instance.info('ui', 'compressTask.pause', {
+      'taskId': state.taskId ?? '',
+    });
+    token.pause();
+    final current = state;
+    if (!current.running) return;
+    state = CompressTaskRunState(
+      task: current.task,
+      taskName: current.taskName,
+      running: true,
+      phase: current.phase,
+      progress: current.progress,
+      done: current.done,
+      total: current.total,
+      doneBytes: current.doneBytes,
+      cancelling: true,
+    );
+  }
+
+  /// 被暂停/取消打断时的结论：暂停单独一类，卡片上写「已暂停」。
+  TaskRunResult _interruptedResult(CancellationToken token) => TaskRunResult(
+    outcome: token.isPaused ? TaskRunOutcome.paused : TaskRunOutcome.cancelled,
+  );
+
   /// 扫描比对完成后才决定要不要问口令，然后执行。
   ///
   /// 任务开了加密不等于这次有加密产物要重建——没变的加密文件不重压，
@@ -176,7 +237,7 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
   }) async {
     // 比对中途被叫停：没有完整计划，不能拿半张表去压。
     if (token.isCancelled) {
-      return const TaskRunResult(outcome: TaskRunOutcome.cancelled);
+      return _interruptedResult(token);
     }
     String? password;
     if (controller.plan?.needsZipPassword ?? false) {
@@ -189,8 +250,8 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
       }
       password = await ask();
       if (password == null || token.isCancelled) {
-        // 用户关掉了口令框 / 等待期间点了停止，都按取消处理。
-        return const TaskRunResult(outcome: TaskRunOutcome.cancelled);
+        // 用户关掉了口令框 / 等待期间点了停止：按取消（或暂停）收尾。
+        return _interruptedResult(token);
       }
     }
     return _execute(controller, password: password, token: token);
@@ -207,7 +268,7 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
     final current = state;
     if (!current.busy) return;
     state = CompressTaskRunState(
-      taskId: current.taskId,
+      task: current.task,
       taskName: current.taskName,
       running: true,
       phase: current.phase,
@@ -226,7 +287,7 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
     required CancellationToken token,
   }) async {
     if (token.isCancelled) {
-      return const TaskRunResult(outcome: TaskRunOutcome.cancelled);
+      return _interruptedResult(token);
     }
     final plan = controller.plan;
     // 比对整轮失败（目录读不出来等）：没有计划可用，直接报错。
@@ -257,7 +318,12 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
           : TaskRunResult(outcome: TaskRunOutcome.failure, code: code);
     }
     if (outcome.cancelled) {
-      return TaskRunResult(outcome: TaskRunOutcome.cancelled, bytes: bytes);
+      return TaskRunResult(
+        outcome: token.isPaused
+            ? TaskRunOutcome.paused
+            : TaskRunOutcome.cancelled,
+        bytes: bytes,
+      );
     }
     final failed = outcome.failed;
     if (failed.isEmpty) {
@@ -294,7 +360,7 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
   void _publish() {
     final controller = _controller;
     final current = state;
-    if (controller == null || !current.busy) return;
+    if (controller == null || !current.running) return;
     final executing = controller.running;
     var bytes = 0;
     for (final result in controller.results.values) {
@@ -303,7 +369,7 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
       }
     }
     state = CompressTaskRunState(
-      taskId: current.taskId,
+      task: current.task,
       taskName: current.taskName,
       running: true,
       phase: executing

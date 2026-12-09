@@ -131,6 +131,24 @@ class _AbortableDownloadService extends _DownloadService
   void abortTransfers() => aborts++;
 }
 
+/// 支持「立刻断线」的上传服务：暂停时把在途文件的 done 挂上错误，
+/// 模拟真实实现里 PUT 被中断。
+class _AbortableUploadService extends _UploadService
+    implements RemoteTransferAbort {
+  int aborts = 0;
+
+  @override
+  void abortTransfers() {
+    aborts++;
+    final waiting = gate;
+    if (waiting != null && !waiting.isCompleted) {
+      waiting.completeError(
+        const AppError(AppErrorCategory.network, code: 'webdav.aborted'),
+      );
+    }
+  }
+}
+
 void main() {
   late Directory dir;
   late _MemoryStore store;
@@ -380,6 +398,87 @@ void main() {
     expect(task.doneFiles, 1);
     expect(task.failedFiles, 1);
     expect(task.errorCode, 'webdav.uploadFailed');
+  });
+
+  test('暂停上传：记下剩余文件，继续时把中断的那个文件从头重传', () async {
+    final abortable = _AbortableUploadService()..gate = Completer<void>();
+    container.dispose();
+    container = ProviderContainer(
+      overrides: [
+        transferTaskStoreProvider.overrideWith((ref) async => store),
+        remoteServiceProvider.overrideWithValue(abortable),
+      ],
+    );
+    final files = await localFiles();
+
+    final running = container
+        .read(transferTasksProvider.notifier)
+        .startUpload(
+          remote: _remote,
+          files: files,
+          targetDir: 'dst',
+          label: 'a.txt',
+        );
+    await abortable.started.future;
+    final id = state().tasks.single.id;
+
+    container.read(transferTasksProvider.notifier).pause(id);
+    // 暂停和取消一样要断连，否则正在流的大文件会一直传完。
+    expect(state().pausing, contains(id));
+    expect(abortable.aborts, 1);
+    await running;
+
+    final paused = state().tasks.single;
+    expect(paused.status, TransferTaskStatus.paused);
+    // 中断的 a.txt 和还没开始的 b.txt 都留在计划里，继续时按顺序重来。
+    expect(
+      [for (final item in paused.plan) item.remote],
+      ['dst/a.txt', 'dst/b.txt'],
+    );
+    expect(paused.doneFiles, 0);
+    expect(paused.errorCode, isNull);
+    expect(state().pausing, isEmpty);
+    // 计划落盘：应用被杀掉后重启还能接着传。
+    expect(store.saved.single.plan, hasLength(2));
+
+    // 继续：两个文件都重传，a.txt 从头再来一遍。
+    abortable.gate = null;
+    await container.read(transferTasksProvider.notifier).resume(id);
+
+    final done = state().tasks.single;
+    expect(done.status, TransferTaskStatus.success);
+    expect(done.doneFiles, 2);
+    expect(done.plan, isEmpty);
+    expect(
+      abortable.uploads.where((path) => path == 'dst/a.txt'),
+      hasLength(2),
+    );
+  });
+
+  test('暂停下载：已完成的不重做，继续只传剩下的', () async {
+    downloader.gate = Completer<void>();
+    final running = start('a.txt');
+    await downloader.started.future;
+    final id = state().tasks.single.id;
+
+    // 第一个文件传完、第二个还没开始时暂停。
+    container.read(transferTasksProvider.notifier).pause(id);
+    downloader.gate!.complete();
+    await running;
+
+    final paused = state().tasks.single;
+    expect(paused.status, TransferTaskStatus.paused);
+    expect(paused.doneFiles, 1);
+    expect([for (final item in paused.plan) item.remote], ['src/b.txt']);
+
+    // 继续：只补 b.txt，a.txt 不再下一次。
+    downloader.gate = null;
+    await container.read(transferTasksProvider.notifier).resume(id);
+
+    final done = state().tasks.single;
+    expect(done.status, TransferTaskStatus.success);
+    expect(done.doneFiles, 2);
+    expect(downloader.downloads, ['src/a.txt', 'src/b.txt']);
   });
 
   test('重启后记录还在；没跑完的那条标成「已中断」', () async {

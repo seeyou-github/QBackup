@@ -705,7 +705,11 @@ class CompressTaskDetailController extends ChangeNotifier {
     await _reloadSnapshot();
 
     if (journal != null) {
-      final verdict = _verdictOf(outcome, runErrorCode);
+      final verdict = _verdictOf(
+        outcome,
+        runErrorCode,
+        paused: cancel?.isPaused ?? false,
+      );
       try {
         await journal.finish(status: verdict.status, error: verdict.error);
       } on Object catch (error, stack) {
@@ -745,8 +749,9 @@ class CompressTaskDetailController extends ChangeNotifier {
   /// 一次执行收敛成历史记录里的状态与失败原因。
   ({RunStatus status, AppErrorSummary? error}) _verdictOf(
     CompressTaskRunResult? outcome,
-    String? errorCode,
-  ) {
+    String? errorCode, {
+    bool paused = false,
+  }) {
     if (errorCode != null) {
       return (
         status: RunStatus.failed,
@@ -760,7 +765,11 @@ class CompressTaskDetailController extends ChangeNotifier {
       );
     }
     if (outcome.cancelled) {
-      return (status: RunStatus.cancelled, error: null);
+      // 暂停不是取消：历史里写「已暂停」，进度页与任务卡片据此给「继续」。
+      return (
+        status: paused ? RunStatus.paused : RunStatus.cancelled,
+        error: null,
+      );
     }
     final failed = outcome.failed;
     if (failed.isEmpty) {

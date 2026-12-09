@@ -175,6 +175,7 @@
     }
   },
   "taskResultCancelled": "已取消",
+  "taskResultPaused": "已暂停",
   "taskAlreadyRunning": "已有任务正在运行，请等待完成或先取消",
   "resumeRun": "继续",
   "abandonRun": "放弃运行",
@@ -388,8 +389,12 @@
   "runStatusPartial": "部分完成",
   "runStatusFailed": "失败",
   "runStatusCancelled": "已取消",
+  "runStatusPaused": "已暂停",
   "runStatusInterrupted": "已中断",
   "progressCancel": "取消运行",
+  "progressPause": "暂停",
+  "progressResume": "继续",
+  "progressPausing": "正在暂停…",
   "progressCancelling": "正在取消…",
   "progressSpeed": "{speed}/s",
   "@progressSpeed": {

@@ -79,13 +79,25 @@ class DirectRunService {
   /// 流的大文件不会自己停，用户点了取消会看到进度条不动但磁盘还在涨。
   void cancel(String runId) {
     _tokens[runId]?.cancel();
+    _abortInFlight();
+  }
+
+  /// 暂停进行中的运行：动作与 [cancel] 一样（必须立刻断连），区别只在收尾——
+  /// 暂停把记录落成 `paused` 并保留检查点，点「继续」时跳过已完成文件，
+  /// 停在半路的那个文件从头重传。
+  void pause(String runId) {
+    _tokens[runId]?.pause();
+    _abortInFlight();
+  }
+
+  void _abortInFlight() {
     final abort = service is RemoteTransferAbort
         ? service as RemoteTransferAbort
         : null;
     abort?.abortTransfers();
   }
 
-  /// 从 interrupted 记录继续：已完成路径跳过，未完成部分重新扫描。
+  /// 从 interrupted / paused 记录继续：已完成路径跳过，未完成部分重新扫描。
   Future<RunRecord> resume(
     String runId, {
     ExcludeRuleEngine? excludes,
@@ -101,7 +113,8 @@ class DirectRunService {
         message: 'Run $runId not found',
       );
     }
-    if (previous.status != RunStatus.interrupted) {
+    if (previous.status != RunStatus.interrupted &&
+        previous.status != RunStatus.paused) {
       throw AppError(
         AppErrorCategory.config,
         code: 'run.notResumable',
@@ -535,18 +548,27 @@ class DirectRunService {
               message: error.toString(),
             );
       if (appError.category == AppErrorCategory.cancelled) {
-        machine.cancel();
+        if (token.isPaused) {
+          machine.pause();
+        } else {
+          machine.cancel();
+        }
       } else {
         machine.fail();
       }
+      // 暂停不是失败：不留错误摘要，进度页只显示「已暂停 + 继续」。
+      final paused = machine.status == RunStatus.paused;
       record = record.copyWith(
         status: machine.status,
         phase: machine.phase,
         finishedAt: _clock(),
-        error: AppErrorSummary(
-          code: appError.code ?? 'run.failed',
-          message: appError.message ?? '',
-        ),
+        error: paused
+            ? null
+            : AppErrorSummary(
+                code: appError.code ?? 'run.failed',
+                message: appError.message ?? '',
+              ),
+        clearError: paused,
         checkpoint: cp.toJson(),
       );
       await flushQueue;

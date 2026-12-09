@@ -20,6 +20,7 @@ String statusLabel(AppLocalizations l10n, RunStatus status) => switch (status) {
   RunStatus.partial => l10n.runStatusPartial,
   RunStatus.failed => l10n.runStatusFailed,
   RunStatus.cancelled => l10n.runStatusCancelled,
+  RunStatus.paused => l10n.runStatusPaused,
   RunStatus.interrupted => l10n.runStatusInterrupted,
 };
 
@@ -37,6 +38,7 @@ String transferStatusLabel(
   TransferTaskStatus.partial => l10n.runStatusPartial,
   TransferTaskStatus.failed => l10n.runStatusFailed,
   TransferTaskStatus.cancelled => l10n.runStatusCancelled,
+  TransferTaskStatus.paused => l10n.runStatusPaused,
   TransferTaskStatus.interrupted => l10n.runStatusInterrupted,
 };
 

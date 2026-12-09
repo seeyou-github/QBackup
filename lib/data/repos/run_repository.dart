@@ -203,9 +203,12 @@ class RunRepository implements RunHistoryWriter {
     RunStatus.interrupted,
   );
 
-  /// 放弃中断的运行：标记为 cancelled 并补 finishedAt。
+  /// 放弃中断/暂停的运行：标记为 cancelled 并补 finishedAt。
   Future<int> abandon(String runId) => _mutateStatus(
-    (record) => record.id == runId && record.status == RunStatus.interrupted,
+    (record) =>
+        record.id == runId &&
+        (record.status == RunStatus.interrupted ||
+            record.status == RunStatus.paused),
     RunStatus.cancelled,
   );
 

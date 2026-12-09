@@ -301,6 +301,43 @@ void main() {
     expect(container.read(compressTaskRunnerProvider).busy, isFalse);
   });
 
+  test('暂停后卡片留着并给「继续」，继续时只压有变动的包', () async {
+    scanGate = Completer<void>();
+    scanStarted = Completer<void>();
+    final runner = container.read(compressTaskRunnerProvider.notifier);
+
+    final running = runner.run(task);
+    await scanStarted!.future;
+    runner.pause();
+    // 暂停和取消一样要等当前动作收尾：这期间先给「正在暂停」。
+    expect(container.read(compressTaskRunnerProvider).cancelling, isTrue);
+    scanGate!.complete();
+
+    final paused = await running;
+    expect(paused!.outcome, TaskRunOutcome.paused);
+
+    // 卡片不能消失：「继续」就在这张卡上；但也不再算「忙」，别的任务能启动。
+    final state = container.read(compressTaskRunnerProvider);
+    expect(state.paused, isTrue);
+    expect(state.visible, isTrue);
+    expect(state.busy, isFalse);
+    expect(state.task?.id, 't1');
+    // 暂停在比对阶段：一个包都没碰。
+    expect(File('${root.path}/out/Docs.zip').readAsBytesSync(), 'x'.codeUnits);
+
+    // 继续：重新比对后只压有变动的行（Pics 没变，一个字节都不动）。
+    scanGate = null;
+    final resumed = await runner.resume();
+    expect(resumed!.outcome, TaskRunOutcome.success);
+    expect(File('${root.path}/out/Docs.zip').lengthSync(), greaterThan(1));
+    expect(
+      File('${root.path}/out/Pics.zip').readAsBytesSync(),
+      picsZipContent.codeUnits,
+    );
+    // 收尾后卡片撤掉。
+    expect(container.read(compressTaskRunnerProvider).visible, isFalse);
+  });
+
   test('运行中发布整条任务的总进度，收尾后回到空闲', () async {
     scanGate = Completer<void>();
     scanStarted = Completer<void>();

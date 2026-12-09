@@ -5,6 +5,10 @@ enum RunStatus {
   partial,
   failed,
   cancelled,
+
+  /// 用户暂停：不是终态，进度页给「继续」；检查点保留，续跑跳过已完成文件，
+  /// 停在半路的那个文件从头重来。
+  paused,
   interrupted,
 }
 

@@ -214,11 +214,13 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
     };
     final result = ref.watch(taskRunResultsProvider)[task.id];
     final runningThis = runInfo.running && runInfo.taskId == task.id;
-    // 压缩运行没有续跑能力（续跑走的是直连服务），别给「继续」按钮。
+    // 中断与暂停都能「继续」：直连走检查点续跑。压缩任务在压缩分类里、走
+    // 自己的执行器，这一页不出现。
     final interrupted =
         !runningThis &&
-        latest?.status == RunStatus.interrupted &&
-        task.mode == TransferMode.direct;
+        task.mode == TransferMode.direct &&
+        (latest?.status == RunStatus.interrupted ||
+            latest?.status == RunStatus.paused);
 
     /// 执行/继续：挡并发、过口令门禁、启动、记录结论——都在 runTaskFromCard 里。
     ///

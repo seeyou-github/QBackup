@@ -384,6 +384,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get taskResultCancelled => '已取消';
 
   @override
+  String get taskResultPaused => '已暂停';
+
+  @override
   String get taskAlreadyRunning => '已有任务正在运行，请等待完成或先取消';
 
   @override
@@ -721,10 +724,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get runStatusCancelled => '已取消';
 
   @override
+  String get runStatusPaused => '已暂停';
+
+  @override
   String get runStatusInterrupted => '已中断';
 
   @override
   String get progressCancel => '取消运行';
+
+  @override
+  String get progressPause => '暂停';
+
+  @override
+  String get progressResume => '继续';
+
+  @override
+  String get progressPausing => '正在暂停…';
 
   @override
   String get progressCancelling => '正在取消…';

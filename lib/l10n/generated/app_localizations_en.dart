@@ -396,6 +396,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get taskResultCancelled => 'Cancelled';
 
   @override
+  String get taskResultPaused => 'Paused';
+
+  @override
   String get taskAlreadyRunning =>
       'A task is already running. Wait for it to finish or cancel it first.';
 
@@ -741,10 +744,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get runStatusCancelled => 'Cancelled';
 
   @override
+  String get runStatusPaused => 'Paused';
+
+  @override
   String get runStatusInterrupted => 'Interrupted';
 
   @override
   String get progressCancel => 'Cancel run';
+
+  @override
+  String get progressPause => 'Pause';
+
+  @override
+  String get progressResume => 'Resume';
+
+  @override
+  String get progressPausing => 'Pausing…';
 
   @override
   String get progressCancelling => 'Cancelling…';

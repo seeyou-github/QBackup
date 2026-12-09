@@ -20,6 +20,7 @@ class TransferTasksState {
     this.tasks = const [],
     this.progress = const {},
     this.cancelling = const {},
+    this.pausing = const {},
     this.loaded = false,
   });
 
@@ -32,6 +33,9 @@ class TransferTasksState {
   /// 已点取消、但还在收尾的任务。
   final Set<String> cancelling;
 
+  /// 已点暂停、但还在等当前文件收尾的任务。
+  final Set<String> pausing;
+
   /// 持久化记录是否读完；读完前后列表都可以显示（先显示空）。
   final bool loaded;
 
@@ -39,11 +43,13 @@ class TransferTasksState {
     List<TransferTask>? tasks,
     Map<String, RunProgress>? progress,
     Set<String>? cancelling,
+    Set<String>? pausing,
     bool? loaded,
   }) => TransferTasksState(
     tasks: tasks ?? this.tasks,
     progress: progress ?? this.progress,
     cancelling: cancelling ?? this.cancelling,
+    pausing: pausing ?? this.pausing,
     loaded: loaded ?? this.loaded,
   );
 }
@@ -55,15 +61,22 @@ final transferTasksProvider =
 
 /// 一条正在跑的传输：只活在本进程里，结束后立刻从表里摘掉。
 ///
-/// 留着底层服务是为了「取消」：只置标记的话，正在流的大文件会一直传完
+/// 留着底层服务是为了「停止」：只置标记的话，正在流的大文件会一直传完
 /// （可能几分钟），用户看到的就是「点了没反应」。
 class _RunningTransfer {
   _RunningTransfer(this.service);
 
   final RemoteService service;
-  bool cancelled = false;
-  bool cancelling = false;
+
+  /// 已经要求停止（取消或暂停都算）。
+  bool stopped = false;
+
+  /// 停止的原因是「暂停」：收尾记 paused 并保留计划，界面给「继续」。
+  bool pausing = false;
 }
+
+/// 一批传输的收尾数字。
+typedef _Outcome = ({int done, int failed, String? errorCode});
 
 /// 远端传输（下载 / 上传）的任务链。
 ///
@@ -95,6 +108,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       final store = await ref.read(transferTaskStoreProvider.future);
       final saved = await store.load();
       // 上次没跑完就退出了：标成「已中断」，否则会一直显示「运行中」。
+      // 暂停的记录保持暂停——那是用户自己停的，还等着「继续」。
       final tasks = [
         for (final task in saved)
           task.active
@@ -112,7 +126,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
 
   /// 开始一条下载：立刻进列表并落盘，随后在后台跑，**不阻塞调用方**。
   ///
-  /// 并发是允许的：每条传输有自己的连接与取消标记，一条失败/取消不影响别的。
+  /// 并发是允许的：每条传输有自己的连接与停止标记，一条失败/取消不影响别的。
   Future<void> startDownload({
     required RemoteConfig remote,
     required List<RemoteEntry> entries,
@@ -125,7 +139,55 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       targetDir: targetDir,
       remote: remote,
     );
-    await _runDownload(task, remote, entries);
+    final service = ref.read(remoteServiceProvider);
+    final running = _RunningTransfer(service);
+    final download = RemoteDownloadService(
+      service: service,
+      remote: remote,
+      targetDir: targetDir,
+      isCancelled: () => running.stopped,
+    );
+    _running[task.id] = running;
+    await _foregroundBegin(task.label);
+    try {
+      await _execute(
+        task,
+        running,
+        plan: () async => [
+          for (final item in await download.plan(entries))
+            TransferPlanItem(
+              local: item.localPath,
+              remote: item.entry.path,
+              size: item.size,
+            ),
+        ],
+        run: (items, onFile, onBytes) async {
+          final byKey = {for (final item in items) item.key: item};
+          final outcome = await download.run(
+            [
+              for (final item in items)
+                RemoteDownloadItem(
+                  entry: RemoteEntry(
+                    path: item.remote,
+                    isDirectory: false,
+                    size: item.size,
+                  ),
+                  localPath: item.local,
+                ),
+            ],
+            onFile: (item, ok) => onFile(byKey[item.entry.path]!, ok),
+            onBytes: (item, done) => onBytes(byKey[item.entry.path]!, done),
+          );
+          return (
+            done: outcome.done,
+            failed: outcome.failed,
+            errorCode: outcome.errorCode,
+          );
+        },
+      );
+    } finally {
+      await _release(task.id);
+    }
   }
 
   /// 开始一条上传：语义与 [startDownload] 一致，只是方向反过来。
@@ -143,7 +205,151 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       targetDir: targetDir,
       remote: remote,
     );
-    await _runUpload(task, remote, files);
+    final service = ref.read(remoteServiceProvider);
+    final running = _RunningTransfer(service);
+    final upload = RemoteUploadService(
+      service: service,
+      remote: remote,
+      isCancelled: () => running.stopped,
+    );
+    _running[task.id] = running;
+    await _foregroundBegin(task.label);
+    try {
+      await _execute(
+        task,
+        running,
+        plan: () async => [
+          for (final item in await upload.plan(files))
+            TransferPlanItem(
+              local: item.localPath,
+              remote: item.remotePath,
+              size: item.size,
+            ),
+        ],
+        run: (items, onFile, onBytes) async {
+          final byKey = {for (final item in items) item.key: item};
+          final outcome = await upload.run(
+            [
+              for (final item in items)
+                RemoteUploadItem(
+                  localPath: item.local,
+                  remotePath: item.remote,
+                  size: item.size,
+                ),
+            ],
+            onFile: (item, ok) => onFile(byKey[item.remotePath]!, ok),
+            onBytes: (item, done) => onBytes(byKey[item.remotePath]!, done),
+          );
+          return (
+            done: outcome.done,
+            failed: outcome.failed,
+            errorCode: outcome.errorCode,
+          );
+        },
+      );
+    } finally {
+      await _release(task.id);
+    }
+  }
+
+  /// 继续一条被暂停的传输：计划里只剩没传完的项，已完成的文件不再重做。
+  ///
+  /// 停在半路的那个文件不在「已完成」集合里，所以会从头再传一遍——上传是
+  /// 整份 PUT；下载由 `RangeDownloader` 先试续传，服务端不认就退化成全量。
+  Future<void> resume(String id) async {
+    await _ready;
+    final task = _find(id);
+    if (task == null || !task.paused || task.plan.isEmpty) return;
+    final remote = await ref
+        .read(remoteRepositoryProvider)
+        .findById(task.remoteId);
+    if (remote == null) {
+      await _finish(id, TransferTaskStatus.failed, 'remote.notFound');
+      return;
+    }
+    final service = ref.read(remoteServiceProvider);
+    final running = _RunningTransfer(service);
+    _running[id] = running;
+    // 状态先回到「运行中」：界面立刻从「继续」变回进度条。
+    _patch(
+      id,
+      (value) =>
+          value.copyWith(status: TransferTaskStatus.running, clearError: true),
+    );
+    AppLogger.instance.info('transfer', 'resume', {
+      'id': id,
+      'kind': task.kind.name,
+      'remaining': task.plan.length,
+    });
+    await _foregroundBegin(task.label);
+    final download = task.isUpload
+        ? null
+        : RemoteDownloadService(
+            service: service,
+            remote: remote,
+            targetDir: task.targetDir,
+            isCancelled: () => running.stopped,
+          );
+    final upload = task.isUpload
+        ? RemoteUploadService(
+            service: service,
+            remote: remote,
+            isCancelled: () => running.stopped,
+          )
+        : null;
+    try {
+      await _execute(
+        task,
+        running,
+        baseDoneFiles: task.doneFiles,
+        baseDoneBytes: task.doneBytes,
+        plan: () async => task.plan,
+        run: (items, onFile, onBytes) async {
+          final byKey = {for (final item in items) item.key: item};
+          if (upload != null) {
+            final outcome = await upload.run(
+              [
+                for (final item in items)
+                  RemoteUploadItem(
+                    localPath: item.local,
+                    remotePath: item.remote,
+                    size: item.size,
+                  ),
+              ],
+              onFile: (item, ok) => onFile(byKey[item.remotePath]!, ok),
+              onBytes: (item, done) => onBytes(byKey[item.remotePath]!, done),
+            );
+            return (
+              done: outcome.done,
+              failed: outcome.failed,
+              errorCode: outcome.errorCode,
+            );
+          }
+          final outcome = await download!.run(
+            [
+              for (final item in items)
+                RemoteDownloadItem(
+                  entry: RemoteEntry(
+                    path: item.remote,
+                    isDirectory: false,
+                    size: item.size,
+                  ),
+                  localPath: item.local,
+                ),
+            ],
+            onFile: (item, ok) => onFile(byKey[item.entry.path]!, ok),
+            onBytes: (item, done) => onBytes(byKey[item.entry.path]!, done),
+          );
+          return (
+            done: outcome.done,
+            failed: outcome.failed,
+            errorCode: outcome.errorCode,
+          );
+        },
+      );
+    } finally {
+      await _release(id);
+    }
   }
 
   /// 建记录、进列表、落盘——两个方向共用的开头。
@@ -159,6 +365,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       id: '$prefix-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}',
       label: label,
       kind: kind,
+      remoteId: remote.id,
       targetDir: targetDir,
       status: TransferTaskStatus.running,
       startedAt: DateTime.now().toUtc(),
@@ -175,17 +382,40 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   }
 
   /// 取消一条还在跑的传输：置标记 + 断掉在途连接。
+  ///
+  /// 已经暂停的那条：取消等于「不要了」，计划一起清掉，不会再出现在「继续」里。
   void cancel(String id) {
     final running = _running[id];
-    if (running == null || running.cancelling) return;
-    running.cancelling = true;
-    running.cancelled = true;
-    final service = running.service;
-    if (service is RemoteTransferAbort) {
-      (service as RemoteTransferAbort).abortTransfers();
+    if (running == null) {
+      final task = _find(id);
+      if (task != null && task.paused) {
+        unawaited(_finish(id, TransferTaskStatus.cancelled, 'run.cancelled'));
+      }
+      return;
     }
-    _publish(cancelling: {...state.cancelling, id});
+    if (running.stopped && !running.pausing) return;
+    running.stopped = true;
+    running.pausing = false;
+    _abort(running);
+    _publish(
+      cancelling: {...state.cancelling, id},
+      pausing: {...state.pausing}..remove(id),
+    );
     AppLogger.instance.info('transfer', 'cancel', {'id': id});
+  }
+
+  /// 暂停一条还在跑的传输：断连收尾，记下「还剩哪些文件」等用户点继续。
+  void pause(String id) {
+    final running = _running[id];
+    if (running == null || running.stopped) return;
+    running.stopped = true;
+    running.pausing = true;
+    _abort(running);
+    _publish(
+      pausing: {...state.pausing, id},
+      cancelling: {...state.cancelling}..remove(id),
+    );
+    AppLogger.instance.info('transfer', 'pause', {'id': id});
   }
 
   /// 取消全部在跑的传输（Android 通知上的「取消」按钮）。
@@ -197,52 +427,82 @@ class TransferTasksController extends Notifier<TransferTasksState> {
 
   /// 进度页「清空」：丢掉已结束的传输记录并落盘。
   ///
-  /// 还在跑的留着——那不是「记录」，是一条正在写的任务；清空顺手把它掐掉
-  /// 只会让人以为点了删除把文件也删了。
+  /// 还在跑的、已经暂停的都留着——那不是「记录」，是一条还没跑完的任务；
+  /// 清空顺手把它掐掉只会让人以为点了删除把文件也删了。
   Future<void> clearFinished() async {
     await _ready;
     final keep = [
       for (final task in state.tasks)
-        if (task.active) task,
+        if (task.active || task.paused) task,
     ];
     if (keep.length == state.tasks.length) return;
     _publish(tasks: keep);
     await _persist();
   }
 
-  Future<void> _runDownload(
+  /// 跑一批传输：先定计划（列举 / stat），再逐项传，最后定性收尾。
+  ///
+  /// 暂停与取消都会让 [plan]/[run] 提前返回；收尾按 [running] 的意图落状态：
+  /// 暂停保留剩余计划（继续时接着跑），取消直接丢掉。
+  Future<void> _execute(
     TransferTask task,
-    RemoteConfig remote,
-    List<RemoteEntry> entries,
-  ) async {
-    final service = ref.read(remoteServiceProvider);
-    final running = _RunningTransfer(service);
-    _running[task.id] = running;
-    await _foregroundBegin(task.label);
-    final download = RemoteDownloadService(
-      service: service,
-      remote: remote,
-      targetDir: task.targetDir,
-      isCancelled: () => running.cancelled,
-    );
+    _RunningTransfer running, {
+    required Future<List<TransferPlanItem>> Function() plan,
+    required Future<_Outcome> Function(
+      List<TransferPlanItem> items,
+      void Function(TransferPlanItem item, bool ok) onFile,
+      void Function(TransferPlanItem item, int doneBytes) onBytes,
+    )
+    run,
+    int baseDoneFiles = 0,
+    int baseDoneBytes = 0,
+  }) async {
+    var items = const <TransferPlanItem>[];
+    final completed = <String>{};
     try {
-      final items = await download.plan(entries);
-      if (running.cancelled) {
-        await _finish(task.id, TransferTaskStatus.cancelled, 'run.cancelled');
+      items = await plan();
+      if (running.stopped) {
+        await _finishStopped(
+          task,
+          running,
+          remaining: items,
+          doneFiles: baseDoneFiles,
+          doneBytes: baseDoneBytes,
+          totalFiles: baseDoneFiles + items.length,
+          totalBytes: baseDoneBytes + _sumAllBytes(items),
+        );
         return;
       }
       final pump = _begin(
         task.id,
-        files: items.length,
-        bytes: items.fold<int>(0, (sum, item) => sum + item.size),
+        files: baseDoneFiles + items.length,
+        bytes: baseDoneBytes + _sumAllBytes(items),
+        doneFiles: baseDoneFiles,
+        doneBytes: baseDoneBytes,
       );
-      final outcome = await download.run(
-        items,
-        onFile: (item, ok) => ok
-            ? pump.fileDone(item.entry.path, item.size)
-            : pump.fileFailed(item.entry.path),
-        onBytes: (item, done) => pump.bytes(item.entry.path, done),
-      );
+      final outcome = await run(items, (item, ok) {
+        if (ok) {
+          completed.add(item.key);
+          pump.fileDone(item.key, item.size);
+        } else {
+          pump.fileFailed(item.key);
+        }
+      }, (item, done) => pump.bytes(item.key, done));
+      if (running.stopped) {
+        await _finishStopped(
+          task,
+          running,
+          remaining: [
+            for (final item in items)
+              if (!completed.contains(item.key)) item,
+          ],
+          doneFiles: baseDoneFiles + completed.length,
+          doneBytes: baseDoneBytes + _sumDoneBytes(completed, items),
+          totalFiles: baseDoneFiles + items.length,
+          totalBytes: baseDoneBytes + _sumAllBytes(items),
+        );
+        return;
+      }
       await _settle(
         task.id,
         pump,
@@ -251,56 +511,74 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         outcome.errorCode,
       );
     } on Object catch (error, stack) {
-      await _abort(task.id, running, error, stack, {'target': task.targetDir});
-    } finally {
-      await _release(task.id);
+      if (running.stopped) {
+        await _finishStopped(
+          task,
+          running,
+          remaining: [
+            for (final item in items)
+              if (!completed.contains(item.key)) item,
+          ],
+          doneFiles: baseDoneFiles + completed.length,
+          doneBytes: baseDoneBytes + _sumDoneBytes(completed, items),
+          totalFiles: baseDoneFiles + items.length,
+          totalBytes: baseDoneBytes + _sumAllBytes(items),
+        );
+        return;
+      }
+      AppLogger.instance.exception('transfer', 'run.failed', error, stack, {
+        'id': task.id,
+        'target': task.targetDir,
+      });
+      await _finish(task.id, TransferTaskStatus.failed, '$error');
     }
   }
 
-  Future<void> _runUpload(
+  static int _sumAllBytes(List<TransferPlanItem> items) =>
+      items.fold<int>(0, (sum, item) => sum + item.size);
+
+  /// 已完成项的字节数（按 key 在整批里找回对应的大小）。
+  static int _sumDoneBytes(Set<String> keys, List<TransferPlanItem> items) =>
+      items
+          .where((item) => keys.contains(item.key))
+          .fold<int>(0, (sum, item) => sum + item.size);
+
+  /// 被暂停 / 取消打断时的收尾。
+  Future<void> _finishStopped(
     TransferTask task,
-    RemoteConfig remote,
-    List<({String local, String remote})> files,
-  ) async {
-    final service = ref.read(remoteServiceProvider);
-    final running = _RunningTransfer(service);
-    _running[task.id] = running;
-    await _foregroundBegin(task.label);
-    final upload = RemoteUploadService(
-      service: service,
-      remote: remote,
-      isCancelled: () => running.cancelled,
+    _RunningTransfer running, {
+    required List<TransferPlanItem> remaining,
+    required int doneFiles,
+    required int doneBytes,
+    required int totalFiles,
+    required int totalBytes,
+  }) async {
+    // 没有剩余项就没什么可「继续」的：当成取消，别留一条点不动的暂停记录。
+    final paused = running.pausing && remaining.isNotEmpty;
+    _patch(
+      task.id,
+      (value) => value.copyWith(
+        status: paused
+            ? TransferTaskStatus.paused
+            : TransferTaskStatus.cancelled,
+        finishedAt: DateTime.now().toUtc(),
+        totalFiles: totalFiles,
+        totalBytes: totalBytes,
+        doneFiles: doneFiles,
+        doneBytes: doneBytes,
+        // 暂停留计划给「继续」；取消就是不要了，计划一并清掉。
+        plan: paused ? remaining : const [],
+        errorCode: paused ? null : 'run.cancelled',
+        clearError: paused,
+      ),
     );
-    try {
-      final items = await upload.plan(files);
-      if (running.cancelled) {
-        await _finish(task.id, TransferTaskStatus.cancelled, 'run.cancelled');
-        return;
-      }
-      final pump = _begin(
-        task.id,
-        files: items.length,
-        bytes: items.fold<int>(0, (sum, item) => sum + item.size),
-      );
-      final outcome = await upload.run(
-        items,
-        onFile: (item, ok) => ok
-            ? pump.fileDone(item.remotePath, item.size)
-            : pump.fileFailed(item.remotePath),
-        onBytes: (item, done) => pump.bytes(item.remotePath, done),
-      );
-      await _settle(
-        task.id,
-        pump,
-        outcome.done,
-        outcome.failed,
-        outcome.errorCode,
-      );
-    } on Object catch (error, stack) {
-      await _abort(task.id, running, error, stack, {'target': task.targetDir});
-    } finally {
-      await _release(task.id);
-    }
+    AppLogger.instance.info('transfer', paused ? 'paused' : 'stopped', {
+      'id': task.id,
+      'done': doneFiles,
+      'remaining': remaining.length,
+    });
+    _clearStopFlags(task.id);
+    await _persist();
   }
 
   /// 建进度聚合器并把它挂到这一条任务上，返回按文件/字节驱动的泵。
@@ -308,14 +586,28 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     String taskId, {
     required int files,
     required int bytes,
+    int doneFiles = 0,
+    int doneBytes = 0,
   }) {
     final aggregator = ProgressAggregator()..setPhase(RunPhase.transfer);
     aggregator.begin(phase: RunPhase.transfer, files: files, bytes: bytes);
-    _patch(taskId, (value) => value.copyWith(totalFiles: files));
+    // 续跑：已完成的计数从记录里带过来，进度条不会从 0 重新长。
+    aggregator.doneFiles = doneFiles;
+    aggregator.doneBytes = doneBytes;
+    _patch(
+      taskId,
+      (value) => value.copyWith(
+        totalFiles: files,
+        totalBytes: bytes,
+        doneFiles: doneFiles,
+        doneBytes: doneBytes,
+      ),
+    );
     _publishProgress(taskId, aggregator.snapshot());
     return _ProgressPump(
       aggregator,
       (snapshot) => _publishProgress(taskId, snapshot),
+      doneBytes: doneBytes,
     );
   }
 
@@ -341,31 +633,23 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     );
   }
 
-  /// 抛异常收尾：取消会强行断掉连接，抛出来的是网络错误——算「已取消」。
-  Future<void> _abort(
-    String taskId,
-    _RunningTransfer running,
-    Object error,
-    StackTrace stack,
-    Map<String, Object?> fields,
-  ) async {
-    if (running.cancelled) {
-      await _finish(taskId, TransferTaskStatus.cancelled, 'run.cancelled');
-      return;
-    }
-    AppLogger.instance.exception('transfer', 'run.failed', error, stack, {
-      'id': taskId,
-      ...fields,
-    });
-    await _finish(taskId, TransferTaskStatus.failed, '$error');
-  }
-
   /// 收尾清理：摘掉运行态、关通知、清实时进度、落盘。
   Future<void> _release(String taskId) async {
     _running.remove(taskId);
+    _clearStopFlags(taskId);
     await _foregroundEnd();
     _publishProgress(taskId, null);
     await _persist();
+  }
+
+  void _clearStopFlags(String taskId) {
+    if (!state.cancelling.contains(taskId) && !state.pausing.contains(taskId)) {
+      return;
+    }
+    _publish(
+      cancelling: {...state.cancelling}..remove(taskId),
+      pausing: {...state.pausing}..remove(taskId),
+    );
   }
 
   Future<void> _finish(
@@ -382,6 +666,8 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         doneFiles: progress?.doneFiles,
         failedFiles: progress?.failedFiles,
         doneBytes: progress?.doneBytes,
+        // 跑完就别再留着计划：几万条路径没必要跟着历史一起躺在磁盘上。
+        plan: const [],
         errorCode: errorCode,
         clearError: errorCode == null,
       ),
@@ -391,11 +677,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       'status': status.name,
       'error': errorCode ?? '',
     });
-    // 收尾了就别再挂着「正在取消」：行已经定性为已取消/失败，按钮也不该
-    // 一直显示「取消中」。
-    if (state.cancelling.contains(id)) {
-      _publish(cancelling: {...state.cancelling}..remove(id));
-    }
+    _clearStopFlags(id);
     await _persist();
   }
 
@@ -415,6 +697,20 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     _updateForeground();
   }
 
+  TransferTask? _find(String id) {
+    for (final task in state.tasks) {
+      if (task.id == id) return task;
+    }
+    return null;
+  }
+
+  void _abort(_RunningTransfer running) {
+    final service = running.service;
+    if (service is RemoteTransferAbort) {
+      (service as RemoteTransferAbort).abortTransfers();
+    }
+  }
+
   void _publishProgress(String id, RunProgress? progress) {
     final next = {...state.progress};
     if (progress == null) {
@@ -430,6 +726,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     List<TransferTask>? tasks,
     Map<String, RunProgress>? progress,
     Set<String>? cancelling,
+    Set<String>? pausing,
     bool? loaded,
   }) {
     if (_disposed) return;
@@ -437,6 +734,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       tasks: tasks,
       progress: progress,
       cancelling: cancelling == null ? null : {...cancelling},
+      pausing: pausing == null ? null : {...pausing},
       loaded: loaded,
     );
   }
@@ -485,14 +783,17 @@ class TransferTasksController extends Notifier<TransferTasksState> {
 /// 重试会让累计值回退，增量法会重复计数。这里按绝对值收口（见
 /// [ProgressAggregator.setDoneBytes]），已完成的文件单独累加。
 class _ProgressPump {
-  _ProgressPump(this.aggregator, this._publish);
+  _ProgressPump(this.aggregator, this._publish, {int doneBytes = 0})
+    : _completedBytes = doneBytes;
 
   final ProgressAggregator aggregator;
   final void Function(RunProgress snapshot) _publish;
 
   /// 在途文件 → 已传字节。
   final Map<String, int> _inflight = {};
-  int _completedBytes = 0;
+
+  /// 已完成的字节数（续跑时从记录里带过来）。
+  int _completedBytes;
   DateTime _lastPublish = DateTime.fromMillisecondsSinceEpoch(0);
 
   void fileDone(String key, int size) {

@@ -11,6 +11,7 @@ import '../../../domain/models/task.dart';
 import '../../../domain/models/transfer_task.dart';
 import '../../../domain/run/progress.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../common/zip_password_gate.dart';
 import '../application/run_controller.dart';
 import '../application/transfer_tasks_controller.dart';
 import '../../compress_tasks/application/compress_task_runner.dart';
@@ -54,7 +55,11 @@ class ProgressPage extends ConsumerWidget {
     // 它的运行态，好在进度页顶部也给它一张「正在跑」的卡片。
     final compressActive = ref.watch(
       compressTaskRunnerProvider.select(
-        (state) => (running: state.running, taskId: state.taskId),
+        (state) => (
+          running: state.running,
+          paused: state.paused,
+          taskId: state.taskId,
+        ),
       ),
     );
     // 传输任务（下载 / 上传）只看列表本身：进度跳动只改各自的实时进度，
@@ -110,7 +115,8 @@ class ProgressPage extends ConsumerWidget {
     final runCardVisible =
         !duplicated &&
         (active.running || active.recordId != null || active.errorCode != null);
-    final compressCardVisible = compressActive.running;
+    // 压缩卡片：跑着要显示，暂停了也要留着——「继续」按钮就在这张卡上。
+    final compressCardVisible = compressActive.running || compressActive.paused;
     final hasActive = runCardVisible || compressCardVisible;
 
     // 没有正在进行的任务、也没有历史记录时整页留白：空状态不摆文字提示。
@@ -149,7 +155,7 @@ class ProgressPage extends ConsumerWidget {
 ///
 /// 压缩任务不经过 [RunController]（它在本地产出 zip、不传输），所以进度页要
 /// 单独给它一张卡：阶段（比对 / 压缩）、总百分比、已处理项数、已产出字节，
-/// 以及「取消运行」。
+/// 以及「暂停 / 继续 / 取消运行」。
 class _ActiveCompressRun extends ConsumerWidget {
   const _ActiveCompressRun();
 
@@ -158,7 +164,7 @@ class _ActiveCompressRun extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final state = ref.watch(compressTaskRunnerProvider);
-    if (!state.running) return const SizedBox.shrink();
+    if (!state.visible) return const SizedBox.shrink();
 
     // 复用直连运行那套阶段文案：比对 = 扫描，执行 = 压缩。
     final phase = state.phase == CompressRunPhase.executing
@@ -167,6 +173,7 @@ class _ActiveCompressRun extends ConsumerWidget {
     final percent = state.progress == null
         ? null
         : (state.progress! * 100).round();
+    final runner = ref.read(compressTaskRunnerProvider.notifier);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -192,13 +199,24 @@ class _ActiveCompressRun extends ConsumerWidget {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               )
-            else
+            else if (state.paused)
+              TextButton(
+                key: const Key('progress-compress-resume'),
+                onPressed: () => _resumeCompress(context, ref),
+                child: Text(l10n.progressResume),
+              )
+            else ...[
+              TextButton(
+                key: const Key('progress-compress-pause'),
+                onPressed: runner.pause,
+                child: Text(l10n.progressPause),
+              ),
               TextButton(
                 key: const Key('progress-compress-cancel'),
-                onPressed: () =>
-                    ref.read(compressTaskRunnerProvider.notifier).cancel(),
+                onPressed: runner.cancel,
                 child: Text(l10n.progressCancel),
               ),
+            ],
           ],
         ),
         const SizedBox(height: 12),
@@ -244,6 +262,13 @@ class _ActiveCompressRun extends ConsumerWidget {
   }
 }
 
+/// 传输行里的小按钮：三四个挤在一行，padding 收窄才排得下。
+final ButtonStyle _tileButtonStyle = TextButton.styleFrom(
+  padding: const EdgeInsets.symmetric(horizontal: 8),
+  minimumSize: const Size(0, 28),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+);
+
 /// 一条传输任务（下载 / 上传）：左侧类型标签 + 名称/明细，右侧「结果 + 时间」
 /// 两行；在跑时下面带进度与取消。和历史记录排在同一条时间线上，不再单独成组。
 ///
@@ -271,6 +296,7 @@ class _TransferTile extends ConsumerWidget {
 
     final progress = state.progress[taskId];
     final cancelling = state.cancelling.contains(taskId);
+    final pausing = state.pausing.contains(taskId);
     final active = task.active;
     final status = _transferStatusColor(theme, task.status);
     final detail = _detail(l10n, task, progress);
@@ -323,6 +349,8 @@ class _TransferTile extends ConsumerWidget {
                   Text(
                     cancelling && active
                         ? l10n.progressCancelling
+                        : pausing && active
+                        ? l10n.progressPausing
                         : transferStatusLabel(
                             l10n,
                             task.status,
@@ -365,19 +393,53 @@ class _TransferTile extends ConsumerWidget {
                   style: theme.textTheme.labelSmall,
                 ),
                 const SizedBox(width: 4),
+                if (!cancelling && !pausing)
+                  TextButton(
+                    key: Key('transfer-pause-$taskId'),
+                    style: _tileButtonStyle,
+                    onPressed: () =>
+                        ref.read(transferTasksProvider.notifier).pause(taskId),
+                    child: Text(l10n.progressPause),
+                  ),
                 TextButton(
                   key: Key('transfer-cancel-$taskId'),
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(0, 28),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
+                  style: _tileButtonStyle,
                   onPressed: cancelling
                       ? null
                       : () => ref
                             .read(transferTasksProvider.notifier)
                             .cancel(taskId),
                   child: Text(l10n.cancel),
+                ),
+              ],
+            ),
+          ],
+          // 暂停后：进度条换成「继续」——已完成的不重做，停在半路那个文件从头来。
+          if (task.paused) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: LinearProgressIndicator(
+                      value: task.fraction,
+                      minHeight: 4,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  l10n.progressPercent((task.fraction * 100).round()),
+                  style: theme.textTheme.labelSmall,
+                ),
+                const SizedBox(width: 4),
+                TextButton(
+                  key: Key('transfer-resume-$taskId'),
+                  style: _tileButtonStyle,
+                  onPressed: () =>
+                      ref.read(transferTasksProvider.notifier).resume(taskId),
+                  child: Text(l10n.progressResume),
                 ),
               ],
             ),
@@ -446,6 +508,7 @@ Color _transferStatusColor(ThemeData theme, TransferTaskStatus status) =>
       TransferTaskStatus.partial => Colors.orange.shade700,
       TransferTaskStatus.failed => theme.colorScheme.error,
       TransferTaskStatus.cancelled => theme.colorScheme.outline,
+      TransferTaskStatus.paused => Colors.orange.shade700,
       TransferTaskStatus.interrupted => Colors.orange.shade700,
     };
 
@@ -474,7 +537,7 @@ class _ActiveRun extends ConsumerWidget {
   }
 }
 
-/// 标题行：任务名 · 阶段 + 取消/状态。
+/// 标题行：任务名 · 阶段 + 暂停/继续/取消/状态。
 class _ActiveHeader extends ConsumerWidget {
   const _ActiveHeader();
 
@@ -490,6 +553,7 @@ class _ActiveHeader extends ConsumerWidget {
           phase: state.progress?.phase ?? state.record?.phase ?? RunPhase.idle,
           running: state.running,
           cancelling: state.cancelling,
+          pausing: state.pausing,
           status: state.record?.status,
         ),
       ),
@@ -507,7 +571,7 @@ class _ActiveHeader extends ConsumerWidget {
             overflow: TextOverflow.ellipsis,
           ),
         ),
-        // 点了取消到真正停下之间还有一两秒（要等连接断掉），按钮换成这句
+        // 点了取消/暂停到真正停下之间还有一两秒（要等连接断掉），按钮换成这句
         // 提示，否则看起来像「点了没反应」。
         if (info.running && info.cancelling)
           Text(
@@ -517,16 +581,64 @@ class _ActiveHeader extends ConsumerWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           )
-        else if (info.running)
+        else if (info.running && info.pausing)
+          Text(
+            l10n.progressPausing,
+            key: const Key('progress-pausing'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          )
+        else if (info.running) ...[
           TextButton(
+            key: const Key('progress-pause'),
+            onPressed: () => ref.read(runControllerProvider.notifier).pause(),
+            child: Text(l10n.progressPause),
+          ),
+          TextButton(
+            key: const Key('progress-cancel'),
             onPressed: () => ref.read(runControllerProvider.notifier).cancel(),
             child: Text(l10n.progressCancel),
+          ),
+        ] else if (status == RunStatus.paused)
+          TextButton(
+            key: const Key('progress-resume'),
+            onPressed: () => _resumeRun(context, ref),
+            child: Text(l10n.progressResume),
           )
         else if (status != null)
           _StatusBadge(status: status),
       ],
     );
   }
+}
+
+/// 继续被暂停的直连/压缩运行；压缩任务按需再问一次口令。
+Future<void> _resumeRun(BuildContext context, WidgetRef ref) async {
+  final state = ref.read(runControllerProvider);
+  final task = state.task;
+  final record = state.record;
+  if (task == null || record == null) return;
+  final grant = await requestZipPassword(context, task);
+  if (!grant.granted || !context.mounted) return;
+  await ref
+      .read(runControllerProvider.notifier)
+      .resume(task, record, password: grant.password);
+}
+
+/// 继续被暂停的压缩任务（压缩列表卡片那条链路）。
+Future<void> _resumeCompress(BuildContext context, WidgetRef ref) async {
+  final task = ref.read(compressTaskRunnerProvider).task;
+  if (task == null) return;
+  await ref
+      .read(compressTaskRunnerProvider.notifier)
+      .resume(
+        requestPassword: () async {
+          if (!context.mounted) return null;
+          final grant = await requestZipPassword(context, task);
+          return grant.granted ? grant.password : null;
+        },
+      );
 }
 
 /// 进度条 + 传输指标。
@@ -989,6 +1101,7 @@ Color _statusColor(ThemeData theme, RunStatus status) => switch (status) {
   RunStatus.partial => Colors.orange.shade700,
   RunStatus.failed => theme.colorScheme.error,
   RunStatus.cancelled => theme.colorScheme.outline,
+  RunStatus.paused => Colors.orange.shade700,
   RunStatus.interrupted => Colors.orange.shade700,
   RunStatus.running => theme.colorScheme.primary,
   RunStatus.pending => theme.colorScheme.outline,

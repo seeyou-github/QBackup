@@ -152,7 +152,7 @@ void main() {
     final service = FakeTaskService([_compressTask('c1')]);
     final runs = _FakeRunner((self, task) {
       self.state = CompressTaskRunState(
-        taskId: task.id,
+        task: task,
         taskName: task.name,
         running: true,
         progress: 0.25,

@@ -315,6 +315,44 @@ void main() {
     expect(service.payloads, hasLength(1));
   });
 
+  test('暂停进行中的运行：记 paused、保留检查点，继续时只补剩下的文件', () async {
+    await write('a.txt', 'aaa');
+    await write('b.txt', 'bbb');
+    await write('c.txt', 'ccc');
+    final task = _task(dir.path, direction: SyncDirection.localToRemoteCopy);
+
+    await expectLater(
+      runner.run(
+        task,
+        runId: 'run-pause',
+        onProgress: (progress) {
+          if (progress.doneFiles == 1) runner.pause('run-pause');
+        },
+      ),
+      throwsA(
+        isA<AppError>().having(
+          (error) => error.category,
+          'category',
+          AppErrorCategory.cancelled,
+        ),
+      ),
+    );
+
+    final paused = (await runs.find('run-pause'))!;
+    // 暂停不是失败：状态 paused、没有错误摘要，已完成的那个文件留在检查点里。
+    expect(paused.status, RunStatus.paused);
+    expect(paused.error, isNull);
+    expect((paused.checkpoint['completed'] as List), hasLength(1));
+    expect(service.payloads, hasLength(1));
+
+    // 继续：跳过已完成，把剩下两个传完；停在半路的那个文件不在检查点里，
+    // 会被当成没传过、从头再来一遍。
+    final resumed = await runner.resume('run-pause');
+    expect(resumed.status, RunStatus.success);
+    expect(resumed.skippedFiles, 1);
+    expect(service.payloads, ['backup/a.txt', 'backup/b.txt', 'backup/c.txt']);
+  });
+
   test('从 interrupted 记录恢复：跳过已完成文件', () async {
     await write('a.txt', 'a');
     await write('b.txt', 'b');

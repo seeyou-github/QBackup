@@ -386,7 +386,9 @@ class _StatusPill extends StatelessWidget {
     final theme = Theme.of(context);
     final color = switch (status) {
       RunStatus.success => Colors.green.shade600,
-      RunStatus.partial || RunStatus.interrupted => Colors.orange.shade700,
+      RunStatus.partial ||
+      RunStatus.paused ||
+      RunStatus.interrupted => Colors.orange.shade700,
       RunStatus.failed => theme.colorScheme.error,
       RunStatus.cancelled || RunStatus.pending => theme.colorScheme.outline,
       RunStatus.running => theme.colorScheme.primary,

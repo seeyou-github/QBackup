@@ -171,6 +171,39 @@ void main() {
     expect(service.uploads, hasLength(1));
   });
 
+  test('pause 停下运行：记 paused、不给错误码，resume 接着跑', () async {
+    await write('a.txt', 'a');
+    await write('b.txt', 'b');
+    await write('c.txt', 'c');
+    final task = _task(dir.path);
+    await TaskRepository(tmpTasks()).insert(task);
+    final controller = container.read(runControllerProvider.notifier);
+
+    container.listen(runControllerProvider, (previous, next) {
+      if (next.running && (next.progress?.doneFiles ?? 0) >= 1) {
+        controller.pause();
+      }
+    });
+
+    await controller.start(task);
+
+    final paused = container.read(runControllerProvider);
+    expect(paused.running, isFalse);
+    expect(paused.pausing, isFalse);
+    // 暂停不是失败：卡片上不该出现错误行。
+    expect(paused.errorCode, isNull);
+    expect(paused.record!.status, RunStatus.paused);
+    expect(service.uploads, hasLength(1));
+
+    // 继续：跳过已完成，剩下的接着传完。
+    await controller.resume(task, paused.record!);
+    final resumed = container.read(runControllerProvider);
+    expect(resumed.running, isFalse);
+    expect(resumed.record!.status, RunStatus.success);
+    expect(resumed.record!.skippedFiles, 1);
+    expect(service.payloads, ['backup/a.txt', 'backup/b.txt', 'backup/c.txt']);
+  });
+
   test('auth 失败结束运行并保留错误码', () async {
     await write('a.txt', 'a');
     final task = _task(dir.path);

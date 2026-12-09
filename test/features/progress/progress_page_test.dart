@@ -13,6 +13,7 @@ import 'package:qbackup/features/progress/application/transfer_tasks_controller.
 import 'package:qbackup/features/progress/application/run_controller.dart';
 import 'package:qbackup/features/progress/presentation/progress_page.dart';
 import 'package:qbackup/features/compress_tasks/application/compress_task_runner.dart';
+import 'package:qbackup/features/tasks/application/task_run_result.dart';
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
@@ -25,6 +26,8 @@ class _FakeRunController extends RunController {
 
   final RunViewState _initial;
   int cancelCalls = 0;
+  int pauseCalls = 0;
+  int resumeCalls = 0;
   int manifestRetries = 0;
 
   @override
@@ -32,6 +35,14 @@ class _FakeRunController extends RunController {
 
   @override
   void cancel() => cancelCalls++;
+
+  @override
+  void pause() => pauseCalls++;
+
+  @override
+  Future<void> resume(Task task, RunRecord record, {String? password}) async {
+    resumeCalls++;
+  }
 
   @override
   Future<bool> retryManifest() async {
@@ -45,26 +56,47 @@ class _FakeTransferTasksController extends TransferTasksController {
 
   final TransferTasksState _initial;
   final List<String> cancelled = [];
+  final List<String> paused = [];
+  final List<String> resumed = [];
 
   @override
   TransferTasksState build() => _initial;
 
   @override
   void cancel(String id) => cancelled.add(id);
+
+  @override
+  void pause(String id) => paused.add(id);
+
+  @override
+  Future<void> resume(String id) async => resumed.add(id);
 }
 
-/// 压缩任务执行器的替身：只提供一份运行态，取消时记一笔。
+/// 压缩任务执行器的替身：只提供一份运行态，取消 / 暂停 / 继续各记一笔。
 class _FakeCompressRunner extends CompressTaskRunner {
   _FakeCompressRunner(this._initial);
 
   final CompressTaskRunState _initial;
   int cancelCalls = 0;
+  int pauseCalls = 0;
+  int resumeCalls = 0;
 
   @override
   CompressTaskRunState build() => _initial;
 
   @override
   void cancel() => cancelCalls++;
+
+  @override
+  void pause() => pauseCalls++;
+
+  @override
+  Future<TaskRunResult?> resume({
+    Future<String?> Function()? requestPassword,
+  }) async {
+    resumeCalls++;
+    return null;
+  }
 }
 
 Task _task({
@@ -204,8 +236,8 @@ void main() {
 
   testWidgets('压缩任务在进度页显示整条任务的总进度', (tester) async {
     final runner = _FakeCompressRunner(
-      const CompressTaskRunState(
-        taskId: 'c1',
+      CompressTaskRunState(
+        task: _task(id: 'c1', name: '压缩任务', mode: TransferMode.compress),
         taskName: '压缩任务',
         running: true,
         phase: CompressRunPhase.executing,
@@ -234,8 +266,8 @@ void main() {
 
   testWidgets('压缩任务比对阶段报「扫描」，进度按已比对项走', (tester) async {
     final runner = _FakeCompressRunner(
-      const CompressTaskRunState(
-        taskId: 'c1',
+      CompressTaskRunState(
+        task: _task(id: 'c1', name: '压缩任务', mode: TransferMode.compress),
         taskName: '压缩任务',
         running: true,
         progress: 0.5,
@@ -513,6 +545,217 @@ void main() {
     expect(find.byKey(const Key('progress-transfer-size')), findsNothing);
     // 文件数仍然显示。
     expect(find.text('2/5 个文件'), findsOneWidget);
+  });
+
+  testWidgets('运行中点「暂停」：按钮就摆在取消旁边，点了就走暂停', (tester) async {
+    final state = RunViewState(
+      task: _task(),
+      running: true,
+      progress: const RunProgress(
+        phase: RunPhase.transfer,
+        totalFiles: 3,
+        doneFiles: 1,
+        failedFiles: 0,
+        totalBytes: 300,
+        doneBytes: 100,
+        speed: 20,
+      ),
+    );
+    final fake = _FakeRunController(state);
+    await pumpPage(tester, fake);
+
+    // 暂停和取消并排：两个都是「停」，但暂停能接着跑。
+    expect(find.byKey(const Key('progress-pause')), findsOneWidget);
+    expect(find.byKey(const Key('progress-cancel')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('progress-pause')));
+    expect(fake.pauseCalls, 1);
+    expect(fake.cancelCalls, 0);
+  });
+
+  testWidgets('暂停进行中显示「正在暂停…」，不再给暂停按钮', (tester) async {
+    final state = RunViewState(
+      task: _task(),
+      running: true,
+      pausing: true,
+      progress: const RunProgress(
+        phase: RunPhase.transfer,
+        totalFiles: 3,
+        doneFiles: 1,
+        failedFiles: 0,
+        totalBytes: 300,
+        doneBytes: 100,
+        speed: 20,
+      ),
+    );
+    await pumpPage(tester, _FakeRunController(state));
+
+    // 断连要一两秒：这期间换成提示文字，避免看起来像「点了没反应」。
+    expect(find.byKey(const Key('progress-pausing')), findsOneWidget);
+    expect(find.text('正在暂停…'), findsOneWidget);
+    expect(find.byKey(const Key('progress-pause')), findsNothing);
+    expect(find.byKey(const Key('progress-cancel')), findsNothing);
+  });
+
+  testWidgets('暂停结束后顶部卡片给「继续」，点它接着跑', (tester) async {
+    final started = DateTime.utc(2026, 12, 8, 10);
+    final state = RunViewState(
+      task: _task(),
+      record: RunRecord(
+        id: 'run-paused',
+        taskId: 't1',
+        status: RunStatus.paused,
+        phase: RunPhase.transfer,
+        startedAt: started,
+        plannedFiles: 3,
+        doneFiles: 1,
+      ),
+      progress: const RunProgress(
+        phase: RunPhase.transfer,
+        totalFiles: 3,
+        doneFiles: 1,
+        failedFiles: 0,
+        totalBytes: 300,
+        doneBytes: 100,
+        speed: 0,
+      ),
+    );
+    final fake = _FakeRunController(state);
+    await pumpPage(tester, fake);
+
+    // 暂停的运行不写错误码：卡片上不能出现红色报错，也不该有「取消运行」。
+    expect(find.byKey(const Key('progress-resume')), findsOneWidget);
+    expect(find.text('继续'), findsOneWidget);
+    expect(find.byKey(const Key('progress-cancel')), findsNothing);
+    expect(find.textContaining('错误：'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('progress-resume')));
+    await tester.pumpAndSettle();
+    expect(fake.resumeCalls, 1);
+  });
+
+  testWidgets('压缩任务跑着能点「暂停」，点了就走暂停而不是取消', (tester) async {
+    final running = _FakeCompressRunner(
+      CompressTaskRunState(
+        task: _task(id: 'c1', name: '压缩任务', mode: TransferMode.compress),
+        taskName: '压缩任务',
+        running: true,
+        phase: CompressRunPhase.executing,
+        progress: 0.4,
+        done: 2,
+        total: 5,
+      ),
+    );
+    await pumpPage(
+      tester,
+      _FakeRunController(const RunViewState()),
+      compressRunner: running,
+    );
+
+    await tester.tap(find.byKey(const Key('progress-compress-pause')));
+    expect(running.pauseCalls, 1);
+    expect(running.cancelCalls, 0);
+  });
+
+  testWidgets('压缩任务暂停后卡片留着：进度停住，只给「继续」', (tester) async {
+    final paused = _FakeCompressRunner(
+      CompressTaskRunState(
+        task: _task(id: 'c1', name: '压缩任务', mode: TransferMode.compress),
+        taskName: '压缩任务',
+        paused: true,
+        phase: CompressRunPhase.executing,
+        progress: 0.4,
+        done: 2,
+        total: 5,
+      ),
+    );
+    await pumpPage(
+      tester,
+      _FakeRunController(const RunViewState()),
+      compressRunner: paused,
+    );
+
+    // 卡片不能消失（「继续」就在这张卡上），进度条与计数停在暂停那一刻。
+    expect(find.byKey(const Key('progress-compress-bar')), findsOneWidget);
+    expect(find.text('2/5 项'), findsOneWidget);
+    expect(find.byKey(const Key('progress-compress-pause')), findsNothing);
+    expect(find.byKey(const Key('progress-compress-cancel')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('progress-compress-resume')));
+    await tester.pumpAndSettle();
+    expect(paused.resumeCalls, 1);
+  });
+
+  testWidgets('传输任务暂停后给「继续」，进度停在原处', (tester) async {
+    final started = DateTime.utc(2026, 12, 8, 11);
+    final transfers = _FakeTransferTasksController(
+      TransferTasksState(
+        tasks: [
+          TransferTask(
+            id: 'dl-paused',
+            label: 'Photos',
+            status: TransferTaskStatus.paused,
+            startedAt: started,
+            totalFiles: 4,
+            doneFiles: 1,
+            totalBytes: 400,
+            doneBytes: 100,
+            plan: const [
+              TransferPlanItem(
+                local: 'C:/dl/Photos/b.txt',
+                remote: 'src/b.txt',
+                size: 100,
+              ),
+            ],
+          ),
+        ],
+        loaded: true,
+      ),
+    );
+    await pumpPage(
+      tester,
+      _FakeRunController(const RunViewState()),
+      transfers: transfers,
+    );
+
+    expect(find.text('已暂停'), findsOneWidget);
+    // 暂停不是结束：没有「取消」那一行的按钮，只有「继续」。
+    expect(find.byKey(const Key('transfer-resume-dl-paused')), findsOneWidget);
+    expect(find.byKey(const Key('transfer-cancel-dl-paused')), findsNothing);
+    expect(find.textContaining('1/4 个文件'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('transfer-resume-dl-paused')));
+    await tester.pumpAndSettle();
+    expect(transfers.resumed, ['dl-paused']);
+  });
+
+  testWidgets('传输任务在跑时能点「暂停」，点了就走暂停而不是取消', (tester) async {
+    final transfers = _FakeTransferTasksController(
+      TransferTasksState(
+        tasks: [
+          TransferTask(
+            id: 'up-run',
+            label: 'report.pdf',
+            kind: TransferTaskKind.upload,
+            targetDir: 'backup',
+            status: TransferTaskStatus.running,
+            startedAt: DateTime.utc(2026, 12, 8, 12),
+            totalFiles: 2,
+            totalBytes: 200,
+          ),
+        ],
+        loaded: true,
+      ),
+    );
+    await pumpPage(
+      tester,
+      _FakeRunController(const RunViewState()),
+      transfers: transfers,
+    );
+
+    await tester.tap(find.byKey(const Key('transfer-pause-up-run')));
+    expect(transfers.paused, ['up-run']);
+    expect(transfers.cancelled, isEmpty);
   });
 
   testWidgets('点了取消立刻显示「正在取消…」，按钮不再可点', (tester) async {
