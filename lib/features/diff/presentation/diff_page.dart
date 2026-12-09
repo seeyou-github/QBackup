@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
@@ -15,6 +14,7 @@ import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/diff_planner.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../common/go_to_progress.dart';
 import '../../common/reveal_folder.dart';
 import '../../progress/application/run_controller.dart';
 import '../application/compress_diff_controller.dart';
@@ -38,12 +38,9 @@ class _DiffPageState extends ConsumerState<DiffPage> {
       'mode': widget.task.mode.name,
     });
     unawaited(ref.read(runControllerProvider.notifier).start(widget.task));
-    // 详情页是压在「任务」分支上的子路由；直接 go('/progress') 只会切换分支，
-    // 这个栈还留着，切回「任务」时又回到详情页。先把详情页弹掉再切分支。
-    // 用 router 引用而非 context：pop 之后本页会被 dispose，context 随即失效。
-    final router = GoRouter.of(context);
-    if (router.canPop()) router.pop();
-    router.go('/progress');
+    // 详情页是压在「同步」分支上的子路由：先弹掉它再切到进度页，否则切回
+    // 「同步」时又回到这张详情页（时序细节见 goToProgress）。
+    unawaited(goToProgress(context));
   }
 
   @override

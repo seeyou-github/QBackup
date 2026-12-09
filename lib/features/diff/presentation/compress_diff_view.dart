@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/errors/app_error.dart';
@@ -13,6 +12,7 @@ import '../../../domain/security/zip_password.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../compress_settings/presentation/password_prompt_dialog.dart';
 import '../../progress/application/run_controller.dart';
+import '../../common/go_to_progress.dart';
 import '../application/compress_diff_controller.dart';
 import '../compress_diff.dart';
 
@@ -48,11 +48,9 @@ class _CompressDiffBodyState extends ConsumerState<CompressDiffBody> {
           .start(widget.task, password: password),
     );
     if (!mounted) return;
-    // 与同步差异页一致：先把压在「任务」分支上的详情页弹掉再切到进度页，
-    // 否则切回「任务」时又回到这张详情页。pop 后 context 会失效，用 router 引用。
-    final router = GoRouter.of(context);
-    if (router.canPop()) router.pop();
-    router.go('/progress');
+    // 与同步差异页一致：先把压在「压缩」分支上的详情页弹掉再切到进度页，
+    // 否则切回「压缩」时又回到这张详情页（时序细节见 goToProgress）。
+    unawaited(goToProgress(context));
   }
 
   @override
