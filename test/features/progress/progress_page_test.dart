@@ -831,11 +831,7 @@ void main() {
         total: 5,
       ),
     );
-    await pumpPage(
-      tester,
-      _FakeRunController(running),
-      compressRunner: paused,
-    );
+    await pumpPage(tester, _FakeRunController(running), compressRunner: paused);
 
     await tester.tap(find.byKey(const Key('progress-compress-resume')));
     await tester.pumpAndSettle();

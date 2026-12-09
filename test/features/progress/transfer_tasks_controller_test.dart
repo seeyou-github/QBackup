@@ -525,9 +525,7 @@ void main() {
         .read(transferTasksProvider.notifier)
         .startDownload(
           remote: _remote,
-          entries: const [
-            RemoteEntry(path: 'src', isDirectory: true, size: 0),
-          ],
+          entries: const [RemoteEntry(path: 'src', isDirectory: true, size: 0)],
           targetDir: '${dir.path}/out',
           label: 'src',
         );
