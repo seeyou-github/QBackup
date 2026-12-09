@@ -212,6 +212,33 @@ void main() {
     detail.dispose();
   });
 
+  test('行序：文件夹在前、散文件在后，两组各自按名称排序', () async {
+    final detail = CompressTaskDetailController(
+      task: task,
+      snapshotStore: store,
+      runService: LocalCompressRunService(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: store,
+      ),
+      globalExcludes: const ExcludeRuleSet(),
+      // 名字故意交叉：纯按名称混排会把 a-note.txt 排到 Alpha 前面。
+      topLevels: (_) async => const [
+        FsEntry(path: 'a-note.txt', isDirectory: false, size: 1),
+        FsEntry(path: 'Zeta', isDirectory: true),
+        FsEntry(path: 'z-pack.zip', isDirectory: false, size: 1),
+        FsEntry(path: 'Alpha', isDirectory: true),
+      ],
+      scan: (_) async => const {},
+      archiveStats: (_, _) async => const {},
+      hasher: (_, _) async => 'h',
+    );
+    await detail.load();
+
+    // 文件夹 a-z（Gone 是快照里还留着包、目录已删的根），之后才是散文件 a-z。
+    expect(detail.order, ['Alpha', 'Gone', 'Zeta', 'a-note.txt', 'z-pack.zip']);
+    detail.dispose();
+  });
+
   test('执行后压缩包按状态生成/删除，快照与表格同步归零', () async {
     final detail = controller();
     await detail.load();

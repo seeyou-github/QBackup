@@ -239,8 +239,9 @@ class CompressTaskDetailController extends ChangeNotifier {
           : listed;
       final roots = _pendingRoots(items, config, snapshot);
       final files = _pendingFiles(items, config, snapshot);
-      // 文件夹与散文件一起排队：一行一个条目，按名称排序。
-      _order = [...roots, ...files]..sort();
+      // 文件夹在上、散文件在下，两组各自按名称排序：混在一起排会让
+      // `a-note.txt` 插到 `Docs` 前面，看上去像是个文件夹。
+      _order = [...roots..sort(), ...files..sort()];
       _fileItems
         ..clear()
         ..addAll(files);
