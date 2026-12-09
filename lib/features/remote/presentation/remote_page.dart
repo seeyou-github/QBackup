@@ -25,7 +25,7 @@ import '../../../domain/services/remote_service.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../common/path_picker.dart';
 import '../../common/remote_folder_dialog.dart';
-import '../../progress/application/download_tasks_controller.dart';
+import '../../progress/application/transfer_tasks_controller.dart';
 import '../application/download_dir_store.dart';
 import '../application/remote_browser.dart';
 
@@ -751,12 +751,12 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     if (picked == null || !mounted) return;
     await store.remember(picked);
     if (!mounted) return;
-    // 下载交给下载任务链：进度页里一条条留着（重启后还在），Android 还会挂
+    // 下载交给传输任务链：进度页里一条条留着（重启后还在），Android 还会挂
     // 前台通知，切页或熄屏都不会中断。这里不等它跑完，页面立刻能继续操作。
     unawaited(
       ref
-          .read(downloadTasksProvider.notifier)
-          .start(
+          .read(transferTasksProvider.notifier)
+          .startDownload(
             remote: remote,
             entries: [entry],
             targetDir: picked,
@@ -837,13 +837,24 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       }
     }
 
-    await _mutate('upload', () async {
-      final service = ref.read(remoteServiceProvider);
-      for (final item in uploads) {
-        final handle = await service.upload(remote, item.local, item.remote);
-        await handle.done;
-      }
-    });
+    // 上传交给传输任务链：和下载一样在进度页里显示实时进度、可取消，页面不
+    // 用等它跑完。传完刷新一次列表，让新文件出现在当前目录里。
+    final location = _location(ref.read(remoteBrowserProvider));
+    unawaited(
+      ref
+          .read(transferTasksProvider.notifier)
+          .startUpload(
+            remote: remote,
+            files: uploads,
+            targetDir: targetDir,
+            label: uploads.length == 1
+                ? p.basename(uploads.first.local)
+                : l10n.transferFileCount(uploads.length),
+          )
+          .whenComplete(() {
+            if (mounted) _refresh(location);
+          }),
+    );
   }
 
   /// 提示统一走对话框：本项目不用底部浮层。

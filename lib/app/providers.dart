@@ -13,7 +13,7 @@ import '../data/archive/archive_engine.dart';
 import '../data/backup/local_bundle_store.dart';
 import '../data/config/json_file_store.dart';
 import '../data/local/compress_task_snapshot_store.dart';
-import '../data/local/download_task_store.dart';
+import '../data/local/transfer_task_store.dart';
 import '../data/local/local_remote_service.dart';
 import '../data/repos/exclude_repository.dart';
 import '../data/repos/remote_health.dart';
@@ -291,15 +291,18 @@ final localCompressRunServiceProvider = FutureProvider<LocalCompressRunService>(
   retry: noAutoRetry,
 );
 
-/// 远端下载的任务记录：`temp/downloads/tasks.json`，最多 100 条。
+/// 远端传输（下载 / 上传）的任务记录：`temp/downloads/tasks.json`，最多 100 条。
 ///
-/// 下载不写 runs 表（没有 Task、清单、校验），但用户要能在进度页里回看，
+/// 传输不写 runs 表（没有 Task、清单、校验），但用户要能在进度页里回看，
 /// 所以单独落一份轻量记录。它不参与备份还原，放 temp。
-final downloadTaskStoreProvider = FutureProvider<DownloadTaskStore>((
+///
+/// 目录名沿用 `downloads/`：上传记录也写这份文件，但改路径等于把用户已有的
+/// 下载历史丢掉（temp 不参与备份，换不回），不值当。
+final transferTaskStoreProvider = FutureProvider<TransferTaskStore>((
   ref,
 ) async {
   final temp = await AppPaths.temp();
-  return DownloadTaskStore(p.join(temp.path, 'downloads', 'tasks.json'));
+  return TransferTaskStore(p.join(temp.path, 'downloads', 'tasks.json'));
 }, retry: noAutoRetry);
 
 /// 源目录扫描：默认后台 isolate，测试可替换成同步实现。

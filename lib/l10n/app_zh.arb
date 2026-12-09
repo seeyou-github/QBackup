@@ -483,11 +483,12 @@
   "progressLog": "日志",
   "progressClear": "清空",
   "progressClearTitle": "清空记录",
-  "progressClearBody": "将删除全部运行历史与已结束的下载记录。正在进行的任务不受影响。",
+  "progressClearBody": "将删除全部运行历史与已结束的下载、上传记录。正在进行的任务不受影响。",
   "downloadStatusRunning": "下载中",
+  "uploadStatusRunning": "上传中",
   "progressListing": "正在列举文件…",
-  "progressDownloadFailedFiles": "{count} 个文件失败",
-  "@progressDownloadFailedFiles": {
+  "progressFailedFiles": "{count} 个文件失败",
+  "@progressFailedFiles": {
     "placeholders": {
       "count": {
         "type": "int"
@@ -602,6 +603,14 @@
     }
   },
   "remoteUploadEmpty": "没有选择文件",
+  "transferFileCount": "{count} 个文件",
+  "@transferFileCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "remoteDownloadPickDir": "选择下载位置",
   "taskStop": "停止",
   "taskStopping": "正在停止…",

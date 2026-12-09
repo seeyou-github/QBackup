@@ -483,11 +483,12 @@
   "progressLog": "Log",
   "progressClear": "Clear",
   "progressClearTitle": "Clear records",
-  "progressClearBody": "All run history and finished downloads will be deleted. Running tasks are not affected.",
+  "progressClearBody": "All run history and finished downloads and uploads will be deleted. Running tasks are not affected.",
   "downloadStatusRunning": "Downloading",
+  "uploadStatusRunning": "Uploading",
   "progressListing": "Listing files…",
-  "progressDownloadFailedFiles": "{count} files failed",
-  "@progressDownloadFailedFiles": {
+  "progressFailedFiles": "{count} files failed",
+  "@progressFailedFiles": {
     "placeholders": {
       "count": {
         "type": "int"
@@ -602,6 +603,14 @@
     }
   },
   "remoteUploadEmpty": "No files selected",
+  "transferFileCount": "{count} files",
+  "@transferFileCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "remoteDownloadPickDir": "Choose download folder",
   "taskStop": "Stop",
   "taskStopping": "Stopping…",

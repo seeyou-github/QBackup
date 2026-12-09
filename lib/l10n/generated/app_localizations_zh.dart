@@ -799,16 +799,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get progressClearTitle => '清空记录';
 
   @override
-  String get progressClearBody => '将删除全部运行历史与已结束的下载记录。正在进行的任务不受影响。';
+  String get progressClearBody => '将删除全部运行历史与已结束的下载、上传记录。正在进行的任务不受影响。';
 
   @override
   String get downloadStatusRunning => '下载中';
 
   @override
+  String get uploadStatusRunning => '上传中';
+
+  @override
   String get progressListing => '正在列举文件…';
 
   @override
-  String progressDownloadFailedFiles(int count) {
+  String progressFailedFiles(int count) {
     return '$count 个文件失败';
   }
 
@@ -936,6 +939,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get remoteUploadEmpty => '没有选择文件';
+
+  @override
+  String transferFileCount(int count) {
+    return '$count 个文件';
+  }
 
   @override
   String get remoteDownloadPickDir => '选择下载位置';

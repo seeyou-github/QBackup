@@ -5,13 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/core/errors/app_error.dart';
-import 'package:qbackup/data/local/download_task_store.dart';
-import 'package:qbackup/domain/models/download_task.dart';
+import 'package:qbackup/data/local/transfer_task_store.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/remote_entry.dart';
+import 'package:qbackup/domain/models/run_record.dart';
+import 'package:qbackup/domain/models/transfer_task.dart';
 import 'package:qbackup/domain/services/remote_service.dart';
-import 'package:qbackup/features/progress/application/download_tasks_controller.dart';
+import 'package:qbackup/features/progress/application/transfer_tasks_controller.dart';
 
 import '../../support/fake_remote_service.dart';
 
@@ -26,17 +27,17 @@ const _remote = RemoteConfig(
 );
 
 /// 内存记录：单元测试里不做文件读写。
-class _MemoryStore extends DownloadTaskStore {
-  _MemoryStore([List<DownloadTask>? seed]) : saved = [...?seed], super('');
+class _MemoryStore extends TransferTaskStore {
+  _MemoryStore([List<TransferTask>? seed]) : saved = [...?seed], super('');
 
-  List<DownloadTask> saved;
+  List<TransferTask> saved;
   int saves = 0;
 
   @override
-  Future<List<DownloadTask>> load() async => saved;
+  Future<List<TransferTask>> load() async => saved;
 
   @override
-  Future<void> save(List<DownloadTask> tasks) async {
+  Future<void> save(List<TransferTask> tasks) async {
     saved = [...tasks];
     saves++;
   }
@@ -77,6 +78,50 @@ class _DownloadService extends FakeRemoteService {
   }
 }
 
+/// 记录上传请求的假服务：按真实文件大小回调一次进度，可指定失败、可挂闸门。
+class _UploadService extends FakeRemoteService {
+  final Set<String> failing = {};
+  final List<String> uploads = [];
+  final Completer<void> started = Completer<void>();
+  Completer<void>? gate;
+
+  @override
+  Future<TransferHandle> upload(
+    RemoteConfig cfg,
+    String localPath,
+    String remotePath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
+    uploads.add(remotePath);
+    if (!started.isCompleted) started.complete();
+    final file = File(localPath);
+    if (!file.existsSync()) {
+      // 真实实现遇到读不到的文件会抛 io.local。
+      return TransferHandle(
+        remotePath: remotePath,
+        localPath: localPath,
+        done: Future.error(
+          const AppError(AppErrorCategory.disk, code: 'io.local'),
+        ),
+      );
+    }
+    onProgress?.call(await file.length());
+    final waiting = gate;
+    return TransferHandle(
+      remotePath: remotePath,
+      localPath: localPath,
+      done: failing.contains(remotePath)
+          ? Future.error(
+              const AppError(
+                AppErrorCategory.network,
+                code: 'webdav.uploadFailed',
+              ),
+            )
+          : (waiting?.future ?? Future.value()),
+    );
+  }
+}
+
 /// 支持「立刻断线」的下载服务：验证取消时真的去断了底层连接。
 class _AbortableDownloadService extends _DownloadService
     implements RemoteTransferAbort {
@@ -90,15 +135,17 @@ void main() {
   late Directory dir;
   late _MemoryStore store;
   late _DownloadService downloader;
+  late _UploadService uploader;
   late ProviderContainer container;
 
   setUp(() {
-    dir = Directory.systemTemp.createTempSync('qbackup_dl_');
+    dir = Directory.systemTemp.createTempSync('qbackup_transfer_');
     store = _MemoryStore();
     downloader = _DownloadService();
+    uploader = _UploadService();
     container = ProviderContainer(
       overrides: [
-        downloadTaskStoreProvider.overrideWith((ref) async => store),
+        transferTaskStoreProvider.overrideWith((ref) async => store),
         remoteServiceProvider.overrideWithValue(downloader),
       ],
     );
@@ -114,16 +161,38 @@ void main() {
     RemoteEntry(path: 'src/b.txt', isDirectory: false, size: 20),
   ];
 
-  DownloadTasksState state() => container.read(downloadTasksProvider);
+  TransferTasksState state() => container.read(transferTasksProvider);
 
   Future<void> start(String label, {String? target}) => container
-      .read(downloadTasksProvider.notifier)
-      .start(
+      .read(transferTasksProvider.notifier)
+      .startDownload(
         remote: _remote,
         entries: entries,
         targetDir: target ?? '${dir.path}/$label',
         label: label,
       );
+
+  /// 换一份容器：上传用例要用会记录上传的假服务。
+  void useUploadService() {
+    container.dispose();
+    container = ProviderContainer(
+      overrides: [
+        transferTaskStoreProvider.overrideWith((ref) async => store),
+        remoteServiceProvider.overrideWithValue(uploader),
+      ],
+    );
+  }
+
+  /// 造两个本地文件，返回「本地路径 → 远端路径」清单。
+  Future<List<({String local, String remote})>> localFiles() async {
+    final dirPath = Directory('${dir.path}/src')..createSync(recursive: true);
+    final a = File('${dirPath.path}/a.txt')..writeAsStringSync('aaaaa');
+    final b = File('${dirPath.path}/b.txt')..writeAsStringSync('bbbbbbbbbb');
+    return [
+      (local: a.path, remote: 'dst/a.txt'),
+      (local: b.path, remote: 'dst/b.txt'),
+    ];
+  }
 
   test('一条下载：跑完写进列表，状态、文件数与大小都对', () async {
     await start('a.txt');
@@ -131,7 +200,8 @@ void main() {
 
     final task = state().tasks.single;
     expect(task.label, 'a.txt');
-    expect(task.status, DownloadTaskStatus.success);
+    expect(task.kind, TransferTaskKind.download);
+    expect(task.status, TransferTaskStatus.success);
     expect(task.active, isFalse);
     expect(task.totalFiles, 2);
     expect(task.doneFiles, 2);
@@ -140,7 +210,7 @@ void main() {
     expect(task.errorCode, isNull);
     // 记录已落盘（开始一次、结束一次）。
     expect(store.saves, greaterThanOrEqualTo(2));
-    expect(store.saved.single.status, DownloadTaskStatus.success);
+    expect(store.saved.single.status, TransferTaskStatus.success);
     expect(File('${dir.path}/a.txt/a.txt').existsSync(), isTrue);
   });
 
@@ -151,7 +221,7 @@ void main() {
 
     // 最新的在前，旧的仍在列表里、状态也没被改写。
     expect([for (final task in state().tasks) task.label], ['b.txt', 'a.txt']);
-    expect(state().tasks[1].status, DownloadTaskStatus.success);
+    expect(state().tasks[1].status, TransferTaskStatus.success);
     expect(store.saved, hasLength(2));
   });
 
@@ -168,7 +238,7 @@ void main() {
     expect(state().tasks, hasLength(2));
     expect(
       [for (final task in state().tasks) task.status],
-      [DownloadTaskStatus.running, DownloadTaskStatus.running],
+      [TransferTaskStatus.running, TransferTaskStatus.running],
     );
     // 每条都有自己的实时进度。
     expect(state().progress, hasLength(2));
@@ -177,7 +247,7 @@ void main() {
     await Future.wait([first, second]);
     expect(
       [for (final task in state().tasks) task.status],
-      [DownloadTaskStatus.success, DownloadTaskStatus.success],
+      [TransferTaskStatus.success, TransferTaskStatus.success],
     );
     expect(state().progress, isEmpty);
   });
@@ -188,7 +258,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     final task = state().tasks.single;
-    expect(task.status, DownloadTaskStatus.partial);
+    expect(task.status, TransferTaskStatus.partial);
     expect(task.doneFiles, 1);
     expect(task.failedFiles, 1);
     expect(task.errorCode, 'webdav.downloadFailed');
@@ -200,7 +270,7 @@ void main() {
     container.dispose();
     container = ProviderContainer(
       overrides: [
-        downloadTaskStoreProvider.overrideWith((ref) async => store),
+        transferTaskStoreProvider.overrideWith((ref) async => store),
         remoteServiceProvider.overrideWithValue(abortable),
       ],
     );
@@ -209,37 +279,121 @@ void main() {
     await abortable.started.future;
     final id = state().tasks.single.id;
 
-    container.read(downloadTasksProvider.notifier).cancel(id);
+    container.read(transferTasksProvider.notifier).cancel(id);
     // 只置标记的话，正在流的文件会下完才停——连接必须一起断。
     expect(state().cancelling, contains(id));
     expect(abortable.aborts, 1);
     // 连点两下不重复断连。
-    container.read(downloadTasksProvider.notifier).cancel(id);
+    container.read(transferTasksProvider.notifier).cancel(id);
     expect(abortable.aborts, 1);
 
     abortable.gate!.complete();
     await running;
 
     final task = state().tasks.single;
-    expect(task.status, DownloadTaskStatus.cancelled);
+    expect(task.status, TransferTaskStatus.cancelled);
     expect(task.errorCode, 'run.cancelled');
     expect(state().cancelling, isEmpty);
     // 第二个文件根本没发起。
     expect(abortable.downloads, ['src/a.txt']);
   });
 
+  test('上传：进度页里能看到这一条，跑完计数与字节都对', () async {
+    useUploadService();
+    final files = await localFiles();
+
+    await container
+        .read(transferTasksProvider.notifier)
+        .startUpload(
+          remote: _remote,
+          files: files,
+          targetDir: 'dst',
+          label: 'a.txt',
+        );
+    await Future<void>.delayed(Duration.zero);
+
+    final task = state().tasks.single;
+    expect(task.kind, TransferTaskKind.upload);
+    expect(task.isUpload, isTrue);
+    expect(task.targetDir, 'dst');
+    expect(task.status, TransferTaskStatus.success);
+    expect(task.totalFiles, 2);
+    expect(task.doneFiles, 2);
+    // 5 + 10 字节：按字节算，而不是按文件数。
+    expect(task.doneBytes, 15);
+    expect(task.finishedAt, isNotNull);
+    // 两个远端路径都传了，记录里也留着方向。
+    expect(uploader.uploads, ['dst/a.txt', 'dst/b.txt']);
+    expect(store.saved.single.kind, TransferTaskKind.upload);
+  });
+
+  test('上传过程中有实时进度（字节/文件数都在动）', () async {
+    useUploadService();
+    uploader.gate = Completer<void>();
+    final files = await localFiles();
+
+    final running = container
+        .read(transferTasksProvider.notifier)
+        .startUpload(
+          remote: _remote,
+          files: files,
+          targetDir: 'dst',
+          label: 'a.txt',
+        );
+    await uploader.started.future;
+    final id = state().tasks.single.id;
+    // 上传正在进行：进度页据此画出进度条与网速。
+    for (var i = 0; i < 100 && !state().progress.containsKey(id); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    final live = state().progress[id];
+    expect(live, isNotNull);
+    expect(live!.phase, RunPhase.transfer);
+    expect(live.totalFiles, 2);
+    expect(live.totalBytes, 15);
+    expect(state().tasks.single.status, TransferTaskStatus.running);
+
+    uploader.gate!.complete();
+    await running;
+    // 收尾后实时进度被摘掉，任务定性为成功。
+    expect(state().progress, isEmpty);
+    expect(state().tasks.single.status, TransferTaskStatus.success);
+  });
+
+  test('上传单文件失败：落成「部分完成」并带上上传错误码', () async {
+    useUploadService();
+    uploader.failing.add('dst/a.txt');
+    final files = await localFiles();
+
+    await container
+        .read(transferTasksProvider.notifier)
+        .startUpload(
+          remote: _remote,
+          files: files,
+          targetDir: 'dst',
+          label: 'a.txt',
+        );
+    await Future<void>.delayed(Duration.zero);
+
+    final task = state().tasks.single;
+    expect(task.status, TransferTaskStatus.partial);
+    expect(task.doneFiles, 1);
+    expect(task.failedFiles, 1);
+    expect(task.errorCode, 'webdav.uploadFailed');
+  });
+
   test('重启后记录还在；没跑完的那条标成「已中断」', () async {
     final seeded = _MemoryStore([
-      DownloadTask(
+      TransferTask(
         id: 'dl-2',
         label: '没跑完.txt',
-        status: DownloadTaskStatus.running,
+        status: TransferTaskStatus.running,
         startedAt: DateTime.utc(2026, 12, 6, 10),
       ),
-      DownloadTask(
+      TransferTask(
         id: 'dl-1',
         label: '下完的.txt',
-        status: DownloadTaskStatus.success,
+        status: TransferTaskStatus.success,
         startedAt: DateTime.utc(2026, 12, 5, 10),
         finishedAt: DateTime.utc(2026, 12, 5, 10, 1),
         totalFiles: 2,
@@ -248,21 +402,21 @@ void main() {
     ]);
     final own = ProviderContainer(
       overrides: [
-        downloadTaskStoreProvider.overrideWith((ref) async => seeded),
+        transferTaskStoreProvider.overrideWith((ref) async => seeded),
         remoteServiceProvider.overrideWithValue(downloader),
       ],
     );
     addTearDown(own.dispose);
 
     // 读取是异步的：等列表落地。
-    for (var i = 0; i < 100 && !own.read(downloadTasksProvider).loaded; i++) {
+    for (var i = 0; i < 100 && !own.read(transferTasksProvider).loaded; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 5));
     }
 
-    final tasks = own.read(downloadTasksProvider).tasks;
+    final tasks = own.read(transferTasksProvider).tasks;
     expect([for (final task in tasks) task.label], ['没跑完.txt', '下完的.txt']);
-    expect(tasks.first.status, DownloadTaskStatus.interrupted);
-    expect(tasks.last.status, DownloadTaskStatus.success);
+    expect(tasks.first.status, TransferTaskStatus.interrupted);
+    expect(tasks.last.status, TransferTaskStatus.success);
     expect(tasks.last.doneFiles, 2);
   });
 }

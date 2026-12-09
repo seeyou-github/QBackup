@@ -820,16 +820,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get progressClearBody =>
-      'All run history and finished downloads will be deleted. Running tasks are not affected.';
+      'All run history and finished downloads and uploads will be deleted. Running tasks are not affected.';
 
   @override
   String get downloadStatusRunning => 'Downloading';
 
   @override
+  String get uploadStatusRunning => 'Uploading';
+
+  @override
   String get progressListing => 'Listing files…';
 
   @override
-  String progressDownloadFailedFiles(int count) {
+  String progressFailedFiles(int count) {
     return '$count files failed';
   }
 
@@ -958,6 +961,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get remoteUploadEmpty => 'No files selected';
+
+  @override
+  String transferFileCount(int count) {
+    return '$count files';
+  }
 
   @override
   String get remoteDownloadPickDir => 'Choose download folder';

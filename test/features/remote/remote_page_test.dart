@@ -13,10 +13,10 @@ import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/remote_entry.dart';
 import 'package:qbackup/domain/services/remote_service.dart';
-import 'package:qbackup/data/local/download_task_store.dart';
-import 'package:qbackup/domain/models/download_task.dart';
+import 'package:qbackup/data/local/transfer_task_store.dart';
+import 'package:qbackup/domain/models/transfer_task.dart';
 import 'package:qbackup/features/common/path_picker.dart';
-import 'package:qbackup/features/progress/application/download_tasks_controller.dart';
+import 'package:qbackup/features/progress/application/transfer_tasks_controller.dart';
 import 'package:qbackup/features/remote/application/download_dir_store.dart';
 import 'package:qbackup/features/remote/presentation/remote_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
@@ -43,16 +43,16 @@ class _MemoryDownloadDirStore extends DownloadDirStore {
 }
 
 /// 内存版下载记录：widget 测试里不做文件读写。
-class _MemoryDownloadTaskStore extends DownloadTaskStore {
-  _MemoryDownloadTaskStore() : super('');
+class _MemoryTransferTaskStore extends TransferTaskStore {
+  _MemoryTransferTaskStore() : super('');
 
-  List<DownloadTask> saved = [];
-
-  @override
-  Future<List<DownloadTask>> load() async => saved;
+  List<TransferTask> saved = [];
 
   @override
-  Future<void> save(List<DownloadTask> tasks) async => saved = [...tasks];
+  Future<List<TransferTask>> load() async => saved;
+
+  @override
+  Future<void> save(List<TransferTask> tasks) async => saved = [...tasks];
 }
 
 /// 记录「初始目录」的假目录选择器，用来验证记住上次路径这件事。
@@ -412,8 +412,8 @@ void main() {
       overrides: [
         pathPickerProvider.overrideWithValue(picker),
         downloadDirStoreProvider.overrideWithValue(dirStore),
-        downloadTaskStoreProvider.overrideWith(
-          (ref) async => _MemoryDownloadTaskStore(),
+        transferTaskStoreProvider.overrideWith(
+          (ref) async => _MemoryTransferTaskStore(),
         ),
       ],
     );
@@ -440,9 +440,9 @@ void main() {
     // 选完立刻记住新目录。
     expect(dirStore.value, downloadDir.path);
     // 下载交给下载任务链：进度页里能看到这一条，而且它落了记录。
-    final tasks = container.read(downloadTasksProvider).tasks;
+    final tasks = container.read(transferTasksProvider).tasks;
     expect(tasks.single.label, 'a.txt');
-    expect(tasks.single.status, DownloadTaskStatus.success);
+    expect(tasks.single.status, TransferTaskStatus.success);
     expect(tasks.single.doneFiles, 1);
 
     await download();
@@ -450,7 +450,7 @@ void main() {
     // 第二次选择框的初始目录就是上次选的那个。
     expect(picker.initials, ['/previous/place', downloadDir.path]);
     // 第二条下载追加进列表，第一条不会被覆盖。
-    final after = container.read(downloadTasksProvider).tasks;
+    final after = container.read(transferTasksProvider).tasks;
     expect(after, hasLength(2));
     expect(after.last.label, 'a.txt');
   });

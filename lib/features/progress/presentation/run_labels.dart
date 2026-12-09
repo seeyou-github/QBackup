@@ -1,5 +1,5 @@
-import '../../../domain/models/download_task.dart';
 import '../../../domain/models/run_record.dart';
+import '../../../domain/models/transfer_task.dart';
 import '../../../l10n/generated/app_localizations.dart';
 
 String phaseLabel(AppLocalizations l10n, RunPhase phase) => switch (phase) {
@@ -23,16 +23,22 @@ String statusLabel(AppLocalizations l10n, RunStatus status) => switch (status) {
   RunStatus.interrupted => l10n.runStatusInterrupted,
 };
 
-/// 下载任务的状态文案；沿用运行记录那一套（成功/部分完成/失败/已取消/已中断）。
-String downloadStatusLabel(AppLocalizations l10n, DownloadTaskStatus status) =>
-    switch (status) {
-      DownloadTaskStatus.running => l10n.downloadStatusRunning,
-      DownloadTaskStatus.success => l10n.runStatusSuccess,
-      DownloadTaskStatus.partial => l10n.runStatusPartial,
-      DownloadTaskStatus.failed => l10n.runStatusFailed,
-      DownloadTaskStatus.cancelled => l10n.runStatusCancelled,
-      DownloadTaskStatus.interrupted => l10n.runStatusInterrupted,
-    };
+/// 传输任务的状态文案；沿用运行记录那一套（成功/部分完成/失败/已取消/已中断）。
+///
+/// 只有「运行中」分方向：下载写「下载中」、上传写「上传中」，其余状态两边一样。
+String transferStatusLabel(
+  AppLocalizations l10n,
+  TransferTaskStatus status, {
+  required bool upload,
+}) => switch (status) {
+  TransferTaskStatus.running =>
+    upload ? l10n.uploadStatusRunning : l10n.downloadStatusRunning,
+  TransferTaskStatus.success => l10n.runStatusSuccess,
+  TransferTaskStatus.partial => l10n.runStatusPartial,
+  TransferTaskStatus.failed => l10n.runStatusFailed,
+  TransferTaskStatus.cancelled => l10n.runStatusCancelled,
+  TransferTaskStatus.interrupted => l10n.runStatusInterrupted,
+};
 
 /// mm:ss（超过一小时显示 h:mm:ss）。
 String formatDuration(Duration duration) {

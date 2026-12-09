@@ -1547,7 +1547,7 @@ abstract class AppLocalizations {
   /// No description provided for @progressClearBody.
   ///
   /// In zh, this message translates to:
-  /// **'将删除全部运行历史与已结束的下载记录。正在进行的任务不受影响。'**
+  /// **'将删除全部运行历史与已结束的下载、上传记录。正在进行的任务不受影响。'**
   String get progressClearBody;
 
   /// No description provided for @downloadStatusRunning.
@@ -1556,17 +1556,23 @@ abstract class AppLocalizations {
   /// **'下载中'**
   String get downloadStatusRunning;
 
+  /// No description provided for @uploadStatusRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'上传中'**
+  String get uploadStatusRunning;
+
   /// No description provided for @progressListing.
   ///
   /// In zh, this message translates to:
   /// **'正在列举文件…'**
   String get progressListing;
 
-  /// No description provided for @progressDownloadFailedFiles.
+  /// No description provided for @progressFailedFiles.
   ///
   /// In zh, this message translates to:
   /// **'{count} 个文件失败'**
-  String progressDownloadFailedFiles(int count);
+  String progressFailedFiles(int count);
 
   /// No description provided for @progressLogPhase.
   ///
@@ -1777,6 +1783,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'没有选择文件'**
   String get remoteUploadEmpty;
+
+  /// No description provided for @transferFileCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个文件'**
+  String transferFileCount(int count);
 
   /// No description provided for @remoteDownloadPickDir.
   ///

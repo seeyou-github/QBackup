@@ -5,14 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/format/byte_format.dart';
 import '../../../core/widgets/app_alert.dart';
-import '../../../domain/models/download_task.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../domain/models/sync_direction.dart';
 import '../../../domain/models/task.dart';
+import '../../../domain/models/transfer_task.dart';
 import '../../../domain/run/progress.dart';
 import '../../../l10n/generated/app_localizations.dart';
-import '../application/download_tasks_controller.dart';
 import '../application/run_controller.dart';
+import '../application/transfer_tasks_controller.dart';
 import '../../compress_tasks/application/compress_task_runner.dart';
 import 'run_detail_dialog.dart';
 import 'run_labels.dart';
@@ -57,10 +57,10 @@ class ProgressPage extends ConsumerWidget {
         (state) => (running: state.running, taskId: state.taskId),
       ),
     );
-    // 下载任务只看列表本身：进度跳动只改各自的实时进度，不会换这份 list，
-    // 所以整页不会跟着抖（行内的进度由 _DownloadTile 自己订阅）。
-    final downloads = ref.watch(
-      downloadTasksProvider.select((state) => state.tasks),
+    // 传输任务（下载 / 上传）只看列表本身：进度跳动只改各自的实时进度，
+    // 不会换这份 list，所以整页不会跟着抖（行内的进度由 _TransferTile 自己订阅）。
+    final transfers = ref.watch(
+      transferTasksProvider.select((state) => state.tasks),
     );
     final taskNames = switch (tasks) {
       AsyncData(:final value) => {for (final task in value) task.id: task.name},
@@ -76,8 +76,8 @@ class ProgressPage extends ConsumerWidget {
     };
     final records = history.asData?.value ?? const <RunRecord>[];
 
-    // 下载任务和运行历史是同一个时间线：都按「结束（或开始）时间」倒序排，
-    // 不再把下载单独置顶成一组。左侧统一挂任务类型标签。
+    // 传输任务和运行历史是同一个时间线：都按「结束（或开始）时间」倒序排，
+    // 不再把传输单独置顶成一组。左侧统一挂任务类型标签。
     final entries = <({DateTime time, Widget widget})>[
       for (final record in records)
         (
@@ -88,8 +88,8 @@ class ProgressPage extends ConsumerWidget {
             type: taskKinds[record.taskId],
           ),
         ),
-      for (final task in downloads)
-        (time: task.displayTime, widget: _DownloadTile(taskId: task.id)),
+      for (final task in transfers)
+        (time: task.displayTime, widget: _TransferTile(taskId: task.id)),
     ]..sort((a, b) => b.time.compareTo(a.time));
 
     // 跑完、结果只是「成功 / 已取消」、而且历史列表里已经有这条记录时，顶部
@@ -114,7 +114,7 @@ class ProgressPage extends ConsumerWidget {
     final hasActive = runCardVisible || compressCardVisible;
 
     // 没有正在进行的任务、也没有历史记录时整页留白：空状态不摆文字提示。
-    if (!hasActive && records.isEmpty && downloads.isEmpty) {
+    if (!hasActive && records.isEmpty && transfers.isEmpty) {
       return const Scaffold(backgroundColor: Colors.transparent);
     }
 
@@ -244,13 +244,13 @@ class _ActiveCompressRun extends ConsumerWidget {
   }
 }
 
-/// 一条下载任务：左侧「下载」标签 + 名称/明细，右侧「结果 + 时间」两行；
-/// 在跑时下面带进度与取消。和历史记录排在同一条时间线上，不再单独成组。
+/// 一条传输任务（下载 / 上传）：左侧类型标签 + 名称/明细，右侧「结果 + 时间」
+/// 两行；在跑时下面带进度与取消。和历史记录排在同一条时间线上，不再单独成组。
 ///
-/// 下载没有日志下拉框：它的信息（文件数、大小、状态）都在这一行里，日志只会
+/// 传输没有日志下拉框：它的信息（文件数、大小、状态）都在这一行里，日志只会
 /// 把用户的视线从进度上带走。
-class _DownloadTile extends ConsumerWidget {
-  const _DownloadTile({required this.taskId});
+class _TransferTile extends ConsumerWidget {
+  const _TransferTile({required this.taskId});
 
   final String taskId;
 
@@ -258,8 +258,8 @@ class _DownloadTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final state = ref.watch(downloadTasksProvider);
-    DownloadTask? task;
+    final state = ref.watch(transferTasksProvider);
+    TransferTask? task;
     for (final value in state.tasks) {
       if (value.id == taskId) {
         task = value;
@@ -272,7 +272,7 @@ class _DownloadTile extends ConsumerWidget {
     final progress = state.progress[taskId];
     final cancelling = state.cancelling.contains(taskId);
     final active = task.active;
-    final status = _downloadStatusColor(theme, task.status);
+    final status = _transferStatusColor(theme, task.status);
     final detail = _detail(l10n, task, progress);
 
     return Padding(
@@ -286,7 +286,9 @@ class _DownloadTile extends ConsumerWidget {
               // 左侧统一是任务类型标签（和历史行对齐），状态看右边那行。
               Padding(
                 padding: const EdgeInsets.only(top: 2),
-                child: _TaskTypeTag(type: _TaskType.download),
+                child: _TaskTypeTag(
+                  type: task.isUpload ? _TaskType.upload : _TaskType.download,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -321,15 +323,19 @@ class _DownloadTile extends ConsumerWidget {
                   Text(
                     cancelling && active
                         ? l10n.progressCancelling
-                        : downloadStatusLabel(l10n, task.status),
-                    key: Key('download-status-$taskId'),
+                        : transferStatusLabel(
+                            l10n,
+                            task.status,
+                            upload: task.isUpload,
+                          ),
+                    key: Key('transfer-status-$taskId'),
                     style: theme.textTheme.labelMedium?.copyWith(color: status),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     DateFormat('yyyy-MM-dd HH:mm')
                         .format(task.displayTime.toLocal()),
-                    key: Key('download-time-$taskId'),
+                    key: Key('transfer-time-$taskId'),
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -360,7 +366,7 @@ class _DownloadTile extends ConsumerWidget {
                 ),
                 const SizedBox(width: 4),
                 TextButton(
-                  key: Key('download-cancel-$taskId'),
+                  key: Key('transfer-cancel-$taskId'),
                   style: TextButton.styleFrom(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     minimumSize: const Size(0, 28),
@@ -369,7 +375,7 @@ class _DownloadTile extends ConsumerWidget {
                   onPressed: cancelling
                       ? null
                       : () => ref
-                            .read(downloadTasksProvider.notifier)
+                            .read(transferTasksProvider.notifier)
                             .cancel(taskId),
                   child: Text(l10n.cancel),
                 ),
@@ -377,7 +383,7 @@ class _DownloadTile extends ConsumerWidget {
             ),
           ],
           if (!active &&
-              task.status != DownloadTaskStatus.cancelled &&
+              task.status != TransferTaskStatus.cancelled &&
               task.errorCode != null) ...[
             const SizedBox(height: 4),
             Text(
@@ -397,7 +403,7 @@ class _DownloadTile extends ConsumerWidget {
   /// 明细行：跑着给文件数/大小/网速/剩余；跑完给文件数/大小/失败数。
   String _detail(
     AppLocalizations l10n,
-    DownloadTask task,
+    TransferTask task,
     RunProgress? progress,
   ) {
     final parts = <String>[];
@@ -406,7 +412,7 @@ class _DownloadTile extends ConsumerWidget {
     if (total > 0) {
       parts.add(l10n.progressFiles(done, total));
     } else if (task.active) {
-      // 还没列举出文件清单：给一句「正在列举」，别显示 0/0。
+      // 还没列出文件清单/还没 stat 完：给一句「正在列举」，别显示 0/0。
       parts.add(l10n.progressListing);
     }
     final bytes = progress?.totalBytes ?? task.totalBytes;
@@ -427,20 +433,20 @@ class _DownloadTile extends ConsumerWidget {
             : l10n.progressEta(formatDuration(eta)),
       );
     } else if (task.failedFiles > 0) {
-      parts.add(l10n.progressDownloadFailedFiles(task.failedFiles));
+      parts.add(l10n.progressFailedFiles(task.failedFiles));
     }
     return parts.join(' · ');
   }
 }
 
-Color _downloadStatusColor(ThemeData theme, DownloadTaskStatus status) =>
+Color _transferStatusColor(ThemeData theme, TransferTaskStatus status) =>
     switch (status) {
-      DownloadTaskStatus.running => theme.colorScheme.primary,
-      DownloadTaskStatus.success => Colors.green.shade700,
-      DownloadTaskStatus.partial => Colors.orange.shade700,
-      DownloadTaskStatus.failed => theme.colorScheme.error,
-      DownloadTaskStatus.cancelled => theme.colorScheme.outline,
-      DownloadTaskStatus.interrupted => Colors.orange.shade700,
+      TransferTaskStatus.running => theme.colorScheme.primary,
+      TransferTaskStatus.success => Colors.green.shade700,
+      TransferTaskStatus.partial => Colors.orange.shade700,
+      TransferTaskStatus.failed => theme.colorScheme.error,
+      TransferTaskStatus.cancelled => theme.colorScheme.outline,
+      TransferTaskStatus.interrupted => Colors.orange.shade700,
     };
 
 /// 活跃运行卡片：外壳只负责排版，每一块自己订阅需要的状态。

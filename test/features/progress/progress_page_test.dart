@@ -2,14 +2,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:qbackup/domain/models/download_task.dart';
+import 'package:qbackup/domain/models/transfer_task.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/run_record.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/run/progress.dart';
-import 'package:qbackup/features/progress/application/download_tasks_controller.dart';
+import 'package:qbackup/features/progress/application/transfer_tasks_controller.dart';
 import 'package:qbackup/features/progress/application/run_controller.dart';
 import 'package:qbackup/features/progress/presentation/progress_page.dart';
 import 'package:qbackup/features/compress_tasks/application/compress_task_runner.dart';
@@ -40,14 +40,14 @@ class _FakeRunController extends RunController {
   }
 }
 
-class _FakeDownloadTasksController extends DownloadTasksController {
-  _FakeDownloadTasksController(this._initial);
+class _FakeTransferTasksController extends TransferTasksController {
+  _FakeTransferTasksController(this._initial);
 
-  final DownloadTasksState _initial;
+  final TransferTasksState _initial;
   final List<String> cancelled = [];
 
   @override
-  DownloadTasksState build() => _initial;
+  TransferTasksState build() => _initial;
 
   @override
   void cancel(String id) => cancelled.add(id);
@@ -95,7 +95,7 @@ void main() {
   Future<void> pumpPage(
     WidgetTester tester,
     _FakeRunController fake, {
-    _FakeDownloadTasksController? downloads,
+    _FakeTransferTasksController? transfers,
     _FakeCompressRunner? compressRunner,
   }) async {
     tester.view.physicalSize = const Size(900, 1600);
@@ -113,11 +113,11 @@ void main() {
                 compressRunner ??
                 _FakeCompressRunner(const CompressTaskRunState()),
           ),
-          downloadTasksProvider.overrideWith(
+          transferTasksProvider.overrideWith(
             () =>
-                downloads ??
-                _FakeDownloadTasksController(
-                  const DownloadTasksState(loaded: true),
+                transfers ??
+                _FakeTransferTasksController(
+                  const TransferTasksState(loaded: true),
                 ),
           ),
         ],
@@ -256,13 +256,13 @@ void main() {
 
   testWidgets('下载任务单独成行：进度、状态与时间，且没有日志下拉框', (tester) async {
     final started = DateTime.utc(2026, 12, 6, 2, 30);
-    final downloads = _FakeDownloadTasksController(
-      DownloadTasksState(
+    final transfers = _FakeTransferTasksController(
+      TransferTasksState(
         tasks: [
-          DownloadTask(
+          TransferTask(
             id: 'dl-run',
             label: 'Test-src',
-            status: DownloadTaskStatus.running,
+            status: TransferTaskStatus.running,
             startedAt: started,
             totalFiles: 3,
             totalBytes: 300,
@@ -285,7 +285,7 @@ void main() {
     await pumpPage(
       tester,
       _FakeRunController(const RunViewState()),
-      downloads: downloads,
+      transfers: transfers,
     );
 
     // 不再有「下载任务」分组标题，左侧统一挂「下载」类型标签。
@@ -293,7 +293,7 @@ void main() {
     expect(find.text('下载'), findsOneWidget);
     expect(find.text('Test-src'), findsOneWidget);
     // 右上方是执行结果，下一行是日期和时间。
-    expect(find.byKey(const Key('download-status-dl-run')), findsOneWidget);
+    expect(find.byKey(const Key('transfer-status-dl-run')), findsOneWidget);
     expect(find.text('下载中'), findsOneWidget);
     expect(
       find.text(DateFormat('yyyy-MM-dd HH:mm').format(started.toLocal())),
@@ -309,8 +309,58 @@ void main() {
     expect(find.text('日志'), findsNothing);
     expect(find.byType(ExpansionTile), findsNothing);
 
-    await tester.tap(find.byKey(const Key('download-cancel-dl-run')));
-    expect(downloads.cancelled, ['dl-run']);
+    await tester.tap(find.byKey(const Key('transfer-cancel-dl-run')));
+    expect(transfers.cancelled, ['dl-run']);
+  });
+
+  testWidgets('上传任务同样成行：类型标签写「上传」、状态写「上传中」', (tester) async {
+    final started = DateTime.utc(2026, 12, 6, 3, 5);
+    final transfers = _FakeTransferTasksController(
+      TransferTasksState(
+        tasks: [
+          TransferTask(
+            id: 'up-run',
+            label: 'report.pdf',
+            kind: TransferTaskKind.upload,
+            targetDir: 'backup',
+            status: TransferTaskStatus.running,
+            startedAt: started,
+            totalFiles: 2,
+            totalBytes: 200,
+          ),
+        ],
+        progress: const {
+          'up-run': RunProgress(
+            phase: RunPhase.transfer,
+            totalFiles: 2,
+            doneFiles: 1,
+            failedFiles: 0,
+            totalBytes: 200,
+            doneBytes: 50,
+            speed: 10,
+          ),
+        },
+        loaded: true,
+      ),
+    );
+    await pumpPage(
+      tester,
+      _FakeRunController(const RunViewState()),
+      transfers: transfers,
+    );
+
+    // 左侧是「上传」标签，右上方是「上传中」——不能写成「下载中」。
+    expect(find.text('上传'), findsOneWidget);
+    expect(find.text('上传中'), findsOneWidget);
+    expect(find.text('下载中'), findsNothing);
+    expect(find.text('report.pdf'), findsOneWidget);
+    expect(find.byKey(const Key('transfer-status-up-run')), findsOneWidget);
+    // 明细与下载同款：文件数、大小、网速。
+    expect(find.textContaining('1/2 个文件'), findsOneWidget);
+    expect(find.textContaining('50 B / 200 B'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('transfer-cancel-up-run')));
+    expect(transfers.cancelled, ['up-run']);
   });
 
   testWidgets('下载与运行历史按时间混排，不再置顶', (tester) async {
@@ -325,13 +375,13 @@ void main() {
         finishedAt: DateTime.utc(2026, 12, 7, 12, 16),
       ),
     );
-    final downloads = _FakeDownloadTasksController(
-      DownloadTasksState(
+    final transfers = _FakeTransferTasksController(
+      TransferTasksState(
         tasks: [
-          DownloadTask(
+          TransferTask(
             id: 'dl-late',
             label: '新下载',
-            status: DownloadTaskStatus.cancelled,
+            status: TransferTaskStatus.cancelled,
             startedAt: DateTime.utc(2026, 12, 7, 14, 18),
             finishedAt: DateTime.utc(2026, 12, 7, 14, 19),
           ),
@@ -343,11 +393,11 @@ void main() {
     await pumpPage(
       tester,
       _FakeRunController(const RunViewState()),
-      downloads: downloads,
+      transfers: transfers,
     );
 
     final downloadTop = tester
-        .getTopLeft(find.byKey(const Key('download-status-dl-late')))
+        .getTopLeft(find.byKey(const Key('transfer-status-dl-late')))
         .dy;
     final historyTop = tester
         .getTopLeft(find.byKey(const Key('run-status-run-early')))
@@ -362,13 +412,13 @@ void main() {
     await pumpPage(
       tester,
       _FakeRunController(const RunViewState()),
-      downloads: _FakeDownloadTasksController(
-        DownloadTasksState(
+      transfers: _FakeTransferTasksController(
+        TransferTasksState(
           tasks: [
-            DownloadTask(
+            TransferTask(
               id: 'dl-done',
               label: 'Photos',
-              status: DownloadTaskStatus.success,
+              status: TransferTaskStatus.success,
               startedAt: started,
               finishedAt: finished,
               totalFiles: 2,
@@ -388,20 +438,20 @@ void main() {
       find.text(DateFormat('yyyy-MM-dd HH:mm').format(finished.toLocal())),
       findsOneWidget,
     );
-    expect(find.byKey(const Key('download-cancel-dl-done')), findsNothing);
+    expect(find.byKey(const Key('transfer-cancel-dl-done')), findsNothing);
   });
 
   testWidgets('下载失败：状态写「失败」并带上失败文件数', (tester) async {
     await pumpPage(
       tester,
       _FakeRunController(const RunViewState()),
-      downloads: _FakeDownloadTasksController(
-        DownloadTasksState(
+      transfers: _FakeTransferTasksController(
+        TransferTasksState(
           tasks: [
-            DownloadTask(
+            TransferTask(
               id: 'dl-fail',
               label: 'Test-src',
-              status: DownloadTaskStatus.failed,
+              status: TransferTaskStatus.failed,
               startedAt: DateTime.utc(2026, 12, 6, 2, 30),
               finishedAt: DateTime.utc(2026, 12, 6, 2, 31),
               totalFiles: 2,

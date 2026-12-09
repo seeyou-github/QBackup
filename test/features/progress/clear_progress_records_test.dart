@@ -5,7 +5,7 @@ import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/run_record.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
-import 'package:qbackup/features/progress/application/download_tasks_controller.dart';
+import 'package:qbackup/features/progress/application/transfer_tasks_controller.dart';
 import 'package:qbackup/features/progress/application/run_controller.dart';
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/features/progress/presentation/clear_progress_records.dart';
@@ -34,14 +34,14 @@ class _FakeRunController extends RunController {
   }
 }
 
-class _FakeDownloadTasksController extends DownloadTasksController {
-  _FakeDownloadTasksController(this._initial);
+class _FakeTransferTasksController extends TransferTasksController {
+  _FakeTransferTasksController(this._initial);
 
-  final DownloadTasksState _initial;
+  final TransferTasksState _initial;
   int clearCalls = 0;
 
   @override
-  DownloadTasksState build() => _initial;
+  TransferTasksState build() => _initial;
 
   @override
   Future<void> clearFinished() async {
@@ -73,7 +73,7 @@ RunRecord _record() => RunRecord(
 
 void main() {
   late _FakeRunController runs;
-  late _FakeDownloadTasksController downloads;
+  late _FakeTransferTasksController transfers;
   late MemoryRunRepository history;
 
   setUp(() async {
@@ -81,8 +81,8 @@ void main() {
     useMemoryConfig();
     history = MemoryRunRepository();
     runs = _FakeRunController(const RunViewState());
-    downloads = _FakeDownloadTasksController(
-      const DownloadTasksState(loaded: true),
+    transfers = _FakeTransferTasksController(
+      const TransferTasksState(loaded: true),
     );
   });
 
@@ -99,7 +99,7 @@ void main() {
           configStoreProvider.overrideWithValue(tmpConfigStore()),
           runRepositoryProvider.overrideWithValue(history),
           runControllerProvider.overrideWith(() => runs),
-          downloadTasksProvider.overrideWith(() => downloads),
+          transferTasksProvider.overrideWith(() => transfers),
         ],
         child: MaterialApp(
           home: Scaffold(
@@ -143,7 +143,7 @@ void main() {
     expect(await history.listRecent(), isEmpty);
     expect(find.byKey(const Key('run-status-run-old')), findsNothing);
     expect(runs.dismissCalls, 1);
-    expect(downloads.clearCalls, 1);
+    expect(transfers.clearCalls, 1);
   });
 
   testWidgets('取消不动任何记录', (tester) async {
@@ -159,6 +159,6 @@ void main() {
     expect(await history.listRecent(), hasLength(1));
     expect(find.byKey(const Key('run-status-run-old')), findsOneWidget);
     expect(runs.dismissCalls, 0);
-    expect(downloads.clearCalls, 0);
+    expect(transfers.clearCalls, 0);
   });
 }
