@@ -11,6 +11,7 @@ import '../../../domain/models/task.dart';
 import '../../../domain/models/transfer_task.dart';
 import '../../../domain/run/progress.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../common/task_run.dart';
 import '../../common/zip_password_gate.dart';
 import '../application/run_controller.dart';
 import '../application/transfer_tasks_controller.dart';
@@ -191,7 +192,15 @@ class _ActiveCompressRun extends ConsumerWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            if (state.cancelling)
+            if (state.pausing)
+              Text(
+                l10n.progressPausing,
+                key: const Key('progress-compress-pausing'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              )
+            else if (state.cancelling)
               Text(
                 l10n.progressCancelling,
                 key: const Key('progress-compress-cancelling'),
@@ -441,6 +450,15 @@ class _TransferTile extends ConsumerWidget {
                       ref.read(transferTasksProvider.notifier).resume(taskId),
                   child: Text(l10n.progressResume),
                 ),
+                // 暂停记录也要能直接丢掉：只能「继续」的话，用户想放弃这条任务
+                // 就得先把它跑起来再取消。控制器的暂停取消分支一直在这儿等着。
+                TextButton(
+                  key: Key('transfer-cancel-$taskId'),
+                  style: _tileButtonStyle,
+                  onPressed: () =>
+                      ref.read(transferTasksProvider.notifier).cancel(taskId),
+                  child: Text(l10n.cancel),
+                ),
               ],
             ),
           ],
@@ -619,6 +637,9 @@ Future<void> _resumeRun(BuildContext context, WidgetRef ref) async {
   final task = state.task;
   final record = state.record;
   if (task == null || record == null) return;
+  // 和任务页的「执行」一样要挡跨链并发：另一条链路正在跑时，继续这条会让
+  // 两条运行同时写运行历史、抢同一个前台通知。
+  if (!ensureRunIdle(context, ref, task)) return;
   final grant = await requestZipPassword(context, task);
   if (!grant.granted || !context.mounted) return;
   await ref
@@ -630,6 +651,8 @@ Future<void> _resumeRun(BuildContext context, WidgetRef ref) async {
 Future<void> _resumeCompress(BuildContext context, WidgetRef ref) async {
   final task = ref.read(compressTaskRunnerProvider).task;
   if (task == null) return;
+  // 同上：暂停态对 ensureRunIdle 不可见，继续前必须补上这道跨链检查。
+  if (!ensureRunIdle(context, ref, task)) return;
   await ref
       .read(compressTaskRunnerProvider.notifier)
       .resume(

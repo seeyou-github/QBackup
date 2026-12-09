@@ -719,14 +719,132 @@ void main() {
     );
 
     expect(find.text('已暂停'), findsOneWidget);
-    // 暂停不是结束：没有「取消」那一行的按钮，只有「继续」。
+    // 暂停不是结束：卡片仍在，但「继续」之外也要能直接丢弃这条记录，
+    // 否则用户只能先继续跑起来再取消。
     expect(find.byKey(const Key('transfer-resume-dl-paused')), findsOneWidget);
-    expect(find.byKey(const Key('transfer-cancel-dl-paused')), findsNothing);
+    expect(find.byKey(const Key('transfer-cancel-dl-paused')), findsOneWidget);
     expect(find.textContaining('1/4 个文件'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('transfer-resume-dl-paused')));
     await tester.pumpAndSettle();
     expect(transfers.resumed, ['dl-paused']);
+
+    await tester.tap(find.byKey(const Key('transfer-cancel-dl-paused')));
+    await tester.pumpAndSettle();
+    expect(transfers.cancelled, ['dl-paused']);
+  });
+
+  testWidgets('压缩任务暂停收尾显示「正在暂停…」，不是「正在取消…」', (tester) async {
+    final pausing = _FakeCompressRunner(
+      CompressTaskRunState(
+        task: _task(id: 'c1', name: '压缩任务', mode: TransferMode.compress),
+        taskName: '压缩任务',
+        running: true,
+        pausing: true,
+        phase: CompressRunPhase.executing,
+        progress: 0.4,
+        done: 2,
+        total: 5,
+      ),
+    );
+    await pumpPage(
+      tester,
+      _FakeRunController(const RunViewState()),
+      compressRunner: pausing,
+    );
+
+    expect(find.byKey(const Key('progress-compress-pausing')), findsOneWidget);
+    expect(find.text('正在暂停…'), findsOneWidget);
+    // 暂停也会让令牌 isCancelled 变真，但界面不能据此说成「正在取消」。
+    expect(find.byKey(const Key('progress-compress-cancelling')), findsNothing);
+    expect(find.text('正在取消…'), findsNothing);
+  });
+
+  testWidgets('压缩任务在跑时，暂停的同步运行点「继续」会被挡住', (tester) async {
+    final state = RunViewState(
+      task: _task(),
+      record: RunRecord(
+        id: 'run-paused',
+        taskId: 't1',
+        status: RunStatus.paused,
+        phase: RunPhase.transfer,
+        startedAt: DateTime.utc(2026, 12, 8, 10),
+      ),
+      progress: const RunProgress(
+        phase: RunPhase.transfer,
+        totalFiles: 2,
+        doneFiles: 1,
+        failedFiles: 0,
+        totalBytes: 200,
+        doneBytes: 100,
+        speed: 0,
+      ),
+    );
+    final fake = _FakeRunController(state);
+    final busy = _FakeCompressRunner(
+      CompressTaskRunState(
+        task: _task(id: 'c1', name: '压缩任务', mode: TransferMode.compress),
+        taskName: '压缩任务',
+        running: true,
+        phase: CompressRunPhase.executing,
+        progress: 0.4,
+        done: 2,
+        total: 5,
+      ),
+    );
+    await pumpPage(tester, fake, compressRunner: busy);
+
+    await tester.tap(find.byKey(const Key('progress-resume')));
+    await tester.pumpAndSettle();
+
+    // 暂停态对 ensureRunIdle 不可见；「继续」必须自己再挡一次跨链并发，
+    // 否则两条运行会同时写历史、抢同一个前台通知。
+    expect(fake.resumeCalls, 0);
+    expect(find.text('已有任务正在运行，请等待完成或先取消'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('app-alert-ok')));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('同步任务在跑时，暂停的压缩任务点「继续」会被挡住', (tester) async {
+    final running = RunViewState(
+      task: _task(),
+      running: true,
+      progress: const RunProgress(
+        phase: RunPhase.transfer,
+        totalFiles: 2,
+        doneFiles: 1,
+        failedFiles: 0,
+        totalBytes: 200,
+        doneBytes: 100,
+        speed: 0,
+      ),
+    );
+    final paused = _FakeCompressRunner(
+      CompressTaskRunState(
+        task: _task(id: 'c1', name: '压缩任务', mode: TransferMode.compress),
+        taskName: '压缩任务',
+        paused: true,
+        phase: CompressRunPhase.executing,
+        progress: 0.4,
+        done: 2,
+        total: 5,
+      ),
+    );
+    await pumpPage(
+      tester,
+      _FakeRunController(running),
+      compressRunner: paused,
+    );
+
+    await tester.tap(find.byKey(const Key('progress-compress-resume')));
+    await tester.pumpAndSettle();
+
+    expect(paused.resumeCalls, 0);
+    expect(find.text('已有任务正在运行，请等待完成或先取消'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('app-alert-ok')));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('传输任务在跑时能点「暂停」，点了就走暂停而不是取消', (tester) async {

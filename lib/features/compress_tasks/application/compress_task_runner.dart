@@ -33,6 +33,7 @@ class CompressTaskRunState {
     this.total = 0,
     this.doneBytes = 0,
     this.cancelling = false,
+    this.pausing = false,
   });
 
   /// 正在跑（或已暂停）的任务：暂停后「继续」要拿它重新起一轮。
@@ -66,6 +67,12 @@ class CompressTaskRunState {
 
   /// 已点停止、还在等当前压缩包收尾。
   final bool cancelling;
+
+  /// 已点暂停、还在等当前压缩包收尾。
+  ///
+  /// 和 [cancelling] 分开：暂停与取消在传输层都是「立刻停手」，但界面文案必须
+  /// 区分（「正在暂停…」而不是「正在取消…」）。
+  final bool pausing;
 
   String? get taskId => task?.id;
 
@@ -217,7 +224,7 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
       done: current.done,
       total: current.total,
       doneBytes: current.doneBytes,
-      cancelling: true,
+      pausing: true,
     );
   }
 
@@ -362,6 +369,7 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
     final current = state;
     if (controller == null || !current.running) return;
     final executing = controller.running;
+    final token = _token;
     var bytes = 0;
     for (final result in controller.results.values) {
       for (final archive in result.archives) {
@@ -379,7 +387,10 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
       done: executing ? controller.completed : controller.loadingDone,
       total: executing ? controller.total : controller.loadingTotal,
       doneBytes: bytes,
-      cancelling: _token?.isCancelled ?? false,
+      // 暂停也会让令牌的 isCancelled 变真，所以「正在取消」必须再排除暂停，
+      // 否则暂停收尾期间卡片会显示成「正在取消…」。
+      cancelling: token != null && token.isCancelled && !token.isPaused,
+      pausing: token?.isPaused ?? false,
     );
   }
 }

@@ -26,7 +26,10 @@ class QBackupApp extends ConsumerWidget {
       unawaited(
         Future<void>.microtask(() async {
           if (!navigatorContext.mounted) return;
-          await showAppAlert(navigatorContext, next.summary);
+          final shown = await showAppAlert(navigatorContext, next.summary);
+          // 弹框被别的对话框占用时并没有真正显示：保留这次失败的状态，
+          // 下一次写盘失败还能再弹出来，而不是被静默吞掉。
+          if (!shown) return;
           try {
             ref.read(configWriteErrorProvider.notifier).clear();
           } on Object {

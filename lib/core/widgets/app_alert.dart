@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../logging/app_logger.dart';
 
 /// 本项目**不使用任何底部浮层提示**（`SnackBar` / Toast）。
 ///
@@ -29,21 +30,34 @@ enum AppAlertKind {
 /// 写盘失败会同时走全局监听（给没人接的错误兜底）和各页面自己的 catch，
 /// 两处都弹就会叠出两层对话框。先出现的那个已经把失败说清楚了，后来的直接
 /// 忽略，用户点掉「确定」后后续操作会重新触发。
+///
+/// 被忽略不等于可以无痕吞掉：调用方可以从返回值知道「这次没弹出来」，据此
+/// 决定要不要保留待提示的状态；这里也会记一条日志，避免连排查线索都没有。
 bool _alertVisible = false;
 
 /// 弹一个只有「确定」按钮的对话框。
 ///
 /// [context] 必须仍然挂载——调用方在 `await` 之后要先判 `mounted`，
 /// 否则会往一个已经销毁的页面里 push 路由。
-Future<void> showAppAlert(
+///
+/// 返回是否真的弹出了：已有提示框在显示时返回 false（本次提示被丢弃），
+/// 调用方可以据此保留需要重试的状态。
+Future<bool> showAppAlert(
   BuildContext context,
   String message, {
   AppAlertKind kind = AppAlertKind.error,
 }) async {
-  if (_alertVisible) return;
+  if (_alertVisible) {
+    AppLogger.instance.warn('ui', 'alert.suppressed', {
+      'kind': kind.name,
+      'message': message,
+    });
+    return false;
+  }
   _alertVisible = true;
   try {
     await _showAppAlert(context, message, kind: kind);
+    return true;
   } finally {
     _alertVisible = false;
   }

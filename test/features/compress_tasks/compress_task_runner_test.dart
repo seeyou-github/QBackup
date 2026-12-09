@@ -309,8 +309,10 @@ void main() {
     final running = runner.run(task);
     await scanStarted!.future;
     runner.pause();
-    // 暂停和取消一样要等当前动作收尾：这期间先给「正在暂停」。
-    expect(container.read(compressTaskRunnerProvider).cancelling, isTrue);
+    // 暂停和取消一样要等当前动作收尾：这期间先给「正在暂停」，而不是「正在取消」。
+    final pausing = container.read(compressTaskRunnerProvider);
+    expect(pausing.pausing, isTrue);
+    expect(pausing.cancelling, isFalse);
     scanGate!.complete();
 
     final paused = await running;
