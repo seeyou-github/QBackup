@@ -85,8 +85,8 @@ void main() {
 
   /// 差异扫描包含真实文件 IO，假异步环境里需要 runAsync 推进。
   ///
-  /// 刷新时 Riverpod 会保留上一份数据（`skipLoadingOnRefresh`），加载指示器
-  /// 并不会出现，因此这里用 `until` 谓词等待目标状态，而不是等指示器消失。
+  /// 用 `until` 谓词等目标状态，不依赖加载指示器消失的时机：扫描含真实 IO，
+  /// 假异步环境里要靠 runAsync 一帧帧推进。
   Future<void> settleScan(
     WidgetTester tester, {
     bool Function()? until,
@@ -306,6 +306,10 @@ void main() {
 
     await write(tester, 'new.txt', 'content');
     await tester.tap(find.byTooltip('刷新'));
+    await tester.pump();
+    // 刷新期间不能沿用旧的「已是最新」画面，必须给出扫描动画。
+    expect(find.text('正在扫描差异…'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
     await settleScan(
       tester,
       until: () => find.text('new.txt').evaluate().isNotEmpty,

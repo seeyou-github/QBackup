@@ -59,6 +59,8 @@ class _CompressDiffBodyState extends ConsumerState<CompressDiffBody> {
     final async = ref.watch(compressDiffProvider(widget.task));
 
     return async.when(
+      // 刷新时保留旧数据会让人以为「没在扫描」，和直连差异页保持一致。
+      skipLoadingOnRefresh: false,
       loading: () => Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,

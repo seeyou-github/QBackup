@@ -52,10 +52,13 @@ class _DiffPageState extends ConsumerState<DiffPage> {
     // 还没实现浏览，按钮置灰。
     final remote = widget.task.remote;
     final canOpenRemote = remote is WebDavTarget || remote is LocalTarget;
-    // 没有差异就没有可执行的东西：按钮直接不出现，和原来底栏的条件一致。
+    // 压缩模式有自己的 provider，别在这里触发直连模式的扫描（会直接报错）。
+    final diffAsync = isCompress ? null : ref.watch(diffProvider(widget.task));
+    // 没有差异就没有可执行的东西；刷新扫描期间旧计划已过期，也不能点执行。
     final canRun =
-        !isCompress &&
-        (ref.watch(diffProvider(widget.task)).value?.plan.hasChanges ?? false);
+        diffAsync != null &&
+        !diffAsync.isLoading &&
+        (diffAsync.value?.plan.hasChanges ?? false);
 
     return Scaffold(
       appBar: AppBar(
@@ -182,6 +185,8 @@ class _DiffPageState extends ConsumerState<DiffPage> {
   Widget _buildDirectBody(AppLocalizations l10n) {
     final async = ref.watch(diffProvider(widget.task));
     return async.when(
+      // 默认 skipLoadingOnRefresh 会拿旧数据渲染，刷新扫描期间页面毫无提示。
+      skipLoadingOnRefresh: false,
       loading: () => Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
