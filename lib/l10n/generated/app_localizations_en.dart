@@ -771,7 +771,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String progressEta(String eta) {
-    return '$eta left';
+    return 'Time left: $eta';
   }
 
   @override
@@ -786,11 +786,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String progressSpeedNow(String speed) {
-    return 'Speed $speed';
+    return 'Speed: $speed';
   }
 
   @override
-  String get progressEtaUnknown => 'Time left --:--';
+  String get progressEtaUnknown => 'Time left: -:-';
 
   @override
   String progressFiles(int done, int total) {

@@ -607,11 +607,12 @@ class _TransferTile extends ConsumerWidget {
         l10n.progressTransferSize(formatBytes(doneBytes), formatBytes(bytes)),
       );
     }
-    if (task.active && progress != null) {
-      if (progress.speed > 0) {
-        parts.add(l10n.progressSpeedNow(formatSpeed(progress.speed)));
-      }
-      final eta = progress.eta;
+    if (task.active) {
+      // 网速与剩余时间是固定两段：取不到值就显示「-」「-:-」，只更新数值，
+      // 不要让整段忽隐忽现（列表会跟着左右抖动）。
+      final rate = progress?.displaySpeed ?? 0;
+      parts.add(l10n.progressSpeedNow(rate > 0 ? formatSpeed(rate) : '-'));
+      final eta = progress?.eta;
       parts.add(
         eta == null
             ? l10n.progressEtaUnknown
@@ -824,10 +825,14 @@ class _ActiveProgress extends ConsumerWidget {
               style: theme.textTheme.bodySmall,
             ),
             if (transfer) ...[
-              // 跑完就停手：结束后的「网速 0 B/s · 剩余 --:--」只会添乱。
+              // 跑完就停手：结束后的「网速 0 B/s · 剩余 -:-」只会添乱。
               if (snapshot.running) ...[
                 Text(
-                  l10n.progressSpeedNow(formatSpeed(progress.speed)),
+                  l10n.progressSpeedNow(
+                    progress.displaySpeed > 0
+                        ? formatSpeed(progress.displaySpeed)
+                        : '-',
+                  ),
                   key: const Key('progress-transfer-speed'),
                   style: theme.textTheme.bodySmall,
                 ),

@@ -751,7 +751,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String progressEta(String eta) {
-    return '剩余 $eta';
+    return '剩余：$eta';
   }
 
   @override
@@ -766,11 +766,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String progressSpeedNow(String speed) {
-    return '网速 $speed';
+    return '网速：$speed';
   }
 
   @override
-  String get progressEtaUnknown => '剩余 --:--';
+  String get progressEtaUnknown => '剩余：-:-';
 
   @override
   String progressFiles(int done, int total) {

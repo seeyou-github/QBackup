@@ -404,7 +404,7 @@
       }
     }
   },
-  "progressEta": "剩余 {eta}",
+  "progressEta": "剩余：{eta}",
   "@progressEta": {
     "placeholders": {
       "eta": {
@@ -431,7 +431,7 @@
       }
     }
   },
-  "progressSpeedNow": "网速 {speed}",
+  "progressSpeedNow": "网速：{speed}",
   "@progressSpeedNow": {
     "placeholders": {
       "speed": {
@@ -439,7 +439,7 @@
       }
     }
   },
-  "progressEtaUnknown": "剩余 --:--",
+  "progressEtaUnknown": "剩余：-:-",
   "progressFiles": "{done}/{total} 个文件",
   "@progressFiles": {
     "placeholders": {

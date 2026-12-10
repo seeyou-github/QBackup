@@ -1481,7 +1481,7 @@ abstract class AppLocalizations {
   /// No description provided for @progressEta.
   ///
   /// In zh, this message translates to:
-  /// **'剩余 {eta}'**
+  /// **'剩余：{eta}'**
   String progressEta(String eta);
 
   /// No description provided for @progressPercent.
@@ -1499,13 +1499,13 @@ abstract class AppLocalizations {
   /// No description provided for @progressSpeedNow.
   ///
   /// In zh, this message translates to:
-  /// **'网速 {speed}'**
+  /// **'网速：{speed}'**
   String progressSpeedNow(String speed);
 
   /// No description provided for @progressEtaUnknown.
   ///
   /// In zh, this message translates to:
-  /// **'剩余 --:--'**
+  /// **'剩余：-:-'**
   String get progressEtaUnknown;
 
   /// No description provided for @progressFiles.

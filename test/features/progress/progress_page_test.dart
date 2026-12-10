@@ -241,8 +241,8 @@ void main() {
     // 网络传输四项：已完成/总大小、百分比、1 秒平均网速、剩余时间。
     expect(find.text('100 B / 200 B'), findsOneWidget);
     expect(find.text('50%'), findsOneWidget);
-    expect(find.text('网速 50 B/s'), findsOneWidget);
-    expect(find.text('剩余 00:02'), findsOneWidget);
+    expect(find.text('网速：50 B/s'), findsOneWidget);
+    expect(find.text('剩余：00:02'), findsOneWidget);
 
     await tester.tap(find.text('日志'));
     await tester.pumpAndSettle();
@@ -379,8 +379,8 @@ void main() {
     // 明细：文件数、大小、网速、剩余时间。
     expect(find.textContaining('1/3 个文件'), findsOneWidget);
     expect(find.textContaining('100 B / 300 B'), findsOneWidget);
-    expect(find.textContaining('网速 20 B/s'), findsOneWidget);
-    expect(find.textContaining('剩余 00:10'), findsOneWidget);
+    expect(find.textContaining('网速：20 B/s'), findsOneWidget);
+    expect(find.textContaining('剩余：00:10'), findsOneWidget);
 
     // 下载没有日志下拉框。
     expect(find.text('日志'), findsNothing);
@@ -674,7 +674,9 @@ void main() {
     );
     await pumpPage(tester, _FakeRunController(state));
 
-    expect(find.text('剩余 --:--'), findsOneWidget);
+    expect(find.text('剩余：-:-'), findsOneWidget);
+    // 网速取不到时也保留这一段，只把数值换成「-」。
+    expect(find.text('网速：-'), findsOneWidget);
   });
 
   testWidgets('压缩阶段不把压缩吞吐说成网速', (tester) async {
