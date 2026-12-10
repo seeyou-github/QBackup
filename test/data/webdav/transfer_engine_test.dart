@@ -184,8 +184,9 @@ void main() {
       ..onUploadStart = (_) {
         cancelled = true;
       }
-      ..uploadErrors['backup/a.txt'] =
-          StateError('Bad state: Client is closed');
+      ..uploadErrors['backup/a.txt'] = StateError(
+        'Bad state: Client is closed',
+      );
     final failed = <String>[];
 
     await expectLater(

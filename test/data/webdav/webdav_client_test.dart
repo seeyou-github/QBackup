@@ -279,19 +279,14 @@ void main() {
       );
     });
 
-    test('abort 后旧客户端上的请求按 cancelled 收尾，不再冒裸 StateError',
-        () async {
+    test('abort 后旧客户端上的请求按 cancelled 收尾，不再冒裸 StateError', () async {
       client.abort();
 
       await expectLater(
         client.list(''),
         throwsA(
           isA<AppError>()
-              .having(
-                (e) => e.category,
-                'category',
-                AppErrorCategory.cancelled,
-              )
+              .having((e) => e.category, 'category', AppErrorCategory.cancelled)
               .having((e) => e.code, 'code', 'run.cancelled'),
         ),
       );

@@ -83,7 +83,9 @@ class WebDavBackupStore {
   static final _autoPattern = RegExp(r'^QBackup_AutoBackup_([A-Za-z]+)\.zip$');
 
   /// 旧版自动备份：`<平台>_QBackup_AutoBackup.zip`。
-  static final _legacyAutoPattern = RegExp(r'^([A-Za-z]+)_QBackup_AutoBackup\.zip$');
+  static final _legacyAutoPattern = RegExp(
+    r'^([A-Za-z]+)_QBackup_AutoBackup\.zip$',
+  );
 
   /// 新版手动备份：`QBackup_<平台>_<yyyy-MM-dd_HH-mm-ss>.zip`
   /// （时间按本机时区书写）。

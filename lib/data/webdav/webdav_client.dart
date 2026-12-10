@@ -865,10 +865,7 @@ class WebDavClient implements ChunkSink, RangeSource {
       // 主动中断后旧客户端上的请求会撞上已关闭的 HttpClient；按取消收尾，
       // 不能让进度页把「暂停」显示成运行失败。
       if (_aborted && error.message.contains('Client is closed')) {
-        throw const AppError(
-          AppErrorCategory.cancelled,
-          code: 'run.cancelled',
-        );
+        throw const AppError(AppErrorCategory.cancelled, code: 'run.cancelled');
       }
       rethrow;
     } on HttpException catch (error) {
