@@ -22,10 +22,6 @@ class CapabilityProbe {
     final methods = _splitHeader(allow).map((m) => m.toUpperCase()).toSet();
     final davClasses = _splitHeader(dav);
 
-    final chunkUpload = davClasses.any(
-      (davClass) => davClass.toLowerCase() == 'extended-mkcol',
-    );
-
     final document = _tryParse(rootXml);
     final ocChecksum = document != null && _hasChecksums(document);
     final quotaAvailable = document == null
@@ -37,7 +33,6 @@ class CapabilityProbe {
 
     return RemoteCapabilities(
       ocChecksum: ocChecksum,
-      chunkUpload: chunkUpload,
       // 只有「一个写方法都没有」才算只读。
       //
       // 早先要求 Allow 同时含 PUT 与 MKCOL，实测不成立：TeraCloud 根目录

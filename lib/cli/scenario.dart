@@ -373,7 +373,7 @@ class ScenarioRunner {
       detail['size'] = actual;
     }
     // 真实网络下「内容对不对」只能靠哈希：大小一样、字节不同的情况太常见
-    // （续传偏移算错、分块顺序错乱都会保持大小不变）。
+    // （续传偏移算错、写入被截断都会保持大小不变）。
     if (step['sha256'] is String) {
       final actual = await hashFile(path, ChecksumPolicy.sha256);
       final expected = (step['sha256'] as String).toLowerCase();
@@ -539,7 +539,7 @@ class ScenarioRunner {
 
   // ---------------------------------------------------------------- 远端
 
-  /// 目标端能力探测：真实 WebDAV 的「能不能写、支不支持分块」只能问服务端。
+  /// 目标端能力探测：真实 WebDAV 的「能不能写、有没有服务端哈希」只能问服务端。
   Future<Map<String, Object?>> _remoteProbe(Map<String, Object?> step) async {
     final task = await _task(step);
     final cfg = await _resolve(task);
@@ -548,7 +548,6 @@ class ScenarioRunner {
       'kind': cfg.kind.name,
       'server': caps.server,
       'canWrite': caps.canWrite,
-      'chunkUpload': caps.chunkUpload,
       'ocChecksum': caps.ocChecksum,
       'davClasses': caps.davClasses.join(','),
       'quotaAvailableBytes': caps.quotaAvailableBytes ?? -1,

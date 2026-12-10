@@ -102,8 +102,8 @@ class DirectRunService {
   /// 从 interrupted / paused / failed / partial 记录继续：已完成路径跳过，
   /// 未完成部分重新扫描。
   ///
-  /// 失败 / 部分完成也能续：检查点里还留着已完成路径，失败文件的 `.partial`
-  /// 与新分块会话同样能续，所以「重试」不会把传完的文件再传一遍。
+  /// 失败 / 部分完成也能续：检查点里还留着已完成路径，失败文件重新传一次，
+  /// 但「重试」不会把传完的文件再传一遍。
   Future<RunRecord> resume(
     String runId, {
     ExcludeRuleEngine? excludes,
@@ -238,7 +238,7 @@ class DirectRunService {
       if (done <= 0) return;
       inflightBytes[op.path] = done;
       publishBytes();
-      // 分块回调可能每几毫秒一次，整页跟着重画没必要；200ms 一次已经够顺滑。
+      // 字节回调可能每几毫秒一次，整页跟着重画没必要；200ms 一次已经够顺滑。
       final now = _clock();
       if (now.difference(lastByteReport) < const Duration(milliseconds: 200)) {
         return;
@@ -788,7 +788,7 @@ class DirectRunService {
       final expected = op.source?.size ?? 0;
       var digest = digests[op.path];
       if (digest == null) {
-        // 没有内联摘要（分块并发上传 / 本地 copy / 补写快照）：回退读盘。
+        // 没有内联摘要（本地 copy / 补写快照 / 管道字节不完整）：回退读盘。
         // **只有当前文件大小仍与记录一致时**才可信——补写场景下文件可能已经
         // 又被改过，把新内容的摘要配旧 size 写进快照，下次判定就废了。
         final path = _localPathFor(task.local.path, op.path);

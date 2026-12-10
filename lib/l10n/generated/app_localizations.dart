@@ -347,7 +347,7 @@ abstract class AppLocalizations {
   /// No description provided for @uploadConcurrencyHint.
   ///
   /// In zh, this message translates to:
-  /// **'同时上传的文件数，也是分块上传的连接数'**
+  /// **'同时上传的文件数'**
   String get uploadConcurrencyHint;
 
   /// No description provided for @downloadConcurrencyTitle.
@@ -1010,12 +1010,6 @@ abstract class AppLocalizations {
   /// **'支持校验和'**
   String get capChecksum;
 
-  /// No description provided for @capChunked.
-  ///
-  /// In zh, this message translates to:
-  /// **'分块上传'**
-  String get capChunked;
-
   /// No description provided for @remoteNeverTested.
   ///
   /// In zh, this message translates to:
@@ -1469,7 +1463,7 @@ abstract class AppLocalizations {
   /// No description provided for @progressResumeRestarts.
   ///
   /// In zh, this message translates to:
-  /// **'继续时当前文件会从头上传（服务器不支持分块续传）'**
+  /// **'继续时当前文件会从头上传（WebDAV 不支持断点续传）'**
   String get progressResumeRestarts;
 
   /// No description provided for @progressPausing.

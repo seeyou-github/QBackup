@@ -9,7 +9,6 @@ import '../core/app_paths.dart';
 import '../core/errors/auto_retry.dart';
 import '../core/logging/app_logger.dart';
 import '../data/webdav/webdav_remote_service.dart';
-import '../domain/models/remote_capabilities.dart';
 import 'bench_context.dart';
 import 'scenario.dart';
 
@@ -61,16 +60,12 @@ class CliRunner {
                                 [--db <数据目录>] [--only <名字子串>]
                                 [--stop-on-failure]
                                 [--remote <远端id>]
-                                [--chunk-threshold <字节>]
-                                [--chunk-size <字节>]
                                 [--segment-size <字节>]
 
   --db               用哪个数据目录（配置文件 + 压缩快照库）。默认是独立的
                      cli 目录，不碰用户真实配置；测真实 WebDAV 时指向 AppData
                      的副本，才能复用已配置的远端。
   --remote           用例里 \${remote} 展开成它；远端 id 不该写死在用例里。
-  --chunk-threshold  覆盖分块上传阈值（默认 10MiB），小值便于验证回退路径。
-  --chunk-size       覆盖单块大小（默认 10MiB），小值才能让单个大文件切出多块。
   --segment-size     覆盖下载分段长度（默认 10MiB），小值便于验证分段并发。
 
 场景文件是 JSON，按步骤驱动真实业务代码（见 tool/scenarios/）。
@@ -93,8 +88,6 @@ class CliRunner {
 
     final container = await _bootstrap(
       options.value('db'),
-      chunkThreshold: _intOption(options, 'chunk-threshold'),
-      chunkSize: _intOption(options, 'chunk-size'),
       segmentSize: _intOption(options, 'segment-size'),
     );
     final report = <String, Object?>{
@@ -222,8 +215,6 @@ class CliRunner {
 
   static Future<ProviderContainer> _bootstrap(
     String? dataPath, {
-    int? chunkThreshold,
-    int? chunkSize,
     int? segmentSize,
   }) async {
     // CLI 的全部数据（配置文件 + 快照库）都落在独立目录里：不能污染用户真实的
@@ -244,13 +235,10 @@ class CliRunner {
     final container = ProviderContainer(
       retry: noAutoRetry,
       overrides: [
-        // 阈值默认 10MiB、块/段默认 10MiB，真实网络下拿默认值测不到分块/分段；
-        // 这里按需调小。传输并发/段长走 [cliTransferOverride]，场景可在运行中改。
+        // 段长默认 10MiB，真实网络下拿默认值测不到分段；这里按需调小。
+        // 传输并发/段长走 [cliTransferOverride]，场景可在运行中改。
         webdavRemoteServiceProvider.overrideWith((ref) {
           final service = WebDavRemoteService(
-            chunkThresholdBytes: chunkThreshold ?? defaultChunkThresholdBytes,
-            chunkSizeBytes:
-                chunkSize ?? RemoteCapabilities.defaultChunkSizeBytes,
             transferSettings: () =>
                 cliTransferSettings.copyWith(segmentSizeBytes: segmentSize),
           );

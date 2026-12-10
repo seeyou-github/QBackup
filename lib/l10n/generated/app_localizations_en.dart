@@ -140,8 +140,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get uploadConcurrencyTitle => 'Upload concurrency';
 
   @override
-  String get uploadConcurrencyHint =>
-      'Files uploaded at once; also the chunked-upload connection count';
+  String get uploadConcurrencyHint => 'Files uploaded at once';
 
   @override
   String get downloadConcurrencyTitle => 'Download concurrency';
@@ -507,9 +506,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get capChecksum => 'Checksums';
 
   @override
-  String get capChunked => 'Chunked upload';
-
-  @override
   String get remoteNeverTested => 'Not tested yet';
 
   @override
@@ -763,7 +759,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get progressResumeRestarts =>
-      'Resume will re-upload this file from the start (the server does not support chunked resume)';
+      'Resume will re-upload this file from the start (WebDAV has no resumable upload)';
 
   @override
   String get progressPausing => 'Pausing…';

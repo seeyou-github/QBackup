@@ -32,7 +32,6 @@ class TransferOp {
     required this.path,
     this.source,
     this.isDir = false,
-    this.replaceBeforeUpload = false,
   });
 
   final TransferOpType type;
@@ -41,13 +40,6 @@ class TransferOp {
 
   /// 删除的是目录（整棵子树一起删）；上传/下载永远针对文件。
   final bool isDir;
-
-  /// 上传前先删目标端同名文件。
-  ///
-  /// 用在「size 变了」「远端被外部改过」两种替换场景：WebDAV 的 PUT 本来
-  /// 就是覆盖，删除不是正确性必需，但能让分块续传的旧会话立刻失效，避免
-  /// 拿旧块的校验信息拼出新文件。
-  final bool replaceBeforeUpload;
 
   bool get isDelete =>
       type == TransferOpType.deleteRemote || type == TransferOpType.deleteLocal;
@@ -208,7 +200,6 @@ class SyncPlanner {
             type: writeType,
             path: path,
             source: entry,
-            replaceBeforeUpload: existing.size != entry.size,
           ),
         );
         statuses[path] = DiffFileStatus.modified;
@@ -222,7 +213,6 @@ class SyncPlanner {
             type: writeType,
             path: path,
             source: entry,
-            replaceBeforeUpload: true,
           ),
         );
         statuses[path] = DiffFileStatus.modified;
@@ -236,7 +226,6 @@ class SyncPlanner {
             type: writeType,
             path: path,
             source: entry,
-            replaceBeforeUpload: true,
           ),
         );
         statuses[path] = DiffFileStatus.modified;
@@ -336,7 +325,6 @@ class SyncPlanner {
           type: writeType,
           path: candidate.path,
           source: entry,
-          replaceBeforeUpload: true,
         ),
       );
       statuses[candidate.path] = DiffFileStatus.modified;

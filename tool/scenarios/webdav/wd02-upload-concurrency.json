@@ -2,7 +2,7 @@
   "name": "wd02-upload-concurrency",
   "root": "D:/Download/Test/webdav/wd02",
   "steps": [
-    { "op": "log", "message": "真实 WebDAV：多文件并发上传、幂等重跑、回读比对" },
+    { "op": "log", "message": "真实 WebDAV：多文件并发上传、幂等重跑、逐字节回读比对" },
     { "op": "fs.reset", "path": "${root}" },
     { "op": "fs.mkdir", "path": "${root}/src" },
 
@@ -84,7 +84,7 @@
       }
     },
 
-    { "op": "log", "message": "再跑一次必须完全无动作：证明清单基准在真实服务端成立" },
+    { "op": "log", "message": "再跑一次必须完全无动作：证明目录级快照在真实服务端成立" },
     { "op": "log.mark", "name": "again" },
     {
       "op": "run",

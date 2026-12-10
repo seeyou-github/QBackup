@@ -100,8 +100,8 @@ class RemoteUploadService {
         cancelled = true;
         break;
       }
-      // 网络抖动自动重试一次：服务端支持分块时会跳过已上传的块，进度不丢；
-      // 整文件 PUT 只能重传这一个文件，其余文件的进度不受影响。
+      // 网络抖动自动重试一次：整文件 PUT 只能重传这一个文件，其余文件的
+      // 进度不受影响。
       var attempt = 0;
       while (true) {
         attempt++;

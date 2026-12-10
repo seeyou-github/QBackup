@@ -151,11 +151,13 @@ class SettingsPage extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                 child: Text(
+                  // 上传按文件并行（每文件一条连接），下载按段并行（单文件
+                  // 最多 N 条）。两者不会同时占满，加起来就是峰值上界。
                   l10n.transferConnectionSummary(
-                    transfer.uploadConcurrency *
+                    transfer.uploadConcurrency +
                         (transfer.segmentEnabled
                             ? transfer.segmentConcurrency
-                            : 1),
+                            : 0),
                   ),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),

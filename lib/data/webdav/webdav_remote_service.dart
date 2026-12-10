@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:math';
 
 import '../../core/app_info.dart';
 import '../../core/errors/app_error.dart';
@@ -10,10 +9,8 @@ import '../../domain/models/remote_config.dart';
 import '../../domain/models/remote_entry.dart';
 import '../../domain/models/transfer_settings.dart';
 import '../../domain/services/remote_service.dart';
-import 'chunk_uploader.dart';
 import 'range_download.dart';
 import 'webdav_client.dart';
-import 'webdav_path.dart';
 
 class WebDavRemoteService
     implements
@@ -26,20 +23,11 @@ class WebDavRemoteService
   WebDavRemoteService({
     this.allowInsecureHttp = false,
     this.httpClientFactory,
-    this.chunkThresholdBytes = defaultChunkThresholdBytes,
-    this.chunkSizeBytes = RemoteCapabilities.defaultChunkSizeBytes,
-    this.transferIdFactory,
     TransferSettings Function()? transferSettings,
   }) : _transferSettings = transferSettings ?? (() => const TransferSettings());
 
   final bool allowInsecureHttp;
   final HttpClient Function()? httpClientFactory;
-
-  /// 分块上传阈值（设计文档 §8.2）；小阈值便于测试与受限服务器。
-  final int chunkThresholdBytes;
-
-  /// 单个分块大小（默认 10MiB）。
-  final int chunkSizeBytes;
 
   /// 全局传输参数（并发/段长）。每次传输时现读，改设置不用重建服务。
   ///
@@ -48,9 +36,6 @@ class WebDavRemoteService
   final TransferSettings Function() _transferSettings;
 
   TransferSettings get _settings => _transferSettings();
-
-  /// 分块上传的并发连接数：单文件也能吃满多条连接的带宽。
-  int get chunkConcurrency => _settings.uploadConcurrency;
 
   /// 单文件内同时下载的分段数。
   ///
@@ -61,11 +46,6 @@ class WebDavRemoteService
   /// 分段下载的段长；0 表示不分段（整个文件走单流）。
   int get segmentSizeBytes => _settings.segmentSizeBytes;
 
-  /// 分块会话标识生成器；测试可注入固定值以验证断点续传。
-  ///
-  /// 为空时按「本地文件 + 目标路径 + 大小 + 修改时间」派生稳定 ID：暂停 /
-  /// 重试 / 重启后再传同一个文件，才能找回上一轮的分块目录、跳过已上传块。
-  final String Function()? transferIdFactory;
   final Map<String, WebDavClient> _clients = {};
   final Map<String, String> _signatures = {};
 
@@ -176,66 +156,15 @@ class WebDavRemoteService
       );
     }
 
-    // 大文件且服务端声明支持分块（`DAV: extended-mkcol`）才走分块，失败回退
-    // 整文件 PUT。判断依据是服务端声明的能力，不看它是哪个品牌的实现。
-    if (length >= chunkThresholdBytes) {
-      final capabilities = await client.probeCapabilities();
-      if (capabilities.chunkUpload) {
-        AppLogger.instance.debug('webdav', 'chunk.upload', {
-          'path': remotePath,
-          'size': length,
-          'chunk': chunkSizeBytes,
-        });
-        try {
-          await client.ensureDirectory(WebDavPath.dirname(remotePath));
-          // 分块并发上传**不提供** onSourceChunk：N 个 worker 乱序读文件的
-          // 不同区间，摘要必须按字节顺序累计，乱序喂入会得到错误的值。这里
-          // 宁可让调用方回退到整文件哈希，也不能给出一个看起来成功、实际
-          // 写进快照后就永久误判的摘要。
-          await WebDavChunkUploader(
-            sink: client,
-            chunkSizeBytes: chunkSizeBytes,
-            concurrency: chunkConcurrency,
-          ).upload(
-            remotePath: remotePath,
-            file: file,
-            totalBytes: length,
-            transferId: await _chunkSessionId(file, remotePath, length),
-            onProgress: onProgress,
-          );
-          return;
-        } on AppError catch (error) {
-          if (error.category == AppErrorCategory.auth ||
-              error.category == AppErrorCategory.cancelled) {
-            rethrow;
-          }
-          // 分块失败（目录冲突/组装失败/服务端没真的支持）回退整文件流式 PUT。
-          // 带上分类与完整 message：回退原因不能只剩一个 code。
-          AppLogger.instance.warn('webdav', 'chunk.fallback', {
-            'path': remotePath,
-            'category': error.category.name,
-            'code': error.code ?? '',
-            'message': error.message ?? '',
-          });
-        }
-      } else {
-        // 达到阈值却没走分块：服务端没声明 extended-mkcol。留一条日志，
-        // 否则「上传了但没分块」在外部完全看不出来。
-        AppLogger.instance.debug('webdav', 'chunk.unsupported', {
-          'path': remotePath,
-          'size': length,
-          'server': capabilities.server,
-          'dav': capabilities.davClasses.join(','),
-        });
-      }
-    } else {
-      // 小文件走整文件 PUT：也记一条，避免只有大文件才有路由日志。
-      AppLogger.instance.debug('webdav', 'upload.plain', {
-        'path': remotePath,
-        'size': length,
-        'threshold': chunkThresholdBytes,
-      });
-    }
+    // 只有一条上传路线：整文件流式 PUT。
+    //
+    // 通用 WebDAV 没有可移植的分块组装约定（Nextcloud 的 `extended-mkcol`
+    // 是私有扩展，TeraCloud 等实测不支持），分块路线只会白传一遍再回退，
+    // 于是整套 `chunk_uploader` 已移除。
+    AppLogger.instance.debug('webdav', 'upload.plain', {
+      'path': remotePath,
+      'size': length,
+    });
     await client.uploadFile(
       remotePath,
       file,
@@ -244,51 +173,6 @@ class WebDavRemoteService
       onSourceChunk: onSourceChunk,
       onSourceRestart: onSourceRestart,
     );
-  }
-
-  /// 分块上传的会话标识：仅用于服务端分块目录命名，不含任何敏感信息。
-  String _transferId() =>
-      '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}'
-      '${Random().nextInt(0x7fffffff).toRadixString(36)}';
-
-  /// 分块会话标识：优先用测试注入的工厂；默认按「本地文件 + 目标路径 +
-  /// 大小 + 修改时间 + 分块大小」派生稳定值。
-  ///
-  /// 稳定是续传的前提：暂停 / 重试 / 重启后再传同一个文件要落回同一个分块
-  /// 目录，才能列出并跳过已上传的块。文件或分块大小一变就换新目录，不会把
-  /// 上一版的分块拼进新文件。
-  Future<String> _chunkSessionId(
-    File file,
-    String remotePath,
-    int length,
-  ) async {
-    final factory = transferIdFactory;
-    if (factory != null) return factory();
-    DateTime? modified;
-    try {
-      modified = await file.lastModified();
-    } on FileSystemException {
-      // 读不到修改时间：退回随机 ID，这一轮照常传，只是没法续传。
-    }
-    if (modified == null) return _transferId();
-    final chunkSize = chunkSizeBytes <= 0
-        ? RemoteCapabilities.defaultChunkSizeBytes
-        : chunkSizeBytes;
-    return _stableId(
-      '${file.path}\u0000$remotePath\u0000$length'
-      '\u0000${modified.microsecondsSinceEpoch}\u0000$chunkSize',
-    );
-  }
-
-  /// 把任意字符串压成两段 32 位哈希（base36），只含字母数字，可直接当目录名。
-  static String _stableId(String value) {
-    var first = 0x811c9dc5;
-    var second = 0x01000193;
-    for (final unit in value.codeUnits) {
-      first = ((first ^ unit) * 0x01000193) & 0xffffffff;
-      second = ((second + unit) * 0x85ebca6b) & 0xffffffff;
-    }
-    return '${first.toRadixString(36)}${second.toRadixString(36)}';
   }
 
   /// 下载：**不分品牌、不设大小门槛**，一律交给 [RangeDownloader]。

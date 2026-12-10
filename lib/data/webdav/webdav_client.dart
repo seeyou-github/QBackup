@@ -9,7 +9,6 @@ import '../../domain/models/remote_capabilities.dart';
 import '../../domain/models/remote_entry.dart';
 import '../../platform/system_proxy.dart';
 import 'capability.dart';
-import 'chunk_uploader.dart';
 import 'propfind.dart';
 import 'range_download.dart';
 import 'webdav_path.dart';
@@ -58,7 +57,7 @@ class WebDavConfig {
   }
 }
 
-class WebDavClient implements ChunkSink, RangeSource {
+class WebDavClient implements RangeSource {
   WebDavClient(this.config, {HttpClient? httpClient})
     // 默认跟系统代理走：Windows 上开着代理软件的用户，直连多半是连不上的。
     : _http = httpClient ?? createHttpClient() {
@@ -257,7 +256,6 @@ class WebDavClient implements ChunkSink, RangeSource {
     _baseResolved = true;
   }
 
-  @override
   Future<List<RemoteEntry>> list(String path) async {
     // 列目录必须带尾斜杠：不带的话 TeraCloud 等会先回 301 再加斜杠，
     // 虽然现在会跟随，但少一跳更稳（也避免服务器把 301 当错误返回）。
@@ -372,7 +370,6 @@ class WebDavClient implements ChunkSink, RangeSource {
   /// 建目录：父级缺失时先补齐，与本地后端 `create(recursive: true)` 行为一致。
   /// 单层 MKCOL 在父级不存在时会 409，界面上的「新建文件夹」不会触发，
   /// 但 CLI/恢复流程里常从零建整条路径，这里统一兜住。
-  @override
   Future<void> mkdir(String path) => ensureDirectory(path);
 
   Future<void> ensureDirectory(String path) async {
@@ -669,7 +666,6 @@ class WebDavClient implements ChunkSink, RangeSource {
   }
 
   @override
-  @override
   Future<int?> sizeOf(String path) async => (await stat(path))?.size;
 
   /// Range GET：从 [offset] 起读，[end] 是开区间上界（分段下载用）。
@@ -740,12 +736,7 @@ class WebDavClient implements ChunkSink, RangeSource {
     return int.tryParse(value.substring(slash + 1).trim());
   }
 
-  @override
-  Future<void> move(
-    String from,
-    String to, {
-    Map<String, String>? headers,
-  }) async {
+  Future<void> move(String from, String to) async {
     return _guard(() async {
       final response = await _send(
         'MOVE',
@@ -753,7 +744,6 @@ class WebDavClient implements ChunkSink, RangeSource {
         headers: {
           'Destination': _uri(to).toString(),
           'Overwrite': 'T',
-          ...?headers,
         },
       );
       await _ensure(response, from, {200, 201, 204});
@@ -780,60 +770,6 @@ class WebDavClient implements ChunkSink, RangeSource {
     });
   }
 
-  /// 分块 PUT：块名即偏移，服务端按字典序组装。
-  @override
-  Future<void> putChunk(
-    String path,
-    Stream<List<int>> data, {
-    required int length,
-    Map<String, String>? headers,
-  }) async {
-    return _guard(() async {
-      await _resolveBase();
-      final watch = Stopwatch()..start();
-      var sent = 0;
-      AppLogger.instance.debug('webdav', 'chunk.put.start', {
-        'path': path,
-        'bytes': length,
-      });
-      try {
-        final request = await _open('PUT', _uri(path));
-        request.headers.set(
-          HttpHeaders.contentTypeHeader,
-          'application/octet-stream',
-        );
-        headers?.forEach(request.headers.set);
-        request.contentLength = length;
-        await request.addStream(_counted(data, (done) => sent = done));
-        final response = await request.close();
-        AppLogger.instance.debug('webdav', 'chunk.put.response', {
-          'path': path,
-          'status': response.statusCode,
-          'sent': sent,
-          'total': length,
-          'ms': watch.elapsedMilliseconds,
-        });
-        await _ensure(response, path, {200, 201, 204});
-      } on Object catch (error, stack) {
-        AppLogger.instance.exception(
-          'webdav',
-          'chunk.put.failed',
-          error,
-          stack,
-          {
-            'path': path,
-            'type': '${error.runtimeType}',
-            'sent': sent,
-            'total': length,
-            'ms': watch.elapsedMilliseconds,
-          },
-        );
-        rethrow;
-      }
-    });
-  }
-
-  @override
   Future<void> delete(String path) async {
     return _guard(() async {
       final response = await _send('DELETE', _uri(path));

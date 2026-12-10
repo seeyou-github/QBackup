@@ -146,7 +146,6 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
       AppLogger.instance.info('ui', 'remote.test.ok', {
         'url': _url.text.trim(),
         'canWrite': caps.canWrite,
-        'chunked': caps.chunkUpload,
         'ocChecksum': caps.ocChecksum,
       });
       if (!mounted) return;
@@ -176,7 +175,6 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
   String _capsSummary(AppLocalizations l10n, RemoteCapabilities caps) {
     final parts = <String>[caps.canWrite ? l10n.capCanWrite : l10n.capReadOnly];
     if (caps.ocChecksum) parts.add(l10n.capChecksum);
-    if (caps.chunkUpload) parts.add(l10n.capChunked);
     return parts.join(' · ');
   }
 

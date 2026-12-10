@@ -135,7 +135,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get uploadConcurrencyTitle => '上传并发';
 
   @override
-  String get uploadConcurrencyHint => '同时上传的文件数，也是分块上传的连接数';
+  String get uploadConcurrencyHint => '同时上传的文件数';
 
   @override
   String get downloadConcurrencyTitle => '下载并发';
@@ -490,9 +490,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get capChecksum => '支持校验和';
 
   @override
-  String get capChunked => '分块上传';
-
-  @override
   String get remoteNeverTested => '尚未测试连接';
 
   @override
@@ -742,7 +739,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get progressResume => '继续';
 
   @override
-  String get progressResumeRestarts => '继续时当前文件会从头上传（服务器不支持分块续传）';
+  String get progressResumeRestarts => '继续时当前文件会从头上传（WebDAV 不支持断点续传）';
 
   @override
   String get progressPausing => '正在暂停…';

@@ -5,14 +5,13 @@
 /// 干的。统一成一份，用户调一次就够了。
 ///
 /// 四个参数的分工：
-/// - [uploadConcurrency]：同时上传几个文件；分块上传时也是同时 PUT 几个块，
-///   所以它是「这个方向最多开几条连接」的上限；
+/// - [uploadConcurrency]：同时上传几个文件（每个文件一条连接）；
 /// - [downloadConcurrency]：同时下载几个文件；
 /// - [segmentSizeBytes]：单个文件下载时按多大切段；0 表示**不分段**；
 /// - [segmentConcurrency]：单个文件内同时拉几段，不分段时这一项不生效。
 ///
-/// 注意乘数关系：实际连接数 ≈ 文件并发 × 单文件连接数。默认 2×4 = 8 条，
-/// 再高对家用 WebDAV 服务端收益递减，还容易被限流。
+/// 注意：上传是整文件 PUT，单文件不会拆成多条连接，所以上传方向的连接数
+/// 上限就是 [uploadConcurrency]；下载方向才可能「文件 × 段」放大。
 class TransferSettings {
   const TransferSettings({
     this.uploadConcurrency = defaultUploadConcurrency,
