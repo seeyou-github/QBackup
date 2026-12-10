@@ -234,8 +234,16 @@ void main() {
     );
     await detail.load();
 
-    // 文件夹 a-z（Gone 是快照里还留着包、目录已删的根），之后才是散文件 a-z。
-    expect(detail.order, ['Alpha', 'Gone', 'Zeta', 'a-note.txt', 'z-pack.zip']);
+    // 文件夹 a-z（Docs / Pics / Gone 是任务配置与快照里的根），之后才是散文件 a-z。
+    expect(detail.order, [
+      'Alpha',
+      'Docs',
+      'Gone',
+      'Pics',
+      'Zeta',
+      'a-note.txt',
+      'z-pack.zip',
+    ]);
     detail.dispose();
   });
 

@@ -146,8 +146,13 @@ class _AbortableUploadService extends _UploadService
     aborts++;
     final waiting = gate;
     if (waiting != null && !waiting.isCompleted) {
-      waiting.completeError(
-        const AppError(AppErrorCategory.network, code: 'webdav.aborted'),
+      // 真实实现里断连是异步报错的（HTTP 客户端回调）。这里也排到微任务里：
+      // 暂停紧接着断连时，服务层还没把 done 挂上监听，同步 completeError
+      // 会被当成「无人处理的异常」。
+      scheduleMicrotask(
+        () => waiting.completeError(
+          const AppError(AppErrorCategory.network, code: 'webdav.aborted'),
+        ),
       );
     }
   }

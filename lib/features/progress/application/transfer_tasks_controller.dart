@@ -186,19 +186,26 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       ];
       _publish(tasks: tasks, loaded: true);
       // 记录最多 100 条，被挤出去的明细也顺手删掉，别让 items/ 一直攒。
-      try {
-        final items = await ref.read(transferItemStoreProvider.future);
-        await items.prune({for (final task in tasks) task.id});
-      } on Object catch (error) {
-        AppLogger.instance.warn('transfer', 'items.pruneFailed', {
-          'message': '$error',
-        });
-      }
+      // 这要列目录、删文件，放后台跑：读记录不能卡住「新任务入列」。
+      unawaited(_pruneItems({for (final task in tasks) task.id}));
     } on Object catch (error) {
       AppLogger.instance.warn('transfer', 'tasks.loadFailed', {
         'message': '$error',
       });
       _publish(loaded: true);
+    }
+  }
+
+  /// 后台清掉已不在记录里的明细文件（保留 [keep] 里的任务）。
+  Future<void> _pruneItems(Set<String> keep) async {
+    if (_disposed) return;
+    try {
+      final items = await ref.read(transferItemStoreProvider.future);
+      await items.prune(keep);
+    } on Object catch (error) {
+      AppLogger.instance.warn('transfer', 'items.pruneFailed', {
+        'message': '$error',
+      });
     }
   }
 

@@ -179,8 +179,12 @@ void main() {
     await TaskRepository(tmpTasks()).insert(task);
     final controller = container.read(runControllerProvider.notifier);
 
+    // 只在第一次运行里暂停：resume 之后 doneFiles 从 1 起步，无条件暂停会
+    // 让「继续」还没跑完就又被停住。
+    var pausedOnce = false;
     container.listen(runControllerProvider, (previous, next) {
-      if (next.running && (next.progress?.doneFiles ?? 0) >= 1) {
+      if (!pausedOnce && next.running && (next.progress?.doneFiles ?? 0) >= 1) {
+        pausedOnce = true;
         controller.pause();
       }
     });

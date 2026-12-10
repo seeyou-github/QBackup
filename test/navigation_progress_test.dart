@@ -15,6 +15,7 @@ import 'package:qbackup/features/common/go_to_progress.dart';
 import 'package:qbackup/features/diff/presentation/diff_page.dart';
 
 import 'support/fakes.dart';
+import 'support/tmp_config.dart';
 
 /// 详情页点「执行」后跳进度页的时序。
 ///
@@ -38,12 +39,17 @@ void main() {
 
   ProviderContainer container() => ProviderContainer(
     overrides: [
+      // 差异页要读远端仓库；用内存配置，否则真实文件 IO 在 fake-async 里
+      // 永远不完成，页面会一直停在「扫描中」的转圈上。
+      configStoreProvider.overrideWithValue(tmpConfigStore()),
       taskServiceProvider.overrideWithValue(FakeTaskService([task()])),
       remotesProvider.overrideWith((ref) async => const <RemoteConfig>[]),
     ],
   );
 
-  setUp(() {
+  setUp(() async {
+    await resetTmpConfig();
+    useMemoryConfig();
     // appRouter 是全局单例，用例之间会残留上一次的位置。
     appRouter.go('/compress');
   });

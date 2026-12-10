@@ -41,7 +41,7 @@ void main() {
       () => RunRecord.fromJson(const {
         'id': 'r',
         'taskId': 't',
-        'status': 'paused',
+        'status': 'bogus',
       }),
       throwsFormatException,
     );

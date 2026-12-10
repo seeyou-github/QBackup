@@ -142,6 +142,11 @@ void main() {
 
     expect(find.text('请填写压缩输出路径'), findsOneWidget);
     expect(find.text('压缩设置'), findsOneWidget);
+
+    // 关掉提示框：`showAppAlert` 有个进程级「同一时刻只留一个」的标志，
+    // 留着不放会让同一文件里后面的用例弹不出框。
+    await tester.tap(find.byKey(const Key('app-alert-ok')));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('展开大目录时按需加载，点「加载更多」再渲染下一批', (tester) async {
