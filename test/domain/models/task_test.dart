@@ -203,7 +203,7 @@ void main() {
       expect((decoded.remote as WebDavTarget).remoteId, 'r1');
     });
 
-    test('同步任务读入时把历史 size 档归一为 md5', () {
+    test('历史 size 档原样保留：判定不读它，不要改写用户数据', () {
       final decoded = Task.fromJson(const {
         'id': 'x',
         'direction': 'localToRemoteSync',
@@ -211,7 +211,7 @@ void main() {
         'checksum': 'size',
         'remote': {'kind': 'lan', 'deviceId': 'd1', 'path': ''},
       });
-      expect(decoded.checksum, ChecksumPolicy.md5);
+      expect(decoded.checksum, ChecksumPolicy.size);
     });
 
     test('压缩任务保留自己的校验方式（size 档是刻意的性能取舍）', () {
@@ -256,8 +256,8 @@ void main() {
         'remote': {'kind': 'lan', 'deviceId': 'd1', 'path': ''},
       });
       expect(decoded.mode, TransferMode.direct);
-      // 同步任务的校验方式固定为 MD5：老配置里的 size 档读出来会被归一。
-      expect(decoded.checksum, ChecksumPolicy.md5);
+      // 缺省仍是 size：同步判定不看这个字段，存什么读什么。
+      expect(decoded.checksum, ChecksumPolicy.size);
       expect(decoded.compress, isNull);
       expect(decoded.maxDelete, 500);
       expect(decoded.modifyWindow, const Duration(seconds: 1));

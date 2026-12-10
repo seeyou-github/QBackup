@@ -54,6 +54,43 @@ class _TrackingService extends FakeRemoteService {
     return super.upload(cfg, localPath, remotePath);
   }
 
+  /// 上传会改变远端目录，`list` 必须跟着变——否则「第二次运行读回远端」
+  /// 的用例看到的是空目录，会把每个文件都判成「新增」。
+  ///
+  /// `.qbackup/` 由扫描器统一排除，这里也跳过，免得快照文件混进断言。
+  @override
+  Future<List<RemoteEntry>> list(RemoteConfig cfg, String path) async {
+    final seeded = await super.list(cfg, path);
+    final prefix = path.isEmpty ? '' : '$path/';
+    final derived = <RemoteEntry>[];
+    for (final remotePath in files.keys) {
+      if (!remotePath.startsWith(prefix)) continue;
+      final rest = remotePath.substring(prefix.length);
+      if (rest.isEmpty) continue;
+      if (rest.startsWith('.qbackup/')) continue;
+      final slash = rest.indexOf('/');
+      if (slash < 0) {
+        derived.add(
+          RemoteEntry(
+            path: remotePath,
+            isDirectory: false,
+            size: files[remotePath]!.length,
+          ),
+        );
+      } else {
+        final dir = '$prefix${rest.substring(0, slash)}';
+        derived.add(RemoteEntry(path: dir, isDirectory: true));
+      }
+    }
+    // 同一个路径可能既有 seed 又有上传记录：以 seed 为准，避免重复条目。
+    final known = {for (final entry in seeded) entry.path};
+    return [
+      ...seeded,
+      for (final entry in derived)
+        if (!known.contains(entry.path)) entry,
+    ];
+  }
+
   /// 只看业务文件的上传列表：清单（`.qbackup/manifest`）是运行的副产物，
   /// 不该污染「到底传了哪些文件」的断言。
   List<String> get payloads => [
@@ -278,7 +315,6 @@ void main() {
     await write('sub/b.txt', 'de');
     await runner.run(_task(dir.path));
     expect(service.payloads, ['backup/a.txt', 'backup/sub/b.txt']);
-
     // 模拟「把目录搬到另一台电脑 / 另一个盘」：内容一模一样，mtime 是新的。
     final moved = Directory('${dir.path}-moved');
     addTearDown(() async {

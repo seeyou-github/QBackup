@@ -356,11 +356,15 @@ void main() {
   testWidgets('没有「仅显示差异」开关：未变的文件始终不列', (tester) async {
     await write(tester, 'keep.txt', 'same');
     // 快照里的 mtime 与本地一致 → 走 3.1 直接判定「未变」，连摘要都不算。
-    final stat = await File('${dir.path}/keep.txt').stat();
+    // stat 是真实 IO：fake-async 里必须走 runAsync，否则 Future 永不完成，
+    // 整个用例会挂到 testWidgets 的 10 分钟超时。
+    final stat = await tester.runAsync(
+      () => File('${dir.path}/keep.txt').stat(),
+    );
     seedSnapshot({
       'keep.txt': SyncEntry(
         size: 4,
-        mtime: stat.modified.toUtc().toIso8601String(),
+        mtime: stat!.modified.toUtc().toIso8601String(),
         md5: 'ignored',
       ),
     });

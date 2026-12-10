@@ -73,6 +73,10 @@ void main() {
 
     await tester.pumpWidget(_app(container));
     await tester.pumpAndSettle();
+    // 可见性是在 provider 构建期写进 `compressRouteHidden` 的，而那时外壳正
+    // 在构建路由树；显式再导航一次，让 redirect 在稳定的状态下判定。
+    appRouter.go('/compress');
+    await tester.pumpAndSettle();
 
     // 启动页原本是压缩：改道到同步，压缩空态不再出现
     expect(find.text('No compress tasks yet'), findsNothing);
@@ -245,7 +249,7 @@ void main() {
 class _CompressHiddenController extends HideCompressController {
   @override
   Future<bool> build() async {
-    compressRouteHidden.value = true;
+    publishHidden(true);
     return true;
   }
 }
@@ -254,7 +258,7 @@ class _CompressHiddenController extends HideCompressController {
 class _CompressShownController extends HideCompressController {
   @override
   Future<bool> build() async {
-    compressRouteHidden.value = false;
+    publishHidden(false);
     return false;
   }
 }

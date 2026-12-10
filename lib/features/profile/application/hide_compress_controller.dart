@@ -33,7 +33,7 @@ class HideCompressController extends AsyncNotifier<bool> {
   @override
   Future<bool> build() async {
     if (!ref.watch(hideCompressAppliesProvider)) {
-      compressRouteHidden.value = false;
+      publishHidden(false);
       return false;
     }
     var hidden = true;
@@ -48,16 +48,30 @@ class HideCompressController extends AsyncNotifier<bool> {
       // 读设置失败按默认值处理，不因为一个读不到的开关把压缩页藏没。
       hidden = true;
     }
-    compressRouteHidden.value = hidden;
+    publishHidden(hidden);
     return hidden;
+  }
+
+  /// 把结果交给路由层，但**不在构建期同步通知**。
+  ///
+  /// `build()` 往往是在外壳 build 过程中被首次 watch 的；此时直接改
+  /// [compressRouteHidden] 会让 GoRouter 在 build 阶段 `setState`，抛出
+  /// 「setState() called during build」。推到微任务，路由在稳定状态下改道。
+  @protected
+  void publishHidden(bool hidden) {
+    if (compressRouteHidden.value == hidden) return;
+    Future.microtask(() {
+      if (!ref.mounted) return;
+      compressRouteHidden.value = hidden;
+    });
   }
 
   Future<void> set(bool hidden) async {
     // 桌面端没有这个开关，写进来（比如恢复配置包）也不该让运行时少一个分类。
     if (!ref.read(hideCompressAppliesProvider)) return;
     state = AsyncData(hidden);
-    // 先同步给路由：开关一合上，当前若停在压缩页要立刻换成「同步」。
-    compressRouteHidden.value = hidden;
+    // 开关一合上，当前若停在压缩页要立刻换成「同步」（微任务，同 build）。
+    publishHidden(hidden);
     try {
       await ref
           .read(settingsRepositoryProvider)
