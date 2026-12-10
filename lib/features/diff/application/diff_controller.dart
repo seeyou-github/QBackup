@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
@@ -7,12 +9,15 @@ import '../../../data/services/target_resolver.dart';
 import '../../../data/verify/hash.dart';
 import '../../../data/verify/sync_snapshot_store.dart';
 import '../../../data/webdav/remote_scanner.dart';
+import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/sync_direction.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/diff_planner.dart';
 import '../../../domain/rules/exclude_rule_engine.dart';
+import '../../../domain/rules/path_utils.dart';
 import '../../../domain/run/cancellation.dart';
 import '../../../domain/scanning/local_scanner.dart';
+import '../../../domain/services/remote_service.dart';
 
 /// 差异页一次扫描的结果；页面刷新即重新计算。
 class DiffSnapshot {
@@ -118,18 +123,19 @@ final diffProvider = FutureProvider.autoDispose.family<DiffSnapshot, Task>((
   );
 
   var digests = const <String, String>{};
-  if (classification.pending.isNotEmpty) {
-    digests = await DigestBatch().run(
-      [
-        for (final candidate in classification.pending)
-          DigestJob(
-            id: candidate.path,
-            path: _localPathFor(task.local.path, candidate.path),
-            size: candidate.size,
-          ),
-      ],
-      isCancelled: () => token.isCancelled,
-    );
+  // 摘要只能从「本机读得到的源文件」算：上传方向的源是本地文件；下载方向的源
+  // 在远端，读本地目标文件拿到的是上一轮的内容，拿它冒充源端摘要会把远端的
+  // 更新静默判成「仅时间戳变化」。所以下载方向不算摘要，待校验候选按「已修改」
+  // 处理——预览与实际执行必须得出同一个结论。
+  if (classification.pending.isNotEmpty && !task.direction.isRemoteToLocal) {
+    digests = await DigestBatch().run([
+      for (final candidate in classification.pending)
+        DigestJob(
+          id: candidate.path,
+          path: _localPathFor(task.local.path, candidate.path),
+          size: candidate.size,
+        ),
+    ], isCancelled: () => token.isCancelled);
   }
   token.throwIfCancelled();
 
@@ -160,4 +166,82 @@ final diffProvider = FutureProvider.autoDispose.family<DiffSnapshot, Task>((
 String _localPathFor(String root, String relPath) {
   if (root.trim().isEmpty) return relPath;
   return '${root.replaceAll(RegExp(r'[\\/]+$'), '')}/$relPath';
+}
+
+/// `snapshot.missing` 的出路：把**目标端**除 `.qbackup/` 外的内容清空，让下一次
+/// 判定回到冷启动。
+///
+/// 只清目标端：上传方向清远端，下载方向清本地。远端在下载方向是源端，
+/// 绝不能被这条路径删掉——那等于把要同步的数据源删了。
+Future<void> clearSnapshotMissingTarget(WidgetRef ref, Task task) async {
+  final resolved = await resolveTargetConfig(
+    ref.read(remoteRepositoryProvider),
+    task.remote,
+  );
+  if (resolved == null || !isUsableTargetConfig(resolved)) {
+    throw AppError(
+      AppErrorCategory.config,
+      code: 'remote.notFound',
+      message: task.remote.path,
+    );
+  }
+  if (task.direction.isRemoteToLocal) {
+    await _clearLocalRoot(task.local.path);
+    return;
+  }
+  await _clearRemoteRoot(
+    ref.read(remoteServiceProvider),
+    resolved,
+    task.remote.path,
+  );
+}
+
+/// 删掉远端根目录下的顶层条目。WebDAV 的 DELETE 打在 collection 上就是递归
+/// 删除，目录只删一次就够；`.qbackup/` 已被扫描器整目录排除，不会被删。
+Future<void> _clearRemoteRoot(
+  RemoteService service,
+  RemoteConfig cfg,
+  String root,
+) async {
+  if (service is! RemoteFileRemover) {
+    throw AppError(
+      AppErrorCategory.config,
+      code: 'run.deleteUnsupported',
+      message: root,
+    );
+  }
+  final RemoteFileRemover remover = service;
+  final scan = await RemoteScanner(list: (path) => service.list(cfg, path))
+      .scan(root);
+  final tops = <String>{};
+  for (final path in scan.entries.keys) {
+    final segments = PathUtils.segments(path);
+    if (segments.isEmpty) continue;
+    tops.add(segments.first);
+  }
+  for (final top in tops) {
+    await remover.delete(cfg, PathUtils.join(root, top));
+  }
+}
+
+/// 删掉本地根目录下的全部子项（保留根目录本身与 `.qbackup/`）。
+Future<void> _clearLocalRoot(String root) async {
+  final dir = Directory(root);
+  if (!await dir.exists()) return;
+  await for (final entity in dir.list()) {
+    if (_basename(entity.path) == '.qbackup') continue;
+    if (entity is Directory) {
+      await entity.delete(recursive: true);
+    } else if (entity is File) {
+      await entity.delete();
+    } else if (entity is Link) {
+      await entity.delete();
+    }
+  }
+}
+
+String _basename(String path) {
+  final unified = path.replaceAll('\\', '/');
+  final index = unified.lastIndexOf('/');
+  return index < 0 ? unified : unified.substring(index + 1);
 }

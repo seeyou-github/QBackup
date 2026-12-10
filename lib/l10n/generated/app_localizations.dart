@@ -1202,6 +1202,24 @@ abstract class AppLocalizations {
   /// **'仅时间戳'**
   String get diffTagTimestampOnly;
 
+  /// No description provided for @snapshotMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'目标端目录里已经有文件，但找不到上次同步时写下的内容快照。快照是判断「哪些文件不用再传」的记账；没有它就无法确认现有文件是否可信，直接继续可能把它们当成多余内容删掉。'**
+  String get snapshotMissing;
+
+  /// No description provided for @snapshotMissingAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空目标端并重新开始'**
+  String get snapshotMissingAction;
+
+  /// No description provided for @snapshotMissingConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'将删除目标端目录下的全部文件（保留 .qbackup 快照目录），然后按首次同步重新开始。此操作不可撤销。'**
+  String get snapshotMissingConfirm;
+
   /// No description provided for @diffRemotePathTitle.
   ///
   /// In zh, this message translates to:

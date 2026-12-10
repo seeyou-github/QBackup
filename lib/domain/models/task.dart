@@ -61,7 +61,10 @@ class Task {
     this.description = '',
     required this.direction,
     this.mode = TransferMode.direct,
-    this.checksum = syncChecksumPolicy,
+    // 构造默认值保持「只比大小与时间」：压缩任务靠它避免多读一遍产物。
+    // 同步任务的判定固定用 [syncChecksumPolicy]，由编辑器与 [fromJson] 显式写入，
+    // 不依赖这里的默认值——同步链路根本不读这个字段。
+    this.checksum = ChecksumPolicy.size,
     required this.local,
     this.compress,
     required this.remote,
@@ -198,7 +201,9 @@ class Task {
         ? _enumByName(
             ChecksumPolicy.values,
             json['checksum'] as String?,
-            ChecksumPolicy.md5,
+            // 压缩任务的缺省档必须仍是 size：它是刻意的性能取舍（不读产物内容），
+            // 改成摘要档会让压缩侧凭空多读一遍归档。
+            ChecksumPolicy.size,
           )
         : syncChecksumPolicy;
     return Task(

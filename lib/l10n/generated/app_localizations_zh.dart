@@ -602,6 +602,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diffTagTimestampOnly => '仅时间戳';
 
   @override
+  String get snapshotMissing =>
+      '目标端目录里已经有文件，但找不到上次同步时写下的内容快照。快照是判断「哪些文件不用再传」的记账；没有它就无法确认现有文件是否可信，直接继续可能把它们当成多余内容删掉。';
+
+  @override
+  String get snapshotMissingAction => '清空目标端并重新开始';
+
+  @override
+  String get snapshotMissingConfirm =>
+      '将删除目标端目录下的全部文件（保留 .qbackup 快照目录），然后按首次同步重新开始。此操作不可撤销。';
+
+  @override
   String get diffRemotePathTitle => '远端路径';
 
   @override

@@ -15,6 +15,7 @@ import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/remote_entry.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
+import 'package:qbackup/domain/services/remote_service.dart';
 import 'package:qbackup/features/diff/presentation/diff_page.dart';
 import 'package:qbackup/features/progress/application/run_controller.dart';
 import 'package:qbackup/features/remote/application/remote_browser.dart';
@@ -61,6 +62,25 @@ class _RecordingRunController extends RunController {
   }
 }
 
+/// 支持删除的假远端：删掉的条目同时从目录树里摘掉，重新扫描才看得到「已清空」。
+class _RemovableService extends FakeRemoteService implements RemoteFileRemover {
+  final List<String> deleted = [];
+
+  @override
+  Future<void> delete(RemoteConfig cfg, String path) async {
+    deleted.add(path);
+    final tree = trees[cfg.id];
+    if (tree == null) return;
+    for (final key in tree.keys.toList()) {
+      tree[key] = (tree[key] ?? const <RemoteEntry>[])
+          .where(
+            (child) => child.path != path && !child.path.startsWith('$path/'),
+          )
+          .toList();
+    }
+  }
+}
+
 void main() {
   late FakeRemoteService service;
   late Directory dir;
@@ -73,7 +93,10 @@ void main() {
   void seedSnapshot([Map<String, SyncEntry> files = const {}]) {
     service.seedFile(
       'backup/.qbackup/sync.snapshot.json.gz',
-      SyncSnapshot(generatedAt: DateTime.utc(2026, 12, 1), files: files).encode(),
+      SyncSnapshot(
+        generatedAt: DateTime.utc(2026, 12, 1),
+        files: files,
+      ).encode(),
     );
   }
 
@@ -419,6 +442,44 @@ void main() {
       until: () => find.text('已是最新').evaluate().isNotEmpty,
     );
     expect(find.text('已是最新'), findsOneWidget);
+  });
+
+  testWidgets('快照缺失给出可操作的出路：确认后清空目标端并重新扫描', (tester) async {
+    final removable = _RemovableService();
+    service = removable;
+    await write(tester, 'a.txt', 'abc');
+    // 远端有文件却没有快照：三态判定抛 snapshot.missing。
+    removable.seed('r1', 'backup', [
+      const RemoteEntry(
+        path: 'backup/stranger.txt',
+        isDirectory: false,
+        size: 4,
+      ),
+    ]);
+
+    await pumpPage(tester, _task(dir.path));
+
+    // 专用出路：说明「快照是什么」+ 一个能继续的动作，而不是只有一句「重试」。
+    expect(find.text('加载失败'), findsOneWidget);
+    expect(find.textContaining('内容快照'), findsOneWidget);
+    expect(find.text('清空目标端并重新开始'), findsOneWidget);
+    expect(find.text('重试'), findsNothing);
+
+    await tester.tap(find.text('清空目标端并重新开始'));
+    await tester.pumpAndSettle();
+    // 破坏性动作必须先确认，「取消」就是什么都不做。
+    expect(find.textContaining('此操作不可撤销'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('snapshot-missing-confirm')));
+    await settleScan(
+      tester,
+      until: () => find.text('新增').evaluate().isNotEmpty,
+      reason: '清空目标端后没有回到冷启动',
+    );
+
+    // `.qbackup/` 之外的内容被删掉，本地文件变成「新增」，可以正常执行。
+    expect(removable.deleted, ['backup/stranger.txt']);
+    expect(find.text('a.txt'), findsOneWidget);
   });
 
   testWidgets('refresh action recomputes the diff', (tester) async {

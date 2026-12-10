@@ -225,6 +225,30 @@ void main() {
       expect(decoded.checksum, ChecksumPolicy.size);
     });
 
+    test('压缩任务缺校验方式字段时回落 size 档，不凭空多读一遍产物', () {
+      final decoded = Task.fromJson(const {
+        'id': 'x',
+        'direction': 'localToRemoteCopy',
+        'mode': 'compress',
+        'remote': {'kind': 'lan', 'deviceId': 'd1', 'path': ''},
+      });
+      expect(decoded.checksum, ChecksumPolicy.size);
+    });
+
+    test('构造默认仍是 size 档：同步改造不改变压缩侧的缺省取舍', () {
+      final task = Task(
+        id: 'x',
+        name: '压缩',
+        direction: SyncDirection.localToRemoteCopy,
+        mode: TransferMode.compress,
+        local: const LocalRoot.path('D:/Data'),
+        remote: const WebDavTarget(remoteId: 'r1', path: 'backup'),
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+      expect(task.checksum, ChecksumPolicy.size);
+    });
+
     test('tolerates missing optional fields', () {
       final decoded = Task.fromJson(const {
         'id': 'x',

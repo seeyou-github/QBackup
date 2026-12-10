@@ -30,6 +30,9 @@ class _TrackingService extends FakeRemoteService {
   AppError? uploadError;
   AppError? downloadError;
 
+  /// 只让指定远端路径的上传失败（`uploadError` 是全量失败）。
+  final Set<String> uploadFailures = {};
+
   @override
   Future<TransferHandle> upload(
     RemoteConfig cfg,
@@ -41,6 +44,9 @@ class _TrackingService extends FakeRemoteService {
   }) async {
     final error = uploadError;
     if (error != null) throw error;
+    if (uploadFailures.contains(remotePath)) {
+      throw const AppError(AppErrorCategory.network, code: 'net.reset');
+    }
     uploads.add(remotePath);
     files[remotePath] = await File(localPath).readAsBytes();
     // 模拟真实服务：文件传完时回报该文件的累计字节。
@@ -498,7 +504,10 @@ void main() {
     expect(record.status, RunStatus.success);
     expect(record.error, isNull);
     // 不再回读：每个文件只上传一次，外加一次快照 PUT。
-    expect(service.uploads.where((path) => path == 'backup/a.txt'), hasLength(1));
+    expect(
+      service.uploads.where((path) => path == 'backup/a.txt'),
+      hasLength(1),
+    );
     expect(service.uploads.toSet(), {'backup/a.txt', snapshotPath});
 
     final saved = savedSnapshot()!;
@@ -551,7 +560,11 @@ void main() {
       await expectLater(
         runner.run(_task(dir.path)),
         throwsA(
-          isA<AppError>().having((error) => error.code, 'code', 'snapshot.corrupt'),
+          isA<AppError>().having(
+            (error) => error.code,
+            'code',
+            'snapshot.corrupt',
+          ),
         ),
       );
 
@@ -571,7 +584,11 @@ void main() {
       await expectLater(
         runner.run(_task(dir.path)),
         throwsA(
-          isA<AppError>().having((error) => error.code, 'code', 'webdav.forbidden'),
+          isA<AppError>().having(
+            (error) => error.code,
+            'code',
+            'webdav.forbidden',
+          ),
         ),
       );
 
@@ -581,13 +598,21 @@ void main() {
     test('远端有文件却没有快照：报 snapshot.missing，一个字节都不动', () async {
       await write('a.txt', 'abc');
       service.seed('r1', 'backup', [
-        const RemoteEntry(path: 'backup/stranger.txt', isDirectory: false, size: 4),
+        const RemoteEntry(
+          path: 'backup/stranger.txt',
+          isDirectory: false,
+          size: 4,
+        ),
       ]);
 
       await expectLater(
         runner.run(_task(dir.path)),
         throwsA(
-          isA<AppError>().having((error) => error.code, 'code', 'snapshot.missing'),
+          isA<AppError>().having(
+            (error) => error.code,
+            'code',
+            'snapshot.missing',
+          ),
         ),
       );
 
@@ -661,7 +686,13 @@ void main() {
       // 远端旧内容是 4 字节：快照记着它，本地 3 字节，触发一次替换上传
       live.files[snapshotPath] = SyncSnapshot(
         generatedAt: DateTime.utc(2026, 11, 1),
-        files: {'a.txt': SyncEntry(size: 4, mtime: staleMtime, md5: md5OfText('wxyz'))},
+        files: {
+          'a.txt': SyncEntry(
+            size: 4,
+            mtime: staleMtime,
+            md5: md5OfText('wxyz'),
+          ),
+        },
       ).encode();
       live.files['backup/a.txt'] = 'wxyz'.codeUnits;
       final liveRunner = DirectRunService(
@@ -687,5 +718,96 @@ void main() {
         hasLength(1),
       );
     });
+  });
+
+  group('下载方向', () {
+    test('首轮就写快照：第二轮不再被「目标端有文件但没有快照」拦下', () async {
+      final remoteMtime = DateTime.utc(2026, 11, 20, 8);
+      service.seed('r1', 'backup', [
+        RemoteEntry(
+          path: 'backup/a.txt',
+          isDirectory: false,
+          size: 3,
+          modified: remoteMtime,
+        ),
+      ]);
+      service.files['backup/a.txt'] = 'abc'.codeUnits;
+
+      final task = _task(dir.path, direction: SyncDirection.remoteToLocalSync);
+      final first = await runner.run(task);
+
+      expect(first.status, RunStatus.success);
+      expect(File('${dir.path}/a.txt').readAsStringSync(), 'abc');
+
+      // 下载方向也必须记账，否则第二轮会因为「本地有文件但没有快照」直接报
+      // snapshot.missing，任务永远跑不了第二次。
+      final saved = savedSnapshot()!;
+      expect(saved.files.keys, ['a.txt']);
+      expect(saved.files['a.txt']!.size, 3);
+      expect(saved.files['a.txt']!.md5, md5OfText('abc'));
+      // 条目的 mtime 记的是**源端**（远端）时间：下一轮比的就是它。
+      expect(saved.files['a.txt']!.mtime, remoteMtime.toIso8601String());
+
+      final second = await runner.run(task);
+
+      expect(second.status, RunStatus.success);
+      expect(second.error, isNull);
+      expect(second.plannedFiles, 0);
+    });
+
+    test('不做内容校验：远端同大小改内容必须重新下载，不能静默跳过', () async {
+      // 本地文件与快照记着的摘要一致（上一轮同步下来的）。
+      await write('a.txt', 'abc');
+      seedSnapshot({
+        'a.txt': SyncEntry(
+          size: 3,
+          mtime: DateTime.utc(2026, 11, 20, 8).toIso8601String(),
+          md5: md5OfText('abc'),
+        ),
+      });
+      // 远端内容改了但大小没变，mtime 也变了。
+      service.seed('r1', 'backup', [
+        RemoteEntry(
+          path: 'backup/a.txt',
+          isDirectory: false,
+          size: 3,
+          modified: DateTime.utc(2026, 11, 21, 8),
+        ),
+      ]);
+      service.files['backup/a.txt'] = 'xyz'.codeUnits;
+
+      final record = await runner.run(
+        _task(dir.path, direction: SyncDirection.remoteToLocalSync),
+      );
+
+      expect(record.status, RunStatus.success);
+      expect(record.plannedFiles, 1);
+      // 读本地旧文件冒充源端摘要会把远端更新判成「仅时间戳变化」而丢掉。
+      expect(File('${dir.path}/a.txt').readAsStringSync(), 'xyz');
+    });
+  });
+
+  test('上传失败的文件不进快照：远端旧内容下一轮还会重传', () async {
+    await write('ok.txt', 'abc');
+    await write('bad.txt', 'xyz');
+    // 远端已有同大小的旧内容；快照里没有这个路径（没有内容基准），所以分类
+    // 不会先删远端，上传失败后远端仍是旧内容。
+    service.seed('r1', 'backup', [
+      const RemoteEntry(path: 'backup/bad.txt', isDirectory: false, size: 3),
+    ]);
+    service.files['backup/bad.txt'] = 'old'.codeUnits;
+    seedSnapshot({});
+    service.uploadFailures.add('backup/bad.txt');
+
+    final record = await runner.run(_task(dir.path));
+
+    expect(record.status, RunStatus.partial);
+    final saved = savedSnapshot()!;
+    // 成功项照常记账。
+    expect(saved.files.keys, ['ok.txt']);
+    expect(saved.files['ok.txt']!.md5, md5OfText('abc'));
+    // 失败项绝不能进快照：写进去等于把「本地新内容」记成「远端已有」，下一轮
+    // 大小与时间一致就直接跳过，远端旧内容永远修不回来。
+    expect(saved.files.containsKey('bad.txt'), isFalse);
   });
 }

@@ -318,7 +318,12 @@ class DirectRunService {
       // 这段没有网络开销，但可能有大量磁盘读，所以走独立的并发批处理，并把
       // 进度发到计划阶段——否则用户只看到界面停住却不知道为什么。
       var digests = const <String, String>{};
-      if (classification.pending.isNotEmpty) {
+      // 摘要只能从「本机读得到的源文件」算：上传方向的源是本地文件，直接读盘；
+      // 下载方向的源在远端，读本地目标文件拿到的是**上一轮的内容**，拿它冒充源端
+      // 摘要会把远端的更新静默判成「仅时间戳变化」而跳过下载。所以下载方向不做
+      // 内容校验，待校验候选一律按「已修改」重下——宁可多下一次，不能漏更新。
+      if (classification.pending.isNotEmpty &&
+          !task.direction.isRemoteToLocal) {
         token.throwIfCancelled();
         aggregator.begin(
           phase: RunPhase.plan,
@@ -431,6 +436,7 @@ class DirectRunService {
       }
 
       var transferDigests = const <String, String>{};
+      var failedPaths = const <String>{};
       if (plan.hasChanges) {
         aggregator.begin(
           phase: RunPhase.transfer,
@@ -526,6 +532,7 @@ class DirectRunService {
         );
         final result = await engine.run(plan);
         transferDigests = result.digests;
+        failedPaths = {for (final failure in result.failures) failure.path};
         record = record.copyWith(skippedFiles: result.skipped);
         if (result.hasFailures) {
           record = record.copyWith(
@@ -557,15 +564,19 @@ class DirectRunService {
           store: snapshotStore,
           previous: snapshot,
           task: task,
-          uploads: [
+          // 上传与下载都要记账：下载方向如果只认上传项，快照永远不会生成，
+          // 第二轮就会因为「目标端有文件但没有快照」被三态判定拦下。
+          // 只写**真正成功**的条目：失败项写进去等于把「本地新内容」记成
+          // 「目标端已有」，下一轮大小与时间一致就直接跳过，旧内容永远修不回来。
+          writes: [
             for (final op in transfers)
-              if (op.type == TransferOpType.upload) op,
+              if (!failedPaths.contains(op.path)) op,
           ],
           digests: transferDigests,
           refreshes: plan.refreshes,
           removed: {
             for (final op in plan.operations)
-              if (op.type == TransferOpType.deleteRemote) op.path,
+              if (op.isDelete && !failedPaths.contains(op.path)) op.path,
           },
         );
         if (snapshotError != null && record.error == null) {
@@ -676,36 +687,36 @@ class DirectRunService {
       move: move,
     );
     final items = await runs.listItems(runId);
-    // 清单记的是「上传过什么」，所以只有本地→远端方向有内容；反方向保持
-    // 与原运行一致的空集合，别在这里偷偷改变语义。
-    final toRemote = !task.direction.isRemoteToLocal;
-    final uploads = <TransferOp>[
-      if (toRemote)
-        for (final item in items)
-          if (item.status == RunItemStatus.ok &&
-              item.action != RunItemAction.delete)
-            TransferOp(
-              type: TransferOpType.upload,
+    // 上传与下载都要补写：下载方向的条目同样要进快照，否则下一轮会被三态判定
+    // 当成「目标端有文件但没有快照」拦下。只取状态为成功的明细，失败项不写。
+    final writeType = task.direction.isRemoteToLocal
+        ? TransferOpType.download
+        : TransferOpType.upload;
+    final writes = <TransferOp>[
+      for (final item in items)
+        if (item.status == RunItemStatus.ok &&
+            item.action != RunItemAction.delete)
+          TransferOp(
+            type: writeType,
+            path: item.relPath,
+            source: FsEntry(
               path: item.relPath,
-              source: FsEntry(
-                path: item.relPath,
-                isDirectory: false,
-                size: item.size,
-                modified: item.modified,
-              ),
+              isDirectory: false,
+              size: item.size,
+              modified: item.modified,
             ),
+          ),
     ];
     final removed = <String>{
-      if (toRemote)
-        for (final item in items)
-          if (item.status == RunItemStatus.ok &&
-              item.action == RunItemAction.delete)
-            item.relPath,
+      for (final item in items)
+        if (item.status == RunItemStatus.ok &&
+            item.action == RunItemAction.delete)
+          item.relPath,
     };
     AppLogger.instance.info('run', 'snapshot.rewrite', {
       'taskId': task.id,
       'runId': runId,
-      'uploads': uploads.length,
+      'writes': writes.length,
       'removed': removed.length,
     });
     final previous = await _tryLoadSnapshot(store);
@@ -713,7 +724,7 @@ class DirectRunService {
       store: store,
       previous: previous,
       task: task,
-      uploads: uploads,
+      writes: writes,
       // 明细里没有摘要：交给 _persistSnapshot 回退整文件哈希。
       digests: const {},
       refreshes: const [],
@@ -727,7 +738,7 @@ class DirectRunService {
     required SyncSnapshotStore store,
     required SyncSnapshot? previous,
     required Task task,
-    required List<TransferOp> uploads,
+    required List<TransferOp> writes,
     required Map<String, String> digests,
     required List<TimestampRefresh> refreshes,
     Set<String> removed = const {},
@@ -735,13 +746,13 @@ class DirectRunService {
     // 这次没传、没删、也没刷新时间戳：不用为了「写一份空快照」多发一次 PUT。
     // 「只刷新时间戳」必须算作非空变更，否则这次算过的 md5 白算，下次还要
     // 再把同样的文件读一遍。
-    if (uploads.isEmpty && refreshes.isEmpty && removed.isEmpty) return null;
+    if (writes.isEmpty && refreshes.isEmpty && removed.isEmpty) return null;
     try {
       await _writeSnapshot(
         task: task,
         store: store,
         previous: previous,
-        uploads: uploads,
+        writes: writes,
         digests: digests,
         refreshes: refreshes,
         removed: removed,
@@ -772,32 +783,39 @@ class DirectRunService {
   /// 快照写入（设计文档 §7.3）：先读回旧快照再合并，只覆盖本次真正写过的
   /// 路径。增量运行（只传了 1 个文件）因此不会把其余条目清空。
   ///
+  /// [writes] 同时覆盖上传与下载：条目的 `size` / `mtime` 一律取**源端**条目
+  /// （上传是本地文件，下载是远端条目），因为下一轮判定比的就是源端时间。
+  /// 下载方向回退读盘时读的是刚落地的本地副本——它就是刚传过来的源内容，
+  /// 不是「上一轮的旧内容」，与分类阶段严禁读目标文件不是一回事。
+  ///
   /// 摘要优先用传输管道里顺带算出的（[digests]）；没拿到就回退整文件哈希。
   /// 快照是后续所有增量的基准，**绝不能为了省一次读而写进一个可疑值**。
   Future<void> _writeSnapshot({
     required Task task,
     required SyncSnapshotStore store,
     required SyncSnapshot? previous,
-    required List<TransferOp> uploads,
+    required List<TransferOp> writes,
     required Map<String, String> digests,
     required List<TimestampRefresh> refreshes,
     Set<String> removed = const {},
   }) async {
     final updates = <String, SyncEntry>{};
-    for (final op in uploads) {
+    for (final op in writes) {
       final expected = op.source?.size ?? 0;
       var digest = digests[op.path];
       if (digest == null) {
         // 没有内联摘要（本地 copy / 补写快照 / 管道字节不完整）：回退读盘。
         // **只有当前文件大小仍与记录一致时**才可信——补写场景下文件可能已经
         // 又被改过，把新内容的摘要配旧 size 写进快照，下次判定就废了。
+        // 读不出来（被删、被独占、空文件读不到摘要）一律按「摘要未知」跳过，
+        // 绝不因为算不出摘要把整次运行判失败。
         final path = _localPathFor(task.local.path, op.path);
         try {
           final length = await File(path).length();
           if (length == expected) {
             digest = await hashFile(path, ChecksumPolicy.md5);
           }
-        } on FileSystemException {
+        } on Object {
           digest = null;
         }
       }
@@ -865,13 +883,9 @@ class DirectRunService {
       });
       rethrow;
     } on Object catch (error, stack) {
-      AppLogger.instance.exception(
-        'run',
-        'snapshot.loadFailed',
-        error,
-        stack,
-        {'taskId': task.id},
-      );
+      AppLogger.instance.exception('run', 'snapshot.loadFailed', error, stack, {
+        'taskId': task.id,
+      });
       rethrow;
     }
   }

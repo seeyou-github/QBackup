@@ -375,4 +375,36 @@ void main() {
     );
     expect(service.uploads, ['backup/a.txt']);
   });
+
+  test('上传成功但整文件回退读不出来：不记失败、不中断运行', () async {
+    final service = EngineService();
+    // 假服务不喂 onSourceChunk，本地根下也没有这个文件：整文件回退一定读不
+    // 出来。传输已经成功，这里绝不能反过来把文件判失败——那会让整次运行报错、
+    // 快照也不写，下次全量重传。
+    final result = await engine(service).run(planOf([uploadOp('a.txt')]));
+
+    expect(result.succeeded, 1);
+    expect(result.hasFailures, isFalse);
+    expect(result.digests, isEmpty);
+    expect(service.uploads, ['backup/a.txt']);
+  });
+
+  test('空文件走管道摘要，不落整文件回退', () async {
+    final dir = await Directory.systemTemp.createTemp('engine_empty');
+    addTearDown(() => dir.delete(recursive: true));
+    await File('${dir.path}/empty.txt').create();
+
+    final result = await TransferEngine(
+      service: EngineService(),
+      remote: cfg,
+      localRoot: dir.path,
+      remoteRoot: 'backup',
+      retry: RetryPolicy(sleep: (_) async {}),
+    ).run(planOf([uploadOp('empty.txt', size: 0)]));
+
+    expect(result.succeeded, 1);
+    expect(result.hasFailures, isFalse);
+    // 空内容的 MD5；整文件回退读空流拿不到摘要，会直接抛 StateError。
+    expect(result.digests['empty.txt'], 'd41d8cd98f00b204e9800998ecf8427e');
+  });
 }

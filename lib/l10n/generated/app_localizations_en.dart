@@ -620,6 +620,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get diffTagTimestampOnly => 'Timestamp only';
 
   @override
+  String get snapshotMissing =>
+      'The target folder already contains files, but the content snapshot written by the last sync is missing. The snapshot is the record used to decide which files can be skipped; without it the app cannot tell whether the existing files are trustworthy, and continuing may delete them as extras.';
+
+  @override
+  String get snapshotMissingAction => 'Clear the target and start over';
+
+  @override
+  String get snapshotMissingConfirm =>
+      'All files under the target folder will be deleted (the .qbackup snapshot folder is kept), then the sync restarts as if it were the first run. This cannot be undone.';
+
+  @override
   String get diffRemotePathTitle => 'Remote path';
 
   @override

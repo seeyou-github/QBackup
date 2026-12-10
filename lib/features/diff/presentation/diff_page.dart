@@ -108,6 +108,50 @@ class _DiffPageState extends ConsumerState<DiffPage> {
     );
   }
 
+  /// 快照缺失的出路：确认后清空目标端（保留 `.qbackup/`），再重新扫描一次。
+  ///
+  /// 「取消」就是什么都不做——用户自己去远端处理，或换个远端目录。
+  Future<void> _resolveSnapshotMissing() async {
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.snapshotMissingAction),
+        content: Text(l10n.snapshotMissingConfirm),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            key: const Key('snapshot-missing-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.snapshotMissingAction),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await clearSnapshotMissingTarget(ref, widget.task);
+    } on Object catch (error, stack) {
+      AppLogger.instance.exception(
+        'ui',
+        'diff.snapshotMissing.clearFailed',
+        error,
+        stack,
+        {'taskId': widget.task.id},
+      );
+      if (!mounted) return;
+      await showAppAlert(
+        context,
+        error is AppError ? error.summary : error.toString(),
+      );
+      return;
+    }
+    ref.invalidate(diffProvider(widget.task));
+  }
+
   /// 用系统文件管理器打开本地目录；打不开就提示，不拦页面。
   Future<void> _openPath(String path) async {
     final l10n = AppLocalizations.of(context)!;
@@ -164,16 +208,29 @@ class _DiffPageState extends ConsumerState<DiffPage> {
           ],
         ),
       ),
-      error: (error, _) => EmptyState(
-        icon: Icons.error_outline,
-        title: l10n.loadFailed,
-        body: switch (error) {
-          AppError(:final summary) => summary,
-          _ => error.toString(),
-        },
-        actionLabel: l10n.retry,
-        onAction: () => ref.invalidate(diffProvider(widget.task)),
-      ),
+      error: (error, _) {
+        // 快照缺失有专门出路：只有它能给出「清空目标端并重新开始」这个动作，
+        // 其它错误一律只给「重试」——重试对快照缺失没有任何帮助。
+        if (error is AppError && error.code == 'snapshot.missing') {
+          return EmptyState(
+            icon: Icons.error_outline,
+            title: l10n.loadFailed,
+            body: l10n.snapshotMissing,
+            actionLabel: l10n.snapshotMissingAction,
+            onAction: () => unawaited(_resolveSnapshotMissing()),
+          );
+        }
+        return EmptyState(
+          icon: Icons.error_outline,
+          title: l10n.loadFailed,
+          body: switch (error) {
+            AppError(:final summary) => summary,
+            _ => error.toString(),
+          },
+          actionLabel: l10n.retry,
+          onAction: () => ref.invalidate(diffProvider(widget.task)),
+        );
+      },
       data: (snapshot) => _DiffBody(
         snapshot: snapshot,
         onRefresh: () => ref.invalidate(diffProvider(widget.task)),

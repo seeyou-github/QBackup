@@ -232,10 +232,19 @@ class TransferEngine {
         // 管道里没拿到完整字节（本地 copy、源文件途中被改）时
         // 回退整文件哈希。快照是后续所有增量的基准，宁可贵一点也不能写错。
         final expected = op.source?.size ?? -1;
-        if (expected > 0 && hasher.bytes == expected) {
+        // 空文件同样走管道摘要：`expected > 0` 会把它推去整文件回退，而整文件
+        // 哈希读空流拿不到任何摘要，会直接抛 StateError。
+        if (expected >= 0 && hasher.bytes == expected) {
           return hasher.finish();
         }
-        return hashFile(localPath, ChecksumPolicy.md5);
+        // 传输**已经成功**，这里读不出来绝不能反过来把文件判失败——那会让整次
+        // 运行报错、快照也不写，下次全量重传。按「摘要未知」返回 null，收尾写
+        // 快照时会跳过该条目并记一条 warn。
+        try {
+          return await hashFile(localPath, ChecksumPolicy.md5);
+        } on Object {
+          return null;
+        }
       case TransferOpType.download:
         final handle = await service.download(
           remote,
