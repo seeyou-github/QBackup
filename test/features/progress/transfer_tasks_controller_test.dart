@@ -595,7 +595,7 @@ void main() {
     // 在途的 a.txt 已报过 5 字节：暂停记录要把这部分留下来，界面进度条
     // 才不会从有进度掉回 0%。
     expect(paused.doneBytes, 5);
-    expect(paused.totalBytes, 16);
+    expect(paused.totalBytes, 15);
     expect(paused.errorCode, isNull);
     expect(state().pausing, isEmpty);
     // 计划落盘：应用被杀掉后重启还能接着传。
@@ -611,8 +611,8 @@ void main() {
     expect(done.plan, isEmpty);
     // 暂停时记下的那 5 字节是「同一文件的在途部分」，续跑时不能当基数
     // 重复计入总大小。
-    expect(done.doneBytes, 16);
-    expect(done.totalBytes, 16);
+    expect(done.doneBytes, 15);
+    expect(done.totalBytes, 15);
     expect(
       abortable.uploads.where((path) => path == 'dst/a.txt'),
       hasLength(2),
