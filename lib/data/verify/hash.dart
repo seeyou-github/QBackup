@@ -290,4 +290,3 @@ void _digestWorker(List<Object?> message) async {
   }
   reply.send(<Object?>[_endSignal, '', null]);
 }
-

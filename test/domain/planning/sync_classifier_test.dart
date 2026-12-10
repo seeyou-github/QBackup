@@ -11,12 +11,8 @@ import 'package:qbackup/domain/planning/diff_planner.dart';
 void main() {
   final t0 = DateTime.utc(2026, 12, 1, 10, 0, 0);
 
-  FsEntry file(String path, {int size = 4, DateTime? at}) => FsEntry(
-    path: path,
-    isDirectory: false,
-    size: size,
-    modified: at ?? t0,
-  );
+  FsEntry file(String path, {int size = 4, DateTime? at}) =>
+      FsEntry(path: path, isDirectory: false, size: size, modified: at ?? t0);
 
   SyncEntry snap({int size = 4, DateTime? at, String? md5 = 'digest'}) =>
       SyncEntry(
@@ -77,10 +73,7 @@ void main() {
     test('mtime 只差毫秒（同一秒）→ 仍算未变', () {
       final result = classify(
         local: {
-          'a.txt': file(
-            'a.txt',
-            at: t0.add(const Duration(milliseconds: 700)),
-          ),
+          'a.txt': file('a.txt', at: t0.add(const Duration(milliseconds: 700))),
         },
         remote: {'a.txt': file('a.txt')},
         snapshot: {'a.txt': snap()},
@@ -181,9 +174,7 @@ void main() {
 
     test('目录不参与文件判定', () {
       final result = classify(
-        local: {
-          'dir': const FsEntry(path: 'dir', isDirectory: true),
-        },
+        local: {'dir': const FsEntry(path: 'dir', isDirectory: true)},
         remote: {'olddir': const FsEntry(path: 'olddir', isDirectory: true)},
       );
 

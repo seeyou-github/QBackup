@@ -88,9 +88,7 @@ void main() {
   });
 
   test('进度回调报到总数与完成数', () async {
-    final jobs = [
-      for (var i = 0; i < 3; i++) await job('p$i.txt', 'x$i'),
-    ];
+    final jobs = [for (var i = 0; i < 3; i++) await job('p$i.txt', 'x$i')];
     final events = <({int done, int total})>[];
 
     await DigestBatch(concurrency: 2).run(
@@ -108,10 +106,8 @@ void main() {
       for (var i = 0; i < 4; i++) await job('c$i.txt', 'payload-$i'),
     ];
 
-    final result = await DigestBatch(concurrency: 2).run(
-      jobs,
-      isCancelled: () => true,
-    );
+    final result = await DigestBatch(concurrency: 2)
+        .run(jobs, isCancelled: () => true);
 
     // 取消不抛异常：调用方按「返回里缺了谁」当作算不出来即可
     expect(result.length, lessThanOrEqualTo(4));

@@ -9,12 +9,8 @@ void main() {
   final t0 = DateTime.utc(2026, 12, 1, 10, 0, 0);
   final t1 = DateTime.utc(2026, 12, 2, 10, 0, 0);
 
-  FsEntry file(String path, {int size = 4, DateTime? at}) => FsEntry(
-    path: path,
-    isDirectory: false,
-    size: size,
-    modified: at ?? t1,
-  );
+  FsEntry file(String path, {int size = 4, DateTime? at}) =>
+      FsEntry(path: path, isDirectory: false, size: size, modified: at ?? t1);
 
   SyncEntry snap({int size = 4, DateTime? at, String md5 = 'old'}) => SyncEntry(
     size: size,
@@ -120,10 +116,7 @@ void main() {
         'old/keep.txt': file('old/keep.txt'),
         'old/gone.txt': file('old/gone.txt'),
       },
-      snapshot: {
-        'old/keep.txt': snap(),
-        'old/gone.txt': snap(),
-      },
+      snapshot: {'old/keep.txt': snap(), 'old/gone.txt': snap()},
     );
 
     final deletes = result.operations.where((op) => op.isDelete).toList();
@@ -135,12 +128,8 @@ void main() {
   test('删除数超过阈值 → deleteLimitExceeded，由运行层决定是否中止', () {
     final result = plan(
       local: const {},
-      remote: {
-        for (var i = 0; i < 3; i++) 'f$i.txt': file('f$i.txt'),
-      },
-      snapshot: {
-        for (var i = 0; i < 3; i++) 'f$i.txt': snap(),
-      },
+      remote: {for (var i = 0; i < 3; i++) 'f$i.txt': file('f$i.txt')},
+      snapshot: {for (var i = 0; i < 3; i++) 'f$i.txt': snap()},
       maxDelete: 2,
     );
 

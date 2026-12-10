@@ -825,8 +825,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     final paused = running.pausing && remaining.isNotEmpty;
     // 上传暂停后继续一定从头传：WebDAV 的 PUT 没有可用的断点续传语义，
     // 已传的字节在远端只是一个被覆盖的半成品。界面要提前说清楚。
-    final resumeFromStart =
-        paused && task.isUpload && interruptedBytes > 0;
+    final resumeFromStart = paused && task.isUpload && interruptedBytes > 0;
     _patch(
       task.id,
       (value) => value.copyWith(

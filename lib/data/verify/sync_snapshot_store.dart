@@ -33,8 +33,7 @@ class SyncSnapshotStore {
   final String remoteRoot;
   final SnapshotMove? move;
 
-  String pathFor() =>
-      PathUtils.join(remoteRoot, SyncSnapshot.relativePath);
+  String pathFor() => PathUtils.join(remoteRoot, SyncSnapshot.relativePath);
 
   /// 读取快照。
   ///

@@ -741,10 +741,7 @@ class WebDavClient implements RangeSource {
       final response = await _send(
         'MOVE',
         _uri(from),
-        headers: {
-          'Destination': _uri(to).toString(),
-          'Overwrite': 'T',
-        },
+        headers: {'Destination': _uri(to).toString(), 'Overwrite': 'T'},
       );
       await _ensure(response, from, {200, 201, 204});
       // 源没了、目标多了一棵新树，两边的缓存都不能再信。

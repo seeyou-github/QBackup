@@ -122,7 +122,11 @@ void main() {
     await expectLater(
       store.load(),
       throwsA(
-        isA<AppError>().having((error) => error.code, 'code', 'snapshot.notFound'),
+        isA<AppError>().having(
+          (error) => error.code,
+          'code',
+          'snapshot.notFound',
+        ),
       ),
     );
   });
@@ -133,7 +137,11 @@ void main() {
     await expectLater(
       store.load(),
       throwsA(
-        isA<AppError>().having((error) => error.code, 'code', 'snapshot.corrupt'),
+        isA<AppError>().having(
+          (error) => error.code,
+          'code',
+          'snapshot.corrupt',
+        ),
       ),
     );
   });
@@ -183,7 +191,11 @@ void main() {
       await expectLater(
         store.loadOrColdStart(targetHasPayload: false, remotePath: 'backup'),
         throwsA(
-          isA<AppError>().having((error) => error.code, 'code', 'snapshot.corrupt'),
+          isA<AppError>().having(
+            (error) => error.code,
+            'code',
+            'snapshot.corrupt',
+          ),
         ),
       );
     });

@@ -152,7 +152,9 @@ class SyncSnapshot {
     }
     final snapshot = SyncSnapshot.fromJson(decoded.cast<String, Object?>());
     if (snapshot.version != currentVersion) {
-      throw FormatException('snapshot.decode: unsupported version ${snapshot.version}');
+      throw FormatException(
+        'snapshot.decode: unsupported version ${snapshot.version}',
+      );
     }
     return snapshot;
   }

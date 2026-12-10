@@ -195,39 +195,21 @@ class SyncPlanner {
 
       if (known == null) {
         // 没有任何内容基准：保守重传一遍。传完这份快照就有基准了。
-        decided.add(
-          TransferOp(
-            type: writeType,
-            path: path,
-            source: entry,
-          ),
-        );
+        decided.add(TransferOp(type: writeType, path: path, source: entry));
         statuses[path] = DiffFileStatus.modified;
         continue;
       }
 
       if (existing.size != known.size) {
         // 目标端被外部改过（3.4）：按快照重传一份回去。
-        decided.add(
-          TransferOp(
-            type: writeType,
-            path: path,
-            source: entry,
-          ),
-        );
+        decided.add(TransferOp(type: writeType, path: path, source: entry));
         statuses[path] = DiffFileStatus.modified;
         continue;
       }
 
       if (entry.size != known.size) {
         // 3.2：大小变了，必然要传。
-        decided.add(
-          TransferOp(
-            type: writeType,
-            path: path,
-            source: entry,
-          ),
-        );
+        decided.add(TransferOp(type: writeType, path: path, source: entry));
         statuses[path] = DiffFileStatus.modified;
         continue;
       }
@@ -321,11 +303,7 @@ class SyncPlanner {
       }
       // 3.3 不同（或算不出来）：上传。
       operations.add(
-        TransferOp(
-          type: writeType,
-          path: candidate.path,
-          source: entry,
-        ),
+        TransferOp(type: writeType, path: candidate.path, source: entry),
       );
       statuses[candidate.path] = DiffFileStatus.modified;
       modified++;
