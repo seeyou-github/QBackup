@@ -8,6 +8,7 @@ import '../features/compress_tasks/presentation/compress_task_detail_page.dart';
 import '../features/compress_tasks/presentation/compress_task_editor_page.dart';
 import '../features/compress_tasks/presentation/compress_tasks_page.dart';
 import '../features/diff/presentation/diff_page.dart';
+import '../features/profile/application/hide_compress_controller.dart';
 import '../features/profile/backup_restore/presentation/backup_restore_page.dart';
 import '../features/profile/global_excludes/presentation/global_excludes_page.dart';
 import '../features/profile/presentation/profile_page.dart';
@@ -28,8 +29,20 @@ import 'shell/app_shell.dart';
 /// 根 Navigator 整屏覆盖，桌面端看起来就是「二级页面挡住了左侧栏」。
 final GoRouter appRouter = GoRouter(
   // 启动直接进「压缩」分类：压缩是主流程，同步是它的补充。
+  // Android 上「隐藏压缩页面」默认开启时，下面的 redirect 会立刻改道到「同步」。
   initialLocation: '/compress',
   observers: [LogNavigatorObserver()],
+  // 用户在设置里切换「隐藏压缩页面」后立刻重新判定：当前若停在压缩页，
+  // 不能等到下次点击导航才生效。
+  refreshListenable: compressRouteHidden,
+  redirect: (context, state) {
+    if (!compressRouteHidden.value) return null;
+    final path = state.uri.path;
+    // 压缩分类的整棵子树（列表 / 编辑 / 详情）一起挡掉：藏了入口还留着
+    // 深链或系统恢复的路径能进去，等于没藏。
+    if (path == '/compress' || path.startsWith('/compress/')) return '/tasks';
+    return null;
+  },
   routes: [
     StatefulShellRoute.indexedStack(
       builder: (context, state, navigationShell) =>

@@ -200,6 +200,18 @@ abstract class AppLocalizations {
   /// **'主题模式'**
   String get themeModeTitle;
 
+  /// No description provided for @hideCompressTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'隐藏压缩页面'**
+  String get hideCompressTitle;
+
+  /// No description provided for @hideCompressHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启后不显示「压缩」分类与其页面；已有的压缩任务与产物不受影响'**
+  String get hideCompressHint;
+
   /// No description provided for @globalExcludes.
   ///
   /// In zh, this message translates to:

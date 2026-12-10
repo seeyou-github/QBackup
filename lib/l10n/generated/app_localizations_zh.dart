@@ -61,6 +61,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get themeModeTitle => '主题模式';
 
   @override
+  String get hideCompressTitle => '隐藏压缩页面';
+
+  @override
+  String get hideCompressHint => '开启后不显示「压缩」分类与其页面；已有的压缩任务与产物不受影响';
+
+  @override
   String get globalExcludes => '全局排除';
 
   @override

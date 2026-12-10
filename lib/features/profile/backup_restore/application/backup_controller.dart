@@ -8,6 +8,7 @@ import '../../../../domain/backup/auto_backup_config.dart';
 import '../../../../domain/backup/bundle.dart';
 import '../../../../domain/models/remote.dart';
 import '../../../../domain/services/remote_service.dart';
+import '../../application/hide_compress_controller.dart';
 
 /// 页面状态：远端历史 + 忙碌标记 + 最近一次提示。
 class BackupPageState {
@@ -184,6 +185,8 @@ class BackupController extends AsyncNotifier<BackupPageState> {
     ref.invalidate(globalExcludesProvider);
     ref.invalidate(autoBackupConfigProvider);
     ref.invalidate(remoteLastSeenProvider);
+    // 设置段里的「隐藏压缩页面」也会被还原覆盖，重读一次才能立刻生效。
+    ref.invalidate(hideCompressProvider);
   }
 
   Future<void> deleteRemote(BackupEntry entry) => _guard(() async {

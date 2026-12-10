@@ -64,6 +64,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get themeModeTitle => 'Theme mode';
 
   @override
+  String get hideCompressTitle => 'Hide compress page';
+
+  @override
+  String get hideCompressHint =>
+      'Hides the Compress category and its pages; existing compress tasks and archives are kept';
+
+  @override
   String get globalExcludes => 'Global excludes';
 
   @override

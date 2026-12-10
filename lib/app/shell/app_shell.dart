@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/widgets/hover_box_button.dart';
+import '../../features/profile/application/hide_compress_controller.dart';
 import '../../features/progress/presentation/clear_progress_records.dart';
 import '../../l10n/generated/app_localizations.dart';
 import 'retry_prompt_host.dart';
@@ -39,6 +40,11 @@ class AppShell extends ConsumerWidget {
   /// 移动端把「压缩」放到「同步」右边：底部导航空间横向排列，
   /// 用户先看到的应该是最常用的同步。
   static const _mobileOrder = [1, 0, 2, 3, 4];
+
+  /// 桌面端的显示顺序；隐藏压缩页时去掉分支 0。
+  static const _desktopOrder = [0, 1, 2, 3, 4];
+  static const _desktopOrderWithoutCompress = [1, 2, 3, 4];
+  static const _mobileOrderWithoutCompress = [1, 2, 3, 4];
 
   /// 由外壳渲染顶栏的根路径；其余路径都是二级页面，自带 AppBar。
   static const _rootPaths = {
@@ -147,14 +153,19 @@ class AppShell extends ConsumerWidget {
     final location = GoRouter.of(context).state.uri.path;
     final isRoot = _rootPaths.contains(location);
     final addButton = _addButton(context, ref, l10n, index, mobile: false);
+    // 隐藏压缩页时导航项少一个：Rail 的 selectedIndex 是「第几项」，
+    // 不是 branch 索引，两套编号必须分开算，否则会选中相邻分类。
+    final compressHidden = ref.watch(compressPageHiddenProvider);
+    final order = compressHidden ? _desktopOrderWithoutCompress : _desktopOrder;
+    final selected = order.indexOf(index);
 
     return Scaffold(
       body: Row(
         children: [
           NavigationRail(
             minWidth: 88,
-            selectedIndex: index,
-            onDestinationSelected: _select,
+            selectedIndex: selected < 0 ? null : selected,
+            onDestinationSelected: (position) => _select(order[position]),
             labelType: NavigationRailLabelType.all,
             // 必须显式给颜色：NavigationRail 的 iconTheme 是整体替换而不是与默认值
             // 合并，只传 size 会把默认的 onSurfaceVariant 一起丢掉，深色主题下图标
@@ -176,11 +187,11 @@ class AppShell extends ConsumerWidget {
               color: scheme.onSurfaceVariant,
             ),
             destinations: [
-              for (var i = 0; i < labels.length; i++)
+              for (final branch in order)
                 NavigationRailDestination(
-                  icon: Icon(_icons[i]),
-                  selectedIcon: Icon(_selectedIcons[i]),
-                  label: Text(labels[i]),
+                  icon: Icon(_icons[branch]),
+                  selectedIcon: Icon(_selectedIcons[branch]),
+                  label: Text(labels[branch]),
                 ),
             ],
           ),
@@ -211,7 +222,9 @@ class AppShell extends ConsumerWidget {
     List<String> labels,
     int index,
   ) {
-    final position = _mobileOrder.indexOf(index);
+    final compressHidden = ref.watch(compressPageHiddenProvider);
+    final order = compressHidden ? _mobileOrderWithoutCompress : _mobileOrder;
+    final position = order.indexOf(index);
     final addButton = _addButton(context, ref, l10n, index, mobile: true);
     return Scaffold(
       appBar: AppBar(
@@ -227,10 +240,10 @@ class AppShell extends ConsumerWidget {
       bottomNavigationBar: NavigationBar(
         height: 64,
         selectedIndex: position < 0 ? 0 : position,
-        onDestinationSelected: (i) => _select(_mobileOrder[i]),
+        onDestinationSelected: (i) => _select(order[i]),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         destinations: [
-          for (final branch in _mobileOrder)
+          for (final branch in order)
             NavigationDestination(
               icon: Icon(_icons[branch], size: 22),
               selectedIcon: Icon(_selectedIcons[branch], size: 22),

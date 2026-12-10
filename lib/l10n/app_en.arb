@@ -17,6 +17,8 @@
   "themeLight": "Light",
   "themeDark": "Dark",
   "themeModeTitle": "Theme mode",
+  "hideCompressTitle": "Hide compress page",
+  "hideCompressHint": "Hides the Compress category and its pages; existing compress tasks and archives are kept",
   "globalExcludes": "Global excludes",
   "globalExcludesHint": "Global rules take precedence over task rules",
   "excludesDirsTitle": "Folder rules",

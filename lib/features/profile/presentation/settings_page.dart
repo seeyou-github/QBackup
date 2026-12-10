@@ -11,6 +11,7 @@ import '../../../core/widgets/app_alert.dart';
 import '../../../core/widgets/settings_section_card.dart';
 import '../../../domain/models/transfer_settings.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../application/hide_compress_controller.dart';
 import '../application/log_settings_controller.dart';
 import '../application/proxy_settings_controller.dart';
 import '../application/transfer_settings_controller.dart';
@@ -36,6 +37,10 @@ class SettingsPage extends ConsumerWidget {
     // 同步读一次系统代理（注册表 + 1 秒缓存），用来在副标题里告诉用户
     // 现在到底有没有代理可用——开关开着但没代理，也是一种「直连」。
     final proxy = ref.watch(systemProxyReaderProvider).read();
+    // 压缩页能不能藏，取决于平台（只有 Android 生效），所以开关本身也按
+    // 平台出现：桌面上摆一个「改了没反应」的开关比不摆更糟。
+    final canHideCompress = ref.watch(hideCompressAppliesProvider);
+    final compressHidden = ref.watch(compressPageHiddenProvider);
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.settingsTitle)),
@@ -76,6 +81,20 @@ class SettingsPage extends ConsumerWidget {
                   },
                 ),
               ),
+              if (canHideCompress)
+                SwitchListTile(
+                  key: const Key('settings-hide-compress-toggle'),
+                  secondary: const Icon(Icons.folder_off_outlined),
+                  title: Text(l10n.hideCompressTitle),
+                  subtitle: Text(l10n.hideCompressHint),
+                  value: compressHidden,
+                  onChanged: (value) {
+                    AppLogger.instance.info('ui', 'settings.hideCompress', {
+                      'hidden': value,
+                    });
+                    ref.read(hideCompressProvider.notifier).set(value);
+                  },
+                ),
             ],
           ),
           SettingsSectionCard(
