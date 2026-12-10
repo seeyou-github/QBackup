@@ -422,14 +422,21 @@ void main() {
     );
 
     Future<void> download() async {
+      final before = container.read(transferTasksProvider).tasks.length;
       await tester.longPress(find.text('a.txt'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('下载'));
       await tester.pump();
-      // 下载链路里有真实文件 I/O，得让出一次真实事件循环才会跑完。
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 200)),
-      );
+      // 下载链路里有真实文件 I/O：fake-async 下单次让出未必够，反复
+      // runAsync + pump 直到这一条新任务收尾。
+      for (var i = 0; i < 200; i++) {
+        final tasks = container.read(transferTasksProvider).tasks;
+        if (tasks.length > before && !tasks.first.active) break;
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
       await tester.pumpAndSettle();
     }
 

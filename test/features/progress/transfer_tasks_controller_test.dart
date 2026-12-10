@@ -109,7 +109,7 @@ class _UploadService extends FakeRemoteService {
         ),
       );
     }
-    onProgress?.call(await file.length());
+    onProgress?.call(file.lengthSync());
     final waiting = gate;
     return TransferHandle(
       remotePath: remotePath,
