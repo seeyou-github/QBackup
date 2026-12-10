@@ -41,6 +41,20 @@ class _FakeSource implements RangeSource {
   }
 }
 
+/// 旧断点续传请求会报 416 的假远端：模拟「暂停很久、服务端已不认旧 Range」。
+class _StaleResumeSource extends _FakeSource {
+  _StaleResumeSource(super.content);
+
+  @override
+  Future<RangeStream> read(String path, {required int offset, int? end}) async {
+    if (offset > 0) {
+      reads.add((path: path, offset: offset, end: end));
+      throw const AppError(AppErrorCategory.server, code: 'webdav.416');
+    }
+    return super.read(path, offset: offset, end: end);
+  }
+}
+
 void main() {
   late Directory dir;
   late String target;
@@ -97,6 +111,22 @@ void main() {
     expect(result.resumed, isTrue);
     expect(await File(target).readAsBytes(), expected(10));
     expect(await File('$target.partial').exists(), isFalse);
+  });
+
+  test('续传时服务端报错（旧 Range 失效）：清断点从 0 重下一次', () async {
+    await writePartial(expected(10).sublist(0, 4));
+    final source = _StaleResumeSource(expected(10));
+
+    final result = await const RangeDownloader().download(
+      source: source,
+      remotePath: 'a.bin',
+      localPath: target,
+    );
+
+    // 第一次按旧断点请求（4），服务端报错后清断点重来（0）。
+    expect(source.reads.map((read) => read.offset), [4, 0]);
+    expect(result.resumedFrom, 0);
+    expect(await File(target).readAsBytes(), expected(10));
   });
 
   test('服务端忽略 Range（200 全量）时截断重写，不重复追加', () async {

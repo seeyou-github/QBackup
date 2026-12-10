@@ -97,8 +97,43 @@ class RangeDownloader {
     CancellationToken? cancel,
   }) async {
     final target = File(localPath);
-    final partial = File('$localPath.partial');
     await target.parent.create(recursive: true);
+    final hadResumeState = await _hasResumeState(localPath);
+    try {
+      return await _downloadOnce(
+        source: source,
+        remotePath: remotePath,
+        localPath: localPath,
+        expectedSize: expectedSize,
+        onProgress: onProgress,
+        cancel: cancel,
+      );
+    } on AppError catch (error) {
+      // 暂停很久后再继续：服务端可能已经不认旧的 Range / 分段（416、404、
+      // 409…）。这种错用原断点重试没有意义，清掉断点、这个文件从 0 下一次。
+      if (!hadResumeState || !_restartFromZeroAfter(error)) rethrow;
+      await discardDownloadPartials(localPath);
+      return _downloadOnce(
+        source: source,
+        remotePath: remotePath,
+        localPath: localPath,
+        expectedSize: expectedSize,
+        onProgress: onProgress,
+        cancel: cancel,
+      );
+    }
+  }
+
+  Future<RangeDownloadResult> _downloadOnce({
+    required RangeSource source,
+    required String remotePath,
+    required String localPath,
+    int? expectedSize,
+    void Function(int doneBytes)? onProgress,
+    CancellationToken? cancel,
+  }) async {
+    final target = File(localPath);
+    final partial = File('$localPath.partial');
 
     final total = expectedSize ?? await source.sizeOf(remotePath);
     // 段长本身就是门槛：只有一段的文件分段没有意义，直接单流。
@@ -132,6 +167,26 @@ class RangeDownloader {
       cancel: cancel,
     );
   }
+
+  /// 本地是否留着可续的断点：单流 `.partial`，或分段下载的布局文件。
+  Future<bool> _hasResumeState(String localPath) async {
+    final partial = File('$localPath.partial');
+    if (await partial.exists() && await partial.length() > 0) return true;
+    return File('$localPath.partial.json').exists();
+  }
+
+  /// 续传断点失效时是否该丢掉重来。
+  ///
+  /// 只认服务端/配置/冲突/完整性错误（例如旧 Range 返回 416、旧分段目录被
+  /// 服务端清掉）：重来一次能救。网络错误保留断点交给上层重试；鉴权、磁盘、
+  /// 取消这些重来也没用。
+  static bool _restartFromZeroAfter(AppError error) => switch (error.category) {
+    AppErrorCategory.server ||
+    AppErrorCategory.config ||
+    AppErrorCategory.conflict ||
+    AppErrorCategory.integrity => true,
+    _ => false,
+  };
 
   /// 单流下载：从 `.partial` 长度处发一个 `Range` 请求，顺序追加。
   Future<RangeDownloadResult> _single({

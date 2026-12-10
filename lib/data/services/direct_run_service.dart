@@ -97,7 +97,11 @@ class DirectRunService {
     abort?.abortTransfers();
   }
 
-  /// 从 interrupted / paused 记录继续：已完成路径跳过，未完成部分重新扫描。
+  /// 从 interrupted / paused / failed / partial 记录继续：已完成路径跳过，
+  /// 未完成部分重新扫描。
+  ///
+  /// 失败 / 部分完成也能续：检查点里还留着已完成路径，失败文件的 `.partial`
+  /// 与新分块会话同样能续，所以「重试」不会把传完的文件再传一遍。
   Future<RunRecord> resume(
     String runId, {
     ExcludeRuleEngine? excludes,
@@ -114,7 +118,9 @@ class DirectRunService {
       );
     }
     if (previous.status != RunStatus.interrupted &&
-        previous.status != RunStatus.paused) {
+        previous.status != RunStatus.paused &&
+        previous.status != RunStatus.failed &&
+        previous.status != RunStatus.partial) {
       throw AppError(
         AppErrorCategory.config,
         code: 'run.notResumable',

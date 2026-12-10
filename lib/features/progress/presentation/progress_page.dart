@@ -552,6 +552,26 @@ class _TransferTile extends ConsumerWidget {
               ),
             ),
           ],
+          // 失败 / 部分完成：留一个「重试」入口，只重跑没传完的文件。
+          if (!active &&
+              !task.paused &&
+              task.errorCode != null &&
+              task.errorCode != 'run.cancelled' &&
+              (task.status == TransferTaskStatus.failed ||
+                  task.status == TransferTaskStatus.partial)) ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: Key('transfer-retry-$taskId'),
+                style: _tileButtonStyle,
+                onPressed: () =>
+                    ref.read(transferTasksProvider.notifier).retry(taskId),
+                icon: const Icon(Icons.refresh, size: 16),
+                label: Text(l10n.retry),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -847,10 +867,17 @@ class _ActiveError extends ConsumerWidget {
     final theme = Theme.of(context);
     final state = ref.watch(
       runControllerProvider.select(
-        (state) => (errorCode: state.errorCode, running: state.running),
+        (state) => (
+          errorCode: state.errorCode,
+          // 部分完成（有文件失败）不走异常通道，错误码只在记录里。
+          recordError: state.record?.error?.code,
+          running: state.running,
+          // 压缩任务有独立的重跑入口（还要过口令门禁），这里不给通用重试。
+          compress: state.task?.mode == TransferMode.compress,
+        ),
       ),
     );
-    final errorCode = state.errorCode;
+    final errorCode = state.errorCode ?? state.recordError;
     if (errorCode == null) return const SizedBox.shrink();
 
     // 取消是用户自己按的，不该用报错的红色——只在日志里留一条「已取消」。
@@ -894,6 +921,20 @@ class _ActiveError extends ConsumerWidget {
             },
             icon: const Icon(Icons.refresh, size: 16),
             label: Text(l10n.manifestRetryAction),
+          ),
+        ],
+        // 网络等异常：重试复用原记录与检查点，已完成文件不重做。
+        if (!state.running &&
+            !state.compress &&
+            errorCode != manifestErrorCode &&
+            errorCode != 'run.cancelled') ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const Key('progress-retry-run'),
+            onPressed: () =>
+                ref.read(runControllerProvider.notifier).retryRun(),
+            icon: const Icon(Icons.refresh, size: 16),
+            label: Text(l10n.retry),
           ),
         ],
       ],

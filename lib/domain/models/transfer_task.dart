@@ -124,6 +124,7 @@ class TransferTask {
   TransferTask copyWith({
     TransferTaskStatus? status,
     DateTime? finishedAt,
+    bool clearFinishedAt = false,
     int? totalFiles,
     int? doneFiles,
     int? failedFiles,
@@ -140,7 +141,7 @@ class TransferTask {
     targetDir: targetDir,
     status: status ?? this.status,
     startedAt: startedAt,
-    finishedAt: finishedAt ?? this.finishedAt,
+    finishedAt: clearFinishedAt ? null : (finishedAt ?? this.finishedAt),
     totalFiles: totalFiles ?? this.totalFiles,
     doneFiles: doneFiles ?? this.doneFiles,
     failedFiles: failedFiles ?? this.failedFiles,

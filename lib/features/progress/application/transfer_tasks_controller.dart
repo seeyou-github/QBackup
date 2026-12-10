@@ -348,9 +348,6 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       await _finish(id, TransferTaskStatus.failed, 'remote.notFound');
       return;
     }
-    final service = ref.read(remoteServiceProvider);
-    final running = _RunningTransfer(service);
-    _running[id] = running;
     // 状态先回到「运行中」：界面立刻从「继续」变回进度条。
     _patch(
       id,
@@ -362,6 +359,68 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       'kind': task.kind.name,
       'remaining': task.plan.length,
     });
+    await _runItems(id, task, remote, task.plan);
+  }
+
+  /// 重试一条已结束、还有没传完文件的传输（网络重试仍失败后的「重试」）。
+  ///
+  /// 只重跑失败 / 未完成的文件：已完成的保留；下载从 `.partial` / 已完成
+  /// 分段续传，上传沿用旧分块会话，所以重试不丢进度。
+  Future<void> retry(String id) async {
+    await _ready;
+    final task = _find(id);
+    if (task == null || task.active || task.paused) return;
+    if (_running.containsKey(id)) return;
+    if (task.errorCode == null || task.errorCode == 'run.cancelled') return;
+    final files = await ensureFiles(id);
+    if (files == null) return;
+    // 失败项优先；没有明确失败标记时退回「所有还没完成的项」（例如中途被
+    // 致命错误打断，后面的文件根本没开始）。
+    final pending = [
+      for (final item in files.items)
+        if (!files.done.contains(item.key)) item,
+    ];
+    if (pending.isEmpty) return;
+    final remote = await ref
+        .read(remoteRepositoryProvider)
+        .findById(task.remoteId);
+    if (remote == null) {
+      await _finish(id, TransferTaskStatus.failed, 'remote.notFound');
+      return;
+    }
+    // 清掉失败 / 在途标记：界面回到「待传」，重跑时再按结果标 active / 完成。
+    for (final item in pending) {
+      files.failed.remove(item.key);
+      files.inFlight.remove(item.key);
+    }
+    _patch(
+      id,
+      (value) => value.copyWith(
+        status: TransferTaskStatus.running,
+        clearError: true,
+        clearFinishedAt: true,
+        plan: pending,
+      ),
+    );
+    _scheduleItemSave(id, immediate: true);
+    AppLogger.instance.info('transfer', 'retry', {
+      'id': id,
+      'kind': task.kind.name,
+      'remaining': pending.length,
+    });
+    await _runItems(id, task, remote, pending);
+  }
+
+  /// 跑一组已确定的项（继续 / 重试共用）：建服务、挂进度泵、收尾。
+  Future<void> _runItems(
+    String id,
+    TransferTask task,
+    RemoteConfig remote,
+    List<TransferPlanItem> items,
+  ) async {
+    final service = ref.read(remoteServiceProvider);
+    final running = _RunningTransfer(service);
+    _running[id] = running;
     await _foregroundBegin(task.label);
     final download = task.isUpload
         ? null
@@ -385,7 +444,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         running,
         baseDoneFiles: task.doneFiles,
         baseDoneBytes: task.doneBytes,
-        plan: () async => task.plan,
+        plan: () async => items,
         run: (items, onFile, onBytes) async {
           final byKey = {for (final item in items) item.key: item};
           if (upload != null) {

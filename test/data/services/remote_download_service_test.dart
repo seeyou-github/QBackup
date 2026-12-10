@@ -51,6 +51,32 @@ class _DownloadService extends FakeRemoteService {
   }
 }
 
+/// 第一次下载抛指定错误、之后正常：验证「网络异常自动重试一次」。
+class _FlakyDownloadService extends _DownloadService {
+  _FlakyDownloadService(this.error);
+
+  final AppError error;
+  int calls = 0;
+
+  @override
+  Future<TransferHandle> download(
+    RemoteConfig cfg,
+    String remotePath,
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
+    calls++;
+    if (calls == 1) {
+      return TransferHandle(
+        remotePath: remotePath,
+        localPath: localPath,
+        done: Future<void>.delayed(Duration.zero, () => throw error),
+      );
+    }
+    return super.download(cfg, remotePath, localPath, onProgress: onProgress);
+  }
+}
+
 void main() {
   late Directory target;
   late _DownloadService service;
@@ -191,6 +217,51 @@ void main() {
       ).exists(),
       isFalse,
     );
+  });
+
+  test('网络异常自动重试一次：第二次成功就不算失败', () async {
+    const error = AppError(AppErrorCategory.network, code: 'webdav.network');
+    final flaky = _FlakyDownloadService(error);
+    flaky.seed('r1', 'src', [
+      const RemoteEntry(path: 'src/a.txt', isDirectory: false, size: 10),
+    ]);
+    final run = RemoteDownloadService(
+      service: flaky,
+      remote: _remote,
+      targetDir: target.path,
+    );
+    final items = await run.plan([
+      const RemoteEntry(path: 'src', isDirectory: true),
+    ]);
+
+    final outcome = await run.run(items);
+
+    expect(flaky.calls, 2);
+    expect(outcome.done, 1);
+    expect(outcome.failed, 0);
+    expect(outcome.errorCode, isNull);
+  });
+
+  test('非网络错误不自动重试', () async {
+    const error = AppError(AppErrorCategory.config, code: 'webdav.notFound');
+    final flaky = _FlakyDownloadService(error);
+    flaky.seed('r1', 'src', [
+      const RemoteEntry(path: 'src/a.txt', isDirectory: false, size: 10),
+    ]);
+    final run = RemoteDownloadService(
+      service: flaky,
+      remote: _remote,
+      targetDir: target.path,
+    );
+    final items = await run.plan([
+      const RemoteEntry(path: 'src', isDirectory: true),
+    ]);
+
+    final outcome = await run.run(items);
+
+    expect(flaky.calls, 1);
+    expect(outcome.failed, 1);
+    expect(outcome.errorCode, 'webdav.notFound');
   });
 
   test('暂停断连保留 .partial，继续时才能从断点续传', () async {

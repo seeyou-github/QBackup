@@ -94,36 +94,51 @@ class RemoteUploadService {
         cancelled = true;
         break;
       }
-      try {
-        final handle = await service.upload(
-          remote,
-          item.localPath,
-          item.remotePath,
-          onProgress: (done) => onBytes?.call(item, done),
-        );
-        await handle.done;
-        done++;
-        bytes += item.size;
-        onFile?.call(item, true);
-      } on AppError catch (error) {
-        // 取消会强行断掉在途连接，正在传的那个文件必然抛网络错误；它不是
-        // 「上传失败」，既不该记进 failed，也不该触发 onFile(false)。
-        if (isCancelled?.call() ?? false) {
-          cancelled = true;
+      // 网络抖动自动重试一次：服务端支持分块时会跳过已上传的块，进度不丢；
+      // 整文件 PUT 只能重传这一个文件，其余文件的进度不受影响。
+      var attempt = 0;
+      while (true) {
+        attempt++;
+        try {
+          final handle = await service.upload(
+            remote,
+            item.localPath,
+            item.remotePath,
+            onProgress: (done) => onBytes?.call(item, done),
+          );
+          await handle.done;
+          done++;
+          bytes += item.size;
+          onFile?.call(item, true);
+          break;
+        } on AppError catch (error) {
+          // 取消会强行断掉在途连接，正在传的那个文件必然抛网络错误；它不是
+          // 「上传失败」，既不该记进 failed，也不该触发 onFile(false)。
+          if (isCancelled?.call() ?? false) {
+            cancelled = true;
+            break;
+          }
+          if (attempt == 1 && error.category == AppErrorCategory.network) {
+            continue;
+          }
+          failed++;
+          errorCode ??= error.code ?? 'remote.uploadFailed';
+          onFile?.call(item, false);
+          break;
+        } on Object {
+          if (isCancelled?.call() ?? false) {
+            cancelled = true;
+            break;
+          }
+          // 裸 IO/流异常按网络抖动处理，同样只自动重试一次。
+          if (attempt == 1) continue;
+          failed++;
+          errorCode ??= 'remote.uploadFailed';
+          onFile?.call(item, false);
           break;
         }
-        failed++;
-        errorCode ??= error.code ?? 'remote.uploadFailed';
-        onFile?.call(item, false);
-      } on Object {
-        if (isCancelled?.call() ?? false) {
-          cancelled = true;
-          break;
-        }
-        failed++;
-        errorCode ??= 'remote.uploadFailed';
-        onFile?.call(item, false);
       }
+      if (cancelled) break;
     }
     return RemoteUploadOutcome(
       done: done,

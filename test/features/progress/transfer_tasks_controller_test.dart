@@ -8,6 +8,7 @@ import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/data/local/transfer_item_store.dart';
 import 'package:qbackup/data/local/transfer_task_store.dart';
+import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/remote_entry.dart';
@@ -17,6 +18,7 @@ import 'package:qbackup/domain/services/remote_service.dart';
 import 'package:qbackup/features/progress/application/transfer_tasks_controller.dart';
 
 import '../../support/fake_remote_service.dart';
+import '../../support/tmp_config.dart';
 
 const _remote = RemoteConfig(
   id: 'r1',
@@ -188,8 +190,10 @@ void main() {
   late _UploadService uploader;
   late ProviderContainer container;
 
-  setUp(() {
+  setUp(() async {
     dir = Directory.systemTemp.createTempSync('qbackup_transfer_');
+    // 继续 / 重试要按 remoteId 找回配置。
+    await RemoteRepository(tmpRemotes()).save(_remote);
     store = _MemoryStore();
     downloader = _DownloadService();
     uploader = _UploadService();
@@ -593,6 +597,40 @@ void main() {
       abortable.uploads.where((path) => path == 'dst/a.txt'),
       hasLength(2),
     );
+  });
+
+  test('传输失败后重试：只补没完成的文件，已完成的不重传', () async {
+    useUploadService();
+    uploader.failing.add('dst/a.txt');
+    final files = await localFiles();
+
+    await container
+        .read(transferTasksProvider.notifier)
+        .startUpload(
+          remote: _remote,
+          files: files,
+          targetDir: 'dst',
+          label: 'a.txt',
+        );
+    await Future<void>.delayed(Duration.zero);
+
+    final id = state().tasks.single.id;
+    final failed = state().tasks.single;
+    expect(failed.status, TransferTaskStatus.partial);
+    expect(failed.failedFiles, 1);
+    // 网络异常已自动重试过一次：a.txt 被请求了两次。
+    expect(uploader.uploads.where((path) => path == 'dst/a.txt'), hasLength(2));
+
+    uploader.failing.clear();
+    await container.read(transferTasksProvider.notifier).retry(id);
+
+    final done = state().tasks.single;
+    expect(done.status, TransferTaskStatus.success);
+    expect(done.doneFiles, 2);
+    expect(done.plan, isEmpty);
+    // b.txt 已经传完，不再重传；只补 a.txt。
+    expect(uploader.uploads.where((path) => path == 'dst/b.txt'), hasLength(1));
+    expect(uploader.uploads.where((path) => path == 'dst/a.txt'), hasLength(3));
   });
 
   test('暂停下载：已完成的不重做，继续只传剩下的', () async {

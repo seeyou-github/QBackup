@@ -208,6 +208,21 @@ class RunController extends Notifier<RunViewState> {
     );
   }
 
+  /// 失败 / 部分完成后点「重试」：复用原记录与检查点，已完成文件不重做。
+  ///
+  /// 压缩任务不走这里：它有独立的口令门禁与重跑入口，直接 resume 会缺口令。
+  Future<void> retryRun() async {
+    final record = state.record;
+    final task = state.task;
+    if (state.running || record == null || task == null) return;
+    if (task.mode == TransferMode.compress) return;
+    if (record.status != RunStatus.failed &&
+        record.status != RunStatus.partial) {
+      return;
+    }
+    await resume(task, record);
+  }
+
   /// 放弃中断的运行：标记为 cancelled，不再续跑。
   Future<void> abandon(RunRecord record) async {
     if (state.running) return;

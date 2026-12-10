@@ -165,44 +165,58 @@ class WebDavChunkUploader {
       );
     }
 
-    var created = false;
-    try {
-      await sink.mkdir(plan.chunkDir);
-      created = true;
+    // 第一次先按「跳过已存在块」续传；如果服务端已经不认这个旧会话（分块目录
+    // 被清掉、会话过期、组装 404…），把目录清掉从 0 重传一次。
+    var resumeRetryUsed = false;
+    while (true) {
+      var created = false;
+      var hadExisting = false;
+      try {
+        await sink.mkdir(plan.chunkDir);
+        created = true;
 
-      final existing = await _existingChunks(plan);
-      final pending = plan.missing(existing);
-      var done = plan.existingBytes(existing);
-      onProgress?.call(done);
+        final existing = await _existingChunks(plan);
+        hadExisting = existing.isNotEmpty;
+        final pending = plan.missing(existing);
+        var done = plan.existingBytes(existing);
+        onProgress?.call(done);
 
-      if (pending.isNotEmpty) {
-        await _putChunks(
-          plan: plan,
-          file: file,
-          pending: pending,
-          totalBytes: totalBytes,
-          cancel: cancel,
-          onChunkDone: (bytes) {
-            done += bytes;
-            onProgress?.call(done);
-          },
+        if (pending.isNotEmpty) {
+          await _putChunks(
+            plan: plan,
+            file: file,
+            pending: pending,
+            totalBytes: totalBytes,
+            cancel: cancel,
+            onChunkDone: (bytes) {
+              done += bytes;
+              onProgress?.call(done);
+            },
+          );
+        }
+
+        cancel?.throwIfCancelled();
+        // 组装：`.file` 是「把该目录的块拼成目标文件」的约定标记。
+        await sink.move(
+          '${plan.chunkDir}/.file',
+          remotePath,
+          headers: {'OC-Total-Length': '$totalBytes'},
         );
+        return plan;
+      } catch (error) {
+        // 暂停很久后再继续：旧分块会话可能已被服务端清掉 / 不认。跳过旧块
+        // 没有意义，清掉目录从 0 重传一次。
+        if (!resumeRetryUsed && hadExisting && _restartFromZeroAfter(error)) {
+          resumeRetryUsed = true;
+          await _cleanup(plan.chunkDir);
+          continue;
+        }
+        // 网络中断（含暂停断连 / 自动重试）保留分块目录：下次按已存在的块续传，
+        // 删了就只能从头再传。其余错误（目录冲突、服务端不认分块、源文件被
+        // 截断…）照旧清理，别在服务端堆积半成品。
+        if (created && !_keepChunksAfter(error)) await _cleanup(plan.chunkDir);
+        rethrow;
       }
-
-      cancel?.throwIfCancelled();
-      // 组装：`.file` 是「把该目录的块拼成目标文件」的约定标记。
-      await sink.move(
-        '${plan.chunkDir}/.file',
-        remotePath,
-        headers: {'OC-Total-Length': '$totalBytes'},
-      );
-      return plan;
-    } catch (error) {
-      // 网络中断（含暂停断连 / 自动重试）保留分块目录：下次按已存在的块续传，
-      // 删了就只能从头再传。其余错误（目录冲突、服务端不认分块、源文件被
-      // 截断…）照旧清理，别在服务端堆积半成品。
-      if (created && !_keepChunksAfter(error)) await _cleanup(plan.chunkDir);
-      rethrow;
     }
   }
 
@@ -325,6 +339,20 @@ class WebDavChunkUploader {
   /// 网络错误只说明这次连接断了，不代表分块路线走不通：保留分块目录续传。
   static bool _keepChunksAfter(Object error) =>
       error is AppError && error.category == AppErrorCategory.network;
+
+  /// 旧分块会话失效时是否该丢掉目录、从 0 重传一次。
+  ///
+  /// 只认服务端/配置/冲突/完整性错误（旧会话 404、组装 409…）；网络错误保留
+  /// 分块等上层重试，鉴权/磁盘/取消重来也没用。
+  static bool _restartFromZeroAfter(Object error) =>
+      error is AppError &&
+      switch (error.category) {
+        AppErrorCategory.server ||
+        AppErrorCategory.config ||
+        AppErrorCategory.conflict ||
+        AppErrorCategory.integrity => true,
+        _ => false,
+      };
 
   Future<void> _cleanup(String chunkDir) async {
     try {

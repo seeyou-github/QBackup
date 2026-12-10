@@ -101,45 +101,60 @@ class RemoteDownloadService {
         cancelled = true;
         break;
       }
-      try {
-        await Directory(p.dirname(item.localPath)).create(recursive: true);
-        final handle = await service.download(
-          remote,
-          item.entry.path,
-          item.localPath,
-          onProgress: (done) => onBytes?.call(item, done),
-        );
-        await handle.done;
-        done++;
-        bytes += item.size;
-        onFile?.call(item, true);
-      } on AppError catch (error) {
-        // 取消会强行断掉在途连接，正在下的那个文件必然抛网络错误；它不是
-        // 「下载失败」，既不该记进 failed，也不该触发 onFile(false)。
-        if (isCancelled?.call() ?? false) {
-          cancelled = true;
-          // 暂停保留 .partial，继续时 RangeDownloader 从这里续；只有「取消」
-          // 才是这次不要了，把半成品清掉。网络失败/进程被杀同样保留。
-          if (!(isPausing?.call() ?? false)) {
-            await discardDownloadPartials(item.localPath);
+      // 网络抖动自动重试一次：下载会从 `.partial` / 已完成分段续传，已完成
+      // 的文件也不会重做，所以重试不丢进度。
+      var attempt = 0;
+      while (true) {
+        attempt++;
+        try {
+          await Directory(p.dirname(item.localPath)).create(recursive: true);
+          final handle = await service.download(
+            remote,
+            item.entry.path,
+            item.localPath,
+            onProgress: (done) => onBytes?.call(item, done),
+          );
+          await handle.done;
+          done++;
+          bytes += item.size;
+          onFile?.call(item, true);
+          break;
+        } on AppError catch (error) {
+          // 取消会强行断掉在途连接，正在下的那个文件必然抛网络错误；它不是
+          // 「下载失败」，既不该记进 failed，也不该触发 onFile(false)。
+          if (isCancelled?.call() ?? false) {
+            cancelled = true;
+            // 暂停保留 .partial，继续时 RangeDownloader 从这里续；只有「取消」
+            // 才是这次不要了，把半成品清掉。网络失败/进程被杀同样保留。
+            if (!(isPausing?.call() ?? false)) {
+              await discardDownloadPartials(item.localPath);
+            }
+            break;
           }
+          if (attempt == 1 && error.category == AppErrorCategory.network) {
+            continue;
+          }
+          failed++;
+          errorCode ??= error.code ?? 'remote.downloadFailed';
+          onFile?.call(item, false);
+          break;
+        } on Object {
+          if (isCancelled?.call() ?? false) {
+            cancelled = true;
+            if (!(isPausing?.call() ?? false)) {
+              await discardDownloadPartials(item.localPath);
+            }
+            break;
+          }
+          // 裸 IO/流异常按网络抖动处理，同样只自动重试一次。
+          if (attempt == 1) continue;
+          failed++;
+          errorCode ??= 'remote.downloadFailed';
+          onFile?.call(item, false);
           break;
         }
-        failed++;
-        errorCode ??= error.code ?? 'remote.downloadFailed';
-        onFile?.call(item, false);
-      } on Object {
-        if (isCancelled?.call() ?? false) {
-          cancelled = true;
-          if (!(isPausing?.call() ?? false)) {
-            await discardDownloadPartials(item.localPath);
-          }
-          break;
-        }
-        failed++;
-        errorCode ??= 'remote.downloadFailed';
-        onFile?.call(item, false);
       }
+      if (cancelled) break;
     }
     return RemoteDownloadOutcome(
       done: done,

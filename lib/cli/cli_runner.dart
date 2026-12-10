@@ -69,7 +69,7 @@ class CliRunner {
                      cli 目录，不碰用户真实配置；测真实 WebDAV 时指向 AppData
                      的副本，才能复用已配置的远端。
   --remote           用例里 \${remote} 展开成它；远端 id 不该写死在用例里。
-  --chunk-threshold  覆盖分块上传阈值（默认 256MiB），小值便于验证回退路径。
+  --chunk-threshold  覆盖分块上传阈值（默认 10MiB），小值便于验证回退路径。
   --chunk-size       覆盖单块大小（默认 10MiB），小值才能让单个大文件切出多块。
   --segment-size     覆盖下载分段长度（默认 10MiB），小值便于验证分段并发。
 
@@ -244,7 +244,7 @@ class CliRunner {
     final container = ProviderContainer(
       retry: noAutoRetry,
       overrides: [
-        // 阈值默认 256MiB、块/段默认 10MiB，真实网络下拿默认值测不到分块/分段；
+        // 阈值默认 10MiB、块/段默认 10MiB，真实网络下拿默认值测不到分块/分段；
         // 这里按需调小。传输并发/段长走 [cliTransferOverride]，场景可在运行中改。
         webdavRemoteServiceProvider.overrideWith((ref) {
           final service = WebDavRemoteService(

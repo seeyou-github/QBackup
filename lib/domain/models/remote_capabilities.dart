@@ -65,4 +65,7 @@ class RemoteCapabilities {
 }
 
 /// 分块上传阈值默认值（设计文档 §8.2 `chunkThresholdBytes`）。
-const int defaultChunkThresholdBytes = 256 * 1024 * 1024;
+///
+/// 10MB 与单块大小一致：达到这个大小就走「分块 PUT + MOVE」，暂停 / 断线后
+/// 能按块续传；再小的文件用整份 PUT 更省往返。
+const int defaultChunkThresholdBytes = 10 * 1024 * 1024;

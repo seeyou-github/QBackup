@@ -93,6 +93,41 @@ class _GatedSink extends _FakeSink {
   }
 }
 
+/// 旧分块会话失效的假服务端：第一次补传就报错，清掉目录后第二次能正常传。
+class _StaleSessionSink extends _FakeSink {
+  _StaleSessionSink() {
+    listings['backup/big.bin-chunking-t1'] = const [
+      RemoteEntry(
+        path: 'backup/big.bin-chunking-t1/0000000000',
+        isDirectory: false,
+        size: 4,
+      ),
+    ];
+  }
+
+  bool failedOnce = false;
+
+  @override
+  Future<void> putChunk(
+    String path,
+    Stream<List<int>> data, {
+    required int length,
+    Map<String, String>? headers,
+  }) async {
+    if (!failedOnce) {
+      failedOnce = true;
+      throw const AppError(AppErrorCategory.server, code: 'webdav.409');
+    }
+    return super.putChunk(path, data, length: length, headers: headers);
+  }
+
+  @override
+  Future<void> delete(String path) async {
+    deletes.add(path);
+    listings.remove(path);
+  }
+}
+
 void main() {
   late Directory dir;
   late File file;
@@ -279,6 +314,28 @@ void main() {
 
       expect(sink.puts, hasLength(3));
       expect(sink.moves, hasLength(1));
+    });
+
+    test('旧分块会话失效：清掉目录从 0 重传一次', () async {
+      final stale = _StaleSessionSink();
+      // 串行，保证「第一次补传报错」发生时没有别的块已经写进去。
+      final retrying = WebDavChunkUploader(
+        sink: stale,
+        chunkSizeBytes: 4,
+        concurrency: 1,
+      );
+
+      await retrying.upload(
+        remotePath: 'backup/big.bin',
+        file: file,
+        totalBytes: 10,
+        transferId: 't1',
+      );
+
+      // 旧目录被清掉，三块全部重传，最后照常 MOVE 组装。
+      expect(stale.deletes, ['backup/big.bin-chunking-t1']);
+      expect(stale.puts, hasLength(3));
+      expect(stale.moves, hasLength(1));
     });
 
     test('分块目录列不出来时按「无已完成块」继续', () async {

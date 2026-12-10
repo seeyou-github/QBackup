@@ -1,0 +1,174 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../domain/models/run_record.dart';
+import '../../domain/models/task.dart';
+import '../../domain/models/transfer_task.dart';
+import '../../features/progress/application/run_controller.dart';
+import '../../features/progress/application/transfer_tasks_controller.dart';
+import '../../l10n/generated/app_localizations.dart';
+
+/// 网络失败后的「重试」弹框宿主：挂在应用外壳上，用户切到哪个分类都能看到。
+///
+/// 只提示「页面打开之后新结束」的失败，历史失败不重复打扰；同步运行与上传 /
+/// 下载各弹一次。重试交给对应控制器——它们只跑没完成的文件，进度不丢。
+class RetryPromptHost extends ConsumerStatefulWidget {
+  const RetryPromptHost({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<RetryPromptHost> createState() => _RetryPromptHostState();
+}
+
+class _RetryPromptHostState extends ConsumerState<RetryPromptHost> {
+  /// 页面打开时间：早于它的失败都是历史记录，不再弹框。
+  final DateTime _openedAt = DateTime.now();
+  final Set<String> _promptedRuns = {};
+  final Set<String> _promptedTransfers = {};
+  final List<_RetryPrompt> _queue = [];
+  bool _pumping = false;
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(
+      runControllerProvider.select(
+        (state) => (
+          running: state.running,
+          id: state.record?.id,
+          status: state.record?.status,
+          errorCode: state.errorCode,
+          // 部分完成（有文件失败）不会走异常通道，错误码只在记录里。
+          recordError: state.record?.error?.code,
+          finishedAt: state.record?.finishedAt,
+          // 压缩任务有独立的重跑入口（还要过口令门禁），不在这里弹重试。
+          compress: state.task?.mode == TransferMode.compress,
+        ),
+      ),
+      (previous, next) => _onRun(next),
+    );
+    ref.listen(
+      transferTasksProvider.select((state) => state.tasks),
+      (previous, next) => _onTransfers(next),
+    );
+    return widget.child;
+  }
+
+  void _onRun(
+    ({
+      bool running,
+      String? id,
+      RunStatus? status,
+      String? errorCode,
+      String? recordError,
+      DateTime? finishedAt,
+      bool compress,
+    })
+    view,
+  ) {
+    if (view.running || view.compress) return;
+    final id = view.id;
+    final code = view.errorCode ?? view.recordError;
+    final finishedAt = view.finishedAt;
+    if (id == null || code == null || finishedAt == null) return;
+    if (!finishedAt.isAfter(_openedAt)) return;
+    if (code == 'run.cancelled' || code == manifestErrorCode) return;
+    if (view.status != RunStatus.failed && view.status != RunStatus.partial) {
+      return;
+    }
+    if (!_promptedRuns.add('$id:${finishedAt.microsecondsSinceEpoch}')) return;
+    _enqueue(
+      _RetryPrompt(
+        code: code,
+        onRetry: () => ref.read(runControllerProvider.notifier).retryRun(),
+      ),
+    );
+  }
+
+  void _onTransfers(List<TransferTask> tasks) {
+    for (final task in tasks) {
+      if (task.active || task.paused) continue;
+      final code = task.errorCode;
+      final finishedAt = task.finishedAt;
+      if (code == null || code == 'run.cancelled' || finishedAt == null) {
+        continue;
+      }
+      if (!finishedAt.isAfter(_openedAt)) continue;
+      if (task.status != TransferTaskStatus.failed &&
+          task.status != TransferTaskStatus.partial) {
+        continue;
+      }
+      if (!_promptedTransfers.add(
+        '${task.id}:${finishedAt.microsecondsSinceEpoch}',
+      )) {
+        continue;
+      }
+      _enqueue(
+        _RetryPrompt(
+          code: code,
+          failedFiles: task.failedFiles,
+          onRetry: () =>
+              ref.read(transferTasksProvider.notifier).retry(task.id),
+        ),
+      );
+    }
+  }
+
+  void _enqueue(_RetryPrompt prompt) {
+    _queue.add(prompt);
+    // 监听回调可能发生在 build / 状态更新期间，等这一帧画完再弹。
+    WidgetsBinding.instance.addPostFrameCallback((_) => _pump());
+  }
+
+  Future<void> _pump() async {
+    if (_pumping || !mounted) return;
+    _pumping = true;
+    try {
+      while (_queue.isNotEmpty && mounted) {
+        final prompt = _queue.removeAt(0);
+        final l10n = AppLocalizations.of(context)!;
+        final message = [
+          if (prompt.code != null) l10n.progressError(prompt.code!),
+          if (prompt.failedFiles > 0)
+            l10n.progressFailedFiles(prompt.failedFiles),
+        ].join('\n');
+        final retry = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            icon: Icon(
+              Icons.error_outline,
+              color: Theme.of(dialogContext).colorScheme.error,
+            ),
+            title: Text(l10n.alertErrorTitle),
+            content: Text(message),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: Text(l10n.close),
+              ),
+              FilledButton(
+                key: const Key('retry-prompt-retry'),
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: Text(l10n.retry),
+              ),
+            ],
+          ),
+        );
+        // 重试可能跑很久（大文件续传），不要堵住后续失败提示。
+        if (retry == true) unawaited(prompt.onRetry());
+      }
+    } finally {
+      _pumping = false;
+    }
+  }
+}
+
+class _RetryPrompt {
+  const _RetryPrompt({this.code, this.failedFiles = 0, required this.onRetry});
+
+  final String? code;
+  final int failedFiles;
+  final Future<void> Function() onRetry;
+}
