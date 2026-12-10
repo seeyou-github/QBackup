@@ -122,8 +122,8 @@ class TransferTasksController extends Notifier<TransferTasksState> {
 
   /// 实时进度（网速 / 剩余时间）推给界面的节拍。
   ///
-  /// 默认按「后台」算：没人看的时候没必要每秒都重建界面。进度页可见且应用在
-  /// 前台时会把它调到 1 秒（见 [setProgressPublishInterval]）。
+  /// 默认按「后台」算：没人看的时候没必要频繁重建界面。进度页可见时会把它
+  /// 调到 5 秒（见 [setProgressPublishInterval]），与网速的平滑窗口一致。
   Duration _publishInterval = const Duration(seconds: 5);
 
   /// 首次读取持久化记录的完成信号：新增任务必须等它读完再插、否则会被
@@ -147,9 +147,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
 
   /// 调整实时进度的刷新节拍。
   ///
-  /// 进度页可见且应用在前台时传 1 秒；切到别的分类、最小化或退到后台时传回
-  /// 较慢的节拍。字节回调本身仍会更新聚合器（数据不丢），只是不会更频繁地把
-  /// 快照推给界面。
+  /// 进度页把它设为 5 秒；与展示的平滑网速同窗口，数字之间对得上。
   void setProgressPublishInterval(Duration value) {
     if (value <= Duration.zero || value == _publishInterval) return;
     _publishInterval = value;
@@ -1126,7 +1124,7 @@ class _ProgressPump {
   /// 文件状态变了（传完 / 失败）：让控制器安排一次明细写盘。
   final void Function()? onFilesChanged;
 
-  /// 当前允许的发布节拍：进度页可见时 1 秒，后台时更慢。
+  /// 当前允许的发布节拍：与网速平滑窗口一致（5 秒）。
   final Duration Function() interval;
 
   /// 在途文件 → 已传字节。
@@ -1159,7 +1157,7 @@ class _ProgressPump {
     onFilesChanged?.call();
   }
 
-  /// 字节回调可能很密：按当前节拍汇总一次再推给界面（进度页可见时 1 秒），
+  /// 字节回调可能很密：按当前节拍汇总一次再推给界面（默认 5 秒），
   /// 空档期由 [TransferTasksController.refreshProgress] 补刷。
   void bytes(String key, int done) {
     if (done <= 0) return;

@@ -42,53 +42,23 @@ class ProgressPage extends ConsumerStatefulWidget {
   ConsumerState<ProgressPage> createState() => _ProgressPageState();
 }
 
-class _ProgressPageState extends ConsumerState<ProgressPage>
-    with WidgetsBindingObserver {
-  /// 可见且在前台：进度信息固定 1 秒刷新一次。
-  static const _activeInterval = Duration(seconds: 1);
-
-  /// 页面不可见 / 应用在后台：没必要刷那么勤。
-  static const _idleInterval = Duration(seconds: 5);
+class _ProgressPageState extends ConsumerState<ProgressPage> {
+  /// 进度信息固定 5 秒刷新一次。
+  ///
+  /// 与展示的网速同窗口：1 秒窗口会被逐文件 PUT 的突发回调带偏，网速已经改用
+  /// 5 秒平滑值，界面也按同一节拍更新，数字之间才互相对得上。
+  static const _interval = Duration(seconds: 5);
 
   Timer? _ticker;
-  bool _visible = true;
-  bool _resumed = true;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _restartTicker();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // StatefulShellRoute 的分支切换会把非当前分支的 TickerMode 关掉：
-    // 切到别的分类后就不用每秒钟算一次进度了。
-    final visible = TickerMode.valuesOf(context).enabled;
-    if (visible == _visible) return;
-    _visible = visible;
-    _restartTicker();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    final resumed = state == AppLifecycleState.resumed;
-    if (resumed == _resumed) return;
-    _resumed = resumed;
-    _restartTicker();
-  }
-
-  /// 按「可见 + 前台」重设节拍，并立刻补刷一次，打开页面不用等一个周期。
-  void _restartTicker() {
-    _ticker?.cancel();
-    final interval = _visible && _resumed ? _activeInterval : _idleInterval;
     final tasks = ref.read(transferTasksProvider.notifier)
-      ..setProgressPublishInterval(interval);
-    _ticker = Timer.periodic(interval, (_) => tasks.refreshProgress());
-    // 这里可能正处在 build 阶段（initState / didChangeDependencies），
-    // 直接改 provider 会触发「build 期间 markNeedsBuild」，放到帧后补刷。
+      ..setProgressPublishInterval(_interval);
+    _ticker = Timer.periodic(_interval, (_) => tasks.refreshProgress());
+    // 这里正处在 build 之前的 initState，直接改 provider 会触发
+    // 「build 期间 markNeedsBuild」，放到帧后补刷一次，打开页面不用等一个周期。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) tasks.refreshProgress();
     });
@@ -97,7 +67,6 @@ class _ProgressPageState extends ConsumerState<ProgressPage>
   @override
   void dispose() {
     _ticker?.cancel();
-    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
@@ -358,7 +327,7 @@ class _TransferTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    // 只盯这一条任务需要的那几位：每秒刷新进度时，别的行不会跟着重建。
+    // 只盯这一条任务需要的那几位：定时刷新进度时，别的行不会跟着重建。
     final view = ref.watch(
       transferTasksProvider.select((state) {
         TransferTask? task;
@@ -772,7 +741,7 @@ Future<void> _resumeCompress(BuildContext context, WidgetRef ref) async {
 
 /// 进度条 + 传输指标。
 ///
-/// 网络传输（上传/下载）额外给「已完成/总大小、百分比、1 秒平均网速、剩余
+/// 网络传输（上传/下载）额外给「已完成/总大小、百分比、5 秒平均网速、剩余
 /// 时间」四项；压缩、校验这些阶段只报文件数，免得把压缩吞吐说成「网速」。
 class _ActiveProgress extends ConsumerWidget {
   const _ActiveProgress();

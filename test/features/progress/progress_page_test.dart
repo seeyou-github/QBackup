@@ -172,14 +172,9 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('进度页可见时每秒刷新一次，后台则放慢', (tester) async {
+  testWidgets('进度页固定 5 秒刷新一次进度', (tester) async {
     final transfers = _FakeTransferTasksController(
       const TransferTasksState(loaded: true),
-    );
-    addTearDown(
-      () => tester.binding.handleAppLifecycleStateChanged(
-        AppLifecycleState.resumed,
-      ),
     );
     await pumpPage(
       tester,
@@ -187,26 +182,15 @@ void main() {
       transfers: transfers,
     );
 
-    // 打开页面先补刷一次；可见且在前台时固定 1 秒一次。
-    expect(transfers.intervals.last, const Duration(seconds: 1));
+    // 打开页面先补刷一次；之后固定 5 秒一次，与网速的平滑窗口一致。
+    expect(transfers.intervals.last, const Duration(seconds: 5));
     expect(transfers.refreshCalls, 1);
     await tester.pump(const Duration(seconds: 1));
+    expect(transfers.refreshCalls, 1);
+    await tester.pump(const Duration(seconds: 4));
     expect(transfers.refreshCalls, 2);
-
-    // 退到后台：节拍放慢，1 秒内不再刷新（切换那一下的补刷不算）。
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    await tester.pump();
-    expect(transfers.intervals.last, const Duration(seconds: 5));
-    final afterSwitch = transfers.refreshCalls;
-    await tester.pump(const Duration(seconds: 1));
-    expect(transfers.refreshCalls, afterSwitch);
     await tester.pump(const Duration(seconds: 5));
-    expect(transfers.refreshCalls, greaterThan(afterSwitch));
-
-    // 回到前台：节拍回到 1 秒。
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump();
-    expect(transfers.intervals.last, const Duration(seconds: 1));
+    expect(transfers.refreshCalls, 3);
   });
 
   testWidgets('running view shows phase, progress and cancel action', (
@@ -238,7 +222,7 @@ void main() {
     expect(find.text('2/4 个文件'), findsOneWidget);
     expect(find.text('取消运行'), findsOneWidget);
 
-    // 网络传输四项：已完成/总大小、百分比、1 秒平均网速、剩余时间。
+    // 网络传输四项：已完成/总大小、百分比、5 秒平均网速、剩余时间。
     expect(find.text('100 B / 200 B'), findsOneWidget);
     expect(find.text('50%'), findsOneWidget);
     expect(find.text('网速：50 B/s'), findsOneWidget);
