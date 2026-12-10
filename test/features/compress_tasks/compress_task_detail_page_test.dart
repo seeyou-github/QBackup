@@ -562,6 +562,8 @@ void main() {
     expect(find.text('扫描中…'), findsOneWidget);
     expect(find.text('待扫描'), findsNWidgets(2));
     expect(find.text('新增'), findsNothing);
+    // 摘要条一进页面就固定显示：第一行还没比完，数字先按 0 摆着，扫完再更新。
+    expect(find.text('待压缩 0 · 待删除 0'), findsOneWidget);
 
     scanGate.complete();
     for (var i = 0; i < 40 && controller.loading; i++) {

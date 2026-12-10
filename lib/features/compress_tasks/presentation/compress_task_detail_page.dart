@@ -217,7 +217,17 @@ class _CompressTaskDetailPageState
   ) {
     // 不再显示整页加载动画：进页面就有表头，行随比对逐条追加；进度则用底部
     // 悬浮条实时显示，不占表格空间、也不会因为滚动被顶走。
-    if (controller == null) return const SizedBox.shrink();
+    //
+    // 摘要条一进页面就固定显示：第一行还没比完时按 0 摆着，每算完一个根再
+    // 更新数字，不会等扫描完成才突然出现、把表格往下顶。
+    if (controller == null) {
+      return Column(
+        children: [
+          _SummaryBar(plan: null, firstRun: false),
+          const Divider(height: 1),
+        ],
+      );
+    }
     if (controller.errorCode != null && controller.plan == null) {
       return EmptyState(
         icon: Icons.error_outline,
@@ -234,17 +244,29 @@ class _CompressTaskDetailPageState
       children: [
         Positioned.fill(
           child: empty
-              ? EmptyState(
-                  icon: Icons.folder_off_outlined,
-                  title: l10n.compressDetailEmptyTitle,
-                  body: l10n.compressDetailEmptyBody,
-                  actionLabel: l10n.compressDetailRedetect,
-                  onAction: controller.load,
+              ? Column(
+                  children: [
+                    // 没有可压缩的文件夹：不再解释「首次压缩」，省得和空态打架。
+                    _SummaryBar(plan: plan, firstRun: false),
+                    const Divider(height: 1),
+                    Expanded(
+                      child: EmptyState(
+                        icon: Icons.folder_off_outlined,
+                        title: l10n.compressDetailEmptyTitle,
+                        body: l10n.compressDetailEmptyBody,
+                        actionLabel: l10n.compressDetailRedetect,
+                        onAction: controller.load,
+                      ),
+                    ),
+                  ],
                 )
               : Column(
                   children: [
-                    if (plan != null)
-                      _SummaryBar(plan: plan, firstRun: controller.firstRun),
+                    _SummaryBar(
+                      plan: plan,
+                      // 快照还没读回来时先不摆「首次压缩」：那是读完之后才知道的。
+                      firstRun: plan != null && controller.firstRun,
+                    ),
                     const Divider(height: 1),
                     _TableHeader(l10n: l10n, compact: _compact),
                     const Divider(height: 1),
@@ -315,16 +337,16 @@ class _CompressTaskDetailPageState
                 width: compact ? 28 : 44,
                 child: Row(
                   children: [
-                    // 散文件不压缩、也不展开：这里用文件图标代替箭头。
-                    Icon(
-                      isFile
-                          ? Icons.insert_drive_file_outlined
-                          : Icons.chevron_right,
-                      size: 16,
-                      color: scheme.onSurfaceVariant.withAlpha(90),
-                    ),
+                    // 散文件行的文件图标挪到文件名前面（紧贴名称）：序号列只留
+                    // 序号，才能和文件夹行的序号对齐；文件行也就不摆箭头。
+                    if (!isFile)
+                      Icon(
+                        Icons.chevron_right,
+                        size: 16,
+                        color: scheme.onSurfaceVariant.withAlpha(90),
+                      ),
                     if (!compact) ...[
-                      const SizedBox(width: 2),
+                      if (!isFile) const SizedBox(width: 2),
                       Text(
                         '${index + 1}',
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -337,11 +359,12 @@ class _CompressTaskDetailPageState
               ),
               Expanded(
                 flex: 3,
-                child: Text(
+                child: _nameCell(
+                  theme,
                   root,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  isFile: isFile,
                   style: theme.textTheme.bodyMedium,
+                  iconColor: scheme.onSurfaceVariant.withAlpha(90),
                 ),
               ),
               const Expanded(flex: 3, child: SizedBox.shrink()),
@@ -373,6 +396,38 @@ class _CompressTaskDetailPageState
           ),
         ),
         const Divider(height: 1),
+      ],
+    );
+  }
+
+  /// 名称单元格：散文件在名字前紧贴一个文件图标，文件夹只有名字。
+  ///
+  /// 图标放在这里而不是序号列：序号列只剩序号，才能和文件夹行的序号对齐；
+  /// 图标与文件名紧靠，序号↔图标之间就自然留出和文件夹行「序号↔名称」一样
+  /// 的间隔。
+  Widget _nameCell(
+    ThemeData theme,
+    String name, {
+    required bool isFile,
+    TextStyle? style,
+    Color? iconColor,
+  }) {
+    final text = Text(
+      name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+    if (!isFile) return text;
+    return Row(
+      children: [
+        Icon(
+          Icons.insert_drive_file_outlined,
+          size: 16,
+          color: iconColor ?? theme.colorScheme.onSurfaceVariant,
+        ),
+        const SizedBox(width: 4),
+        Expanded(child: text),
       ],
     );
   }
@@ -419,22 +474,17 @@ class _CompressTaskDetailPageState
                   width: compact ? 28 : 44,
                   child: Row(
                     children: [
-                      // 散文件行不压缩、也不展开，用文件图标代替展开箭头；
-                      // 不可展开的文件夹行同样不摆箭头（免得看着像能点）。
-                      if (row.isFile)
-                        Icon(
-                          Icons.insert_drive_file_outlined,
-                          size: 16,
-                          color: scheme.onSurfaceVariant,
-                        )
-                      else if (expandable)
+                      // 散文件的图标在文件名前面（见 _nameCell）；序号列只给可
+                      // 展开的文件夹摆箭头，不可展开的文件夹同样不摆（免得看
+                      // 着像能点）。
+                      if (!row.isFile && expandable)
                         Icon(
                           expanded ? Icons.expand_more : Icons.chevron_right,
                           size: 16,
                           color: scheme.onSurfaceVariant,
                         ),
                       if (!compact) ...[
-                        const SizedBox(width: 2),
+                        if (!row.isFile && expandable) const SizedBox(width: 2),
                         Text(
                           '${index + 1}',
                           style: theme.textTheme.bodySmall?.copyWith(
@@ -447,10 +497,10 @@ class _CompressTaskDetailPageState
                 ),
                 Expanded(
                   flex: 3,
-                  child: Text(
+                  child: _nameCell(
+                    theme,
                     row.rootRelPath,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    isFile: row.isFile,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       decoration: row.status == CompressRowStatus.folderDeleted
                           ? TextDecoration.lineThrough
@@ -746,17 +796,22 @@ bool _hasExpandableContent(CompressRow row) =>
 class _SummaryBar extends StatelessWidget {
   const _SummaryBar({required this.plan, required this.firstRun});
 
-  final CompressTaskPlan plan;
+  /// 为空表示还没有任何一行比完：数字先按 0 显示，扫描完成后再更新。
+  final CompressTaskPlan? plan;
   final bool firstRun;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
+    final copyCount = plan?.copyCount ?? 0;
     // 散文件是「复制」不是「压缩」：单独报一句，别混进待压缩里。
     final summary = [
-      l10n.compressDetailSummary(plan.compressCount, plan.deleteCount),
-      if (plan.copyCount > 0) l10n.compressDetailSyncCount(plan.copyCount),
+      l10n.compressDetailSummary(
+        plan?.compressCount ?? 0,
+        plan?.deleteCount ?? 0,
+      ),
+      if (copyCount > 0) l10n.compressDetailSyncCount(copyCount),
     ].join(' · ');
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
@@ -766,7 +821,7 @@ class _SummaryBar extends StatelessWidget {
             child: Text(
               summary,
               style: theme.textTheme.bodyMedium?.copyWith(
-                color: plan.hasWork
+                color: (plan?.hasWork ?? false)
                     ? theme.colorScheme.primary
                     : theme.colorScheme.onSurfaceVariant,
               ),

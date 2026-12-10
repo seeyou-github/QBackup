@@ -255,7 +255,8 @@ class CompressTaskDetailController extends ChangeNotifier {
       _loadingDone = 0;
       _entries = const {};
       _scannedFiles = 0;
-      // 行还没算出来，先不建计划：页面上不显示「待压缩 0」这种假摘要。
+      // 行还没算出来，先不建计划：摘要条固定按 0 摆着，每算完一个根再由
+      // _publishPlan 更新数字。
       _plan = null;
       _notify();
       // 没有可压缩的文件夹：给一张空计划，页面据此显示空态，也别再等归档状态。
