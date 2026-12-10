@@ -1000,6 +1000,17 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get transferFilePendingDownload => 'Not downloaded';
+
+  @override
+  String get transferFileDownloaded => 'Downloaded';
+
+  @override
+  String transferFileDownloading(int percent) {
+    return 'Downloading $percent%';
+  }
+
+  @override
   String get remoteDownloadPickDir => 'Choose download folder';
 
   @override

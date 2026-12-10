@@ -202,3 +202,72 @@ DateTime? _dateOf(Object? value) {
   if (value is String) return DateTime.tryParse(value);
   return null;
 }
+
+/// 一个文件在一条传输里的实时状态（下载 / 上传共用）。
+enum TransferFileState { pending, active, complete, failed }
+
+/// 一条传输的逐文件明细：整份清单 + 每项走到哪一步。
+///
+/// 清单在建计划时定下来（续跑沿用第一次的整份，别把「已完成」丢掉），之后由
+/// 传输任务链原地往里记。界面每次收到新快照就重读这一份，所以允许直接改集合——
+/// 几百上千条路径每秒复制一遍不值得。
+class TransferFileProgress {
+  TransferFileProgress(this.items);
+
+  /// 整份清单（含已完成的项），顺序与计划一致。
+  final List<TransferPlanItem> items;
+
+  /// 已经传完 / 传失败的文件（值都是 [TransferPlanItem.key]）。
+  final Set<String> done = <String>{};
+  final Set<String> failed = <String>{};
+
+  /// 在途文件的已传字节。传输是逐文件的，通常只有一个键。
+  final Map<String, int> inFlight = <String, int>{};
+
+  TransferFileState stateOf(String key) {
+    if (done.contains(key)) return TransferFileState.complete;
+    if (failed.contains(key)) return TransferFileState.failed;
+    if (inFlight.containsKey(key)) return TransferFileState.active;
+    return TransferFileState.pending;
+  }
+
+  int inFlightBytes(String key) => inFlight[key] ?? 0;
+
+  /// 停下（暂停 / 取消 / 收尾）时把在途标记清掉：这时已经没有字节在流动，
+  /// 继续显示「上传中 xx%」会让人以为还在传。
+  void stopInFlight() => inFlight.clear();
+
+  /// 落盘用：清单 + 每项状态（未完成的项不写 status，省点体积）。
+  ///
+  /// 在途字节不落盘——重启后那条任务已经停了，写进去只会显示成「上传中」。
+  Map<String, Object?> toJson() => {
+    'items': [
+      for (final item in items)
+        {
+          ...item.toJson(),
+          if (done.contains(item.key))
+            'status': 'done'
+          else if (failed.contains(item.key))
+            'status': 'failed',
+        },
+    ],
+  };
+
+  factory TransferFileProgress.fromJson(Map<String, dynamic> json) {
+    final items = <TransferPlanItem>[];
+    final progress = TransferFileProgress(items);
+    for (final raw in (json['items'] as List?) ?? const []) {
+      if (raw is! Map) continue;
+      final map = Map<String, dynamic>.from(raw);
+      final item = TransferPlanItem.fromJson(map);
+      items.add(item);
+      switch (map['status']) {
+        case 'done':
+          progress.done.add(item.key);
+        case 'failed':
+          progress.failed.add(item.key);
+      }
+    }
+    return progress;
+  }
+}

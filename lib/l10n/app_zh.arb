@@ -628,6 +628,16 @@
       }
     }
   },
+  "transferFilePendingDownload": "未下载",
+  "transferFileDownloaded": "已下载",
+  "transferFileDownloading": "下载中 {percent}%",
+  "@transferFileDownloading": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
   "remoteDownloadPickDir": "选择下载位置",
   "taskStop": "停止",
   "taskStopping": "正在停止…",

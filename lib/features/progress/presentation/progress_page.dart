@@ -556,8 +556,7 @@ class _TransferTile extends ConsumerWidget {
       ),
     );
 
-    // 上传任务能点开「文件列表」：整目录上传时最想知道哪个文件传了没。
-    if (!task.isUpload) return content;
+    // 下载 / 上传都能点开「文件列表」：整目录传输时最想知道哪个文件传了没。
     return InkWell(
       key: Key('transfer-tile-$taskId'),
       borderRadius: BorderRadius.circular(8),

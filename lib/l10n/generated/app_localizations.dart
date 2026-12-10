@@ -1850,6 +1850,24 @@ abstract class AppLocalizations {
   /// **'上传中 {percent}%'**
   String transferFileUploading(int percent);
 
+  /// No description provided for @transferFilePendingDownload.
+  ///
+  /// In zh, this message translates to:
+  /// **'未下载'**
+  String get transferFilePendingDownload;
+
+  /// No description provided for @transferFileDownloaded.
+  ///
+  /// In zh, this message translates to:
+  /// **'已下载'**
+  String get transferFileDownloaded;
+
+  /// No description provided for @transferFileDownloading.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载中 {percent}%'**
+  String transferFileDownloading(int percent);
+
   /// No description provided for @remoteDownloadPickDir.
   ///
   /// In zh, this message translates to:

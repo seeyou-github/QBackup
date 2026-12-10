@@ -978,6 +978,17 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get transferFilePendingDownload => '未下载';
+
+  @override
+  String get transferFileDownloaded => '已下载';
+
+  @override
+  String transferFileDownloading(int percent) {
+    return '下载中 $percent%';
+  }
+
+  @override
   String get remoteDownloadPickDir => '选择下载位置';
 
   @override

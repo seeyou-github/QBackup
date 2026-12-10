@@ -31,10 +31,11 @@ class TransferTasksState {
   /// 正在跑的任务的实时进度（速度/剩余时间这些不落盘的指标）。
   final Map<String, RunProgress> progress;
 
-  /// 逐文件明细（上传的「文件列表」弹框用）：taskId → 整份清单与每项状态。
+  /// 逐文件明细（下载 / 上传的「文件列表」弹框用）：taskId → 整份清单与
+  /// 每项状态。
   ///
-  /// 不落盘也不随任务记录裁剪：跑完还留着，好让弹框事后也能列出传了哪些文件；
-  /// 清空记录时才跟着丢。
+  /// 运行期在内存，另外按任务单独落盘（`TransferItemStore`）；这里只放
+  /// 已经读进内存的那些，重启后要等弹框打开 / 继续传输时才按需读回来。
   final Map<String, TransferFileProgress> files;
 
   /// 已点取消、但还在收尾的任务。
@@ -61,41 +62,6 @@ class TransferTasksState {
     pausing: pausing ?? this.pausing,
     loaded: loaded ?? this.loaded,
   );
-}
-
-/// 一个文件在传输里的实时状态。
-enum TransferFileState { pending, uploading, uploaded, failed }
-
-/// 一条传输的逐文件明细：整份清单 + 每项走到哪一步。
-///
-/// 清单在建计划时定下来（续跑沿用第一次的整份，别把「已上传」丢掉），之后由
-/// 进度泵原地往里记。界面每次收到新快照就重读这一份，所以允许直接改集合——
-/// 几百上千条路径每秒复制一遍不值得。
-class TransferFileProgress {
-  TransferFileProgress(this.items);
-
-  /// 整份清单（含已完成的项），顺序与计划一致。
-  final List<TransferPlanItem> items;
-
-  /// 已经传完 / 传失败的文件（值都是 [TransferPlanItem.key]）。
-  final Set<String> done = <String>{};
-  final Set<String> failed = <String>{};
-
-  /// 在途文件的已传字节。上传是逐文件的，通常只有一个键。
-  final Map<String, int> inFlight = <String, int>{};
-
-  TransferFileState stateOf(String key) {
-    if (done.contains(key)) return TransferFileState.uploaded;
-    if (failed.contains(key)) return TransferFileState.failed;
-    if (inFlight.containsKey(key)) return TransferFileState.uploading;
-    return TransferFileState.pending;
-  }
-
-  int inFlightBytes(String key) => inFlight[key] ?? 0;
-
-  /// 停下（暂停 / 取消 / 收尾）时把在途标记清掉：这时已经没有字节在流动，
-  /// 继续显示「上传中 xx%」会让人以为还在传。
-  void stopInFlight() => inFlight.clear();
 }
 
 final transferTasksProvider =
@@ -141,6 +107,15 @@ class TransferTasksController extends Notifier<TransferTasksState> {
 
   /// 在跑任务的进度泵：定时刷新快照时按 id 找回各自的聚合器。
   final Map<String, _ProgressPump> _pumps = {};
+
+  /// 明细写盘的防抖定时器：文件一个个传完时不能每次都整份重写（清单可能上
+  /// 千条）。上传 2 秒一次，下载 20 秒一次；收尾时强制写。
+  final Map<String, Timer> _itemSaveTimers = {};
+
+  /// 每条任务的明细写入串成一条链：定时器和收尾可能同时触发，两个
+  /// `writeAsString` 写同一个文件会把 JSON 写坏。
+  final Map<String, Future<void>> _itemWrites = {};
+
   int _foregroundRefs = 0;
   bool _disposed = false;
 
@@ -157,7 +132,13 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   @override
   TransferTasksState build() {
     _disposed = false;
-    ref.onDispose(() => _disposed = true);
+    ref.onDispose(() {
+      _disposed = true;
+      for (final timer in _itemSaveTimers.values) {
+        timer.cancel();
+      }
+      _itemSaveTimers.clear();
+    });
     // 记录读取不能阻塞首帧：先把空列表交出去，读完再通知一次。
     _ready = _loadSaved();
     return const TransferTasksState();
@@ -203,6 +184,15 @@ class TransferTasksController extends Notifier<TransferTasksState> {
               : task,
       ];
       _publish(tasks: tasks, loaded: true);
+      // 记录最多 100 条，被挤出去的明细也顺手删掉，别让 items/ 一直攒。
+      try {
+        final items = await ref.read(transferItemStoreProvider.future);
+        await items.prune({for (final task in tasks) task.id});
+      } on Object catch (error) {
+        AppLogger.instance.warn('transfer', 'items.pruneFailed', {
+          'message': '$error',
+        });
+      }
     } on Object catch (error) {
       AppLogger.instance.warn('transfer', 'tasks.loadFailed', {
         'message': '$error',
@@ -539,8 +529,15 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         if (task.active || task.paused) task,
     ];
     if (keep.length == state.tasks.length) return;
-    // 明细跟着记录一起丢，别留一条谁都看不到的整份清单占内存。
+    // 明细跟着记录一起丢，别留一条谁都看不到的整份清单占内存 / 磁盘。
     final keepIds = {for (final task in keep) task.id};
+    final removed = [
+      for (final task in state.tasks)
+        if (!keepIds.contains(task.id)) task.id,
+    ];
+    for (final id in removed) {
+      _itemSaveTimers.remove(id)?.cancel();
+    }
     _publish(
       tasks: keep,
       files: {
@@ -549,6 +546,20 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       },
     );
     await _persist();
+    unawaited(_removeItems(removed));
+  }
+
+  /// 删掉这些任务的明细文件（清空记录时用）。
+  Future<void> _removeItems(List<String> taskIds) async {
+    if (taskIds.isEmpty) return;
+    try {
+      final store = await ref.read(transferItemStoreProvider.future);
+      await store.remove(taskIds);
+    } on Object catch (error) {
+      AppLogger.instance.warn('transfer', 'items.removeFailed', {
+        'message': '$error',
+      });
+    }
   }
 
   /// 跑一批传输：先定计划（列举 / stat），再逐项传，最后定性收尾。
@@ -590,6 +601,9 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         );
         return;
       }
+      // 续跑时先把上次落盘的整份清单读回来：只拿剩下的计划建明细的话，
+      // 已经传完的文件会被打回「未完成」。
+      await ensureFiles(task.id);
       final pump = _begin(
         task.id,
         items: items,
@@ -597,7 +611,6 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         bytes: baseDoneBytes + _sumAllBytes(items),
         doneFiles: baseDoneFiles,
         doneBytes: baseDoneBytes,
-        recordFiles: task.isUpload,
       );
       final outcome = await run(items, (item, ok) {
         if (ok) {
@@ -698,12 +711,13 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     });
     _clearStopFlags(task.id);
     await _persist();
+    await _flushItems(task.id);
   }
 
   /// 建进度聚合器并把它挂到这一条任务上，返回按文件/字节驱动的泵。
   ///
-  /// [recordFiles] 为真时同时记一份逐文件明细（上传要用来画「文件列表」）；
-  /// 下载不记——几万条路径跟着历史挂在内存里不值得。
+  /// 下载 / 上传都记一份逐文件明细：条数多但只是一串路径与整数，落盘拆在
+  /// 单独文件里，下载也按更长的节拍写。
   _ProgressPump _begin(
     String taskId, {
     required List<TransferPlanItem> items,
@@ -711,7 +725,6 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     required int bytes,
     int doneFiles = 0,
     int doneBytes = 0,
-    bool recordFiles = false,
   }) {
     final aggregator = ProgressAggregator()..setPhase(RunPhase.transfer);
     aggregator.begin(phase: RunPhase.transfer, files: files, bytes: bytes);
@@ -720,10 +733,12 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     aggregator.doneBytes = doneBytes;
     // 整份文件清单只在第一次建计划时记下：续跑传的是剩下的项，沿用第一次的
     // 那一份才知道哪些文件已经传完了。
-    var fileProgress = recordFiles ? state.files[taskId] : null;
-    if (recordFiles && fileProgress == null) {
+    var fileProgress = state.files[taskId];
+    if (fileProgress == null) {
       fileProgress = TransferFileProgress(items);
       _publish(files: {...state.files, taskId: fileProgress});
+      // 刚列好清单先写一次：之后万一进程被杀，也知道这条任务本来要传哪些。
+      _scheduleItemSave(taskId, immediate: true);
     }
     _patch(
       taskId,
@@ -741,6 +756,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       files: fileProgress,
       doneBytes: doneBytes,
       interval: () => _publishInterval,
+      onFilesChanged: () => _scheduleItemSave(taskId),
     );
     _pumps[taskId] = pump;
     return pump;
@@ -804,7 +820,8 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         doneFiles: progress?.doneFiles,
         failedFiles: progress?.failedFiles,
         doneBytes: progress?.doneBytes,
-        // 跑完就别再留着计划：几万条路径没必要跟着历史一起躺在磁盘上。
+        // 跑完就别再留着计划：几万条路径没必要跟着 tasks.json 一起躺在磁盘上；
+        // 逐文件明细另存 items/<id>.json，弹框还能翻。
         plan: const [],
         errorCode: errorCode,
         clearError: errorCode == null,
@@ -817,6 +834,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     });
     _clearStopFlags(id);
     await _persist();
+    await _flushItems(id);
   }
 
   void _patch(String id, TransferTask Function(TransferTask task) change) {
@@ -879,6 +897,82 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     );
   }
 
+  /// 按需读回一条任务的逐文件明细（弹框打开 / 续跑之前）。
+  ///
+  /// 已经有一份就原样返回；磁盘上没有就返回 null（旧记录、或清单压根没存
+  /// 下来）。读回来的明细不会带「在途」标记——重启后那条任务已经停了。
+  Future<TransferFileProgress?> ensureFiles(String taskId) async {
+    final existing = state.files[taskId];
+    if (existing != null) return existing;
+    try {
+      final store = await ref.read(transferItemStoreProvider.future);
+      final loaded = await store.load(taskId);
+      if (loaded == null || _disposed) return loaded;
+      // 等盘的这会儿可能已经有人建了一份（比如任务刚好开始）：优先用内存的。
+      final current = state.files[taskId];
+      if (current != null) return current;
+      _publish(files: {...state.files, taskId: loaded});
+      return loaded;
+    } on Object catch (error) {
+      AppLogger.instance.warn('transfer', 'items.loadFailed', {
+        'id': taskId,
+        'message': '$error',
+      });
+      return null;
+    }
+  }
+
+  /// 安排一次明细写盘。同一任务已经有定时器就不再重启：文件再多，写盘频率
+  /// 也只由「第一次变更」后的一个节拍决定。
+  ///
+  /// [immediate] 用于刚列好清单 / 收尾：这两种时候不能等防抖。
+  void _scheduleItemSave(String taskId, {bool immediate = false}) {
+    if (immediate) {
+      _itemSaveTimers.remove(taskId)?.cancel();
+      unawaited(_saveItems(taskId));
+      return;
+    }
+    if (_itemSaveTimers.containsKey(taskId)) return;
+    final upload = _find(taskId)?.isUpload ?? true;
+    _itemSaveTimers[taskId] = Timer(
+      upload ? const Duration(seconds: 2) : const Duration(seconds: 20),
+      () {
+        _itemSaveTimers.remove(taskId);
+        unawaited(_saveItems(taskId));
+      },
+    );
+  }
+
+  Future<void> _saveItems(String taskId) {
+    final previous = _itemWrites[taskId] ?? Future<void>.value();
+    late final Future<void> next;
+    next = previous.then((_) => _writeItems(taskId)).whenComplete(() {
+      if (identical(_itemWrites[taskId], next)) _itemWrites.remove(taskId);
+    });
+    _itemWrites[taskId] = next;
+    return next;
+  }
+
+  Future<void> _writeItems(String taskId) async {
+    final progress = state.files[taskId];
+    if (progress == null) return;
+    try {
+      final store = await ref.read(transferItemStoreProvider.future);
+      await store.save(taskId, progress);
+    } on Object catch (error) {
+      AppLogger.instance.warn('transfer', 'items.saveFailed', {
+        'id': taskId,
+        'message': '$error',
+      });
+    }
+  }
+
+  /// 收尾 / 暂停：定时器还没到点也要立刻写一次。
+  Future<void> _flushItems(String taskId) async {
+    _itemSaveTimers.remove(taskId)?.cancel();
+    await _saveItems(taskId);
+  }
+
   Future<void> _persist() async {
     try {
       final store = await ref.read(transferTaskStoreProvider.future);
@@ -929,14 +1023,17 @@ class _ProgressPump {
     required this.files,
     int doneBytes = 0,
     required this.interval,
+    this.onFilesChanged,
   }) : _completedBytes = doneBytes;
 
   final ProgressAggregator aggregator;
   final void Function(RunProgress snapshot) _publish;
 
   /// 逐文件明细：每个文件传完 / 正在传都在这里留一笔，给「文件列表」弹框看。
-  /// 下载不记，所以可以为空。
-  final TransferFileProgress? files;
+  final TransferFileProgress files;
+
+  /// 文件状态变了（传完 / 失败）：让控制器安排一次明细写盘。
+  final void Function()? onFilesChanged;
 
   /// 当前允许的发布节拍：进度页可见时 1 秒，后台时更慢。
   final Duration Function() interval;
@@ -951,22 +1048,24 @@ class _ProgressPump {
   void fileDone(String key, int size) {
     _inflight.remove(key);
     files
-      ?..done.add(key)
+      ..done.add(key)
       ..inFlight.remove(key);
     _completedBytes += size;
     aggregator.fileDone();
     _sync();
     _publish(aggregator.snapshot());
+    onFilesChanged?.call();
   }
 
   void fileFailed(String key) {
     _inflight.remove(key);
     files
-      ?..failed.add(key)
+      ..failed.add(key)
       ..inFlight.remove(key);
     aggregator.fileFailed();
     _sync();
     _publish(aggregator.snapshot());
+    onFilesChanged?.call();
   }
 
   /// 字节回调可能很密：按当前节拍汇总一次再推给界面（进度页可见时 1 秒），
@@ -974,8 +1073,7 @@ class _ProgressPump {
   void bytes(String key, int done) {
     if (done <= 0) return;
     _inflight[key] = done;
-    final tracked = files;
-    if (tracked != null) tracked.inFlight[key] = done;
+    files.inFlight[key] = done;
     _sync();
     final now = DateTime.now();
     if (now.difference(_lastPublish) < interval()) {

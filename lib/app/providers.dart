@@ -13,6 +13,7 @@ import '../data/archive/archive_engine.dart';
 import '../data/backup/local_bundle_store.dart';
 import '../data/config/json_file_store.dart';
 import '../data/local/compress_task_snapshot_store.dart';
+import '../data/local/transfer_item_store.dart';
 import '../data/local/transfer_task_store.dart';
 import '../data/local/local_remote_service.dart';
 import '../data/repos/exclude_repository.dart';
@@ -303,6 +304,17 @@ final transferTaskStoreProvider = FutureProvider<TransferTaskStore>((
 ) async {
   final temp = await AppPaths.temp();
   return TransferTaskStore(p.join(temp.path, 'downloads', 'tasks.json'));
+}, retry: noAutoRetry);
+
+/// 传输任务的文件明细：`temp/downloads/items/<taskId>.json`，一条任务一个。
+///
+/// 清单可能有几百上千条路径，和 `tasks.json` 放一起会让那份记录每次开始 /
+/// 结束都整体重写一遍；拆开之后写一条任务不碰别人，清记录时删文件也干净。
+final transferItemStoreProvider = FutureProvider<TransferItemStore>((
+  ref,
+) async {
+  final temp = await AppPaths.temp();
+  return TransferItemStore(p.join(temp.path, 'downloads', 'items'));
 }, retry: noAutoRetry);
 
 /// 源目录扫描：默认后台 isolate，测试可替换成同步实现。

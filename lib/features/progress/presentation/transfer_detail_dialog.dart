@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,15 +11,16 @@ import '../../../domain/run/progress.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../application/transfer_tasks_controller.dart';
 
-/// 一条上传任务的文件列表：文件夹上传之后，逐文件看「传了没 / 传到几成」。
+/// 一条传输任务的文件列表：看每个文件「传了没 / 传到几成」。
 ///
-/// 树按「相对任务目标的远端路径」搭：整目录上传时根就是那个文件夹本身，目录
-/// 可以折叠。每行给文件大小和状态（未上传 / 上传中 xx% / 已上传 / 失败），
-/// 已上传的标签是绿的。
+/// 下载树按本地落盘路径搭，上传树按远端目标路径搭；整目录传输时根就是那个
+/// 目录本身，子目录可以折叠。每行给文件大小和状态（未传 / 传输中 xx% /
+/// 已完成 / 失败），已完成的标签是绿的。
 ///
-/// 明细来自传输任务链里那份实时清单（不落盘）：本次会话里跑过的任务都能看，
-/// 重启后的旧记录退回记录里残留的「剩余计划」，没有计划就只能给一句空提示。
-class TransferDetailDialog extends ConsumerWidget {
+/// 明细按任务单独存进 `temp/downloads/items/`，重启后打开弹框再读回来；
+/// 旧版本留下的记录没有明细时，退回任务里残留的「剩余计划」，没有计划就
+/// 只能给一句空提示。
+class TransferDetailDialog extends ConsumerStatefulWidget {
   const TransferDetailDialog({super.key, required this.taskId});
 
   final String taskId;
@@ -29,13 +32,29 @@ class TransferDetailDialog extends ConsumerWidget {
       );
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TransferDetailDialog> createState() =>
+      _TransferDetailDialogState();
+}
+
+class _TransferDetailDialogState extends ConsumerState<TransferDetailDialog> {
+  @override
+  void initState() {
+    super.initState();
+    // 明细可能只在磁盘上（重启后的记录）：打开弹框时按需读回，读到会通知
+    // 界面重建一次。
+    unawaited(
+      ref.read(transferTasksProvider.notifier).ensureFiles(widget.taskId),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final state = ref.watch(transferTasksProvider);
     TransferTask? task;
     for (final value in state.tasks) {
-      if (value.id == taskId) {
+      if (value.id == widget.taskId) {
         task = value;
         break;
       }
@@ -43,7 +62,7 @@ class TransferDetailDialog extends ConsumerWidget {
     // 记录被「清空」了：弹框自己关掉（这一帧先不占位）。
     if (task == null) return const SizedBox.shrink();
 
-    final files = state.files[taskId];
+    final files = state.files[widget.taskId];
     final items = files?.items ?? task.plan;
     final screen = MediaQuery.sizeOf(context);
     final wide = screen.width >= 640;
@@ -79,7 +98,7 @@ class TransferDetailDialog extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              _meta(l10n, task, state.progress[taskId]),
+              _meta(l10n, task, state.progress[widget.taskId]),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -109,7 +128,12 @@ class TransferDetailDialog extends ConsumerWidget {
                         ),
                       ),
                     )
-                  : _FileTree(items: items, files: files, root: task.targetDir),
+                  : _FileTree(
+                      items: items,
+                      files: files,
+                      root: task.targetDir,
+                      upload: task.isUpload,
+                    ),
             ),
           ],
         ),
@@ -149,19 +173,23 @@ class TransferDetailDialog extends ConsumerWidget {
   }
 }
 
-/// 上传明细的文件树：目录可折叠，文件行带大小与上传状态。
+/// 传输明细的文件树：目录可折叠，文件行带大小与传输状态。
 class _FileTree extends StatefulWidget {
   const _FileTree({
     required this.items,
     required this.files,
     required this.root,
+    required this.upload,
   });
 
   final List<TransferPlanItem> items;
   final TransferFileProgress? files;
 
-  /// 任务的目标远端目录：树里只显示它下面的相对路径。
+  /// 任务的目标目录：下载是本地落地目录，上传是远端目标目录。
   final String root;
+
+  /// 上传取远端路径，下载取本地路径。
+  final bool upload;
 
   @override
   State<_FileTree> createState() => _FileTreeState();
@@ -184,19 +212,23 @@ class _FileTreeState extends State<_FileTree> {
   void didUpdateWidget(covariant _FileTree oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.items, widget.items) ||
-        oldWidget.root != widget.root) {
+        oldWidget.root != widget.root ||
+        oldWidget.upload != widget.upload) {
       _tree = _build();
     }
   }
 
   FileTreeNode<TransferPlanItem> _build() => buildFileTree<TransferPlanItem>({
-    for (final item in widget.items) _relative(item.remote): item,
+    for (final item in widget.items) _relative(_pathOf(item)): item,
   });
 
-  /// 远端路径去掉任务目标目录的前缀；对不上就原样（至少不会把文件漏掉）。
-  String _relative(String remote) {
+  String _pathOf(TransferPlanItem item) =>
+      widget.upload ? item.remote : item.local;
+
+  /// 路径去掉任务目标目录的前缀；对不上就原样（至少不会把文件漏掉）。
+  String _relative(String raw) {
     final root = PathUtils.normalize(widget.root);
-    final path = PathUtils.normalize(remote);
+    final path = PathUtils.normalize(raw);
     if (root.isEmpty) return path;
     if (path.startsWith('$root/')) return path.substring(root.length + 1);
     return path;
@@ -230,6 +262,7 @@ class _FileTreeState extends State<_FileTree> {
           name: node.name,
           depth: line.depth,
           files: widget.files,
+          upload: widget.upload,
         );
       },
     );
@@ -243,32 +276,36 @@ class _FileRow extends StatelessWidget {
     required this.name,
     required this.depth,
     required this.files,
+    required this.upload,
   });
 
   final TransferPlanItem item;
   final String name;
   final int depth;
   final TransferFileProgress? files;
+  final bool upload;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    // 没有明细（重启后的旧记录）时一律当「未上传」：剩下的计划就是还没传的。
+    // 没有明细（旧记录）时一律当「未完成」：剩下的计划就是还没传的。
     final state = files?.stateOf(item.key) ?? TransferFileState.pending;
     final percent = _percent();
     final (icon, color, label) = switch (state) {
-      TransferFileState.uploaded => (
+      TransferFileState.complete => (
         Icons.check_circle_outline,
-        Colors.green.shade700,
-        l10n.transferFileUploaded,
+        fileTreeAddedColor(theme),
+        upload ? l10n.transferFileUploaded : l10n.transferFileDownloaded,
       ),
-      TransferFileState.uploading => (
-        Icons.upload_outlined,
+      TransferFileState.active => (
+        upload ? Icons.upload_outlined : Icons.download_outlined,
         theme.colorScheme.primary,
         percent == null
-            ? l10n.uploadStatusRunning
-            : l10n.transferFileUploading(percent),
+            ? (upload ? l10n.uploadStatusRunning : l10n.downloadStatusRunning)
+            : upload
+            ? l10n.transferFileUploading(percent)
+            : l10n.transferFileDownloading(percent),
       ),
       TransferFileState.failed => (
         Icons.error_outline,
@@ -278,7 +315,7 @@ class _FileRow extends StatelessWidget {
       TransferFileState.pending => (
         Icons.schedule,
         theme.colorScheme.onSurfaceVariant,
-        l10n.transferFilePending,
+        upload ? l10n.transferFilePending : l10n.transferFilePendingDownload,
       ),
     };
 
@@ -287,12 +324,12 @@ class _FileRow extends StatelessWidget {
       depth: depth,
       isDirectory: false,
       icon: icon,
-      // 只有「失败」把文件名也染红：已上传只看标签绿就够了，满屏绿字反而吵。
+      // 只有「失败」把文件名也染红：已完成只看标签绿就够了，满屏绿字反而吵。
       color: state == TransferFileState.failed ? color : null,
       sizeText: item.size > 0 ? formatBytes(item.size) : null,
       tag: label,
       tagColor: color,
-      tooltip: item.remote,
+      tooltip: upload ? item.remote : item.local,
     );
   }
 

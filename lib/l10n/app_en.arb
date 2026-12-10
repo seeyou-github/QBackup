@@ -628,6 +628,16 @@
       }
     }
   },
+  "transferFilePendingDownload": "Not downloaded",
+  "transferFileDownloaded": "Downloaded",
+  "transferFileDownloading": "Downloading {percent}%",
+  "@transferFileDownloading": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
   "remoteDownloadPickDir": "Choose download folder",
   "taskStop": "Stop",
   "taskStopping": "Stopping…",

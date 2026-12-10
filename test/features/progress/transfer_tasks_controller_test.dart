@@ -3,8 +3,10 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/core/errors/app_error.dart';
+import 'package:qbackup/data/local/transfer_item_store.dart';
 import 'package:qbackup/data/local/transfer_task_store.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
@@ -194,6 +196,9 @@ void main() {
     container = ProviderContainer(
       overrides: [
         transferTaskStoreProvider.overrideWith((ref) async => store),
+        transferItemStoreProvider.overrideWith(
+          (ref) async => TransferItemStore('${dir.path}/items'),
+        ),
         remoteServiceProvider.overrideWithValue(downloader),
       ],
     );
@@ -226,6 +231,9 @@ void main() {
     container = ProviderContainer(
       overrides: [
         transferTaskStoreProvider.overrideWith((ref) async => store),
+        transferItemStoreProvider.overrideWith(
+          (ref) async => TransferItemStore('${dir.path}/items'),
+        ),
         remoteServiceProvider.overrideWithValue(uploader),
       ],
     );
@@ -427,7 +435,7 @@ void main() {
     for (var i = 0; i < 100; i++) {
       final view = state().files[id];
       if (view != null &&
-          view.stateOf('dst/a.txt') == TransferFileState.uploading) {
+          view.stateOf('dst/a.txt') == TransferFileState.active) {
         break;
       }
       await Future<void>.delayed(const Duration(milliseconds: 5));
@@ -440,7 +448,7 @@ void main() {
       [for (final item in live!.items) item.remote],
       ['dst/a.txt', 'dst/b.txt'],
     );
-    expect(live.stateOf('dst/a.txt'), TransferFileState.uploading);
+    expect(live.stateOf('dst/a.txt'), TransferFileState.active);
     expect(live.inFlightBytes('dst/a.txt'), 5);
     expect(live.stateOf('dst/b.txt'), TransferFileState.pending);
 
@@ -449,9 +457,30 @@ void main() {
 
     // 跑完明细还留着（弹框事后能翻），两个都记成已上传、没有在途标记。
     final done = state().files[id]!;
-    expect(done.stateOf('dst/a.txt'), TransferFileState.uploaded);
-    expect(done.stateOf('dst/b.txt'), TransferFileState.uploaded);
+    expect(done.stateOf('dst/a.txt'), TransferFileState.complete);
+    expect(done.stateOf('dst/b.txt'), TransferFileState.complete);
     expect(done.inFlight, isEmpty);
+  });
+
+  test('下载也记文件明细：跑完每个文件都标成已完成', () async {
+    final target = '${dir.path}/dl';
+    await start('dl', target: target);
+
+    final task = state().tasks.single;
+    final detail = state().files[task.id];
+    expect(detail, isNotNull);
+    expect(
+      [for (final item in detail!.items) item.remote],
+      ['src/a.txt', 'src/b.txt'],
+    );
+    // 树里显示的是相对目标目录的本地路径。
+    expect(
+      [for (final item in detail.items) item.local],
+      [p.join(target, 'a.txt'), p.join(target, 'b.txt')],
+    );
+    expect(detail.stateOf('src/a.txt'), TransferFileState.complete);
+    expect(detail.stateOf('src/b.txt'), TransferFileState.complete);
+    expect(detail.failed, isEmpty);
   });
 
   test('定时刷新只换实时进度，不动任务列表（进度页不会整页重建）', () async {

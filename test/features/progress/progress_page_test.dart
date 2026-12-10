@@ -500,6 +500,55 @@ void main() {
     expect(find.text('未上传'), findsOneWidget);
   });
 
+  testWidgets('下载任务点开也是文件列表：状态写「下载中 / 已下载」', (tester) async {
+    final view =
+        TransferFileProgress(const [
+            TransferPlanItem(
+              local: '/dst/dir/a.txt',
+              remote: 'src/dir/a.txt',
+              size: 100,
+            ),
+            TransferPlanItem(
+              local: '/dst/dir/b.txt',
+              remote: 'src/dir/b.txt',
+              size: 200,
+            ),
+          ])
+          ..done.add('src/dir/a.txt')
+          ..inFlight['src/dir/b.txt'] = 50;
+    final transfers = _FakeTransferTasksController(
+      TransferTasksState(
+        tasks: [
+          TransferTask(
+            id: 'dl-folder',
+            label: '2 个文件',
+            targetDir: '/dst',
+            status: TransferTaskStatus.running,
+            startedAt: DateTime.utc(2026, 12, 10, 9),
+            totalFiles: 2,
+            totalBytes: 300,
+          ),
+        ],
+        files: {'dl-folder': view},
+        loaded: true,
+      ),
+    );
+    await pumpPage(
+      tester,
+      _FakeRunController(const RunViewState()),
+      transfers: transfers,
+    );
+
+    await tester.tap(find.text('2 个文件'));
+    await tester.pumpAndSettle();
+
+    // 下载树用的是本地路径：目标目录下的 dir 里两个文件。
+    expect(find.text('dir'), findsOneWidget);
+    expect(find.text('a.txt'), findsOneWidget);
+    expect(find.text('已下载'), findsOneWidget);
+    expect(find.text('下载中 25%'), findsOneWidget);
+  });
+
   testWidgets('下载与运行历史按时间混排，不再置顶', (tester) async {
     await TaskRepository(tmpTasks()).insert(_task());
     await history.save(
