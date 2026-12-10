@@ -126,7 +126,9 @@ class _RetryPromptHostState extends ConsumerState<RetryPromptHost> {
     if (_pumping || !mounted) return;
     _pumping = true;
     try {
-      while (_queue.isNotEmpty && mounted) {
+      while (_queue.isNotEmpty) {
+        // 上一轮 showDialog 之后可能已经卸载：每次用 context 前重新确认。
+        if (!mounted) return;
         final prompt = _queue.removeAt(0);
         final l10n = AppLocalizations.of(context)!;
         final message = [
