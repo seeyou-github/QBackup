@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../../core/errors/app_error.dart';
+import '../../core/logging/app_logger.dart';
 import '../../domain/models/remote.dart';
 import '../../domain/models/remote_entry.dart';
 import '../../domain/services/remote_service.dart';
@@ -137,6 +138,12 @@ class RemoteDownloadService {
             break;
           }
           if (attempt == 1 && error.category == AppErrorCategory.network) {
+            AppLogger.instance.warn('transfer', 'download.retry', {
+              'path': item.entry.path,
+              'category': error.category.name,
+              'code': error.code ?? '',
+              'message': error.message ?? '',
+            });
             continue;
           }
           failed++;
@@ -153,7 +160,14 @@ class RemoteDownloadService {
             break;
           }
           // 裸 IO/流异常按网络抖动处理，同样只自动重试一次。
-          if (attempt == 1) continue;
+          if (attempt == 1) {
+            AppLogger.instance.warn('transfer', 'download.retry', {
+              'path': item.entry.path,
+              'type': '${error.runtimeType}',
+              'message': '$error',
+            });
+            continue;
+          }
           failed++;
           errorCode ??= 'remote.downloadFailed';
           errorMessage ??= '$error';

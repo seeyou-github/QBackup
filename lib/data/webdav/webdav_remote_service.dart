@@ -195,9 +195,12 @@ class WebDavRemoteService
             rethrow;
           }
           // 分块失败（目录冲突/组装失败/服务端没真的支持）回退整文件流式 PUT。
+          // 带上分类与完整 message：回退原因不能只剩一个 code。
           AppLogger.instance.warn('webdav', 'chunk.fallback', {
             'path': remotePath,
+            'category': error.category.name,
             'code': error.code ?? '',
+            'message': error.message ?? '',
           });
         }
       } else {
@@ -207,12 +210,20 @@ class WebDavRemoteService
           'path': remotePath,
           'size': length,
           'server': capabilities.server,
+          'dav': capabilities.davClasses.join(','),
         });
       }
+    } else {
+      // 小文件走整文件 PUT：也记一条，避免只有大文件才有路由日志。
+      AppLogger.instance.debug('webdav', 'upload.plain', {
+        'path': remotePath,
+        'size': length,
+        'threshold': chunkThresholdBytes,
+      });
     }
-    await client.upload(
+    await client.uploadFile(
       remotePath,
-      file.openRead(),
+      file,
       length: length,
       onProgress: onProgress,
     );

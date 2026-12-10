@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import '../../core/errors/app_error.dart';
+import '../../core/logging/app_logger.dart';
 import '../../domain/models/remote.dart';
 import '../../domain/services/remote_service.dart';
 
@@ -124,6 +125,14 @@ class RemoteUploadService {
             break;
           }
           if (attempt == 1 && error.category == AppErrorCategory.network) {
+            // 自动重试一次：把分类、错误码与完整 message 都记下来，复现时能
+            // 直接看到重试是因为什么发生的。
+            AppLogger.instance.warn('transfer', 'upload.retry', {
+              'path': item.remotePath,
+              'category': error.category.name,
+              'code': error.code ?? '',
+              'message': error.message ?? '',
+            });
             continue;
           }
           failed++;
@@ -137,7 +146,14 @@ class RemoteUploadService {
             break;
           }
           // 裸 IO/流异常按网络抖动处理，同样只自动重试一次。
-          if (attempt == 1) continue;
+          if (attempt == 1) {
+            AppLogger.instance.warn('transfer', 'upload.retry', {
+              'path': item.remotePath,
+              'type': '${error.runtimeType}',
+              'message': '$error',
+            });
+            continue;
+          }
           failed++;
           errorCode ??= 'remote.uploadFailed';
           errorMessage ??= '$error';

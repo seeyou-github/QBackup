@@ -205,12 +205,31 @@ HttpClient createHttpClient({
 }) {
   final client = HttpClient();
   final proxyReader = reader ?? SystemProxyReader();
+  // 代理结果变化时记一条：大文件传到一半代理切换/失效是连接被重置的常见原因，
+  // 日志里能直接对上时间点。同一个值不重复记，避免每个请求刷一行。
+  String? lastProxy;
   client.findProxy = (uri) {
     try {
-      if (!(useSystemProxy?.call() ?? true)) return 'DIRECT';
-      return proxyReader.read().findProxyFor(uri);
-    } on Object {
+      final String resolved;
+      if (!(useSystemProxy?.call() ?? true)) {
+        resolved = 'DIRECT';
+      } else {
+        resolved = proxyReader.read().findProxyFor(uri);
+      }
+      if (resolved != lastProxy) {
+        lastProxy = resolved;
+        AppLogger.instance.debug('net', 'proxy.changed', {
+          'host': uri.host,
+          'proxy': resolved,
+        });
+      }
+      return resolved;
+    } on Object catch (error) {
       // findProxy 抛异常会让请求直接失败；宁可直连。
+      AppLogger.instance.warn('net', 'proxy.readFailed', {
+        'host': uri.host,
+        'message': '$error',
+      });
       return 'DIRECT';
     }
   };

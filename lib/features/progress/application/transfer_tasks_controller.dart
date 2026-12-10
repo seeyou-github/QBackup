@@ -965,6 +965,8 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       'id': id,
       'status': status.name,
       'error': errorCode ?? '',
+      // 完整错误描述：和弹框里看到的是同一份，日志与界面能对上。
+      'message': errorMessage ?? '',
     });
     _clearStopFlags(id);
     await _persist();

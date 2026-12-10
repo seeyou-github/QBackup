@@ -21,7 +21,10 @@ class WebDavConfig {
     required this.password,
     this.allowInsecureHttp = false,
     this.connectTimeout = const Duration(seconds: 15),
-    this.idleTimeout = const Duration(minutes: 5),
+    // 空闲连接在池里留多久。必须小于服务端的 keep-alive 超时（Apache 默认
+    // 5 秒）：TeraCloud 这类服务端几秒就主动关掉空闲连接，客户端却当它还活着，
+    // 下一次大文件 PUT 一写就吃 RST（webdav.network / webdav.http）。
+    this.idleTimeout = const Duration(seconds: 3),
     this.userAgent = 'QBackup/0.1.0',
   }) : baseUrl = _parseBase(baseUrl) {
     if (this.baseUrl.scheme != 'https' && !allowInsecureHttp) {
@@ -399,29 +402,153 @@ class WebDavClient implements ChunkSink, RangeSource {
     );
   }
 
+  /// 上传一个可重放的流（字节数由调用方给出）。
+  ///
+  /// 流可能不可重放，所以这里不重试；本地文件用 [uploadFile]，它能重建读流。
   Future<void> upload(
     String path,
     Stream<List<int>> data, {
     int? length,
     void Function(int doneBytes)? onProgress,
-  }) async {
+  }) => _putStream(
+    path,
+    () => data,
+    length: length,
+    onProgress: onProgress,
+    maxAttempts: 1,
+  );
+
+  /// 上传本地文件，失败时按「换新连接」重试。
+  ///
+  /// 大文件最常遇到的失败不是服务端拒绝，而是**复用了已经被服务端关掉的
+  /// keep-alive 连接**：请求刚写 body 就收到 RST（`webdav.network` /
+  /// `webdav.http`）。这类失败发生在几乎没发出字节的时候，把文件读流重建一次、
+  /// 换一条新连接就能过去。PUT 是幂等的，重传不会污染目标文件。
+  ///
+  /// 已经传了一大半再断的情况不在这里重来：重传一个几百 MB 的文件代价太高，
+  /// 交给上层（传输任务的自动重试 / 用户点重试）决定。
+  Future<void> uploadFile(
+    String path,
+    File file, {
+    required int length,
+    void Function(int doneBytes)? onProgress,
+    int maxAttempts = 3,
+  }) => _putStream(
+    path,
+    file.openRead,
+    length: length,
+    onProgress: onProgress,
+    maxAttempts: maxAttempts,
+  );
+
+  /// 流式 PUT 的实现：每次尝试都通过 [open] 取一份新的读流。
+  Future<void> _putStream(
+    String path,
+    Stream<List<int>> Function() open, {
+    required int? length,
+    void Function(int doneBytes)? onProgress,
+    int maxAttempts = 1,
+  }) {
     return _guard(() async {
       await ensureDirectory(WebDavPath.dirname(path));
       // 流不能重放：先确保基地址已解析，避免把整个文件发到会被重定向的地址。
       await _resolveBase();
-      final request = await _open('PUT', _uri(path));
-      request.headers.set(
-        HttpHeaders.contentTypeHeader,
-        'application/octet-stream',
-      );
-      if (length != null) request.contentLength = length;
-      await request.addStream(
-        onProgress == null ? data : _counted(data, onProgress),
-      );
-      final response = await request.close();
-      await _ensure(response, path, {200, 201, 204});
+      var attempt = 0;
+      while (true) {
+        attempt++;
+        final watch = Stopwatch()..start();
+        var sent = 0;
+        var lastProgressLogMs = 0;
+        AppLogger.instance.debug('webdav', 'upload.start', {
+          'path': path,
+          'bytes': length ?? -1,
+          'attempt': attempt,
+          'maxAttempts': maxAttempts,
+          'idleTimeoutMs': config.idleTimeout.inMilliseconds,
+        });
+        try {
+          final request = await _open('PUT', _uri(path));
+          request.headers.set(
+            HttpHeaders.contentTypeHeader,
+            'application/octet-stream',
+          );
+          if (length != null) request.contentLength = length;
+          await request.addStream(
+            _counted(open(), (done) {
+              sent = done;
+              onProgress?.call(done);
+              // 大文件每 5 秒记一次进度：复现失败时能看出是「一开始就断」
+              // 还是「传到某个位置被重置」。
+              final ms = watch.elapsedMilliseconds;
+              if (ms - lastProgressLogMs >= 5000) {
+                lastProgressLogMs = ms;
+                AppLogger.instance.debug('webdav', 'upload.progress', {
+                  'path': path,
+                  'sent': done,
+                  'total': length ?? -1,
+                  'ms': ms,
+                  'attempt': attempt,
+                });
+              }
+            }),
+          );
+          final response = await request.close();
+          AppLogger.instance.debug('webdav', 'upload.response', {
+            'path': path,
+            'status': response.statusCode,
+            'sent': sent,
+            'total': length ?? -1,
+            'ms': watch.elapsedMilliseconds,
+            'attempt': attempt,
+          });
+          await _ensure(response, path, {200, 201, 204});
+          return;
+        } on Object catch (error, stack) {
+          // 原始异常类型必须记下来：SocketException（连接被重置）和
+          // HttpException（响应头都没收到）对应的现场不一样。
+          AppLogger.instance.exception(
+            'webdav',
+            'upload.failed',
+            error,
+            stack,
+            {
+              'path': path,
+              'type': '${error.runtimeType}',
+              'sent': sent,
+              'total': length ?? -1,
+              'ms': watch.elapsedMilliseconds,
+              'attempt': attempt,
+            },
+          );
+          // 只有在「还没怎么发出去就断」时才知道是死连接；服务端明确回的
+          // 4xx/5xx 是 AppError，不在这里重试（重试也没用，只会多传一遍）。
+          final retryable =
+              attempt < maxAttempts &&
+              sent < _earlyFailureBytes &&
+              _isTransientWriteFailure(error);
+          if (!retryable) rethrow;
+          AppLogger.instance.warn('webdav', 'upload.retry', {
+            'path': path,
+            'attempt': attempt,
+            'sent': sent,
+            'type': '${error.runtimeType}',
+            'delayMs': 300 * attempt,
+          });
+          await Future<void>.delayed(Duration(milliseconds: 300 * attempt));
+        }
+      }
     });
   }
+
+  /// 早失败的判定线：发出一小部分就断，基本是死连接；传过大半再断就别重来了。
+  static const int _earlyFailureBytes = 1024 * 1024;
+
+  /// 可以靠「换一条新连接」恢复的写失败：套接字被重置 / 连接在响应前被关 /
+  /// 建连超时。
+  static bool _isTransientWriteFailure(Object error) =>
+      error is SocketException ||
+      error is HttpException ||
+      error is TimeoutException;
 
   Future<void> download(
     String path,
@@ -624,16 +751,46 @@ class WebDavClient implements ChunkSink, RangeSource {
   }) async {
     return _guard(() async {
       await _resolveBase();
-      final request = await _open('PUT', _uri(path));
-      request.headers.set(
-        HttpHeaders.contentTypeHeader,
-        'application/octet-stream',
-      );
-      headers?.forEach(request.headers.set);
-      request.contentLength = length;
-      await request.addStream(data);
-      final response = await request.close();
-      await _ensure(response, path, {200, 201, 204});
+      final watch = Stopwatch()..start();
+      var sent = 0;
+      AppLogger.instance.debug('webdav', 'chunk.put.start', {
+        'path': path,
+        'bytes': length,
+      });
+      try {
+        final request = await _open('PUT', _uri(path));
+        request.headers.set(
+          HttpHeaders.contentTypeHeader,
+          'application/octet-stream',
+        );
+        headers?.forEach(request.headers.set);
+        request.contentLength = length;
+        await request.addStream(_counted(data, (done) => sent = done));
+        final response = await request.close();
+        AppLogger.instance.debug('webdav', 'chunk.put.response', {
+          'path': path,
+          'status': response.statusCode,
+          'sent': sent,
+          'total': length,
+          'ms': watch.elapsedMilliseconds,
+        });
+        await _ensure(response, path, {200, 201, 204});
+      } on Object catch (error, stack) {
+        AppLogger.instance.exception(
+          'webdav',
+          'chunk.put.failed',
+          error,
+          stack,
+          {
+            'path': path,
+            'type': '${error.runtimeType}',
+            'sent': sent,
+            'total': length,
+            'ms': watch.elapsedMilliseconds,
+          },
+        );
+        rethrow;
+      }
     });
   }
 
