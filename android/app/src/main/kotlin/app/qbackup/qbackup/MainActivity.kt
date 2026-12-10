@@ -3,11 +3,14 @@ package app.qbackup.qbackup
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
 
@@ -62,6 +65,45 @@ class MainActivity : FlutterActivity() {
                     val pending = pendingOpenTasks
                     pendingOpenTasks = false
                     result.success(pending)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        // 用系统文件管理器打开目录。SAF 选出来的 content:// 直接交给 DocumentsUI；
+        // 普通路径走 FileProvider，避免 Android 7+ 的 FileUriExposedException。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "app.qbackup/folder"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "openFolder" -> {
+                    val path = call.argument<String>("path")?.trim().orEmpty()
+                    if (path.isEmpty()) {
+                        result.error("openFolder", "empty path", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val isTreeUri = path.startsWith("content://")
+                        val uri = if (isTreeUri) {
+                            Uri.parse(path)
+                        } else {
+                            FileProvider.getUriForFile(
+                                this,
+                                "$packageName.fileprovider",
+                                File(path)
+                            )
+                        }
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setData(uri)
+                            if (!isTreeUri) type = "resource/folder"
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(intent)
+                        result.success(null)
+                    } catch (e: Exception) {
+                        result.error("openFolder", e.message, null)
+                    }
                 }
                 else -> result.notImplemented()
             }

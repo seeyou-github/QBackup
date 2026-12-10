@@ -1,9 +1,10 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
-import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/format/byte_format.dart';
 import '../../../core/logging/app_logger.dart';
@@ -13,10 +14,12 @@ import '../../../core/widgets/file_tree.dart';
 import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/diff_planner.dart';
+import '../../../domain/rules/path_utils.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../common/go_to_progress.dart';
 import '../../common/reveal_folder.dart';
 import '../../progress/application/run_controller.dart';
+import '../../remote/application/remote_browser.dart';
 import '../application/compress_diff_controller.dart';
 import '../application/diff_controller.dart';
 import 'compress_diff_view.dart';
@@ -73,7 +76,7 @@ class _DiffPageState extends ConsumerState<DiffPage> {
             IconButton(
               tooltip: l10n.diffOpenRemote,
               icon: const Icon(Icons.folder_shared_outlined),
-              onPressed: canOpenRemote ? _openRemote : null,
+              onPressed: canOpenRemote ? () => unawaited(_openRemote()) : null,
             ),
           ],
           IconButton(
@@ -122,64 +125,28 @@ class _DiffPageState extends ConsumerState<DiffPage> {
     }
   }
 
-  /// 打开远端路径：本机文件夹交给资源管理器；WebDAV 用弹框列出设备与路径。
-  void _openRemote() {
+  /// 打开远端路径：本机文件夹交给系统文件管理器；WebDAV 直接跳到「远端」页，
+  /// 切到对应设备并进入对应目录，不再弹框只给用户看一串路径。
+  Future<void> _openRemote() async {
     switch (widget.task.remote) {
       case LocalTarget(:final path):
-        unawaited(_openPath(path));
+        await _openPath(path);
       case WebDavTarget(:final remoteId, :final path):
-        unawaited(_showRemotePath(remoteId, path));
+        // 先把设备与目录写进浏览器状态，RemotePage 一进页面就显示目标目录。
+        final browser = ref.read(remoteBrowserProvider.notifier);
+        browser.selectRemote(remoteId);
+        browser.enter(PathUtils.normalize(path));
+        // 与「开始执行」跳进度页同理：先关掉压在任务分支上的详情页，等分支
+        // 栈更新完再切分支，否则详情页会残留在任务分支里。
+        final router = GoRouter.of(context);
+        if (router.canPop()) {
+          router.pop();
+          await SchedulerBinding.instance.endOfFrame;
+        }
+        router.go('/remote');
       case LanTarget():
         break;
     }
-  }
-
-  /// WebDAV 的「远端路径」没法交给资源管理器，弹框把设备名与路径摆出来（路径可
-  /// 选中复制）。设备名要等一次查询，拿不到就退回设备 id。
-  Future<void> _showRemotePath(String remoteId, String path) async {
-    var device = remoteId;
-    try {
-      final remotes = await ref.read(remotesProvider.future);
-      for (final remote in remotes) {
-        if (remote.id == remoteId) {
-          device = remote.name;
-          break;
-        }
-      }
-    } on Object {
-      // 查不到设备就用 id 显示，不拦提示。
-    }
-    if (!mounted) return;
-    final l10n = AppLocalizations.of(context)!;
-    final scheme = Theme.of(context).colorScheme;
-    final muted = Theme.of(context).textTheme.bodySmall
-        ?.copyWith(color: scheme.onSurfaceVariant);
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: Icon(Icons.cloud_outlined, color: scheme.primary),
-        title: Text(l10n.diffRemotePathTitle),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('${l10n.diffRemotePathDevice} · $device', style: muted),
-            const SizedBox(height: 6),
-            SelectableText(
-              path.isEmpty ? '/' : path,
-              style: Theme.of(context).textTheme.bodyLarge,
-            ),
-          ],
-        ),
-        actions: [
-          FilledButton(
-            key: const Key('diff-remote-path-ok'),
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text(l10n.close),
-          ),
-        ],
-      ),
-    );
   }
 
   Widget _buildDirectBody(AppLocalizations l10n) {

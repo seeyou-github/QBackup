@@ -14,6 +14,7 @@ import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/features/diff/presentation/diff_page.dart';
 import 'package:qbackup/features/progress/application/run_controller.dart';
+import 'package:qbackup/features/remote/application/remote_browser.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/fake_remote_service.dart';
@@ -215,29 +216,101 @@ void main() {
     expect(find.text('b.txt'), findsOneWidget);
   });
 
-  testWidgets('remote path opens a dialog instead of navigating', (
-    tester,
-  ) async {
-    await pumpPage(tester, _task(dir.path));
+  testWidgets('远端路径按钮跳到远端页并选中设备与目录', (tester) async {
+    final task = _task(dir.path);
+    StatefulNavigationShell? navigationShell;
+    final router = GoRouter(
+      initialLocation: '/tasks',
+      routes: [
+        StatefulShellRoute.indexedStack(
+          builder: (_, _, shell) {
+            navigationShell = shell;
+            return shell;
+          },
+          branches: [
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/tasks',
+                  builder: (_, _) => const Scaffold(body: Text('tasks-list')),
+                  routes: [
+                    GoRoute(
+                      path: 'diff',
+                      builder: (_, state) =>
+                          DiffPage(task: state.extra as Task),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/remote',
+                  builder: (_, _) => const Scaffold(body: Text('remote-page')),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    tester.view.physicalSize = const Size(900, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          configStoreProvider.overrideWithValue(tmpConfigStore()),
+          remoteServiceProvider.overrideWithValue(service),
+        ],
+        child: MaterialApp.router(
+          routerConfig: router,
+          locale: const Locale('zh'),
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+        ),
+      ),
+    );
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MaterialApp)),
+    );
+    Future<void> advance() async {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    router.push('/tasks/diff', extra: task);
+    for (var i = 0; i < 6; i++) {
+      await advance();
+    }
+    for (var i = 0; i < 200 && find.text('差异：照片备份').evaluate().isEmpty; i++) {
+      await advance();
+    }
 
     await tester.tap(find.byTooltip('打开远端路径'));
-    // 设备名要等一次数据库查询，fake-async 里得靠 runAsync 推。
-    await settleScan(
-      tester,
-      until: () => find.text('设备 · NAS').evaluate().isNotEmpty,
-      reason: '远端路径弹框没有出现',
-    );
+    for (var i = 0; i < 6; i++) {
+      await advance();
+    }
 
-    expect(find.text('远端路径'), findsOneWidget);
-    expect(find.text('设备 · NAS'), findsOneWidget);
-    final path = tester.widget<SelectableText>(find.byType(SelectableText));
-    expect(path.data, 'backup');
-    // 留在原页，不跳去远端浏览页。
-    expect(find.text('差异：照片备份'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('diff-remote-path-ok')));
-    await tester.pumpAndSettle();
+    expect(router.state.uri.path, '/remote');
+    expect(find.text('remote-page'), findsOneWidget);
+    // 浏览器状态已切到任务里的设备与目录，远端页一进入就显示那里。
+    final browser = container.read(remoteBrowserProvider);
+    expect(browser.remoteId, 'r1');
+    expect(browser.path, 'backup');
+    // 没有弹框残留，详情页也从任务分支栈里关掉了。
     expect(find.text('远端路径'), findsNothing);
+    navigationShell!.goBranch(0);
+    for (var i = 0; i < 6; i++) {
+      await advance();
+    }
+    expect(find.text('tasks-list'), findsOneWidget);
+    expect(find.text('差异：照片备份'), findsNothing);
   });
 
   testWidgets('没有「仅显示差异」开关：未变的文件始终不列', (tester) async {
