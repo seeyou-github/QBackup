@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -18,6 +19,7 @@ import 'package:qbackup/domain/models/transfer_task.dart';
 import 'package:qbackup/features/common/path_picker.dart';
 import 'package:qbackup/features/progress/application/transfer_tasks_controller.dart';
 import 'package:qbackup/features/remote/application/download_dir_store.dart';
+import 'package:qbackup/features/remote/application/remote_browser.dart';
 import 'package:qbackup/features/remote/presentation/remote_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
@@ -166,6 +168,32 @@ void main() {
     await tester.tap(find.text('添加设备'));
     await tester.pumpAndSettle();
     expect(find.text('editor'), findsOneWidget);
+  });
+
+  testWidgets('鼠标后退键回到上一层目录', (tester) async {
+    await _saveRemote('r1', 'NAS');
+    service.seed('r1', 'Photos', [
+      const RemoteEntry(path: 'Photos/Sub', isDirectory: true),
+    ]);
+    await pumpPage(tester);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(RemotePage)),
+    );
+    final browser = container.read(remoteBrowserProvider.notifier);
+    browser.selectRemote('r1');
+    browser.enter('Photos/Sub');
+    await tester.pumpAndSettle();
+    expect(container.read(remoteBrowserProvider).path, 'Photos/Sub');
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(RemotePage)),
+      kind: PointerDeviceKind.mouse,
+      buttons: kBackMouseButton,
+    );
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(container.read(remoteBrowserProvider).path, 'Photos');
   });
 
   testWidgets('lists entries with folders first and file metadata', (

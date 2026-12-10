@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -190,6 +191,16 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   RemoteLocation _location(RemoteBrowserState browser) =>
       (remoteId: _current(browser).id, path: browser.path);
 
+  /// 鼠标侧键「后退」：远端页回到上一层目录，而不是退回上一页。
+  void _onMouseBack(PointerDownEvent event) {
+    if (event.buttons & kBackMouseButton == 0) return;
+    final segments = PathUtils.segments(ref.read(remoteBrowserProvider).path);
+    if (segments.isEmpty) return;
+    ref
+        .read(remoteBrowserProvider.notifier)
+        .enter(segments.sublist(0, segments.length - 1).join('/'));
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -206,66 +217,75 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
         return a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _header(browser, current, location, entries),
-          _addressBar(l10n, browser, current, entries),
-          const Divider(height: 1),
-          Expanded(
-            child: listingAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, _) => EmptyState(
-                icon: Icons.error_outline,
-                title: l10n.loadFailed,
-                body: switch (error) {
-                  AppError(:final summary) => summary,
-                  _ => error.toString(),
-                },
-                actionLabel: l10n.retry,
-                onAction: () => _refresh(location),
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _onMouseBack,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _header(browser, current, location, entries),
+            _addressBar(l10n, browser, current, entries),
+            const Divider(height: 1),
+            Expanded(
+              child: listingAsync.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (error, _) => EmptyState(
+                  icon: Icons.error_outline,
+                  title: l10n.loadFailed,
+                  body: switch (error) {
+                    AppError(:final summary) => summary,
+                    _ => error.toString(),
+                  },
+                  actionLabel: l10n.retry,
+                  onAction: () => _refresh(location),
+                ),
+                data: (_) => sorted.isEmpty
+                    ? Center(
+                        child: Text(
+                          l10n.remoteDirEmpty,
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: sorted.length,
+                        separatorBuilder: (_, _) => Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: Theme.of(context).colorScheme.outlineVariant
+                              .withAlpha(90),
+                        ),
+                        itemBuilder: (context, index) => _EntryRow(
+                          entry: sorted[index],
+                          selecting: browser.selecting,
+                          selected: browser.selection.contains(
+                            sorted[index].path,
+                          ),
+                          onTap: () => _onTap(browser, sorted[index]),
+                          onToggle: () => ref
+                              .read(remoteBrowserProvider.notifier)
+                              .toggle(sorted[index].path),
+                          onDownload: () => _download(current, sorted[index]),
+                          onRename: () => _rename(current, sorted[index]),
+                          onDelete: () =>
+                              _delete(current, [sorted[index].path]),
+                          menu: _menuFor(l10n, current),
+                          onMenuSelected: (value) =>
+                              _onMenu(value, current, [sorted[index]]),
+                        ),
+                      ),
               ),
-              data: (_) => sorted.isEmpty
-                  ? Center(
-                      child: Text(
-                        l10n.remoteDirEmpty,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    )
-                  : ListView.separated(
-                      itemCount: sorted.length,
-                      separatorBuilder: (_, _) => Divider(
-                        height: 1,
-                        thickness: 1,
-                        color: Theme.of(context).colorScheme.outlineVariant
-                            .withAlpha(90),
-                      ),
-                      itemBuilder: (context, index) => _EntryRow(
-                        entry: sorted[index],
-                        selecting: browser.selecting,
-                        selected: browser.selection.contains(
-                          sorted[index].path,
-                        ),
-                        onTap: () => _onTap(browser, sorted[index]),
-                        onToggle: () => ref
-                            .read(remoteBrowserProvider.notifier)
-                            .toggle(sorted[index].path),
-                        onDownload: () => _download(current, sorted[index]),
-                        onRename: () => _rename(current, sorted[index]),
-                        onDelete: () => _delete(current, [sorted[index].path]),
-                        menu: _menuFor(l10n, current),
-                        onMenuSelected: (value) =>
-                            _onMenu(value, current, [sorted[index]]),
-                      ),
-                    ),
             ),
-          ),
-          if (browser.selecting) _selectionBar(l10n, browser, current, sorted),
-        ],
+            if (browser.selecting)
+              _selectionBar(l10n, browser, current, sorted),
+          ],
+        ),
       ),
     );
   }

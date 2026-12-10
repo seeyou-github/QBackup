@@ -68,6 +68,8 @@ class AppShell extends ConsumerWidget {
   /// 鼠标侧键「后退」：桌面端全局返回上一页。
   void _onPointerDown(BuildContext context, PointerDownEvent event) {
     if (event.buttons & kBackMouseButton == 0) return;
+    // 远端页把侧键用作「返回上一层目录」；这里再 pop 会顺手关掉别的分支页。
+    if (GoRouterState.of(context).uri.path == '/remote') return;
     final router = GoRouter.of(context);
     if (router.canPop()) router.pop();
   }
