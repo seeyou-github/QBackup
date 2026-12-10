@@ -12,6 +12,7 @@ import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
+import 'package:qbackup/features/profile/application/hide_compress_controller.dart';
 
 import 'support/fakes.dart';
 
@@ -51,6 +52,57 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     expect(find.text('Theme'), findsOneWidget);
+  });
+
+  testWidgets('Android 默认隐藏压缩页：导航少一类，启动页改道同步', (tester) async {
+    // 默认平台是 android，但测试跑在桌面上、`Platform.isAndroid` 为 false；
+    // 这里把「开关是否生效」直接顶成 true，模拟真机。
+    compressRouteHidden.value = false;
+    addTearDown(() => compressRouteHidden.value = false);
+
+    final container = ProviderContainer(
+      overrides: [
+        taskServiceProvider.overrideWithValue(FakeTaskService()),
+        remotesProvider.overrideWith((ref) async => const <RemoteConfig>[]),
+        hideCompressAppliesProvider.overrideWithValue(true),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(_app(container));
+    await tester.pumpAndSettle();
+
+    // 启动页原本是压缩：改道到同步，压缩空态不再出现
+    expect(find.text('No compress tasks yet'), findsNothing);
+    expect(find.text('No tasks yet'), findsOneWidget);
+    // 底部导航没有压缩这一项，顶栏也是同步的「新建任务」
+    expect(find.text('Compress'), findsNothing);
+    expect(find.text('Sync'), findsWidgets);
+    expect(find.byKey(const Key('shell-add-task-mobile')), findsOneWidget);
+    expect(find.byKey(const Key('shell-add-compress-mobile')), findsNothing);
+  });
+
+  testWidgets('Android 关掉「隐藏压缩页面」后分类与页面回来', (tester) async {
+    compressRouteHidden.value = false;
+    addTearDown(() => compressRouteHidden.value = false);
+
+    final container = ProviderContainer(
+      overrides: [
+        taskServiceProvider.overrideWithValue(FakeTaskService()),
+        remotesProvider.overrideWith((ref) async => const <RemoteConfig>[]),
+        hideCompressAppliesProvider.overrideWithValue(true),
+        // 用户已经把开关关掉：设置里存的是 false。
+        hideCompressProvider.overrideWith(_CompressShownController.new),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(_app(container));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No compress tasks yet'), findsOneWidget);
+    expect(find.text('Compress'), findsWidgets);
+    expect(find.byKey(const Key('shell-add-compress-mobile')), findsOneWidget);
   });
 
   testWidgets('桌面端顶栏承载标题与新建入口，二级页面不遮挡左侧栏', (tester) async {
@@ -185,4 +237,13 @@ void main() {
     expect(find.text('压缩任务'), findsNothing);
     expect(find.text('No tasks yet'), findsOneWidget);
   });
+}
+
+/// 「用户已关掉隐藏开关」的假控制器：只关心 UI 是否恢复，不写设置。
+class _CompressShownController extends HideCompressController {
+  @override
+  Future<bool> build() async {
+    compressRouteHidden.value = false;
+    return false;
+  }
 }
