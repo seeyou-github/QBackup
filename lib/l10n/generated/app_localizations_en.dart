@@ -983,6 +983,23 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get transferDetailTarget => 'Target';
+
+  @override
+  String get transferDetailEmpty => 'No file list was kept for this task';
+
+  @override
+  String get transferFilePending => 'Not uploaded';
+
+  @override
+  String get transferFileUploaded => 'Uploaded';
+
+  @override
+  String transferFileUploading(int percent) {
+    return 'Uploading $percent%';
+  }
+
+  @override
   String get remoteDownloadPickDir => 'Choose download folder';
 
   @override

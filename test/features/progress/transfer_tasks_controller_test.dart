@@ -408,6 +408,52 @@ void main() {
     expect(state().tasks.single.status, TransferTaskStatus.success);
   });
 
+  test('上传的文件明细：在途文件带百分比，跑完逐个记成「已上传」', () async {
+    useUploadService();
+    uploader.gate = Completer<void>();
+    final files = await localFiles();
+
+    final running = container
+        .read(transferTasksProvider.notifier)
+        .startUpload(
+          remote: _remote,
+          files: files,
+          targetDir: 'dst',
+          label: 'a.txt',
+        );
+    await uploader.started.future;
+    final id = state().tasks.single.id;
+    // 等第一个文件真的开始传：上传服务先报一次进度，然后挂在闸门上。
+    for (var i = 0; i < 100; i++) {
+      final view = state().files[id];
+      if (view != null &&
+          view.stateOf('dst/a.txt') == TransferFileState.uploading) {
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+
+    // 整份清单在这儿（含已完成的项），第一个文件正在传、第二个还没开始。
+    final live = state().files[id];
+    expect(live, isNotNull);
+    expect(
+      [for (final item in live!.items) item.remote],
+      ['dst/a.txt', 'dst/b.txt'],
+    );
+    expect(live.stateOf('dst/a.txt'), TransferFileState.uploading);
+    expect(live.inFlightBytes('dst/a.txt'), 5);
+    expect(live.stateOf('dst/b.txt'), TransferFileState.pending);
+
+    uploader.gate!.complete();
+    await running;
+
+    // 跑完明细还留着（弹框事后能翻），两个都记成已上传、没有在途标记。
+    final done = state().files[id]!;
+    expect(done.stateOf('dst/a.txt'), TransferFileState.uploaded);
+    expect(done.stateOf('dst/b.txt'), TransferFileState.uploaded);
+    expect(done.inFlight, isEmpty);
+  });
+
   test('定时刷新只换实时进度，不动任务列表（进度页不会整页重建）', () async {
     useUploadService();
     uploader.gate = Completer<void>();

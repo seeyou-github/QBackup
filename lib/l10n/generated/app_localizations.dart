@@ -1820,6 +1820,36 @@ abstract class AppLocalizations {
   /// **'{count} 个文件'**
   String transferFileCount(int count);
 
+  /// No description provided for @transferDetailTarget.
+  ///
+  /// In zh, this message translates to:
+  /// **'目标'**
+  String get transferDetailTarget;
+
+  /// No description provided for @transferDetailEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'这条任务没有保留文件清单'**
+  String get transferDetailEmpty;
+
+  /// No description provided for @transferFilePending.
+  ///
+  /// In zh, this message translates to:
+  /// **'未上传'**
+  String get transferFilePending;
+
+  /// No description provided for @transferFileUploaded.
+  ///
+  /// In zh, this message translates to:
+  /// **'已上传'**
+  String get transferFileUploaded;
+
+  /// No description provided for @transferFileUploading.
+  ///
+  /// In zh, this message translates to:
+  /// **'上传中 {percent}%'**
+  String transferFileUploading(int percent);
+
   /// No description provided for @remoteDownloadPickDir.
   ///
   /// In zh, this message translates to:

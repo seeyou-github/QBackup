@@ -440,6 +440,66 @@ void main() {
     expect(transfers.cancelled, ['up-run']);
   });
 
+  testWidgets('上传任务点开是文件列表：大小、上传中百分比、已上传绿标签', (tester) async {
+    // 三个文件：a 传完、b 正在传（200 字节里传了 100）、c 还没开始。
+    final view =
+        TransferFileProgress(const [
+            TransferPlanItem(
+              local: '/src/a.txt',
+              remote: 'backup/dir/a.txt',
+              size: 100,
+            ),
+            TransferPlanItem(
+              local: '/src/b.txt',
+              remote: 'backup/dir/b.txt',
+              size: 200,
+            ),
+            TransferPlanItem(
+              local: '/src/c.txt',
+              remote: 'backup/dir/c.txt',
+              size: 300,
+            ),
+          ])
+          ..done.add('backup/dir/a.txt')
+          ..inFlight['backup/dir/b.txt'] = 100;
+    final transfers = _FakeTransferTasksController(
+      TransferTasksState(
+        tasks: [
+          TransferTask(
+            id: 'up-folder',
+            label: '3 个文件',
+            kind: TransferTaskKind.upload,
+            targetDir: 'backup',
+            status: TransferTaskStatus.running,
+            startedAt: DateTime.utc(2026, 12, 10, 9),
+            totalFiles: 3,
+            totalBytes: 600,
+          ),
+        ],
+        files: {'up-folder': view},
+        loaded: true,
+      ),
+    );
+    await pumpPage(
+      tester,
+      _FakeRunController(const RunViewState()),
+      transfers: transfers,
+    );
+
+    await tester.tap(find.text('3 个文件'));
+    await tester.pumpAndSettle();
+
+    // 树按「相对目标目录」的远端路径搭：目录 dir 下面三个文件，各带大小。
+    expect(find.text('dir'), findsOneWidget);
+    expect(find.text('a.txt'), findsOneWidget);
+    expect(find.text('100 B'), findsOneWidget);
+    expect(find.text('200 B'), findsOneWidget);
+    // 三种状态各自的标签。
+    expect(find.text('已上传'), findsOneWidget);
+    expect(find.text('上传中 50%'), findsOneWidget);
+    expect(find.text('未上传'), findsOneWidget);
+  });
+
   testWidgets('下载与运行历史按时间混排，不再置顶', (tester) async {
     await TaskRepository(tmpTasks()).insert(_task());
     await history.save(

@@ -616,6 +616,18 @@
       }
     }
   },
+  "transferDetailTarget": "目标",
+  "transferDetailEmpty": "这条任务没有保留文件清单",
+  "transferFilePending": "未上传",
+  "transferFileUploaded": "已上传",
+  "transferFileUploading": "上传中 {percent}%",
+  "@transferFileUploading": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
   "remoteDownloadPickDir": "选择下载位置",
   "taskStop": "停止",
   "taskStopping": "正在停止…",

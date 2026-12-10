@@ -101,6 +101,7 @@ class FileTreeRow extends StatelessWidget {
     this.color,
     this.sizeText,
     this.tag,
+    this.tagColor,
     this.strikethrough = false,
     this.trailing,
     this.tooltip,
@@ -130,6 +131,11 @@ class FileTreeRow extends StatelessWidget {
 
   /// 行尾的状态标签（新增 / 修改 / 删除）。
   final String? tag;
+
+  /// 行尾标签自己的颜色；为空时跟随 [color]（差异页一直是同色系）。
+  ///
+  /// 上传明细用得上：文件名叫「已上传」的绿色标签要绿，文件名还是常规色。
+  final Color? tagColor;
 
   /// 删除项：名字加删除线。
   final bool strikethrough;
@@ -215,7 +221,7 @@ class FileTreeRow extends StatelessWidget {
           ],
           if (tag != null) ...[
             const SizedBox(width: 8),
-            _FileTreeTag(label: tag!, color: accent),
+            _FileTreeTag(label: tag!, color: tagColor ?? accent),
           ],
           if (trailing != null) ...[const SizedBox(width: 8), trailing!],
         ],

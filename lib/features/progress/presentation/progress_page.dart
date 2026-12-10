@@ -20,6 +20,7 @@ import '../application/transfer_tasks_controller.dart';
 import '../../compress_tasks/application/compress_task_runner.dart';
 import 'run_detail_dialog.dart';
 import 'run_labels.dart';
+import 'transfer_detail_dialog.dart';
 
 /// 历史记录的任务类型：左侧展示成标签，取代原来的绿色对勾。
 enum _TaskType { compress, sync, upload, download }
@@ -386,7 +387,7 @@ class _TransferTile extends ConsumerWidget {
     final status = _transferStatusColor(theme, task.status);
     final detail = _detail(l10n, task, progress);
 
-    return Padding(
+    final content = Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -553,6 +554,15 @@ class _TransferTile extends ConsumerWidget {
           ],
         ],
       ),
+    );
+
+    // 上传任务能点开「文件列表」：整目录上传时最想知道哪个文件传了没。
+    if (!task.isUpload) return content;
+    return InkWell(
+      key: Key('transfer-tile-$taskId'),
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => TransferDetailDialog.show(context, taskId: taskId),
+      child: content,
     );
   }
 

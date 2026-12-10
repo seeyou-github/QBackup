@@ -961,6 +961,23 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get transferDetailTarget => '目标';
+
+  @override
+  String get transferDetailEmpty => '这条任务没有保留文件清单';
+
+  @override
+  String get transferFilePending => '未上传';
+
+  @override
+  String get transferFileUploaded => '已上传';
+
+  @override
+  String transferFileUploading(int percent) {
+    return '上传中 $percent%';
+  }
+
+  @override
   String get remoteDownloadPickDir => '选择下载位置';
 
   @override

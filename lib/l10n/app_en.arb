@@ -616,6 +616,18 @@
       }
     }
   },
+  "transferDetailTarget": "Target",
+  "transferDetailEmpty": "No file list was kept for this task",
+  "transferFilePending": "Not uploaded",
+  "transferFileUploaded": "Uploaded",
+  "transferFileUploading": "Uploading {percent}%",
+  "@transferFileUploading": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
   "remoteDownloadPickDir": "Choose download folder",
   "taskStop": "Stop",
   "taskStopping": "Stopping…",

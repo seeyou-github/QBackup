@@ -19,6 +19,7 @@ class TransferTasksState {
   const TransferTasksState({
     this.tasks = const [],
     this.progress = const {},
+    this.files = const {},
     this.cancelling = const {},
     this.pausing = const {},
     this.loaded = false,
@@ -29,6 +30,12 @@ class TransferTasksState {
 
   /// 正在跑的任务的实时进度（速度/剩余时间这些不落盘的指标）。
   final Map<String, RunProgress> progress;
+
+  /// 逐文件明细（上传的「文件列表」弹框用）：taskId → 整份清单与每项状态。
+  ///
+  /// 不落盘也不随任务记录裁剪：跑完还留着，好让弹框事后也能列出传了哪些文件；
+  /// 清空记录时才跟着丢。
+  final Map<String, TransferFileProgress> files;
 
   /// 已点取消、但还在收尾的任务。
   final Set<String> cancelling;
@@ -42,16 +49,53 @@ class TransferTasksState {
   TransferTasksState copyWith({
     List<TransferTask>? tasks,
     Map<String, RunProgress>? progress,
+    Map<String, TransferFileProgress>? files,
     Set<String>? cancelling,
     Set<String>? pausing,
     bool? loaded,
   }) => TransferTasksState(
     tasks: tasks ?? this.tasks,
     progress: progress ?? this.progress,
+    files: files ?? this.files,
     cancelling: cancelling ?? this.cancelling,
     pausing: pausing ?? this.pausing,
     loaded: loaded ?? this.loaded,
   );
+}
+
+/// 一个文件在传输里的实时状态。
+enum TransferFileState { pending, uploading, uploaded, failed }
+
+/// 一条传输的逐文件明细：整份清单 + 每项走到哪一步。
+///
+/// 清单在建计划时定下来（续跑沿用第一次的整份，别把「已上传」丢掉），之后由
+/// 进度泵原地往里记。界面每次收到新快照就重读这一份，所以允许直接改集合——
+/// 几百上千条路径每秒复制一遍不值得。
+class TransferFileProgress {
+  TransferFileProgress(this.items);
+
+  /// 整份清单（含已完成的项），顺序与计划一致。
+  final List<TransferPlanItem> items;
+
+  /// 已经传完 / 传失败的文件（值都是 [TransferPlanItem.key]）。
+  final Set<String> done = <String>{};
+  final Set<String> failed = <String>{};
+
+  /// 在途文件的已传字节。上传是逐文件的，通常只有一个键。
+  final Map<String, int> inFlight = <String, int>{};
+
+  TransferFileState stateOf(String key) {
+    if (done.contains(key)) return TransferFileState.uploaded;
+    if (failed.contains(key)) return TransferFileState.failed;
+    if (inFlight.containsKey(key)) return TransferFileState.uploading;
+    return TransferFileState.pending;
+  }
+
+  int inFlightBytes(String key) => inFlight[key] ?? 0;
+
+  /// 停下（暂停 / 取消 / 收尾）时把在途标记清掉：这时已经没有字节在流动，
+  /// 继续显示「上传中 xx%」会让人以为还在传。
+  void stopInFlight() => inFlight.clear();
 }
 
 final transferTasksProvider =
@@ -495,7 +539,15 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         if (task.active || task.paused) task,
     ];
     if (keep.length == state.tasks.length) return;
-    _publish(tasks: keep);
+    // 明细跟着记录一起丢，别留一条谁都看不到的整份清单占内存。
+    final keepIds = {for (final task in keep) task.id};
+    _publish(
+      tasks: keep,
+      files: {
+        for (final entry in state.files.entries)
+          if (keepIds.contains(entry.key)) entry.key: entry.value,
+      },
+    );
     await _persist();
   }
 
@@ -540,10 +592,12 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       }
       final pump = _begin(
         task.id,
+        items: items,
         files: baseDoneFiles + items.length,
         bytes: baseDoneBytes + _sumAllBytes(items),
         doneFiles: baseDoneFiles,
         doneBytes: baseDoneBytes,
+        recordFiles: task.isUpload,
       );
       final outcome = await run(items, (item, ok) {
         if (ok) {
@@ -647,18 +701,30 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   }
 
   /// 建进度聚合器并把它挂到这一条任务上，返回按文件/字节驱动的泵。
+  ///
+  /// [recordFiles] 为真时同时记一份逐文件明细（上传要用来画「文件列表」）；
+  /// 下载不记——几万条路径跟着历史挂在内存里不值得。
   _ProgressPump _begin(
     String taskId, {
+    required List<TransferPlanItem> items,
     required int files,
     required int bytes,
     int doneFiles = 0,
     int doneBytes = 0,
+    bool recordFiles = false,
   }) {
     final aggregator = ProgressAggregator()..setPhase(RunPhase.transfer);
     aggregator.begin(phase: RunPhase.transfer, files: files, bytes: bytes);
     // 续跑：已完成的计数从记录里带过来，进度条不会从 0 重新长。
     aggregator.doneFiles = doneFiles;
     aggregator.doneBytes = doneBytes;
+    // 整份文件清单只在第一次建计划时记下：续跑传的是剩下的项，沿用第一次的
+    // 那一份才知道哪些文件已经传完了。
+    var fileProgress = recordFiles ? state.files[taskId] : null;
+    if (recordFiles && fileProgress == null) {
+      fileProgress = TransferFileProgress(items);
+      _publish(files: {...state.files, taskId: fileProgress});
+    }
     _patch(
       taskId,
       (value) => value.copyWith(
@@ -672,6 +738,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     final pump = _ProgressPump(
       aggregator,
       (snapshot) => _publishProgress(taskId, snapshot),
+      files: fileProgress,
       doneBytes: doneBytes,
       interval: () => _publishInterval,
     );
@@ -705,6 +772,8 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   Future<void> _release(String taskId) async {
     _running.remove(taskId);
     _pumps.remove(taskId);
+    // 已经停了：在途标记要清掉，否则弹框里那个文件会一直显示「上传中」。
+    state.files[taskId]?.stopInFlight();
     _clearStopFlags(taskId);
     await _foregroundEnd();
     _publishProgress(taskId, null);
@@ -794,6 +863,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   void _publish({
     List<TransferTask>? tasks,
     Map<String, RunProgress>? progress,
+    Map<String, TransferFileProgress>? files,
     Set<String>? cancelling,
     Set<String>? pausing,
     bool? loaded,
@@ -802,6 +872,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     state = state.copyWith(
       tasks: tasks,
       progress: progress,
+      files: files,
       cancelling: cancelling == null ? null : {...cancelling},
       pausing: pausing == null ? null : {...pausing},
       loaded: loaded,
@@ -855,12 +926,17 @@ class _ProgressPump {
   _ProgressPump(
     this.aggregator,
     this._publish, {
+    required this.files,
     int doneBytes = 0,
     required this.interval,
   }) : _completedBytes = doneBytes;
 
   final ProgressAggregator aggregator;
   final void Function(RunProgress snapshot) _publish;
+
+  /// 逐文件明细：每个文件传完 / 正在传都在这里留一笔，给「文件列表」弹框看。
+  /// 下载不记，所以可以为空。
+  final TransferFileProgress? files;
 
   /// 当前允许的发布节拍：进度页可见时 1 秒，后台时更慢。
   final Duration Function() interval;
@@ -874,6 +950,9 @@ class _ProgressPump {
 
   void fileDone(String key, int size) {
     _inflight.remove(key);
+    files
+      ?..done.add(key)
+      ..inFlight.remove(key);
     _completedBytes += size;
     aggregator.fileDone();
     _sync();
@@ -882,6 +961,9 @@ class _ProgressPump {
 
   void fileFailed(String key) {
     _inflight.remove(key);
+    files
+      ?..failed.add(key)
+      ..inFlight.remove(key);
     aggregator.fileFailed();
     _sync();
     _publish(aggregator.snapshot());
@@ -892,6 +974,8 @@ class _ProgressPump {
   void bytes(String key, int done) {
     if (done <= 0) return;
     _inflight[key] = done;
+    final tracked = files;
+    if (tracked != null) tracked.inFlight[key] = done;
     _sync();
     final now = DateTime.now();
     if (now.difference(_lastPublish) < interval()) {
