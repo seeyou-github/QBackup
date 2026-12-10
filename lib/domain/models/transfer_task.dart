@@ -70,6 +70,7 @@ class TransferTask {
     this.doneBytes = 0,
     this.errorCode,
     this.errorMessage,
+    this.resumeFromStart = false,
     this.plan = const [],
   });
 
@@ -103,6 +104,13 @@ class TransferTask {
   /// [errorCode] 只够分类；排查网络问题要看服务端到底回了什么，所以一并落盘，
   /// 错误弹框里原样展示、可滚动可复制。
   final String? errorMessage;
+
+  /// 暂停的**上传**任务：继续时，停在半路的那个文件会从 0 重传。
+  ///
+  /// 只有服务端支持分块（ownCloud 式 MKCOL + 分块 + MOVE）时才能从已上传块
+  /// 续传；普通整文件 PUT 被中断后服务端不保留半成品，只能重传。界面据此在
+  /// 暂停行给出明确提示，避免让人以为「暂停在 19MB，继续会从 19MB 接着传」。
+  final bool resumeFromStart;
 
   /// 还没传完的项（暂停时写进记录，继续时据此接着跑）。
   ///
@@ -141,6 +149,7 @@ class TransferTask {
     String? errorMessage,
     bool clearError = false,
     bool clearErrorMessage = false,
+    bool? resumeFromStart,
     List<TransferPlanItem>? plan,
   }) => TransferTask(
     id: id,
@@ -160,6 +169,7 @@ class TransferTask {
     errorMessage: clearError || clearErrorMessage
         ? null
         : (errorMessage ?? this.errorMessage),
+    resumeFromStart: resumeFromStart ?? this.resumeFromStart,
     plan: plan ?? this.plan,
   );
 
@@ -186,6 +196,7 @@ class TransferTask {
     doneBytes: json['doneBytes'] as int? ?? 0,
     errorCode: json['errorCode'] as String?,
     errorMessage: json['errorMessage'] as String?,
+    resumeFromStart: json['resumeFromStart'] as bool? ?? false,
     plan: [
       for (final item in (json['plan'] as List?) ?? const [])
         if (item is Map)
@@ -209,6 +220,7 @@ class TransferTask {
     'doneBytes': doneBytes,
     if (errorCode != null) 'errorCode': errorCode,
     if (errorMessage != null) 'errorMessage': errorMessage,
+    if (resumeFromStart) 'resumeFromStart': true,
     if (plan.isNotEmpty) 'plan': [for (final item in plan) item.toJson()],
   };
 }

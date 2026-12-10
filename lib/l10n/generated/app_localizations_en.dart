@@ -759,6 +759,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get progressResume => 'Resume';
 
   @override
+  String get progressResumeRestarts =>
+      'Resume will re-upload this file from the start (the server does not support chunked resume)';
+
+  @override
   String get progressPausing => 'Pausing…';
 
   @override

@@ -394,6 +394,7 @@
   "progressCancel": "Cancel run",
   "progressPause": "Pause",
   "progressResume": "Resume",
+  "progressResumeRestarts": "Resume will re-upload this file from the start (the server does not support chunked resume)",
   "progressPausing": "Pausing…",
   "progressCancelling": "Cancelling…",
   "progressSpeed": "{speed}/s",

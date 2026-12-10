@@ -739,6 +739,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get progressResume => '继续';
 
   @override
+  String get progressResumeRestarts => '继续时当前文件会从头上传（服务器不支持分块续传）';
+
+  @override
   String get progressPausing => '正在暂停…';
 
   @override

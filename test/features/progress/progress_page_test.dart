@@ -874,6 +874,46 @@ void main() {
     expect(transfers.cancelled, ['dl-paused']);
   });
 
+  testWidgets('服务器不支持分块时，暂停的上传行提示继续会从头重传', (tester) async {
+    final started = DateTime.utc(2026, 12, 8, 11);
+    final transfers = _FakeTransferTasksController(
+      TransferTasksState(
+        tasks: [
+          TransferTask(
+            id: 'up-restart',
+            label: 'big.7z',
+            kind: TransferTaskKind.upload,
+            status: TransferTaskStatus.paused,
+            startedAt: started,
+            totalFiles: 1,
+            totalBytes: 200,
+            doneBytes: 80,
+            resumeFromStart: true,
+            plan: const [
+              TransferPlanItem(
+                local: 'C:/src/big.7z',
+                remote: 'backup/big.7z',
+                size: 200,
+              ),
+            ],
+          ),
+        ],
+        loaded: true,
+      ),
+    );
+    await pumpPage(
+      tester,
+      _FakeRunController(const RunViewState()),
+      transfers: transfers,
+    );
+
+    expect(
+      find.byKey(const Key('transfer-resume-hint-up-restart')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('继续时当前文件会从头上传'), findsOneWidget);
+  });
+
   testWidgets('压缩任务暂停收尾显示「正在暂停…」，不是「正在取消…」', (tester) async {
     final pausing = _FakeCompressRunner(
       CompressTaskRunState(

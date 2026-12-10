@@ -1460,6 +1460,12 @@ abstract class AppLocalizations {
   /// **'继续'**
   String get progressResume;
 
+  /// No description provided for @progressResumeRestarts.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续时当前文件会从头上传（服务器不支持分块续传）'**
+  String get progressResumeRestarts;
+
   /// No description provided for @progressPausing.
   ///
   /// In zh, this message translates to:

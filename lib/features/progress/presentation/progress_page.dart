@@ -507,6 +507,20 @@ class _TransferTile extends ConsumerWidget {
                 ),
               ],
             ),
+            // 服务器不支持分块时，暂停在 19MB 也只是「这次传到哪」，继续
+            // 会从头重传；提前说清楚，别让人以为能接着传。
+            if (task.resumeFromStart) ...[
+              const SizedBox(height: 4),
+              Text(
+                l10n.progressResumeRestarts,
+                key: Key('transfer-resume-hint-$taskId'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
           ],
           if (!active &&
               task.status != TransferTaskStatus.cancelled &&

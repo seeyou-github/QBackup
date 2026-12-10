@@ -112,6 +112,12 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   final ForegroundService _foreground = ForegroundService();
   final Map<String, _RunningTransfer> _running = {};
 
+  /// 上传任务开始时就发起的「服务端是否支持分块上传」探测结果。
+  ///
+  /// 暂停会 `close()` 掉 WebDAV 客户端（缓存一并清空），收尾时再探会重新走
+  /// OPTIONS + PROPFIND，既慢又可能因为刚断线而失败；提前探好，暂停时只读结果。
+  final Map<String, Future<bool>> _chunkCapable = {};
+
   /// 在跑任务的进度泵：定时刷新快照时按 id 找回各自的聚合器。
   final Map<String, _ProgressPump> _pumps = {};
 
@@ -305,6 +311,10 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       isCancelled: () => running.stopped,
     );
     _running[task.id] = running;
+    // 现在就把「这台服务器支不支持分块」探出来（异步进行，不挡上传）。
+    // 暂停发生在 abort 之后，那时客户端缓存已被清掉，临时再探会重新走网络；
+    // 提前拿到结果，暂停时只用它决定要不要提示「继续会从头传」。
+    _chunkCapable[task.id] = _probeChunkCapability(service, remote);
     await _foregroundBegin(task.label);
     try {
       await _execute(
@@ -434,6 +444,10 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     final service = ref.read(remoteServiceProvider);
     final running = _RunningTransfer(service);
     _running[id] = running;
+    if (task.isUpload) {
+      // 续跑 / 重试也先探一次；暂停收尾时用它决定提示文案。
+      _chunkCapable[id] = _probeChunkCapability(service, remote);
+    }
     await _foregroundBegin(task.label);
     final download = task.isUpload
         ? null
@@ -705,6 +719,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
           remaining: items,
           doneFiles: baseDoneFiles,
           doneBytes: baseDoneBytes,
+          interruptedBytes: 0,
           totalFiles: baseDoneFiles + items.length,
           totalBytes: baseDoneBytes + _sumAllBytes(items),
         );
@@ -735,6 +750,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         // 进度条从 21% 掉回 0%，看起来像进度丢了（实际 .partial / 已上传块
         // 都还在，继续时就从这里接着走）。
         final snapshot = activePump.aggregator.snapshot();
+        final completedBytes = _sumDoneBytes(completed, items);
         await _finishStopped(
           task,
           running,
@@ -744,6 +760,8 @@ class TransferTasksController extends Notifier<TransferTasksState> {
           ],
           doneFiles: snapshot.doneFiles,
           doneBytes: snapshot.doneBytes,
+          // 在途文件已经传了多少：只用来判断「继续会不会从 0 重来」。
+          interruptedBytes: snapshot.doneBytes - baseDoneBytes - completedBytes,
           totalFiles: baseDoneFiles + items.length,
           totalBytes: baseDoneBytes + _sumAllBytes(items),
         );
@@ -760,6 +778,9 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     } on Object catch (error, stack) {
       if (running.stopped) {
         final snapshot = pump?.aggregator.snapshot();
+        final doneBytes =
+            snapshot?.doneBytes ??
+            baseDoneBytes + _sumDoneBytes(completed, items);
         await _finishStopped(
           task,
           running,
@@ -768,9 +789,9 @@ class TransferTasksController extends Notifier<TransferTasksState> {
               if (!completed.contains(item.key)) item,
           ],
           doneFiles: snapshot?.doneFiles ?? baseDoneFiles + completed.length,
-          doneBytes:
-              snapshot?.doneBytes ??
-              baseDoneBytes + _sumDoneBytes(completed, items),
+          doneBytes: doneBytes,
+          interruptedBytes:
+              doneBytes - baseDoneBytes - _sumDoneBytes(completed, items),
           totalFiles: baseDoneFiles + items.length,
           totalBytes: baseDoneBytes + _sumAllBytes(items),
         );
@@ -810,11 +831,19 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     required List<TransferPlanItem> remaining,
     required int doneFiles,
     required int doneBytes,
+    required int interruptedBytes,
     required int totalFiles,
     required int totalBytes,
   }) async {
     // 没有剩余项就没什么可「继续」的：当成取消，别留一条点不动的暂停记录。
     final paused = running.pausing && remaining.isNotEmpty;
+    // 上传任务停在半路时，先弄清这台服务器能不能从分块续传。不能续传的
+    // （普通整文件 PUT）继续会从头重传，界面要提前说清楚。
+    final chunkCapable = task.isUpload
+        ? await (_chunkCapable[task.id] ?? Future.value(false))
+        : true;
+    final resumeFromStart =
+        paused && task.isUpload && interruptedBytes > 0 && !chunkCapable;
     _patch(
       task.id,
       (value) => value.copyWith(
@@ -831,16 +860,41 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         errorCode: paused ? null : 'run.cancelled',
         clearError: paused,
         clearErrorMessage: true,
+        resumeFromStart: resumeFromStart,
       ),
     );
     AppLogger.instance.info('transfer', paused ? 'paused' : 'stopped', {
       'id': task.id,
       'done': doneFiles,
       'remaining': remaining.length,
+      'interruptedBytes': interruptedBytes,
+      'resumeFromStart': resumeFromStart,
     });
     _clearStopFlags(task.id);
     await _persist();
     await _flushItems(task.id);
+  }
+
+  /// 这台远端是否支持分块上传（决定上传暂停后能不能从已上传块续传）。
+  ///
+  /// 探测失败按「不支持」处理：宁可多提示一句「继续会从头传」，也不要让人
+  /// 以为能从断点续传。
+  Future<bool> _probeChunkCapability(
+    RemoteService service,
+    RemoteConfig remote,
+  ) async {
+    try {
+      final capabilities = await service
+          .capabilities(remote)
+          .timeout(const Duration(seconds: 5));
+      return capabilities.chunkUpload;
+    } on Object catch (error) {
+      AppLogger.instance.warn('transfer', 'chunkCapabilityUnknown', {
+        'remote': remote.name,
+        'message': '$error',
+      });
+      return false;
+    }
   }
 
   /// 建进度聚合器并把它挂到这一条任务上，返回按文件/字节驱动的泵。
@@ -876,6 +930,8 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         totalBytes: bytes,
         doneFiles: doneFiles,
         doneBytes: doneBytes,
+        // 开始跑了就不再是「暂停待继续」的状态。
+        resumeFromStart: false,
       ),
     );
     _publishProgress(taskId, aggregator.snapshot());
@@ -919,6 +975,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   Future<void> _release(String taskId) async {
     _running.remove(taskId);
     _pumps.remove(taskId);
+    _chunkCapable.remove(taskId);
     // 已经停了：在途标记要清掉，否则弹框里那个文件会一直显示「上传中」。
     state.files[taskId]?.stopInFlight();
     _clearStopFlags(taskId);
@@ -959,6 +1016,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         errorMessage: errorMessage,
         clearError: errorCode == null,
         clearErrorMessage: errorCode == null || errorMessage == null,
+        resumeFromStart: false,
       ),
     );
     AppLogger.instance.info('transfer', 'finish', {

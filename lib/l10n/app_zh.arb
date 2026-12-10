@@ -394,6 +394,7 @@
   "progressCancel": "取消运行",
   "progressPause": "暂停",
   "progressResume": "继续",
+  "progressResumeRestarts": "继续时当前文件会从头上传（服务器不支持分块续传）",
   "progressPausing": "正在暂停…",
   "progressCancelling": "正在取消…",
   "progressSpeed": "{speed}/s",

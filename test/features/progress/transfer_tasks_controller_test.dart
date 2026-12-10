@@ -596,6 +596,8 @@ void main() {
     // 才不会从有进度掉回 0%。
     expect(paused.doneBytes, 5);
     expect(paused.totalBytes, 15);
+    // 假服务不支持分块：继续时这个中断的文件只能从头上传，界面要提示。
+    expect(paused.resumeFromStart, isTrue);
     expect(paused.errorCode, isNull);
     expect(state().pausing, isEmpty);
     // 计划落盘：应用被杀掉后重启还能接着传。
@@ -613,6 +615,8 @@ void main() {
     // 重复计入总大小。
     expect(done.doneBytes, 15);
     expect(done.totalBytes, 15);
+    // 重新跑起来后提示标记要清掉。
+    expect(done.resumeFromStart, isFalse);
     expect(
       abortable.uploads.where((path) => path == 'dst/a.txt'),
       hasLength(2),
@@ -667,6 +671,8 @@ void main() {
     final paused = state().tasks.single;
     expect(paused.status, TransferTaskStatus.paused);
     expect(paused.doneFiles, 1);
+    // 下载靠 Range / .partial 续传，不出现「从头重传」的提示。
+    expect(paused.resumeFromStart, isFalse);
     expect([for (final item in paused.plan) item.remote], ['src/b.txt']);
 
     // 继续：只补 b.txt，a.txt 不再下一次。
