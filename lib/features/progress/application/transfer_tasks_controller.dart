@@ -444,11 +444,20 @@ class TransferTasksController extends Notifier<TransferTasksState> {
           )
         : null;
     try {
+      // 已完成的字节按「整份清单里标记 done 的项」重算，而不是直接读
+      // task.doneBytes：暂停记录里的 doneBytes 含在途文件已传的部分（界面要
+      // 用它显示停在哪），续跑时那部分会由服务的首个进度回调重新上报，若把它
+      // 当基数会重复计数、总大小也会被撑大。
+      final files = await ensureFiles(id);
+      final baseDoneFiles = files?.done.length ?? task.doneFiles;
+      final baseDoneBytes = files == null
+          ? task.doneBytes
+          : _sumDoneBytes(files.done, files.items);
       await _execute(
         task,
         running,
-        baseDoneFiles: task.doneFiles,
-        baseDoneBytes: task.doneBytes,
+        baseDoneFiles: baseDoneFiles,
+        baseDoneBytes: baseDoneBytes,
         plan: () async => items,
         run: (items, onFile, onBytes) async {
           final byKey = {for (final item in items) item.key: item};
@@ -671,6 +680,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   }) async {
     var items = const <TransferPlanItem>[];
     final completed = <String>{};
+    _ProgressPump? pump;
     try {
       running.planning = true;
       try {
@@ -693,7 +703,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       // 续跑时先把上次落盘的整份清单读回来：只拿剩下的计划建明细的话，
       // 已经传完的文件会被打回「未完成」。
       await ensureFiles(task.id);
-      final pump = _begin(
+      final activePump = _begin(
         task.id,
         items: items,
         files: baseDoneFiles + items.length,
@@ -701,15 +711,20 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         doneFiles: baseDoneFiles,
         doneBytes: baseDoneBytes,
       );
+      pump = activePump;
       final outcome = await run(items, (item, ok) {
         if (ok) {
           completed.add(item.key);
-          pump.fileDone(item.key, item.size);
+          activePump.fileDone(item.key, item.size);
         } else {
-          pump.fileFailed(item.key);
+          activePump.fileFailed(item.key);
         }
-      }, (item, done) => pump.bytes(item.key, done));
+      }, (item, done) => activePump.bytes(item.key, done));
       if (running.stopped) {
+        // 暂停要把「在途文件已传的那部分」也记下来：只记已完成的文件会让
+        // 进度条从 21% 掉回 0%，看起来像进度丢了（实际 .partial / 已上传块
+        // 都还在，继续时就从这里接着走）。
+        final snapshot = activePump.aggregator.snapshot();
         await _finishStopped(
           task,
           running,
@@ -717,8 +732,8 @@ class TransferTasksController extends Notifier<TransferTasksState> {
             for (final item in items)
               if (!completed.contains(item.key)) item,
           ],
-          doneFiles: baseDoneFiles + completed.length,
-          doneBytes: baseDoneBytes + _sumDoneBytes(completed, items),
+          doneFiles: snapshot.doneFiles,
+          doneBytes: snapshot.doneBytes,
           totalFiles: baseDoneFiles + items.length,
           totalBytes: baseDoneBytes + _sumAllBytes(items),
         );
@@ -733,6 +748,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       );
     } on Object catch (error, stack) {
       if (running.stopped) {
+        final snapshot = pump?.aggregator.snapshot();
         await _finishStopped(
           task,
           running,
@@ -740,8 +756,10 @@ class TransferTasksController extends Notifier<TransferTasksState> {
             for (final item in items)
               if (!completed.contains(item.key)) item,
           ],
-          doneFiles: baseDoneFiles + completed.length,
-          doneBytes: baseDoneBytes + _sumDoneBytes(completed, items),
+          doneFiles: snapshot?.doneFiles ?? baseDoneFiles + completed.length,
+          doneBytes:
+              snapshot?.doneBytes ??
+              baseDoneBytes + _sumDoneBytes(completed, items),
           totalFiles: baseDoneFiles + items.length,
           totalBytes: baseDoneBytes + _sumAllBytes(items),
         );
