@@ -69,37 +69,48 @@ class WebDavBackupStore {
 
   final DateTime Function() _clock;
 
-  /// 自动备份固定名的后缀（覆盖写，不参与「保留 N 份」计数）。
+  /// 自动备份固定名的前缀（覆盖写，不参与「保留 N 份」计数）。
   ///
-  /// 文件名以平台开头（`windows_QBackup_AutoBackup.zip`），一台设备上多个
-  /// 平台轮流自动备份时不会互相覆盖。
-  static const autoSuffix = 'QBackup_AutoBackup.zip';
+  /// 文件名以 `QBackup_AutoBackup_` 开头、平台收尾
+  /// （`QBackup_AutoBackup_windows.zip`），一台设备上多个平台轮流自动备份时
+  /// 不会互相覆盖。
+  static const autoPrefix = 'QBackup_AutoBackup_';
 
-  /// 旧版本使用的固定名，保留解析以便老备份还能被列出来还原。
+  /// 更旧版本使用的固定名，保留解析以便老备份还能被列出来还原。
   static const legacyAutoFileName = 'QBackup_Auto.zip';
 
-  static final _autoPattern = RegExp(r'^([A-Za-z]+)_QBackup_AutoBackup\.zip$');
+  /// 新版自动备份：`QBackup_AutoBackup_<平台>.zip`。
+  static final _autoPattern = RegExp(r'^QBackup_AutoBackup_([A-Za-z]+)\.zip$');
 
-  /// `<平台>_<yyyy-MM-dd_HH:mm:ss>.zip`（时间按本机时区书写）。
+  /// 旧版自动备份：`<平台>_QBackup_AutoBackup.zip`。
+  static final _legacyAutoPattern = RegExp(r'^([A-Za-z]+)_QBackup_AutoBackup\.zip$');
+
+  /// 新版手动备份：`QBackup_<平台>_<yyyy-MM-dd_HH-mm-ss>.zip`
+  /// （时间按本机时区书写）。
   static final _timestampPattern = RegExp(
+    r'^QBackup_([A-Za-z]+)_(\d{4})-(\d{2})-(\d{2})_(\d{2})[:\-](\d{2})[:\-](\d{2})\.zip$',
+  );
+
+  /// 旧版手动备份：`<平台>_<yyyy-MM-dd_HH:mm:ss>.zip`。
+  static final _legacyTimestampPattern = RegExp(
     r'^([A-Za-z]+)_(\d{4})-(\d{2})-(\d{2})_(\d{2})[:\-](\d{2})[:\-](\d{2})\.zip$',
   );
 
-  /// 旧版命名 `QBackup_<平台>_<yyyy.MM.dd-HH.mm.ss>.zip`（时间按 UTC 书写）。
-  static final _legacyPattern = RegExp(
+  /// 更旧版命名 `QBackup_<平台>_<yyyy.MM.dd-HH.mm.ss>.zip`（时间按 UTC 书写）。
+  static final _legacyUtcPattern = RegExp(
     r'^QBackup_([A-Za-z]+)_(\d{4})\.(\d{2})\.(\d{2})-(\d{2})\.(\d{2})\.(\d{2})\.zip$',
   );
 
-  /// `<平台>_<年-月-日_HH:MM:SS>.zip`
+  /// `QBackup_<平台>_<年-月-日_时-分-秒>.zip`
   static String fileNameFor({required String platform, required DateTime at}) =>
-      '${platform}_${DateFormat('yyyy-MM-dd_HH:mm:ss').format(at.toLocal())}.zip';
+      'QBackup_${platform}_${DateFormat('yyyy-MM-dd_HH-mm-ss').format(at.toLocal())}.zip';
 
-  /// 自动备份的固定名：`<平台>_QBackup_AutoBackup.zip`。
-  static String autoFileNameFor(String platform) => '${platform}_$autoSuffix';
+  /// 自动备份的固定名：`QBackup_AutoBackup_<平台>.zip`。
+  static String autoFileNameFor(String platform) => '$autoPrefix$platform.zip';
 
-  /// 本地落盘用的文件名：Windows 文件名不允许 `:`，把时间分隔符换成 `-`。
+  /// 本地落盘用的文件名：旧版远端名带 `:`，Windows 不允许，换成 `-`。
   ///
-  /// 远端保留带冒号的名字（用户要求的格式），只有写本地临时文件/导出时才换。
+  /// 新版命名本来就用 `-`，此方法是空操作；保留它兼容旧备份的本地读取。
   static String localNameFor(String remoteName) =>
       remoteName.replaceAll(':', '-');
 
@@ -127,7 +138,8 @@ class WebDavBackupStore {
         isAuto: true,
       );
     }
-    final auto = _autoPattern.firstMatch(name);
+    final auto =
+        _autoPattern.firstMatch(name) ?? _legacyAutoPattern.firstMatch(name);
     if (auto != null) {
       return BackupEntry(
         name: name,
@@ -138,38 +150,65 @@ class WebDavBackupStore {
         isAuto: true,
       );
     }
-    final match = _timestampPattern.firstMatch(name);
-    if (match != null) {
-      return BackupEntry(
-        name: name,
-        path: path,
-        size: size,
-        modified: modified,
-        platform: match[1]!.toLowerCase(),
-        // 文件名里的时间是本机时区，按本地时间还原。
-        exportedAt: DateTime(
-          int.parse(match[2]!),
-          int.parse(match[3]!),
-          int.parse(match[4]!),
-          int.parse(match[5]!),
-          int.parse(match[6]!),
-          int.parse(match[7]!),
-        ),
-      );
-    }
-    // 旧格式：时间戳按 UTC 书写（与 manifest.exportedAt 同源），补 Z 才能对齐。
-    final legacy = _legacyPattern.firstMatch(name);
-    if (legacy == null) return null;
+    // 新版在前，旧版两种命名依次兜底，老备份仍能被列出并还原。
+    return _fromTimestampPattern(
+          name: name,
+          path: path,
+          size: size,
+          modified: modified,
+          pattern: _timestampPattern,
+        ) ??
+        _fromTimestampPattern(
+          name: name,
+          path: path,
+          size: size,
+          modified: modified,
+          pattern: _legacyTimestampPattern,
+        ) ??
+        _fromTimestampPattern(
+          name: name,
+          path: path,
+          size: size,
+          modified: modified,
+          pattern: _legacyUtcPattern,
+          utc: true,
+        );
+  }
+
+  /// 按 [pattern] 提取平台（第 1 组）与时间（第 2~7 组）。
+  ///
+  /// [utc] 为 true 时按 UTC 还原：更旧版本的时间戳与 manifest.exportedAt
+  /// 同源，都是 UTC，补 `Z` 才能和本机时间对齐。
+  static BackupEntry? _fromTimestampPattern({
+    required String name,
+    required String path,
+    required int size,
+    required DateTime? modified,
+    required RegExp pattern,
+    bool utc = false,
+  }) {
+    final match = pattern.firstMatch(name);
+    if (match == null) return null;
+    final exportedAt = utc
+        ? DateTime.tryParse(
+            '${match[2]}-${match[3]}-${match[4]} '
+            '${match[5]}:${match[6]}:${match[7]}Z',
+          )
+        : DateTime(
+            int.parse(match[2]!),
+            int.parse(match[3]!),
+            int.parse(match[4]!),
+            int.parse(match[5]!),
+            int.parse(match[6]!),
+            int.parse(match[7]!),
+          );
     return BackupEntry(
       name: name,
       path: path,
       size: size,
       modified: modified,
-      platform: legacy[1]!.toLowerCase(),
-      exportedAt: DateTime.tryParse(
-        '${legacy[2]}-${legacy[3]}-${legacy[4]} '
-        '${legacy[5]}:${legacy[6]}:${legacy[7]}Z',
-      ),
+      platform: match[1]!.toLowerCase(),
+      exportedAt: exportedAt,
     );
   }
 
@@ -189,8 +228,8 @@ class WebDavBackupStore {
     final target = pathFor(name);
     final dir = await AppPaths.createTemp('qbackup_bundle');
     try {
-      // 远端名带冒号（用户要求的时间格式），但 Windows 本地文件名不允许冒号，
-      // 临时文件改用本地安全名，上传目标仍是带冒号的远端路径。
+      // 旧版远端名可能带冒号，Windows 本地文件名不允许，统一换成安全名；
+      // 上传目标仍用原始远端名。
       final file = File(
         '${dir.path}${Platform.pathSeparator}${localNameFor(name)}',
       );
@@ -234,7 +273,7 @@ class WebDavBackupStore {
   Future<BackupBundle> download(BackupEntry entry, {String? password}) async {
     final dir = await AppPaths.createTemp('qbackup_bundle');
     try {
-      // 远端名里有冒号，落本地临时文件时必须换成安全名（Windows 不允许冒号）。
+      // 旧版远端名里可能有冒号，落本地临时文件时换成安全名。
       final file = File(
         '${dir.path}${Platform.pathSeparator}${localNameFor(entry.name)}',
       );
