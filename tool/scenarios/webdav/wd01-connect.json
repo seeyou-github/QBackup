@@ -14,7 +14,6 @@
         "name": "wd01-connect",
         "direction": "localToRemoteSync",
         "mode": "direct",
-        "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/src" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd01" }
       }
@@ -51,6 +50,6 @@
       "id": "wd01",
       "expect": { "status": "success", "doneFiles": 0, "deletedFiles": 0 }
     },
-    { "op": "log.expect", "from": "again", "contains": ["uploads=0"] }
+    { "op": "log.expect", "from": "again", "contains": ["uploads=0", "digested=0"] }
   ]
 }

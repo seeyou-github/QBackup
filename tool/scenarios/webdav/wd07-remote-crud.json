@@ -16,7 +16,6 @@
         "name": "wd07-remote-crud",
         "direction": "localToRemoteSync",
         "mode": "direct",
-        "checksum": "size",
         "local": { "kind": "path", "path": "${root}/src" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd07" }
       }

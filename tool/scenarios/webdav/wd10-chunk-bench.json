@@ -14,7 +14,6 @@
         "name": "wd10-up",
         "direction": "localToRemoteSync",
         "mode": "direct",
-        "checksum": "size",
         "local": { "kind": "path", "path": "${root}/src" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd10" }
       }

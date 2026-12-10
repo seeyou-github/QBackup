@@ -26,7 +26,6 @@
         "name": "wd06-strict",
         "direction": "localToRemoteSync",
         "mode": "direct",
-        "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/src" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd06" }
       }

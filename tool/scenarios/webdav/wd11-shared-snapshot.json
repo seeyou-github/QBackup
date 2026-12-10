@@ -1,0 +1,108 @@
+{
+  "name": "wd11-shared-snapshot",
+  "root": "D:/Download/Test/webdav/wd11",
+  "steps": [
+    { "op": "log", "message": "快照按远端目录锚定：删任务、换本地路径都复用同一份记账" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/A" },
+    { "op": "fs.write", "path": "${root}/A/a.txt", "content": "aaaa" },
+    { "op": "fs.write", "path": "${root}/A/b.txt", "content": "bbbbbb" },
+    { "op": "fs.write", "path": "${root}/A/sub/c.txt", "content": "cccccccc" },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd11-a",
+        "name": "wd11-a",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "local": { "kind": "path", "path": "${root}/A" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd11" }
+      }
+    },
+    { "op": "remote.rm", "id": "wd11-a", "path": "" },
+
+    { "op": "log", "message": "首次上传：3 个文件 + 远端目录下一份快照" },
+    {
+      "op": "run",
+      "id": "wd11-a",
+      "expect": { "status": "success", "doneFiles": 3, "plannedFiles": 3 }
+    },
+    {
+      "op": "snapshot.expect",
+      "id": "wd11-a",
+      "expect": {
+        "exists": true,
+        "version": 3,
+        "count": 3,
+        "files": ["a.txt", "b.txt", "sub/c.txt"],
+        "digested": ["a.txt", "b.txt", "sub/c.txt"]
+      }
+    },
+
+    { "op": "log", "message": "删掉任务、新建指向同一远端目录的任务：删任务不能删快照" },
+    { "op": "task.delete", "id": "wd11-a" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd11-b",
+        "name": "wd11-b",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "local": { "kind": "path", "path": "${root}/A" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd11" }
+      }
+    },
+    { "op": "snapshot.expect", "id": "wd11-b", "expect": { "exists": true, "count": 3 } },
+    { "op": "log.mark", "name": "new-task" },
+    {
+      "op": "run",
+      "id": "wd11-b",
+      "expect": { "status": "success", "doneFiles": 0, "plannedFiles": 0 }
+    },
+    { "op": "log.expect", "from": "new-task", "contains": ["uploads=0", "digested=0"] },
+
+    { "op": "log", "message": "换到另一个本地路径（内容相同、mtime 是新的）：算摘要确认后只刷新时间戳" },
+    { "op": "fs.write", "path": "${root}/moved/A/a.txt", "content": "aaaa" },
+    { "op": "fs.write", "path": "${root}/moved/A/b.txt", "content": "bbbbbb" },
+    { "op": "fs.write", "path": "${root}/moved/A/sub/c.txt", "content": "cccccccc" },
+    { "op": "task.delete", "id": "wd11-b" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd11-c",
+        "name": "wd11-c",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "local": { "kind": "path", "path": "${root}/moved/A" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd11" }
+      }
+    },
+    { "op": "log.mark", "name": "moved" },
+    {
+      "op": "run",
+      "id": "wd11-c",
+      "expect": { "status": "success", "doneFiles": 0, "plannedFiles": 0 }
+    },
+    {
+      "op": "log.expect",
+      "from": "moved",
+      "contains": ["uploads=0", "digested=3", "refreshed=3"]
+    },
+    {
+      "op": "snapshot.expect",
+      "id": "wd11-c",
+      "expect": { "count": 3, "digested": ["a.txt", "b.txt", "sub/c.txt"] }
+    },
+    {
+      "op": "remote.expect",
+      "id": "wd11-c",
+      "files": ["a.txt", "b.txt", "sub/c.txt"]
+    },
+
+    { "op": "log", "message": "再跑一次：时间戳已回写，连摘要都不用再算" },
+    { "op": "log.mark", "name": "third" },
+    { "op": "run", "id": "wd11-c", "expect": { "status": "success", "doneFiles": 0 } },
+    { "op": "log.expect", "from": "third", "contains": ["digested=0", "refreshed=0"] }
+  ]
+}

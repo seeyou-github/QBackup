@@ -1,0 +1,58 @@
+{
+  "name": "wd14-snapshot-missing",
+  "root": "D:/Download/Test/webdav/wd14",
+  "steps": [
+    { "op": "log", "message": "远端有文件却没有快照：必须停下来报错，绝不能默认「远端全都多余」" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src" },
+    { "op": "fs.write", "path": "${root}/src/a.txt", "content": "aaaa" },
+    { "op": "fs.write", "path": "${root}/src/b.txt", "content": "bbbbbb" },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd14-a",
+        "name": "wd14-a",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd14" }
+      }
+    },
+    { "op": "remote.rm", "id": "wd14-a", "path": "" },
+    {
+      "op": "run",
+      "id": "wd14-a",
+      "expect": { "status": "success", "doneFiles": 2, "plannedFiles": 2 }
+    },
+
+    { "op": "log", "message": "把记账删掉，模拟快照丢失/被别的工具写坏" },
+    { "op": "snapshot.rm", "id": "wd14-a" },
+    { "op": "snapshot.expect", "id": "wd14-a", "expect": { "exists": false } },
+    { "op": "task.delete", "id": "wd14-a" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd14-b",
+        "name": "wd14-b",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd14" }
+      }
+    },
+
+    { "op": "log", "message": "远端非空 + 无快照 → snapshot.missing，一个字节都不动" },
+    {
+      "op": "run",
+      "id": "wd14-b",
+      "expectError": "snapshot.missing"
+    },
+    {
+      "op": "remote.expect",
+      "id": "wd14-b",
+      "files": ["a.txt", "b.txt"],
+      "sizes": { "a.txt": 4, "b.txt": 6 }
+    }
+  ]
+}

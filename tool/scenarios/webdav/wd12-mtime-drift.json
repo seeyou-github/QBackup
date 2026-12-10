@@ -1,0 +1,62 @@
+{
+  "name": "wd12-mtime-drift",
+  "root": "D:/Download/Test/webdav/wd12",
+  "steps": [
+    { "op": "log", "message": "mtime 漂移（内容不变）：算摘要确认后只刷新快照，不上传" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src" },
+    { "op": "fs.write", "path": "${root}/src/a.txt", "content": "alpha" },
+    { "op": "fs.write", "path": "${root}/src/b.txt", "content": "bravo-bravo" },
+    { "op": "fs.write", "path": "${root}/src/deep/c.txt", "content": "charlie" },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd12",
+        "name": "wd12-mtime",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd12" }
+      }
+    },
+    { "op": "remote.rm", "id": "wd12", "path": "" },
+
+    {
+      "op": "run",
+      "id": "wd12",
+      "expect": { "status": "success", "doneFiles": 3, "plannedFiles": 3 }
+    },
+    {
+      "op": "snapshot.expect",
+      "id": "wd12",
+      "expect": { "count": 3, "digested": ["a.txt", "b.txt", "deep/c.txt"] }
+    },
+
+    { "op": "log", "message": "只动 mtime（例如从别的盘拷进来、被外部工具改过属性）" },
+    { "op": "fs.touch", "path": "${root}/src/a.txt", "seconds": 3600 },
+    { "op": "fs.touch", "path": "${root}/src/b.txt", "seconds": 7200 },
+    { "op": "fs.touch", "path": "${root}/src/deep/c.txt", "seconds": 10800 },
+    { "op": "log.mark", "name": "drift" },
+    {
+      "op": "run",
+      "id": "wd12",
+      "expect": { "status": "success", "doneFiles": 0, "plannedFiles": 0 }
+    },
+    {
+      "op": "log.expect",
+      "from": "drift",
+      "contains": ["uploads=0", "digested=3", "refreshed=3"]
+    },
+
+    { "op": "log", "message": "时间戳已回写快照：再跑一次连摘要都不用算，也不能报已修改" },
+    { "op": "log.mark", "name": "settled" },
+    { "op": "run", "id": "wd12", "expect": { "status": "success", "doneFiles": 0 } },
+    {
+      "op": "log.expect",
+      "from": "settled",
+      "contains": ["digested=0", "refreshed=0", "uploads=0"]
+    },
+    { "op": "remote.expect", "id": "wd12", "files": ["a.txt", "b.txt", "deep/c.txt"] }
+  ]
+}

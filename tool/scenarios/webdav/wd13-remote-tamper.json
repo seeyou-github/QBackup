@@ -1,0 +1,73 @@
+{
+  "name": "wd13-remote-tamper",
+  "root": "D:/Download/Test/webdav/wd13",
+  "steps": [
+    { "op": "log", "message": "远端被外部改动：丢失的补传、大小不符的替换重传" },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src" },
+    { "op": "fs.write", "path": "${root}/src/keep.txt", "content": "kkkk" },
+    { "op": "fs.write", "path": "${root}/src/gone.txt", "content": "gggggggg" },
+    { "op": "fs.write", "path": "${root}/src/mod.txt", "content": "mmmmmmmm" },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd13",
+        "name": "wd13-tamper",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd13" }
+      }
+    },
+    { "op": "remote.rm", "id": "wd13", "path": "" },
+
+    {
+      "op": "run",
+      "id": "wd13",
+      "expect": { "status": "success", "doneFiles": 3, "plannedFiles": 3 }
+    },
+    {
+      "op": "snapshot.expect",
+      "id": "wd13",
+      "expect": { "count": 3, "sizes": { "keep.txt": 4, "gone.txt": 8, "mod.txt": 8 } }
+    },
+
+    { "op": "log", "message": "模拟外部工具：删掉一个远端文件，把另一个改成不同长度" },
+    { "op": "remote.delete", "id": "wd13", "path": "gone.txt" },
+    { "op": "fs.write", "path": "${root}/tamper/mod.txt", "content": "zz" },
+    {
+      "op": "remote.upload",
+      "id": "wd13",
+      "local": "${root}/tamper/mod.txt",
+      "remote": "mod.txt"
+    },
+
+    { "op": "log", "message": "运行应当把两处都修回来，未被动过的文件一个字节都不传" },
+    { "op": "log.mark", "name": "repair" },
+    {
+      "op": "run",
+      "id": "wd13",
+      "expect": { "status": "success", "doneFiles": 2, "plannedFiles": 2 }
+    },
+    {
+      "op": "log.expect",
+      "from": "repair",
+      "contains": ["uploads=2", "unchanged=1"]
+    },
+    {
+      "op": "remote.expect",
+      "id": "wd13",
+      "files": ["gone.txt", "keep.txt", "mod.txt"],
+      "sizes": { "gone.txt": 8, "keep.txt": 4, "mod.txt": 8 }
+    },
+    { "op": "snapshot.expect", "id": "wd13", "expect": { "count": 3 } },
+
+    { "op": "log", "message": "修好之后再跑：应完全静默" },
+    {
+      "op": "run",
+      "id": "wd13",
+      "expect": { "status": "success", "doneFiles": 0, "plannedFiles": 0 }
+    }
+  ]
+}

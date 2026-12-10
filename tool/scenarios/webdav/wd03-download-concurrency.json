@@ -30,7 +30,6 @@
         "name": "wd03-upload",
         "direction": "localToRemoteSync",
         "mode": "direct",
-        "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/src" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd03" }
       }
@@ -53,7 +52,6 @@
         "name": "wd03-back",
         "direction": "remoteToLocalSync",
         "mode": "direct",
-        "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/back" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd03" },
         "maxDelete": 10

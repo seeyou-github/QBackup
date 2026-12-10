@@ -24,7 +24,6 @@
         "name": "wd04-upload",
         "direction": "localToRemoteSync",
         "mode": "direct",
-        "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/src" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd04" }
       }
@@ -47,7 +46,6 @@
         "name": "wd04-big",
         "direction": "remoteToLocalCopy",
         "mode": "direct",
-        "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/back" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd04/big" }
       }
@@ -59,7 +57,6 @@
         "name": "wd04-huge",
         "direction": "remoteToLocalCopy",
         "mode": "direct",
-        "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/back" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd04/huge" }
       }

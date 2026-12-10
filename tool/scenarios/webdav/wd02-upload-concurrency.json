@@ -42,7 +42,6 @@
         "name": "wd02-upload",
         "direction": "localToRemoteSync",
         "mode": "direct",
-        "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/src" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd02" }
       }
@@ -102,7 +101,6 @@
         "name": "wd02-back",
         "direction": "remoteToLocalCopy",
         "mode": "direct",
-        "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/back" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd02" }
       }

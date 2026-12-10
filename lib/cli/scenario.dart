@@ -17,8 +17,8 @@ import '../data/services/compress_run_coordinator.dart';
 import '../data/services/direct_run_service.dart';
 import '../data/services/target_resolver.dart';
 import '../data/verify/hash.dart';
-import '../data/verify/manifest.dart';
-import '../data/verify/manifest_store.dart';
+import '../data/verify/sync_snapshot.dart';
+import '../data/verify/sync_snapshot_store.dart';
 import '../data/webdav/remote_scanner.dart';
 import '../domain/models/remote.dart';
 import '../domain/models/remote_entry.dart';
@@ -229,6 +229,10 @@ class ScenarioRunner {
         return _benchTransfer(step);
       case 'diff':
         return _diff(step);
+      case 'snapshot.expect':
+        return _snapshotExpect(step);
+      case 'snapshot.rm':
+        return _snapshotRemove(step);
       case 'run':
         return _run(step);
       case 'compress.inspect':
@@ -1486,6 +1490,85 @@ class ScenarioRunner {
   }
 
   // ---------------------------------------------------------------- 差异
+  /// 断言远端快照的内容。`exists: false` 断言「没有快照」。
+  ///
+  /// 快照是本方案唯一的增量基准，用例必须能直接看到它写了什么——只断言
+  /// 「这次没传文件」不足以证明下次还能不传。
+  Future<Map<String, Object?>> _snapshotExpect(
+    Map<String, Object?> step,
+  ) async {
+    final task = await _task(step);
+    final cfg = await _resolve(task);
+    final service = container.read(remoteServiceProvider);
+    final store = SyncSnapshotStore(
+      service: service,
+      remote: cfg,
+      remoteRoot: task.remote.path,
+    );
+    SyncSnapshot snapshot;
+    try {
+      snapshot = await store.load();
+    } on AppError catch (error) {
+      if (error.code == 'snapshot.notFound') {
+        final detail = <String, Object?>{'exists': false};
+        _assertExpected(step['expect'], detail);
+        return detail;
+      }
+      rethrow;
+    }
+    final files = snapshot.files.keys.toList()..sort();
+    final detail = <String, Object?>{
+      'exists': true,
+      'version': snapshot.version,
+      'count': files.length,
+      'files': files,
+      'sizes': {
+        for (final entry in snapshot.files.entries) entry.key: entry.value.size,
+      },
+      // 摘要齐全的条目：缺 md5 的条目下次会被当成「无基准」重传，
+      // 用这一项防住「快照写了但哈希没写进去」。
+      'digested': [
+        for (final entry in snapshot.files.entries)
+          if (entry.value.hasDigest) entry.key,
+      ]..sort(),
+    };
+    _assertExpected(step['expect'], detail);
+    return detail;
+  }
+
+  /// 删掉远端快照，模拟「记账丢了」。
+  Future<Map<String, Object?>> _snapshotRemove(
+    Map<String, Object?> step,
+  ) async {
+    final task = await _task(step);
+    final cfg = await _resolve(task);
+    final service = container.read(remoteServiceProvider);
+    final remover = service is RemoteFileRemover
+        ? service as RemoteFileRemover
+        : null;
+    if (remover == null) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: 'cli.remote.notRemovable',
+        message: '当前目标端不支持删除，无法移除快照',
+      );
+    }
+    final store = SyncSnapshotStore(
+      service: service,
+      remote: cfg,
+      remoteRoot: task.remote.path,
+    );
+    final target = store.pathFor();
+    try {
+      await remover.delete(cfg, target);
+    } on AppError catch (error) {
+      if (error.code != 'webdav.notFound' && error.code != 'local.notFound') {
+        rethrow;
+      }
+    }
+    return {'removed': target};
+  }
+
   Future<Map<String, Object?>> _diff(Map<String, Object?> step) async {
     final task = await _task(step);
     final errors = task.validate();
@@ -1517,31 +1600,65 @@ class ScenarioRunner {
     final remote = await RemoteScanner(list: (path) => service.list(cfg, path))
         .scan(task.remote.path);
 
-    final plan = const DiffPlanner().plan(
+    final store = SyncSnapshotStore(
+      service: service,
+      remote: cfg,
+      remoteRoot: task.remote.path,
+    );
+    final targetEntries = task.direction.isRemoteToLocal
+        ? local.entries
+        : remote.entries;
+    final snapshot = await store.loadOrColdStart(
+      targetHasPayload: targetEntries.values.any((entry) => !entry.isDirectory),
+      remotePath: task.remote.path,
+    );
+    const planner = SyncPlanner();
+    final classification = planner.classify(
+      local: local.entries,
+      remote: remote.entries,
+      snapshot: snapshot.files,
+      direction: task.direction,
+    );
+    var digests = const <String, String>{};
+    if (classification.pending.isNotEmpty) {
+      digests = await DigestBatch().run([
+        for (final candidate in classification.pending)
+          DigestJob(
+            id: candidate.path,
+            path: _localPathFor(task.local.path, candidate.path),
+            size: candidate.size,
+          ),
+      ]);
+    }
+    final plan = planner.plan(
+      classification: classification,
+      digests: digests,
       local: local.entries,
       remote: remote.entries,
       direction: task.direction,
-      modifyWindow: task.modifyWindow,
       maxDelete: task.maxDelete,
-      lastUploaded: manifestBaseline(
-        await ManifestStore(
-          service: service,
-          remote: cfg,
-          remoteRoot: task.remote.path,
-        ).load(task.id),
-      ),
     );
     final detail = <String, Object?>{
+      'snapshot': snapshot.length,
       'added': plan.added,
       'modified': plan.modified,
       'unchanged': plan.unchanged,
       'extras': plan.extras,
       'deletes': plan.deleteCount,
+      // 内容未变、只刷新时间戳的文件数：0 传输。
+      'refreshed': plan.refreshed,
+      'digested': classification.pending.length,
       'operations': plan.operations.length,
       'paths': [for (final op in plan.operations) op.path],
     };
     _assertExpected(step['expect'], detail);
     return detail;
+  }
+
+  /// 本地相对路径 → 本机绝对路径。
+  String _localPathFor(String root, String relPath) {
+    if (root.trim().isEmpty) return relPath;
+    return '${root.replaceAll(RegExp(r'[\\/]+$'), '')}/$relPath';
   }
 
   // ---------------------------------------------------------------- 运行

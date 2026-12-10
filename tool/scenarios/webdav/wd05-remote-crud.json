@@ -17,7 +17,6 @@
         "name": "wd05-crud",
         "direction": "localToRemoteSync",
         "mode": "direct",
-        "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/src" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd05" },
         "maxDelete": 3
@@ -55,7 +54,6 @@
         "name": "wd05-extra",
         "direction": "localToRemoteCopy",
         "mode": "direct",
-        "checksum": "size",
         "local": { "kind": "path", "path": "${root}/extra" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd05" }
       }
@@ -85,7 +83,6 @@
         "name": "wd05-crud",
         "direction": "localToRemoteSync",
         "mode": "direct",
-        "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/src" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd05" },
         "maxDelete": 2
@@ -110,7 +107,6 @@
         "name": "wd05-crud",
         "direction": "localToRemoteSync",
         "mode": "direct",
-        "checksum": "sha256",
         "local": { "kind": "path", "path": "${root}/src" },
         "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd05" },
         "maxDelete": 20
