@@ -298,6 +298,9 @@ class DirectRunService {
         local: local.entries,
         remote: remoteScan.entries,
         task: task,
+        // 续跑（暂停 / 中断 / 失败后继续）：远端那些文件正是本 run 自己传
+        // 的，只是还没来得及写快照。此时不能用「目标端非空」拦住。
+        resuming: checkpoint != null,
       );
       token.throwIfCancelled();
 
@@ -853,23 +856,33 @@ class DirectRunService {
   /// - 目标端有文件但没有快照：**报错停止**——此时按 3.4 的规则远端文件会
   ///   全被判成「多余」而删光，必须让用户自己决定怎么处理；
   /// - 快照存在但损坏：报错停止，不静默当成空快照。
+  ///
+  /// [resuming] 表示这是同一 run 的续跑：远端已有的文件就是本 run 之前传上去
+  /// 的，只是还没写快照。这时按冷启动处理，否则「暂停后无法继续」——用户传了
+  /// 几百个文件暂停，回来只看到一个 snapshot.missing。
   Future<SyncSnapshot> _loadSnapshot({
     required SyncSnapshotStore store,
     required Map<String, FsEntry> local,
     required Map<String, FsEntry> remote,
     required Task task,
+    bool resuming = false,
   }) async {
     final target = task.direction.isRemoteToLocal ? local : remote;
     final payload = target.values.where((entry) => !entry.isDirectory).length;
     try {
       final snapshot = await store.loadOrColdStart(
-        targetHasPayload: payload > 0,
+        targetHasPayload: payload > 0 && !resuming,
         remotePath: task.remote.path,
       );
       AppLogger.instance.info(
         'run',
         snapshot.isEmpty ? 'snapshot.coldStart' : 'snapshot.loaded',
-        {'taskId': task.id, 'files': snapshot.length, 'targetFiles': payload},
+        {
+          'taskId': task.id,
+          'files': snapshot.length,
+          'targetFiles': payload,
+          'resuming': resuming,
+        },
       );
       return snapshot;
     } on AppError catch (error) {
