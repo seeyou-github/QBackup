@@ -109,7 +109,7 @@ class _UploadService extends FakeRemoteService {
         ),
       );
     }
-    onProgress?.call(file.lengthSync());
+    onProgress?.call(await file.length());
     final waiting = gate;
     return TransferHandle(
       remotePath: remotePath,
@@ -568,6 +568,10 @@ void main() {
           label: 'a.txt',
         );
     await abortable.started.future;
+    // 假服务在 started 之后还要读一次文件大小（真实 IO）；等它把 handle
+    // 交回、run 循环挂上 done 的监听，再暂停。否则断连错误先于监听出现，
+    // 会被当成无人处理的异常。
+    await Future<void>.delayed(const Duration(milliseconds: 20));
     final id = state().tasks.single.id;
 
     container.read(transferTasksProvider.notifier).pause(id);
