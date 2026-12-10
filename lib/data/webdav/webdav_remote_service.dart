@@ -387,6 +387,11 @@ class WebDavRemoteService
     AppLogger.instance.info('webdav', 'abort.transfers', {
       'clients': _clients.length,
     });
+    // 先给每个客户端打上「主动中断」标记，再统一关闭：在途请求随后失败时
+    // 才能归到暂停/取消，而不是被当成内部错误弹「失败」。
+    for (final client in _clients.values) {
+      client.abort();
+    }
     close();
   }
 }

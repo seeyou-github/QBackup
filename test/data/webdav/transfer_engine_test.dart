@@ -15,11 +15,14 @@ import 'package:qbackup/domain/services/remote_service.dart';
 class EngineService implements RemoteService {
   final List<String> uploads = [];
   final List<String> downloads = [];
-  final Map<String, AppError> uploadErrors = {};
+  final Map<String, Object> uploadErrors = {};
   AppError? listError;
 
   /// 打开后上传会像真实实现一样逐块回报累计字节。
   bool reportProgress = false;
+
+  /// 上传刚发起时触发，用来模拟「传输中途用户点了暂停」。
+  void Function(String path)? onUploadStart;
 
   @override
   Future<RemoteCapabilities> capabilities(RemoteConfig cfg) async =>
@@ -39,6 +42,7 @@ class EngineService implements RemoteService {
     String remotePath, {
     void Function(int doneBytes)? onProgress,
   }) async {
+    onUploadStart?.call(remotePath);
     final error = uploadErrors.remove(remotePath);
     if (error != null) throw error;
     uploads.add(remotePath);
@@ -172,6 +176,35 @@ void main() {
     expect(result.succeeded, 1);
     expect(result.hasFailures, isFalse);
     expect(service.uploads, ['backup/a.txt']);
+  });
+
+  test('暂停中途断连的裸错误按 cancelled 收尾，不记失败文件', () async {
+    var cancelled = false;
+    final service = EngineService()
+      ..onUploadStart = (_) {
+        cancelled = true;
+      }
+      ..uploadErrors['backup/a.txt'] =
+          StateError('Bad state: Client is closed');
+    final failed = <String>[];
+
+    await expectLater(
+      engine(
+        service,
+        concurrency: 1,
+        isCancelled: () => cancelled,
+        onFileFailed: (op, _) => failed.add(op.path),
+      ).run(planOf([uploadOp('a.txt'), uploadOp('b.txt')])),
+      throwsA(
+        isA<AppError>().having(
+          (error) => error.category,
+          'category',
+          AppErrorCategory.cancelled,
+        ),
+      ),
+    );
+    expect(failed, isEmpty);
+    expect(service.uploads, isEmpty);
   });
 
   test('auth 错误致命：中止队列并抛出', () async {

@@ -124,7 +124,17 @@ class TransferEngine {
           });
           succeeded++;
           onFileDone?.call(op);
-        } on AppError catch (error) {
+        } on Object catch (error) {
+          // 暂停/取消会主动断连，在途文件无论抛网络错误还是「客户端已关闭」
+          // 的 StateError，都按令牌收尾，不能给这次运行记一个失败文件。
+          if (isCancelled?.call() ?? false) {
+            fatal = const AppError(
+              AppErrorCategory.cancelled,
+              code: 'run.cancelled',
+            );
+            return;
+          }
+          if (error is! AppError) rethrow;
           if (error.category == AppErrorCategory.cancelled) {
             fatal = error;
             return;
@@ -154,10 +164,26 @@ class TransferEngine {
         continue;
       }
       try {
-        await retry.execute((_) => _transfer(op));
+        await retry.execute((_) {
+          // 断连后的退避重试不能再发出 DELETE：暂停了就不该继续删文件。
+          if (isCancelled?.call() ?? false) {
+            throw const AppError(
+              AppErrorCategory.cancelled,
+              code: 'run.cancelled',
+            );
+          }
+          return _transfer(op);
+        });
         deleted++;
         onDeleteDone?.call(op);
-      } on AppError catch (error) {
+      } on Object catch (error) {
+        if (isCancelled?.call() ?? false) {
+          throw const AppError(
+            AppErrorCategory.cancelled,
+            code: 'run.cancelled',
+          );
+        }
+        if (error is! AppError) rethrow;
         if (error.category == AppErrorCategory.cancelled || _isFatal(error)) {
           rethrow;
         }

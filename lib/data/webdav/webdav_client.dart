@@ -80,6 +80,13 @@ class WebDavClient implements ChunkSink, RangeSource {
   /// 避免把 GB 级数据发到会被重定向的地址上（流没法重放）。
   bool _baseResolved = false;
 
+  /// 是否已被关闭；暂停/取消会强断在途连接，之后不能再拿同一个 HttpClient
+  /// 重开请求（会抛裸 `StateError: Client is closed`）。
+  bool _closed = false;
+
+  /// 这次关闭是否由暂停/取消主动触发（与普通的配置重建区分开）。
+  bool _aborted = false;
+
   static const _maxRedirects = 5;
 
   /// Dart 的 HttpClient 只对 GET/HEAD 自动跟随重定向，PROPFIND / MKCOL / PUT /
@@ -522,9 +529,12 @@ class WebDavClient implements ChunkSink, RangeSource {
           );
           // 只有在「还没怎么发出去就断」时才知道是死连接；服务端明确回的
           // 4xx/5xx 是 AppError，不在这里重试（重试也没用，只会多传一遍）。
+          // 暂停/取消已经把客户端关掉了，不能再在它上面重开请求；
+          // 否则重试只会撞上「Client is closed」，还把取消渲染成失败。
           final retryable =
               attempt < maxAttempts &&
               sent < _earlyFailureBytes &&
+              !_closed &&
               _isTransientWriteFailure(error);
           if (!retryable) rethrow;
           AppLogger.instance.warn('webdav', 'upload.retry', {
@@ -809,8 +819,17 @@ class WebDavClient implements ChunkSink, RangeSource {
   }
 
   void close() {
+    if (_closed) return;
     _capabilities = null;
     _http.close(force: true);
+    _closed = true;
+  }
+
+  /// 暂停/取消：关掉客户端，并记下这是主动中断，让随后落到旧客户端上的
+  /// 在途请求以 cancelled 收尾，而不是裸 StateError。
+  void abort() {
+    _aborted = true;
+    close();
   }
 
   Future<T> _guard<T>(Future<T> Function() action) async {
@@ -842,6 +861,16 @@ class WebDavClient implements ChunkSink, RangeSource {
         code: 'webdav.timeout',
         message: error.message,
       );
+    } on StateError catch (error) {
+      // 主动中断后旧客户端上的请求会撞上已关闭的 HttpClient；按取消收尾，
+      // 不能让进度页把「暂停」显示成运行失败。
+      if (_aborted && error.message.contains('Client is closed')) {
+        throw const AppError(
+          AppErrorCategory.cancelled,
+          code: 'run.cancelled',
+        );
+      }
+      rethrow;
     } on HttpException catch (error) {
       throw AppError(
         AppErrorCategory.network,
