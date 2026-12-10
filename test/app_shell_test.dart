@@ -65,6 +65,8 @@ void main() {
         taskServiceProvider.overrideWithValue(FakeTaskService()),
         remotesProvider.overrideWith((ref) async => const <RemoteConfig>[]),
         hideCompressAppliesProvider.overrideWithValue(true),
+        // 不读真实配置文件：widget 测试跑在 fake-async 里，真实 IO 不会完成。
+        hideCompressProvider.overrideWith(_CompressHiddenController.new),
       ],
     );
     addTearDown(container.dispose);
@@ -237,6 +239,15 @@ void main() {
     expect(find.text('压缩任务'), findsNothing);
     expect(find.text('No tasks yet'), findsOneWidget);
   });
+}
+
+/// 「开关开启」的假控制器：不等真实设置读取，直接把路由切到隐藏态。
+class _CompressHiddenController extends HideCompressController {
+  @override
+  Future<bool> build() async {
+    compressRouteHidden.value = true;
+    return true;
+  }
 }
 
 /// 「用户已关掉隐藏开关」的假控制器：只关心 UI 是否恢复，不写设置。

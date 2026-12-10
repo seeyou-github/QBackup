@@ -42,7 +42,10 @@ jobs:
         # （AppPaths.overrideRoot，见 test/flutter_test_config.dart），多个套件
         # 并发时互相覆盖，会出现「设置读回 null / remote.notFound」这类只在高
         # 并发下复现的串扰；套件本来就不慢，串行换确定性。
-        run: flutter test --coverage --reporter expanded --concurrency 1
+        # 外层 timeout：套件卡死时（例如 fake-async 里等真实 IO）不会干等到
+        # 6 小时的 job 上限。SIGINT 让 test runner 先打印已跑/正在跑的用例，
+        # 日志里能直接看出卡在哪个文件。
+        run: timeout --signal=INT 900 flutter test --coverage --reporter expanded --concurrency 1
 
       - name: 计算行覆盖率
         if: always()

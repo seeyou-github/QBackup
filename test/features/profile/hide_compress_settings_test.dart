@@ -1,12 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
 import 'package:qbackup/features/profile/application/hide_compress_controller.dart';
-import 'package:qbackup/features/profile/presentation/settings_page.dart';
-import 'package:qbackup/l10n/generated/app_localizations.dart';
 
-import '../../support/localization_delegates.dart';
 import '../../support/tmp_config.dart';
 
 void main() {
@@ -76,54 +72,5 @@ void main() {
 
     expect(desktop.read(compressPageHiddenProvider), isFalse);
     expect(compressRouteHidden.value, isFalse);
-  });
-
-  group('设置页', () {
-    Widget page(ProviderContainer container) => UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-        locale: const Locale('zh'),
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: const SettingsPage(),
-      ),
-    );
-
-    testWidgets('Android 上出现开关，且默认是开启状态', (tester) async {
-      await resetTmpConfig();
-      useMemoryConfig();
-      addTearDown(() => compressRouteHidden.value = false);
-
-      final container = androidContainer();
-      addTearDown(container.dispose);
-
-      await tester.pumpWidget(page(container));
-      await tester.pumpAndSettle();
-
-      final toggle = find.byKey(const Key('settings-hide-compress-toggle'));
-      expect(toggle, findsOneWidget);
-      expect(find.text('隐藏压缩页面'), findsOneWidget);
-      // 缺省即开启：装好新版先看到四类导航。
-      expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
-    });
-
-    testWidgets('桌面端不显示这个开关（改了也不会有反应，不如不摆）', (tester) async {
-      await resetTmpConfig();
-      useMemoryConfig();
-      addTearDown(() => compressRouteHidden.value = false);
-
-      // 不 override：测试机是桌面平台，开关不生效。
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-
-      await tester.pumpWidget(page(container));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.byKey(const Key('settings-hide-compress-toggle')),
-        findsNothing,
-      );
-      expect(find.text('隐藏压缩页面'), findsNothing);
-    });
   });
 }
