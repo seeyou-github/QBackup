@@ -1190,6 +1190,12 @@ abstract class AppLocalizations {
   /// **'保留'**
   String get diffTagKept;
 
+  /// No description provided for @diffTagTimestampOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅时间戳'**
+  String get diffTagTimestampOnly;
+
   /// No description provided for @diffRemotePathTitle.
   ///
   /// In zh, this message translates to:

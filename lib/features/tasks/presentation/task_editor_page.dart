@@ -33,7 +33,6 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
   late final TextEditingController _remotePath;
 
   late SyncDirection _direction;
-  late ChecksumPolicy _checksum;
   String? _remoteId;
   bool _saving = false;
 
@@ -48,8 +47,6 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     _localPath = TextEditingController(text: initial?.local.path ?? '');
     _remotePath = TextEditingController(text: initial?.remote.path ?? '');
     _direction = initial?.direction ?? SyncDirection.localToRemoteSync;
-    // 默认「文件大小与修改时间」：不读文件内容，最快。选摘要档时才读文件。
-    _checksum = initial?.checksum ?? ChecksumPolicy.size;
     _remoteId = switch (initial?.remote) {
       WebDavTarget(:final remoteId) => remoteId,
       LanTarget(:final deviceId) => deviceId,
@@ -104,27 +101,6 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
                   : null,
             ),
             const SizedBox(height: 16),
-            DropdownButtonFormField<ChecksumPolicy>(
-              key: const Key('task-checksum'),
-              initialValue: _checksum,
-              decoration: InputDecoration(labelText: l10n.checksumLabel),
-              items: [
-                for (final policy in ChecksumPolicy.values)
-                  DropdownMenuItem(
-                    value: policy,
-                    child: Text(checksumLabel(l10n, policy)),
-                  ),
-              ],
-              onChanged: (value) => setState(() => _checksum = value!),
-            ),
-            if (_checksum == ChecksumPolicy.size)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  l10n.checksumSizeHint,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
             const SizedBox(height: 16),
             DropdownButtonFormField<SyncDirection>(
               initialValue: _direction,
@@ -370,7 +346,8 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
       direction: _direction,
       // 同步任务只做同步：压缩已经独立成「压缩」分类。
       mode: TransferMode.direct,
-      checksum: _checksum,
+      // 同步任务固定按内容指纹（MD5）判定，不再提供校验方式选择。
+      checksum: syncChecksumPolicy,
       local: _initial?.local.kind == LocalRootKind.saf
           ? LocalRoot.saf(localPath)
           : LocalRoot.path(localPath),

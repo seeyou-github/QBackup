@@ -596,6 +596,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diffTagKept => '保留';
 
   @override
+  String get diffTagTimestampOnly => '仅时间戳';
+
+  @override
   String get diffRemotePathTitle => '远端路径';
 
   @override

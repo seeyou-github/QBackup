@@ -1,10 +1,30 @@
 import '../models/fs_entry.dart';
 import '../models/sync_direction.dart';
+import '../../data/verify/sync_snapshot.dart';
+import 'mtime.dart';
 
 enum TransferOpType { upload, download, deleteRemote, deleteLocal }
 
 /// 差异页展示用：每个文件在本次计划中的状态。
-enum DiffFileStatus { added, modified, deleted, extraKept, unchanged }
+enum DiffFileStatus {
+  /// 目标端没有（或上次传过但目标端丢了）。
+  added,
+
+  /// 目标端有，但内容/大小与基准不符，需要重传。
+  modified,
+
+  /// 目标端多余，将被删除。
+  deleted,
+
+  /// 目标端多余，但方向是「复制」，保留。
+  extraKept,
+
+  /// size + mtime 都未变，直接跳过（3.1）。
+  unchanged,
+
+  /// 内容校验确认未变，只是 mtime 变了，不传也不删（3.3）。
+  timestampOnly,
+}
 
 class TransferOp {
   const TransferOp({
@@ -12,6 +32,7 @@ class TransferOp {
     required this.path,
     this.source,
     this.isDir = false,
+    this.replaceBeforeUpload = false,
   });
 
   final TransferOpType type;
@@ -21,8 +42,32 @@ class TransferOp {
   /// 删除的是目录（整棵子树一起删）；上传/下载永远针对文件。
   final bool isDir;
 
+  /// 上传前先删目标端同名文件。
+  ///
+  /// 用在「size 变了」「远端被外部改过」两种替换场景：WebDAV 的 PUT 本来
+  /// 就是覆盖，删除不是正确性必需，但能让分块续传的旧会话立刻失效，避免
+  /// 拿旧块的校验信息拼出新文件。
+  final bool replaceBeforeUpload;
+
   bool get isDelete =>
       type == TransferOpType.deleteRemote || type == TransferOpType.deleteLocal;
+}
+
+/// 内容确认未变、只需把 mtime 写回快照的文件。
+class TimestampRefresh {
+  const TimestampRefresh({
+    required this.path,
+    required this.size,
+    required this.mtime,
+    required this.md5,
+  });
+
+  final String path;
+  final int size;
+
+  /// 本地 mtime（UTC ISO-8601）。
+  final String mtime;
+  final String md5;
 }
 
 class DiffPlan {
@@ -34,6 +79,7 @@ class DiffPlan {
     required this.extras,
     required this.deleteLimitExceeded,
     this.statuses = const {},
+    this.refreshes = const [],
   });
 
   final List<TransferOp> operations;
@@ -46,41 +92,97 @@ class DiffPlan {
   /// 相对路径 → 状态；仅差异页使用，未填充时为空。
   final Map<String, DiffFileStatus> statuses;
 
+  /// 内容确认未变、仅刷新快照 mtime 的文件（不产生任何传输）。
+  final List<TimestampRefresh> refreshes;
+
+  int get refreshed => refreshes.length;
+
   int get deleteCount => operations.where((op) => op.isDelete).length;
 
   /// 目标端多余条目中不会被删除的数量（复制模式全部保留）。
   int get extrasKept => extras - deleteCount;
 
   bool get hasChanges => operations.isNotEmpty;
+
+  /// 是否需要写快照。
+  ///
+  /// **只看 [hasChanges] 会漏**：「只刷新时间戳」的运行没有任何传输操作，
+  /// 但快照必须落地，否则下次还要把同样的文件重新算一遍 md5。
+  bool get needsSnapshotWrite => operations.isNotEmpty || refreshes.isNotEmpty;
 }
 
-class DiffPlanner {
-  const DiffPlanner();
+/// 需要算 md5 才能定论的文件（3.3：size 同、mtime 不同）。
+class HashCandidate {
+  const HashCandidate({required this.path, required this.size, this.knownMd5});
 
-  /// [lastUploaded] 是上次成功传输时记录的源文件元数据（来自远端清单）。
-  /// 给出时以它为「目标端现状」的基准，理由见 [_changed]。
-  DiffPlan plan({
+  final String path;
+  final int size;
+
+  /// 快照里记着的上次摘要；为空说明算出来也没得比，只能按「已修改」处理。
+  final String? knownMd5;
+
+  bool get canCompare => (knownMd5 ?? '').isNotEmpty;
+}
+
+/// 第一段（纯分类）的结果。
+class SyncClassification {
+  const SyncClassification({
+    required this.decided,
+    required this.pending,
+    required this.unchanged,
+    required this.extras,
+    required this.statuses,
+  });
+
+  /// 已经能定论的操作：新增、替换型上传、删除。
+  final List<TransferOp> decided;
+
+  /// 3.3：需要算 md5 才能定论。
+  final List<HashCandidate> pending;
+
+  final int unchanged;
+  final int extras;
+  final Map<String, DiffFileStatus> statuses;
+
+  bool get isEmpty => decided.isEmpty && pending.isEmpty && extras == 0;
+}
+
+/// 差异判定（设计文档 §5.6）。
+///
+/// 判定基准是**远端目录级快照**，不是目标端条目的 mtime：WebDAV 上传后
+/// mtime 由服务器写成「当前时间」，与源 mtime 永远不同，直接比会把全部文件
+/// 判成已修改。
+///
+/// 分三段执行，因为 3.3 需要读文件算摘要，不能塞进纯函数：
+///
+/// ```
+/// classify()  纯分类：size / mtime → 确定项 + 待算哈希项
+/// DigestBatch 并发算 md5（可取消、带进度、运行内缓存）
+/// plan()      纯函数：用摘要收口，产出 DiffPlan
+/// ```
+class SyncPlanner {
+  const SyncPlanner();
+
+  /// 第一段：只读 size 与 mtime，产出确定项和待校验清单。
+  SyncClassification classify({
     required Map<String, FsEntry> local,
     required Map<String, FsEntry> remote,
+    required Map<String, SyncEntry> snapshot,
     required SyncDirection direction,
-    Duration modifyWindow = const Duration(seconds: 1),
-    int maxDelete = 500,
     bool Function(String path)? isExcluded,
-    Map<String, FsEntry> lastUploaded = const {},
   }) {
     final source = direction.isRemoteToLocal ? remote : local;
     final destination = direction.isRemoteToLocal ? local : remote;
-    final uploadType = direction.isRemoteToLocal
+    final writeType = direction.isRemoteToLocal
         ? TransferOpType.download
         : TransferOpType.upload;
     final deleteType = direction.isRemoteToLocal
         ? TransferOpType.deleteLocal
         : TransferOpType.deleteRemote;
 
-    final operations = <TransferOp>[];
+    final decided = <TransferOp>[];
+    final pending = <HashCandidate>[];
     final statuses = <String, DiffFileStatus>{};
-    var added = 0;
-    var modified = 0;
     var unchanged = 0;
     var extras = 0;
 
@@ -90,20 +192,68 @@ class DiffPlanner {
       if (isExcluded?.call(path) ?? false) continue;
 
       final existing = destination[path];
+      final known = _trusted(snapshot[path]);
+
       if (existing == null || existing.isDirectory) {
-        operations.add(TransferOp(type: uploadType, path: path, source: entry));
+        // 目标端没有：要么是新增，要么是上次传过但目标端丢了（3.4 重传）。
+        decided.add(TransferOp(type: writeType, path: path, source: entry));
         statuses[path] = DiffFileStatus.added;
-        added++;
         continue;
       }
-      if (_changed(entry, existing, modifyWindow, lastUploaded[path])) {
-        operations.add(TransferOp(type: uploadType, path: path, source: entry));
+
+      if (known == null) {
+        // 没有任何内容基准：保守重传一遍。传完这份快照就有基准了。
+        decided.add(
+          TransferOp(
+            type: writeType,
+            path: path,
+            source: entry,
+            replaceBeforeUpload: existing.size != entry.size,
+          ),
+        );
         statuses[path] = DiffFileStatus.modified;
-        modified++;
-      } else {
+        continue;
+      }
+
+      if (existing.size != known.size) {
+        // 目标端被外部改过（3.4）：按快照重传一份回去。
+        decided.add(
+          TransferOp(
+            type: writeType,
+            path: path,
+            source: entry,
+            replaceBeforeUpload: true,
+          ),
+        );
+        statuses[path] = DiffFileStatus.modified;
+        continue;
+      }
+
+      if (entry.size != known.size) {
+        // 3.2：大小变了，必然要传。
+        decided.add(
+          TransferOp(
+            type: writeType,
+            path: path,
+            source: entry,
+            replaceBeforeUpload: true,
+          ),
+        );
+        statuses[path] = DiffFileStatus.modified;
+        continue;
+      }
+
+      if (sameModifiedAtSecond(entry.modified, known.modified)) {
+        // 3.1：size 与 mtime 都没变，不读文件直接跳过。
         statuses[path] = DiffFileStatus.unchanged;
         unchanged++;
+        continue;
       }
+
+      // 3.3：大小没变、时间变了（换设备、移动、拷贝都可能只动 mtime）。
+      pending.add(
+        HashCandidate(path: path, size: entry.size, knownMd5: known.md5),
+      );
     }
 
     for (final path in destination.keys.toList()..sort()) {
@@ -114,16 +264,88 @@ class DiffPlanner {
 
       extras++;
       if (direction.deletesExtras) {
-        operations.add(TransferOp(type: deleteType, path: path));
+        decided.add(TransferOp(type: deleteType, path: path));
         statuses[path] = DiffFileStatus.deleted;
       } else {
         statuses[path] = DiffFileStatus.extraKept;
       }
     }
 
+    return SyncClassification(
+      decided: decided,
+      pending: pending,
+      unchanged: unchanged,
+      extras: extras,
+      statuses: statuses,
+    );
+  }
+
+  /// 第三段：用摘要结果收口。
+  ///
+  /// [digests] 缺某个候选（读不出来 / 被取消）时按「已修改」处理——宁可多传
+  /// 一次，也不能把改动漏掉。
+  DiffPlan plan({
+    required SyncClassification classification,
+    required Map<String, String> digests,
+    required Map<String, FsEntry> local,
+    required Map<String, FsEntry> remote,
+    required SyncDirection direction,
+    int maxDelete = 500,
+    bool Function(String path)? isExcluded,
+  }) {
+    final source = direction.isRemoteToLocal ? remote : local;
+    final destination = direction.isRemoteToLocal ? local : remote;
+    final writeType = direction.isRemoteToLocal
+        ? TransferOpType.download
+        : TransferOpType.upload;
+    final deleteType = direction.isRemoteToLocal
+        ? TransferOpType.deleteLocal
+        : TransferOpType.deleteRemote;
+
+    final operations = <TransferOp>[...classification.decided];
+    final statuses = <String, DiffFileStatus>{...classification.statuses};
+    final refreshes = <TimestampRefresh>[];
+    var added = 0;
+    var modified = 0;
+
+    for (final status in statuses.values) {
+      if (status == DiffFileStatus.added) added++;
+      if (status == DiffFileStatus.modified) modified++;
+    }
+
+    for (final candidate in classification.pending) {
+      final entry = source[candidate.path];
+      if (entry == null) continue;
+      final digest = digests[candidate.path] ?? '';
+      if (digest.isNotEmpty && digest == candidate.knownMd5) {
+        // 3.3 相同：内容没变，只把 mtime 写回快照，一个字节都不传。
+        statuses[candidate.path] = DiffFileStatus.timestampOnly;
+        refreshes.add(
+          TimestampRefresh(
+            path: candidate.path,
+            size: entry.size,
+            mtime: _iso(entry.modified),
+            md5: digest,
+          ),
+        );
+        continue;
+      }
+      // 3.3 不同（或算不出来）：上传。
+      operations.add(
+        TransferOp(
+          type: writeType,
+          path: candidate.path,
+          source: entry,
+          replaceBeforeUpload: true,
+        ),
+      );
+      statuses[candidate.path] = DiffFileStatus.modified;
+      modified++;
+    }
+
     // 整目录被删掉时，只删里面的文件会留下一个空壳目录（远端尤其明显：
-    // 源端 Test-src 整个没了，目标端 Test-src/ 还在）。这里把「子树里没有一个
-    // 文件需要保留」的目录补成一条删除操作，并且把它下面的逐文件删除去掉，
+    // 源端 Test-src 整个没了，目标端 Test-src/ 还在）。这里把「子树里没有
+    // 一个文件需要保留」的目录补成一条删除操作，并把下面的逐文件删除去掉，
     // 因为删目录本身就是递归的。
     if (direction.deletesExtras) {
       final dirDeletes = _directoryDeletes(
@@ -149,12 +371,22 @@ class DiffPlanner {
       operations: operations,
       added: added,
       modified: modified,
-      unchanged: unchanged,
-      extras: extras,
+      unchanged: classification.unchanged,
+      extras: classification.extras,
       deleteLimitExceeded: deleteCount > maxDelete,
       statuses: statuses,
+      refreshes: refreshes,
     );
   }
+
+  /// 快照条目是否可用作内容基准：必须有 md5。
+  static SyncEntry? _trusted(SyncEntry? entry) =>
+      entry != null && entry.hasDigest ? entry : null;
+
+  static String _iso(DateTime? value) =>
+      (value ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true))
+          .toUtc()
+          .toIso8601String();
 
   /// 找出可以整目录删除的目录（目标端有、源端没有，且子树里没有要保留的文件）。
   ///
@@ -166,7 +398,6 @@ class DiffPlanner {
     required TransferOpType deleteType,
     bool Function(String path)? isExcluded,
   }) {
-    // 源端所有路径（含文件）的前缀集合：目录只要有任意后代还在源端就不能删。
     final sourcePaths = source.keys.toList();
     final candidates = <String>[];
     for (final path in destination.keys) {
@@ -207,28 +438,5 @@ class DiffPlanner {
       yield path.substring(0, index);
       index = path.lastIndexOf('/', index - 1);
     }
-  }
-
-  /// 判断目标端文件是否与源不一致。
-  ///
-  /// [known] 是上次成功传输时记下的源元数据（远端清单里的 size/mtime）。
-  /// 有它就用它当基准，而不是目标端条目的 mtime：WebDAV 上传后 mtime 由服务器
-  /// 写成「当前时间」，本地设备目标复制后 mtime 是复制时间，两者都与源 mtime
-  /// 不同，直接比较会**每次运行都判定全部文件已修改**，增量退化为全量重传。
-  ///
-  /// 没有清单（首次运行、换了设备、清单被删）时退回比较目标端条目：此时
-  /// 最坏结果是多传一轮，传完写出清单后即稳定。
-  bool _changed(
-    FsEntry source,
-    FsEntry destination,
-    Duration window,
-    FsEntry? known,
-  ) {
-    final reference = known ?? destination;
-    if (source.size != reference.size) return true;
-    final sourceTime = source.modified;
-    final referenceTime = reference.modified;
-    if (sourceTime == null || referenceTime == null) return false;
-    return sourceTime.difference(referenceTime).abs() > window;
   }
 }

@@ -98,8 +98,17 @@ class WebDavRemoteService
     String localPath,
     String remotePath, {
     void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
   }) async {
-    final done = _upload(cfg, localPath, remotePath, onProgress: onProgress);
+    final done = _upload(
+      cfg,
+      localPath,
+      remotePath,
+      onProgress: onProgress,
+      onSourceChunk: onSourceChunk,
+      onSourceRestart: onSourceRestart,
+    );
     return TransferHandle(
       remotePath: remotePath,
       localPath: localPath,
@@ -151,6 +160,8 @@ class WebDavRemoteService
     String localPath,
     String remotePath, {
     void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
   }) async {
     final client = await _clientFor(cfg);
     final file = File(localPath);
@@ -177,6 +188,10 @@ class WebDavRemoteService
         });
         try {
           await client.ensureDirectory(WebDavPath.dirname(remotePath));
+          // 分块并发上传**不提供** onSourceChunk：N 个 worker 乱序读文件的
+          // 不同区间，摘要必须按字节顺序累计，乱序喂入会得到错误的值。这里
+          // 宁可让调用方回退到整文件哈希，也不能给出一个看起来成功、实际
+          // 写进快照后就永久误判的摘要。
           await WebDavChunkUploader(
             sink: client,
             chunkSizeBytes: chunkSizeBytes,
@@ -226,6 +241,8 @@ class WebDavRemoteService
       file,
       length: length,
       onProgress: onProgress,
+      onSourceChunk: onSourceChunk,
+      onSourceRestart: onSourceRestart,
     );
   }
 

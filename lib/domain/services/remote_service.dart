@@ -15,11 +15,22 @@ abstract class RemoteService {
   /// [onProgress] 收到**本次文件**的累计已传字节（从 0 起，重试时可能回退），
   /// 用于进度页显示实时大小/网速。不支持的实现可以不回调，调用方按文件粒度
   /// 记进度即可——所以它是可选的，不属于必选能力。
+  ///
+  /// [onSourceChunk] 收到**真正从源文件读出并发出**的字节，用于在传输管道里
+  /// 顺带算摘要（省掉上传前再把文件读一遍）。只有「顺序读整文件」的实现能
+  /// 提供它：分块并发上传、本地 copy 之类一律不回调，由调用方回退到整文件
+  /// 哈希。**绝不能为了省一次读而给出一个不完整的摘要**——它是后续所有增量
+  /// 判断的基准。
+  ///
+  /// [onSourceRestart] 表示「即将从头重新读源文件」（内部重试换连接）。调用方
+  /// 必须清空已累计的摘要，否则会拼出一个重复了几段字节的错误值。
   Future<TransferHandle> upload(
     RemoteConfig cfg,
     String localPath,
     String remotePath, {
     void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
   });
 
   /// 下载远端文件到本地，[onProgress] 语义同 [upload]。

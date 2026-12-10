@@ -130,7 +130,13 @@ class LocalRemoteService
     String localPath,
     String remotePath, {
     void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
   }) async {
+    // 本地目标走 `File.copy`（保留目标端时间戳、走系统级拷贝），拦不到读流，
+    // 因此不提供 onSourceChunk：调用方会按「未收到字节」回退到整文件哈希。
+    // 本地目标没有网络开销，多读一遍只在跨盘时多花一点 IO，不值得为此把
+    // 拷贝换成手写流复制。
     AppLogger.instance.debug('local', 'upload', {
       'from': localPath,
       'to': remotePath,

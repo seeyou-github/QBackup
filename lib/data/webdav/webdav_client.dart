@@ -439,21 +439,31 @@ class WebDavClient implements ChunkSink, RangeSource {
     File file, {
     required int length,
     void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
     int maxAttempts = 3,
   }) => _putStream(
     path,
     file.openRead,
     length: length,
     onProgress: onProgress,
+    onSourceChunk: onSourceChunk,
+    onSourceRestart: onSourceRestart,
     maxAttempts: maxAttempts,
   );
 
   /// 流式 PUT 的实现：每次尝试都通过 [open] 取一份新的读流。
+  ///
+  /// [onSourceChunk] 只在**真正发出**的字节上回调。重试会从头再读一遍，
+  /// 因此每次重新开始前必须先发 [onSourceRestart]，让调用方把已累计的摘要
+  /// 清零——否则「传了一半断掉 + 重传」会得到一段重复了前半截的错误摘要。
   Future<void> _putStream(
     String path,
     Stream<List<int>> Function() open, {
     required int? length,
     void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
     int maxAttempts = 1,
   }) {
     return _guard(() async {
@@ -463,6 +473,7 @@ class WebDavClient implements ChunkSink, RangeSource {
       var attempt = 0;
       while (true) {
         attempt++;
+        if (attempt > 1) onSourceRestart?.call();
         final watch = Stopwatch()..start();
         var sent = 0;
         var lastProgressLogMs = 0;
@@ -481,7 +492,7 @@ class WebDavClient implements ChunkSink, RangeSource {
           );
           if (length != null) request.contentLength = length;
           await request.addStream(
-            _counted(open(), (done) {
+            _counted(_teeSource(open(), onSourceChunk), (done) {
               sent = done;
               onProgress?.call(done);
               // 大文件每 5 秒记一次进度：复现失败时能看出是「一开始就断」
@@ -587,6 +598,24 @@ class WebDavClient implements ChunkSink, RangeSource {
     await for (final chunk in source) {
       done += chunk.length;
       onProgress(done);
+      yield chunk;
+    }
+  }
+
+  /// 把真正发出的字节旁路一份给调用方算摘要。
+  ///
+  /// 用 `async*` 而不是 `map`：这里必须保证「发出多少就喂多少、顺序一致」，
+  /// 下游取消时也不能多喂。
+  Stream<List<int>> _teeSource(
+    Stream<List<int>> source,
+    void Function(List<int> chunk)? onChunk,
+  ) async* {
+    if (onChunk == null) {
+      yield* source;
+      return;
+    }
+    await for (final chunk in source) {
+      onChunk(chunk);
       yield chunk;
     }
   }

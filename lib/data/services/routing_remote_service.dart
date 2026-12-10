@@ -44,7 +44,16 @@ class RoutingRemoteService
     String localPath,
     String remotePath, {
     void Function(int doneBytes)? onProgress,
-  }) => _for(cfg).upload(cfg, localPath, remotePath, onProgress: onProgress);
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
+  }) => _for(cfg).upload(
+    cfg,
+    localPath,
+    remotePath,
+    onProgress: onProgress,
+    onSourceChunk: onSourceChunk,
+    onSourceRestart: onSourceRestart,
+  );
 
   @override
   Future<TransferHandle> download(

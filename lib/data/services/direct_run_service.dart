@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import '../../core/errors/app_error.dart';
 import '../../core/logging/app_logger.dart';
 import '../../domain/models/fs_entry.dart';
@@ -19,8 +21,8 @@ import 'target_resolver.dart';
 import '../repos/run_repository.dart';
 import '../repos/task_repository.dart';
 import '../verify/hash.dart';
-import '../verify/manifest.dart';
-import '../verify/manifest_store.dart';
+import '../verify/sync_snapshot.dart';
+import '../verify/sync_snapshot_store.dart';
 import '../webdav/remote_scanner.dart';
 import '../webdav/transfer_engine.dart';
 
@@ -37,7 +39,7 @@ class DirectRunService {
     this.deviceId = '',
     this.transferSettings = const TransferSettings(),
     this.localScanner = const LocalScanner(),
-    this.planner = const DiffPlanner(),
+    this.planner = const SyncPlanner(),
     RetryPolicy Function()? retryFactory,
     DateTime Function()? clock,
     String Function()? idFactory,
@@ -53,7 +55,7 @@ class DirectRunService {
   final TaskRepository tasks;
   final RunRepository runs;
   final RemoteDelete? delete;
-  final ManifestMove? move;
+  final SnapshotMove? move;
 
   /// 写入远端清单的 `deviceId`（仅用于诊断是哪台设备写的，不参与决策）。
   final String deviceId;
@@ -67,7 +69,7 @@ class DirectRunService {
   final TransferSettings transferSettings;
 
   final LocalScanner localScanner;
-  final DiffPlanner planner;
+  final SyncPlanner planner;
   final RetryPolicy Function() _retryFactory;
   final DateTime Function() _clock;
   final String Function() _idFactory;
@@ -282,15 +284,21 @@ class DirectRunService {
       ).scan(task.remote.path, isCancelled: () => token.isCancelled);
       token.throwIfCancelled();
 
-      // 上次运行写下的清单：既是增量判断的基准（见 DiffPlanner._changed），
-      // 也在收尾时合并写回。只下载一个小文件，失败降级为「无历史」。
-      final manifestStore = ManifestStore(
+      // 远端目录级快照：既是增量判断的唯一基准，也在收尾时合并写回。
+      // 找不到时**不能**静默降级成「空快照」——那会让 3.4 的规则把远端文件
+      // 全判成「多余」而删光，见 [_loadSnapshot] 的三态判定。
+      final snapshotStore = SyncSnapshotStore(
         service: service,
         remote: cfg,
         remoteRoot: task.remote.path,
         move: move,
       );
-      final previousManifest = await _loadManifest(manifestStore, task.id);
+      final snapshot = await _loadSnapshot(
+        store: snapshotStore,
+        local: local.entries,
+        remote: remoteScan.entries,
+        task: task,
+      );
       token.throwIfCancelled();
 
       machine.scanOk();
@@ -298,13 +306,52 @@ class DirectRunService {
       await runs.update(record);
       phase(RunPhase.plan);
 
+      // 第一段：只读 size/mtime 的纯分类。
+      final classification = planner.classify(
+        local: local.entries,
+        remote: remoteScan.entries,
+        snapshot: snapshot.files,
+        direction: task.direction,
+      );
+
+      // 第二段：3.3 的候选（size 没变、mtime 变了）必须读一遍内容才能定论。
+      // 这段没有网络开销，但可能有大量磁盘读，所以走独立的并发批处理，并把
+      // 进度发到计划阶段——否则用户只看到界面停住却不知道为什么。
+      var digests = const <String, String>{};
+      if (classification.pending.isNotEmpty) {
+        token.throwIfCancelled();
+        aggregator.begin(
+          phase: RunPhase.plan,
+          files: classification.pending.length,
+          bytes: 0,
+        );
+        report();
+        digests = await DigestBatch().run(
+          [
+            for (final candidate in classification.pending)
+              DigestJob(
+                id: candidate.path,
+                path: _localPathFor(task.local.path, candidate.path),
+                size: candidate.size,
+              ),
+          ],
+          isCancelled: () => token.isCancelled,
+          onProgress: (done, _) {
+            aggregator.doneFiles = done;
+            report();
+          },
+        );
+      }
+      token.throwIfCancelled();
+
+      // 第三段：用摘要收口。
       final plan = planner.plan(
+        classification: classification,
+        digests: digests,
         local: local.entries,
         remote: remoteScan.entries,
         direction: task.direction,
-        modifyWindow: task.modifyWindow,
         maxDelete: task.maxDelete,
-        lastUploaded: manifestBaseline(previousManifest),
       );
       if (task.deleteGuardEnabled && plan.deleteLimitExceeded) {
         throw AppError(
@@ -318,23 +365,32 @@ class DirectRunService {
         for (final op in plan.operations)
           if (!op.isDelete) op,
       ];
-      final plannedBytes = transfers.fold<int>(
-        0,
-        (sum, op) => sum + (op.source?.size ?? 0),
-      );
+      var plannedBytes = 0;
+      for (final op in transfers) {
+        plannedBytes += op.source?.size ?? 0;
+      }
       AppLogger.instance.info('run', 'plan', {
         'runId': id,
         'taskId': task.id,
-        // 清单条目数=0 说明没有可用基准，本次会按目标端 mtime 判「已修改」，
-        // 表现为「全量重传」——排查增量异常时先看这个字段。
-        'baseline': previousManifest?.files.length ?? 0,
+        // 快照条目数=0：本次没有任何内容基准，全部按「已修改」重传。
+        // 排查「为什么每次都全量」时先看这个字段。
+        'snapshotFiles': snapshot.length,
         'uploads': plan.operations
             .where((op) => op.type == TransferOpType.upload)
             .length,
         'deletes': plan.deleteCount,
         'unchanged': plan.unchanged,
+        // 内容校验确认未变、只刷新 mtime 的文件数：0 传输但仍要写快照。
+        'refreshed': plan.refreshed,
+        // 本次真正读盘算过摘要的文件数与字节数（3.3 的开销）。
+        'digested': classification.pending.length,
+        'digestBytes': classification.pending.fold<int>(
+          0,
+          (sum, candidate) => sum + candidate.size,
+        ),
         'bytes': plannedBytes,
         'hasChanges': plan.hasChanges,
+        'snapshotWrite': plan.needsSnapshotWrite,
       });
       machine.planOk(hasChanges: plan.hasChanges, mode: task.mode);
       record = record.copyWith(
@@ -374,6 +430,7 @@ class DirectRunService {
         );
       }
 
+      var transferDigests = const <String, String>{};
       if (plan.hasChanges) {
         aggregator.begin(
           phase: RunPhase.transfer,
@@ -468,6 +525,7 @@ class DirectRunService {
           },
         );
         final result = await engine.run(plan);
+        transferDigests = result.digests;
         record = record.copyWith(skippedFiles: result.skipped);
         if (result.hasFailures) {
           record = record.copyWith(
@@ -479,33 +537,40 @@ class DirectRunService {
         }
         await flushQueue;
         machine.transferOk();
-        // 不再有独立的校验阶段：只要上传过程中服务器没抛异常就算成功。
-        // 清单照样写（它是下次增量判断的基准），但不再回读、不再按 size/哈希
+        // 不再有独立的回读校验阶段：只要上传过程中服务器没抛异常就算成功。
+        // 快照照样写（它是下次增量判断的基准），但不再回读、不再按 size/哈希
         // 反查远端，也不再因为「比对不一致」重传。
         machine.verifyOk();
         record = record.copyWith(phase: RunPhase.finalize);
         await runs.update(record);
         phase(RunPhase.finalize);
+      } else {
+        record = record.copyWith(skippedFiles: plan.unchanged);
+        await runs.update(record);
+      }
 
-        final manifestError = await _persistManifest(
-          store: manifestStore,
-          previous: previousManifest,
+      // 快照写入：传了东西、删了东西、或只是刷新了时间戳，任意一项成立都要写。
+      // 「只刷新时间戳」的运行没有任何传输操作，漏掉它下次还要把同样的文件
+      // 重新算一遍 md5。
+      if (plan.needsSnapshotWrite) {
+        final snapshotError = await _persistSnapshot(
+          store: snapshotStore,
+          previous: snapshot,
           task: task,
           uploads: [
             for (final op in transfers)
               if (op.type == TransferOpType.upload) op,
           ],
+          digests: transferDigests,
+          refreshes: plan.refreshes,
           removed: {
             for (final op in plan.operations)
               if (op.type == TransferOpType.deleteRemote) op.path,
           },
         );
-        if (manifestError != null && record.error == null) {
-          record = record.copyWith(error: manifestError);
+        if (snapshotError != null && record.error == null) {
+          record = record.copyWith(error: snapshotError);
         }
-      } else {
-        record = record.copyWith(skippedFiles: plan.unchanged);
-        await runs.update(record);
       }
 
       final partial = record.error != null;
@@ -586,11 +651,14 @@ class DirectRunService {
     }
   }
 
-  /// 只重写校验清单，不重传文件。
+  /// 只重写快照，不重传文件。
   ///
-  /// 用在「文件全传完了，只有清单没写进去」（`integrity.manifest`）的场景：
+  /// 用在「文件全传完了，只有快照没写进去」（`integrity.manifest`）的场景：
   /// 重跑整个任务会把文件再传一遍，慢网下代价太大。这里按运行明细重建
   /// 「本次写过/删过哪些路径」，走同一套合并规则补写一次。
+  ///
+  /// 明细里没有摘要，`_persistSnapshot` 会为这些路径回退一次整文件哈希——
+  /// 补写是低频路径，多读一遍可以接受，摘要写错不可以。
   ///
   /// 返回 null 表示补写成功；否则仍是错误摘要（错误码还是 `integrity.manifest`）。
   Future<AppErrorSummary?> rewriteManifest(Task task, String runId) async {
@@ -601,7 +669,7 @@ class DirectRunService {
         message: 'Remote target is not configured',
       );
     }
-    final store = ManifestStore(
+    final store = SyncSnapshotStore(
       service: service,
       remote: resolved,
       remoteRoot: task.remote.path,
@@ -634,39 +702,48 @@ class DirectRunService {
               item.action == RunItemAction.delete)
             item.relPath,
     };
-    AppLogger.instance.info('run', 'manifest.rewrite', {
+    AppLogger.instance.info('run', 'snapshot.rewrite', {
       'taskId': task.id,
       'runId': runId,
       'uploads': uploads.length,
       'removed': removed.length,
     });
-    final previous = await _loadManifest(store, task.id);
-    return _persistManifest(
+    final previous = await _tryLoadSnapshot(store);
+    return _persistSnapshot(
       store: store,
       previous: previous,
       task: task,
       uploads: uploads,
+      // 明细里没有摘要：交给 _persistSnapshot 回退整文件哈希。
+      digests: const {},
+      refreshes: const [],
       removed: removed,
     );
   }
 
-  /// 清单写入包装：清单只是派生元数据，写不进去不该把文件传输判失败，
+  /// 快照写入包装：快照只是派生元数据，写不进去不该把文件传输判失败，
   /// 所以收成 [AppErrorSummary] 往上抛，由运行层记录。
-  Future<AppErrorSummary?> _persistManifest({
-    required ManifestStore store,
-    required VerifyManifest? previous,
+  Future<AppErrorSummary?> _persistSnapshot({
+    required SyncSnapshotStore store,
+    required SyncSnapshot? previous,
     required Task task,
     required List<TransferOp> uploads,
+    required Map<String, String> digests,
+    required List<TimestampRefresh> refreshes,
     Set<String> removed = const {},
   }) async {
-    // 这次什么都没写也没删：不用为了「写一份空清单」多发一次远端 PUT。
-    if (uploads.isEmpty && removed.isEmpty) return null;
+    // 这次没传、没删、也没刷新时间戳：不用为了「写一份空快照」多发一次 PUT。
+    // 「只刷新时间戳」必须算作非空变更，否则这次算过的 md5 白算，下次还要
+    // 再把同样的文件读一遍。
+    if (uploads.isEmpty && refreshes.isEmpty && removed.isEmpty) return null;
     try {
-      await _writeManifest(
+      await _writeSnapshot(
         task: task,
         store: store,
         previous: previous,
         uploads: uploads,
+        digests: digests,
+        refreshes: refreshes,
         removed: removed,
       );
     } on Object catch (error, stack) {
@@ -676,7 +753,7 @@ class DirectRunService {
       }
       AppLogger.instance.exception(
         'run',
-        'manifest.writeFailed',
+        'snapshot.writeFailed',
         error,
         stack,
         {
@@ -692,69 +769,129 @@ class DirectRunService {
     return null;
   }
 
-  /// 清单写入（设计文档 §6.6）：先读回旧清单再合并，只覆盖本次真正写过的
-  /// 路径。增量运行（只传了 1 个文件）因此不会把其余条目清空；旧清单损坏或
-  /// 读取失败时退化为整份重写，绝不拿空清单覆盖远端。
+  /// 快照写入（设计文档 §7.3）：先读回旧快照再合并，只覆盖本次真正写过的
+  /// 路径。增量运行（只传了 1 个文件）因此不会把其余条目清空。
   ///
-  /// `size` 策略同样写清单：条目里没有哈希，但 size/mtime 正是下次增量判断
-  /// 的基准，缺了它每次运行都会全量重传。
-  Future<void> _writeManifest({
+  /// 摘要优先用传输管道里顺带算出的（[digests]）；没拿到就回退整文件哈希。
+  /// 快照是后续所有增量的基准，**绝不能为了省一次读而写进一个可疑值**。
+  Future<void> _writeSnapshot({
     required Task task,
-    required ManifestStore store,
-    required VerifyManifest? previous,
+    required SyncSnapshotStore store,
+    required SyncSnapshot? previous,
     required List<TransferOp> uploads,
+    required Map<String, String> digests,
+    required List<TimestampRefresh> refreshes,
     Set<String> removed = const {},
   }) async {
-    final updates = <String, ManifestFile>{};
+    final updates = <String, SyncEntry>{};
     for (final op in uploads) {
-      // size 策略不需要哈希，别白读一遍文件。
-      final hash = task.checksum == ChecksumPolicy.size
-          ? null
-          : await hashFile(
-              _localPathFor(task.local.path, op.path),
-              task.checksum,
-            );
-      updates[op.path] = ManifestFile(
-        size: op.source?.size ?? 0,
+      final expected = op.source?.size ?? 0;
+      var digest = digests[op.path];
+      if (digest == null) {
+        // 没有内联摘要（分块并发上传 / 本地 copy / 补写快照）：回退读盘。
+        // **只有当前文件大小仍与记录一致时**才可信——补写场景下文件可能已经
+        // 又被改过，把新内容的摘要配旧 size 写进快照，下次判定就废了。
+        final path = _localPathFor(task.local.path, op.path);
+        try {
+          final length = await File(path).length();
+          if (length == expected) {
+            digest = await hashFile(path, ChecksumPolicy.md5);
+          }
+        } on FileSystemException {
+          digest = null;
+        }
+      }
+      if (digest == null) {
+        AppLogger.instance.warn('run', 'snapshot.skipEntry', {
+          'taskId': task.id,
+          'path': op.path,
+          'size': expected,
+        });
+        continue;
+      }
+      updates[op.path] = SyncEntry(
+        size: expected,
         mtime: op.source?.modified?.toUtc().toIso8601String(),
-        sha256: task.checksum == ChecksumPolicy.sha256 ? hash : null,
-        sha1: task.checksum == ChecksumPolicy.sha1 ? hash : null,
-        md5: task.checksum == ChecksumPolicy.md5 ? hash : null,
+        md5: digest,
       );
     }
-    final base =
-        previous ??
-        VerifyManifest(taskId: task.id, generatedAt: _clock().toUtc());
+    final base = previous ?? SyncSnapshot(generatedAt: _clock().toUtc());
     await store.save(
       base.merged(
         updates: updates,
+        mtimeRefreshes: {
+          for (final refresh in refreshes) refresh.path: refresh.mtime,
+        },
         removed: removed,
-        policy: task.checksum,
-        deviceId: deviceId,
         generatedAt: _clock().toUtc(),
       ),
     );
   }
 
-  /// 读旧清单用于合并。清单只是派生元数据，读失败不该让整次运行失败——
-  /// 返回 null 让上层整份重写（代价是丢掉本次没写过的条目的哈希）。
+  /// 加载快照并做三态判定。
   ///
-  /// 这里刻意兜到 `Object`：后端各异的 IO 异常（本地目标是 `FileSystemException`）
-  /// 一旦漏出去，运行会在 verify 阶段整体失败，界面上表现为「传输一直不结束」。
-  Future<VerifyManifest?> _loadManifest(
-    ManifestStore store,
-    String taskId,
-  ) async {
+  /// 判定本体在 [SyncSnapshotStore.loadOrColdStart]（预览页用同一份逻辑）：
+  /// - 目标端没有任何用户文件：冷启动，允许全量上传并写快照；
+  /// - 目标端有文件但没有快照：**报错停止**——此时按 3.4 的规则远端文件会
+  ///   全被判成「多余」而删光，必须让用户自己决定怎么处理；
+  /// - 快照存在但损坏：报错停止，不静默当成空快照。
+  Future<SyncSnapshot> _loadSnapshot({
+    required SyncSnapshotStore store,
+    required Map<String, FsEntry> local,
+    required Map<String, FsEntry> remote,
+    required Task task,
+  }) async {
+    final target = task.direction.isRemoteToLocal ? local : remote;
+    final payload = target.values.where((entry) => !entry.isDirectory).length;
     try {
-      return await store.load(taskId);
+      final snapshot = await store.loadOrColdStart(
+        targetHasPayload: payload > 0,
+        remotePath: task.remote.path,
+      );
+      AppLogger.instance.info(
+        'run',
+        snapshot.isEmpty ? 'snapshot.coldStart' : 'snapshot.loaded',
+        {'taskId': task.id, 'files': snapshot.length, 'targetFiles': payload},
+      );
+      return snapshot;
+    } on AppError catch (error) {
+      // 取消必须原样上抛，否则用户点了取消还会被当成「快照读失败」继续跑。
+      if (error.category == AppErrorCategory.cancelled) rethrow;
+      AppLogger.instance.warn('run', 'snapshot.blocked', {
+        'taskId': task.id,
+        'code': error.code ?? '',
+        'remotePath': task.remote.path,
+        'targetFiles': payload,
+      });
+      rethrow;
     } on Object catch (error, stack) {
-      // 取消必须原样上抛，否则用户点了取消还会被当成「清单读失败」继续跑。
+      AppLogger.instance.exception(
+        'run',
+        'snapshot.loadFailed',
+        error,
+        stack,
+        {'taskId': task.id},
+      );
+      rethrow;
+    }
+  }
+
+  /// 尽力读取快照：不存在或损坏都返回 null，用于「补写」这种不依赖旧数据
+  /// 的低频路径。**只有在调用方明确接受「丢掉没写过的条目」时才能用**。
+  Future<SyncSnapshot?> _tryLoadSnapshot(SyncSnapshotStore store) async {
+    try {
+      return await store.load();
+    } on Object catch (error, stack) {
       if (error is AppError && error.category == AppErrorCategory.cancelled) {
         rethrow;
       }
-      AppLogger.instance.exception('run', 'manifest.loadFailed', error, stack, {
-        'taskId': taskId,
-      });
+      AppLogger.instance.exception(
+        'run',
+        'snapshot.loadFailed',
+        error,
+        stack,
+        const {},
+      );
       return null;
     }
   }

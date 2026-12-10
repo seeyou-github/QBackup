@@ -1,22 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
-import '../../../core/logging/app_logger.dart';
-import '../../../data/services/target_resolver.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/errors/auto_retry.dart';
-import '../../../data/verify/manifest.dart';
-import '../../../data/verify/manifest_store.dart';
+import '../../../data/services/target_resolver.dart';
+import '../../../data/verify/hash.dart';
+import '../../../data/verify/sync_snapshot_store.dart';
 import '../../../data/webdav/remote_scanner.dart';
-import '../../../domain/models/fs_entry.dart';
-import '../../../domain/models/remote.dart';
 import '../../../domain/models/sync_direction.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/diff_planner.dart';
 import '../../../domain/rules/exclude_rule_engine.dart';
 import '../../../domain/run/cancellation.dart';
 import '../../../domain/scanning/local_scanner.dart';
-import '../../../domain/services/remote_service.dart';
 
 /// 差异页一次扫描的结果；页面刷新即重新计算。
 class DiffSnapshot {
@@ -96,21 +92,54 @@ final diffProvider = FutureProvider.autoDispose.family<DiffSnapshot, Task>((
     excludes: excludes,
   ).scan(task.remote.path, isCancelled: () => token.isCancelled);
 
-  // 与 DirectRunService 用同一份基准（上次运行写下的清单），否则预览与
-  // 实际执行会得出相反结论：WebDAV 上传后 mtime 是服务器时间，按目标端
-  // mtime 比会把所有文件都算成「已修改」。
-  final plan = const DiffPlanner().plan(
+  // 与 DirectRunService 走同一条判定链路（快照三态 + 分类 + 摘要 + 收口），
+  // 否则预览与实际执行会得出相反结论：WebDAV 上传后 mtime 是服务器时间，
+  // 按目标端 mtime 比会把所有文件都算成「已修改」。
+  final store = SyncSnapshotStore(
+    service: service,
+    remote: cfg,
+    remoteRoot: task.remote.path,
+  );
+  final targetEntries = task.direction.isRemoteToLocal
+      ? local.entries
+      : remoteScan.entries;
+  final snapshot = await store.loadOrColdStart(
+    targetHasPayload: targetEntries.values.any((entry) => !entry.isDirectory),
+    remotePath: task.remote.path,
+  );
+  token.throwIfCancelled();
+
+  const planner = SyncPlanner();
+  final classification = planner.classify(
+    local: local.entries,
+    remote: remoteScan.entries,
+    snapshot: snapshot.files,
+    direction: task.direction,
+  );
+
+  var digests = const <String, String>{};
+  if (classification.pending.isNotEmpty) {
+    digests = await DigestBatch().run(
+      [
+        for (final candidate in classification.pending)
+          DigestJob(
+            id: candidate.path,
+            path: _localPathFor(task.local.path, candidate.path),
+            size: candidate.size,
+          ),
+      ],
+      isCancelled: () => token.isCancelled,
+    );
+  }
+  token.throwIfCancelled();
+
+  final plan = planner.plan(
+    classification: classification,
+    digests: digests,
     local: local.entries,
     remote: remoteScan.entries,
     direction: task.direction,
-    modifyWindow: task.modifyWindow,
     maxDelete: task.maxDelete,
-    lastUploaded: await _baseline(
-      service: service,
-      cfg: cfg,
-      remoteRoot: task.remote.path,
-      taskId: task.id,
-    ),
   );
 
   final sizes = <String, int>{
@@ -127,26 +156,8 @@ final diffProvider = FutureProvider.autoDispose.family<DiffSnapshot, Task>((
   );
 }, retry: noAutoRetry);
 
-/// 读上次运行的清单作为增量基准。预览页只是「看看」，
-/// 清单读不出来就退回比较目标端条目，不该整页报错。
-Future<Map<String, FsEntry>> _baseline({
-  required RemoteService service,
-  required RemoteConfig cfg,
-  required String remoteRoot,
-  required String taskId,
-}) async {
-  try {
-    final store = ManifestStore(
-      service: service,
-      remote: cfg,
-      remoteRoot: remoteRoot,
-    );
-    return manifestBaseline(await store.load(taskId));
-  } on Object catch (error) {
-    AppLogger.instance.debug('diff', 'baseline.unavailable', {
-      'taskId': taskId,
-      'error': error is AppError ? (error.code ?? '') : error.runtimeType,
-    });
-    return const {};
-  }
+/// 本地相对路径 → 本机绝对路径。
+String _localPathFor(String root, String relPath) {
+  if (root.trim().isEmpty) return relPath;
+  return '${root.replaceAll(RegExp(r'[\\/]+$'), '')}/$relPath';
 }

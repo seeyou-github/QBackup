@@ -318,6 +318,7 @@
   "diffTagModified": "Modified",
   "diffTagDeleted": "Deleted",
   "diffTagKept": "Kept",
+  "diffTagTimestampOnly": "Timestamp only",
   "diffRemotePathTitle": "Remote path",
   "diffRemotePathDevice": "Device",
   "diffUpToDateTitle": "Up to date",

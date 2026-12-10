@@ -7,13 +7,21 @@ enum TransferMode { direct, compress }
 
 /// 校验方式。
 ///
-/// - [size]：只比「文件大小 + 修改时间」，不读文件内容。默认档，最快；
-///   代价是内容变了但大小与时间都没变时检测不到。
-/// - [md5] / [sha1] / [sha256]：大小相同且时间变了时按摘要比对，能发现
-///   「改过但大小没变」的文件。
+/// - [size]：只比「文件大小 + 修改时间」，不读文件内容。**同步任务已不再提供**
+///   这一档（内容变了但大小与时间都没变时检测不到，跨设备还会被 mtime 精度差
+///   放大），仅压缩任务仍在用它避免多读一遍产物。
+/// - [md5] / [sha1] / [sha256]：按摘要比对内容。
 ///
-/// 枚举名 `size` 是为兼容已落库的值保留的，语义已经包含修改时间。
+/// 枚举名 `size` 是为兼容已落库的值保留的：`_enumByName` 遇到未知值会抛异常，
+/// 直接删会让历史配置打不开。
 enum ChecksumPolicy { size, md5, sha1, sha256 }
+
+/// 同步任务的差异判定固定用 MD5。
+///
+/// mtime 只用来「省掉算摘要」，不再作为「相同」的最终依据：换电脑、换路径、
+/// 跨文件系统拷贝都可能让 mtime 变、内容不变，也可能反过来。内容一致性只认
+/// 摘要。
+const syncChecksumPolicy = ChecksumPolicy.md5;
 
 /// 该策略是否需要读取文件内容来生成摘要。
 ///
@@ -53,7 +61,7 @@ class Task {
     this.description = '',
     required this.direction,
     this.mode = TransferMode.direct,
-    this.checksum = ChecksumPolicy.size,
+    this.checksum = syncChecksumPolicy,
     required this.local,
     this.compress,
     required this.remote,
@@ -175,39 +183,50 @@ class Task {
     return errors;
   }
 
-  factory Task.fromJson(Map<String, dynamic> json) => Task(
-    id: json['id'] as String? ?? '',
-    name: json['name'] as String? ?? '',
-    description: json['description'] as String? ?? '',
-    direction: _enumByName(
-      SyncDirection.values,
-      json['direction'] as String?,
-      SyncDirection.localToRemoteSync,
-    ),
-    mode: _enumByName(
+  /// 读取时把同步任务的校验方式归一为 MD5。
+  ///
+  /// 老配置里可能落着 `checksum: "size"`（同步任务曾经允许选它）。同步的判定
+  /// 逻辑已经不再看这个字段，但归一之后「任务详情里显示什么」才不会自相矛盾。
+  /// 压缩任务保留它自己的选择——压缩包的 `size` 档是刻意的性能取舍。
+  factory Task.fromJson(Map<String, dynamic> json) {
+    final mode = _enumByName(
       TransferMode.values,
       json['mode'] as String?,
       TransferMode.direct,
-    ),
-    checksum: _enumByName(
-      ChecksumPolicy.values,
-      json['checksum'] as String?,
-      ChecksumPolicy.size,
-    ),
-    local: LocalRoot.fromJson(_mapOf(json['local'])),
-    compress: json['compress'] is Map
-        ? CompressConfig.fromJson(_mapOf(json['compress']))
-        : null,
-    remote: RemoteTarget.fromJson(_mapOf(json['remote'])),
-    deleteGuardEnabled: json['deleteGuardEnabled'] as bool? ?? true,
-    maxDelete: json['maxDelete'] as int? ?? 500,
-    modifyWindow: Duration(
-      milliseconds: json['modifyWindowMs'] as int? ?? 1000,
-    ),
-    sortOrder: (json['sortOrder'] as num?)?.toDouble() ?? 0,
-    createdAt: _dateOf(json['createdAt']),
-    updatedAt: _dateOf(json['updatedAt']),
-  );
+    );
+    final checksum = mode == TransferMode.compress
+        ? _enumByName(
+            ChecksumPolicy.values,
+            json['checksum'] as String?,
+            ChecksumPolicy.md5,
+          )
+        : syncChecksumPolicy;
+    return Task(
+      id: json['id'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      description: json['description'] as String? ?? '',
+      direction: _enumByName(
+        SyncDirection.values,
+        json['direction'] as String?,
+        SyncDirection.localToRemoteSync,
+      ),
+      mode: mode,
+      checksum: checksum,
+      local: LocalRoot.fromJson(_mapOf(json['local'])),
+      compress: json['compress'] is Map
+          ? CompressConfig.fromJson(_mapOf(json['compress']))
+          : null,
+      remote: RemoteTarget.fromJson(_mapOf(json['remote'])),
+      deleteGuardEnabled: json['deleteGuardEnabled'] as bool? ?? true,
+      maxDelete: json['maxDelete'] as int? ?? 500,
+      modifyWindow: Duration(
+        milliseconds: json['modifyWindowMs'] as int? ?? 1000,
+      ),
+      sortOrder: (json['sortOrder'] as num?)?.toDouble() ?? 0,
+      createdAt: _dateOf(json['createdAt']),
+      updatedAt: _dateOf(json['updatedAt']),
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'id': id,

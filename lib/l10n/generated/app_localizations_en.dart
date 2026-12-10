@@ -614,6 +614,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get diffTagKept => 'Kept';
 
   @override
+  String get diffTagTimestampOnly => 'Timestamp only';
+
+  @override
   String get diffRemotePathTitle => 'Remote path';
 
   @override

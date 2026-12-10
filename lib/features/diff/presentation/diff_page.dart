@@ -305,6 +305,13 @@ class _DiffRow extends StatelessWidget {
         scheme.onSurfaceVariant,
         null,
       ),
+      // 内容指纹确认未变，只是 mtime 变了：不传也不删，单独标出来，
+      // 否则用户看到「0 个上传」却跑了很久会以为卡死。
+      DiffFileStatus.timestampOnly => (
+        Icons.schedule_outlined,
+        scheme.onSurfaceVariant,
+        l10n.diffTagTimestampOnly,
+      ),
     };
     return FileTreeRow(
       key: key,
