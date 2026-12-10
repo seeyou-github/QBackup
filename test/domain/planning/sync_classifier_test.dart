@@ -47,7 +47,6 @@ void main() {
 
       expect(result.statuses['a.txt'], DiffFileStatus.added);
       expect(result.decided.single.type, TransferOpType.upload);
-      expect(result.decided.single.replaceBeforeUpload, isFalse);
       expect(result.pending, isEmpty);
     });
 
@@ -91,7 +90,7 @@ void main() {
       expect(result.pending, isEmpty);
     });
 
-    test('size 变了 → 直接上传并先删目标端（3.2）', () {
+    test('size 变了 → 直接上传（3.2）', () {
       final result = classify(
         local: {'a.txt': file('a.txt', size: 9)},
         remote: {'a.txt': file('a.txt')},
@@ -100,7 +99,6 @@ void main() {
 
       expect(result.statuses['a.txt'], DiffFileStatus.modified);
       expect(result.decided.single.type, TransferOpType.upload);
-      expect(result.decided.single.replaceBeforeUpload, isTrue);
     });
 
     test('size 没变、mtime 变了 → 进入待算摘要（3.3）', () {
@@ -137,7 +135,6 @@ void main() {
       );
 
       expect(result.statuses['a.txt'], DiffFileStatus.modified);
-      expect(result.decided.single.replaceBeforeUpload, isTrue);
     });
 
     test('快照有、远端丢了 → 重新上传（3.4）', () {

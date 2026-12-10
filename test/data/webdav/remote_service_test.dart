@@ -150,12 +150,12 @@ void main() {
   });
 
   test('capabilities probe works through the service', () async {
-    server.davHeader = '1, 2, extended-mkcol';
+    server.quotaAvailableBytes = 4096;
 
     final caps = await service.capabilities(config());
 
     expect(caps.canWrite, isTrue);
-    expect(caps.chunkUpload, isTrue);
+    expect(caps.quotaAvailableBytes, 4096);
   });
 
   test('rejects non-WebDAV remotes', () async {

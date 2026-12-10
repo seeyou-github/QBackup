@@ -31,7 +31,7 @@ const _genericRoot =
 
 void main() {
   group('CapabilityProbe.parse', () {
-    test('配额、分块与 OC-Checksum 一并识别', () {
+    test('配额与 OC-Checksum 一并识别', () {
       final caps = CapabilityProbe.parse(
         allow: 'OPTIONS, GET, PUT, MKCOL, PROPFIND, MOVE',
         dav: '1, 2, 3, extended-mkcol',
@@ -39,7 +39,6 @@ void main() {
         rootXml: _richRoot,
       );
 
-      expect(caps.chunkUpload, isTrue);
       expect(caps.quotaAvailableBytes, 107374182400);
       expect(caps.quotaUsedBytes, 21474836480);
       expect(caps.ocChecksum, isTrue);
@@ -47,16 +46,7 @@ void main() {
       expect(caps.davClasses, contains('extended-mkcol'));
     });
 
-    test('DAV 头大小写与顺序不影响判断', () {
-      final caps = CapabilityProbe.parse(
-        allow: 'OPTIONS, PUT, MKCOL',
-        dav: '1, 2, Extended-MKCOL',
-      );
-
-      expect(caps.chunkUpload, isTrue);
-    });
-
-    test('通用 mod_dav：无分块、无配额、无服务端哈希', () {
+    test('通用 mod_dav：无配额、无服务端哈希', () {
       final caps = CapabilityProbe.parse(
         allow: 'OPTIONS, GET, PUT, MKCOL, PROPFIND',
         dav: '1, 2',
@@ -64,7 +54,6 @@ void main() {
         rootXml: _genericRoot,
       );
 
-      expect(caps.chunkUpload, isFalse);
       expect(caps.quotaAvailableBytes, isNull);
       expect(caps.quotaUsedBytes, isNull);
       // 空的 <oc:checksum/> 不代表支持，必须有值。
@@ -79,7 +68,6 @@ void main() {
         server: 'nginx',
       );
 
-      expect(caps.chunkUpload, isFalse);
       expect(caps.canWrite, isTrue);
       expect(caps.ocChecksum, isFalse);
     });
@@ -134,7 +122,6 @@ void main() {
         rootXml: '<d:multistatus><broken>',
       );
 
-      expect(caps.chunkUpload, isTrue);
       expect(caps.quotaAvailableBytes, isNull);
       expect(caps.ocChecksum, isFalse);
     });
@@ -160,8 +147,8 @@ void main() {
       await server.close();
     });
 
-    test('从 OPTIONS 取分块能力，从根 PROPFIND 取配额', () async {
-      server.davHeader = '1, 2, extended-mkcol';
+    test('从 OPTIONS 取 DAV 头，从根 PROPFIND 取配额', () async {
+      server.davHeader = '1, 2, 3';
       server.quotaAvailableBytes = 5000;
       server.quotaUsedBytes = 1000;
       final dav = client();
@@ -169,23 +156,25 @@ void main() {
 
       final caps = await dav.probeCapabilities();
 
+      expect(caps.davClasses, containsAll(<String>['1', '2', '3']));
       expect(caps.quotaAvailableBytes, 5000);
       expect(caps.quotaUsedBytes, 1000);
-      expect(caps.chunkUpload, isTrue);
     });
 
     test('能力结果按客户端缓存，refresh 才重新探测', () async {
       final dav = client();
       addTearDown(dav.close);
 
+      server.quotaAvailableBytes = 1000;
       final first = await dav.probeCapabilities();
-      server.davHeader = '1, 2, extended-mkcol';
+      // 服务端换了配额：没 refresh 时必须还读缓存，refresh 才重新探测。
+      server.quotaAvailableBytes = 2000;
       final cached = await dav.probeCapabilities();
       final refreshed = await dav.probeCapabilities(refresh: true);
 
       expect(identical(first, cached), isTrue);
-      expect(cached.chunkUpload, isFalse);
-      expect(refreshed.chunkUpload, isTrue);
+      expect(cached.quotaAvailableBytes, 1000);
+      expect(refreshed.quotaAvailableBytes, 2000);
     });
 
     test('错误口令在能力探测阶段就暴露 auth', () async {

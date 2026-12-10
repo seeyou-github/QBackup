@@ -66,7 +66,7 @@ void main() {
     expect(result.needsSnapshotWrite, isTrue);
   });
 
-  test('3.3 摘要不同 → 上传并先删目标端', () {
+  test('3.3 摘要不同 → 上传', () {
     final result = plan(
       local: {'a.txt': file('a.txt')},
       remote: {'a.txt': file('a.txt', at: t0)},
@@ -75,7 +75,6 @@ void main() {
     );
 
     expect(result.operations.single.type, TransferOpType.upload);
-    expect(result.operations.single.replaceBeforeUpload, isTrue);
     expect(result.statuses['a.txt'], DiffFileStatus.modified);
     expect(result.refreshed, 0);
     expect(result.modified, 1);

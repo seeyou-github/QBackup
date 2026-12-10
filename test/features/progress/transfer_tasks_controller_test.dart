@@ -588,7 +588,7 @@ void main() {
     final paused = state().tasks.single;
     expect(paused.status, TransferTaskStatus.paused);
     // 中断的 a.txt 和还没开始的 b.txt 都留在计划里，继续时按顺序重来
-    // （服务层再按下载断点 / 分块会话续传，这里用假服务只验证会重走一遍）。
+    // （下载靠 .partial 续传，上传只能整文件重传；这里只验证会重走一遍）。
     expect(
       [for (final item in paused.plan) item.remote],
       ['dst/a.txt', 'dst/b.txt'],
@@ -598,7 +598,7 @@ void main() {
     // 才不会从有进度掉回 0%。
     expect(paused.doneBytes, 5);
     expect(paused.totalBytes, 15);
-    // 假服务不支持分块：继续时这个中断的文件只能从头上传，界面要提示。
+    // WebDAV 的 PUT 不能续传：继续时这个中断的文件只能从头上传，界面要提示。
     expect(paused.resumeFromStart, isTrue);
     expect(paused.errorCode, isNull);
     expect(state().pausing, isEmpty);

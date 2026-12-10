@@ -44,7 +44,7 @@ class FakeWebDavServer {
   int? quotaAvailableBytes;
   int? quotaUsedBytes;
 
-  /// 每次 PUT 的目标路径，用于断言走的是分块还是整文件。
+  /// 每次 PUT 的目标路径，用于断言走了几次上传。
   final List<String> putPaths = [];
 
   /// 收到的 Range 头，用于断言续传偏移。
@@ -330,12 +330,6 @@ class FakeWebDavServer {
       return;
     }
 
-    // Nextcloud 分块组装：MOVE <chunkDir>/.file → 目标，按块名顺序拼接。
-    if (from == '.file' || from.endsWith('/.file')) {
-      _assembleChunks(request, response, from, to);
-      return;
-    }
-
     if (!nodes.containsKey(from)) {
       response.statusCode = HttpStatus.notFound;
       return;
@@ -382,45 +376,6 @@ class FakeWebDavServer {
     }
     nodes.addAll(copied);
     response.statusCode = existed ? HttpStatus.noContent : HttpStatus.created;
-  }
-
-  void _assembleChunks(
-    HttpRequest request,
-    HttpResponse response,
-    String from,
-    String to,
-  ) {
-    final dir = from.endsWith('/.file')
-        ? from.substring(0, from.length - '.file'.length - 1)
-        : '';
-    final prefix = dir.isEmpty ? '' : '$dir/';
-    final chunks =
-        nodes.entries
-            .where(
-              (entry) =>
-                  entry.key.startsWith(prefix) &&
-                  !entry.value.isDirectory &&
-                  int.tryParse(_basename(entry.key)) != null,
-            )
-            .toList()
-          ..sort((a, b) => _basename(a.key).compareTo(_basename(b.key)));
-    if (chunks.isEmpty) {
-      response.statusCode = HttpStatus.notFound;
-      return;
-    }
-    final bytes = <int>[];
-    for (final chunk in chunks) {
-      bytes.addAll(chunk.value.data ?? const <int>[]);
-    }
-    nodes[to] = FakeDavNode.file(
-      bytes,
-      modified: DateTime.now().toUtc(),
-      etag: 'etag-${_etagCounter++}',
-    );
-    nodes.removeWhere(
-      (key, _) => key == dir || (prefix.isNotEmpty && key.startsWith(prefix)),
-    );
-    response.statusCode = HttpStatus.created;
   }
 
   void _delete(HttpRequest request, HttpResponse response) {
