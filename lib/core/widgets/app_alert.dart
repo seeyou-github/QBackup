@@ -92,7 +92,17 @@ Future<void> _showAppAlert(
     builder: (dialogContext) => AlertDialog(
       icon: Icon(icon, color: tint),
       title: Text(title),
-      content: Text(message),
+      // 错误信息可能很长（HTTP 响应体、后端返回的字段）：限高后可滚动，
+      // 并且用 SelectableText 让用户能选中复制去反馈问题。
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 360),
+        child: SingleChildScrollView(
+          child: SelectableText(
+            message,
+            style: Theme.of(dialogContext).textTheme.bodyMedium,
+          ),
+        ),
+      ),
       actions: [
         FilledButton(
           key: const Key('app-alert-ok'),

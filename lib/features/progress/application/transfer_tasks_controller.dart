@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
+import '../../../core/errors/app_error.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../data/services/remote_download_service.dart';
 import '../../../data/services/remote_upload_service.dart';
@@ -94,7 +95,12 @@ class _RunningTransfer {
 }
 
 /// 一批传输的收尾数字。
-typedef _Outcome = ({int done, int failed, String? errorCode});
+typedef _Outcome = ({
+  int done,
+  int failed,
+  String? errorCode,
+  String? errorMessage,
+});
 
 /// 远端传输（下载 / 上传）的任务链。
 ///
@@ -267,6 +273,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
             done: outcome.done,
             failed: outcome.failed,
             errorCode: outcome.errorCode,
+            errorMessage: outcome.errorMessage,
           );
         },
       );
@@ -329,6 +336,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
             done: outcome.done,
             failed: outcome.failed,
             errorCode: outcome.errorCode,
+            errorMessage: outcome.errorMessage,
           );
         },
       );
@@ -478,6 +486,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
               done: outcome.done,
               failed: outcome.failed,
               errorCode: outcome.errorCode,
+              errorMessage: outcome.errorMessage,
             );
           }
           final outcome = await download!.run(
@@ -499,6 +508,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
             done: outcome.done,
             failed: outcome.failed,
             errorCode: outcome.errorCode,
+            errorMessage: outcome.errorMessage,
           );
         },
       );
@@ -745,6 +755,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         outcome.done,
         outcome.failed,
         outcome.errorCode,
+        outcome.errorMessage,
       );
     } on Object catch (error, stack) {
       if (running.stopped) {
@@ -769,7 +780,17 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         'id': task.id,
         'target': task.targetDir,
       });
-      await _finish(task.id, TransferTaskStatus.failed, '$error');
+      // 兜底的异常同样把完整描述留下来：弹框要能显示服务端返回了什么。
+      final code = error is AppError
+          ? (error.code ?? 'remote.failed')
+          : 'remote.failed';
+      final message = error is AppError ? error.message : '$error';
+      await _finish(
+        task.id,
+        TransferTaskStatus.failed,
+        code,
+        errorMessage: message,
+      );
     }
   }
 
@@ -809,6 +830,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         plan: paused ? remaining : const [],
         errorCode: paused ? null : 'run.cancelled',
         clearError: paused,
+        clearErrorMessage: true,
       ),
     );
     AppLogger.instance.info('transfer', paused ? 'paused' : 'stopped', {
@@ -876,6 +898,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     int done,
     int failed,
     String? errorCode,
+    String? errorMessage,
   ) async {
     final status = switch (errorCode) {
       'run.cancelled' => TransferTaskStatus.cancelled,
@@ -887,6 +910,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       taskId,
       status,
       errorCode,
+      errorMessage: errorMessage,
       progress: pump.aggregator.snapshot(),
     );
   }
@@ -917,6 +941,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     String id,
     TransferTaskStatus status,
     String? errorCode, {
+    String? errorMessage,
     RunProgress? progress,
   }) async {
     _patch(
@@ -931,7 +956,9 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         // 逐文件明细另存 items/<id>.json，弹框还能翻。
         plan: const [],
         errorCode: errorCode,
+        errorMessage: errorMessage,
         clearError: errorCode == null,
+        clearErrorMessage: errorCode == null || errorMessage == null,
       ),
     );
     AppLogger.instance.info('transfer', 'finish', {

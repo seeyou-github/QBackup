@@ -714,7 +714,9 @@ class WebDavClient implements ChunkSink, RangeSource {
 
   Future<Never> _throwFor(HttpClientResponse response, String path) async {
     final builder = BytesBuilder(copy: false);
-    var remaining = 512;
+    // 错误弹框要能看清服务端到底返回了什么（XML/HTML 字段），最多留 8 KB：
+    // 再大就不是「错误说明」而是整页内容了，弹框也翻不动。
+    var remaining = 8192;
     await for (final chunk in response) {
       if (chunk.length >= remaining) {
         builder.add(chunk.sublist(0, remaining));
@@ -723,9 +725,9 @@ class WebDavClient implements ChunkSink, RangeSource {
       builder.add(chunk);
       remaining -= chunk.length;
     }
+    // 保留换行与缩进：XML 里的字段、错误码逐行看才清楚；只去掉首尾空白。
     final snippet = utf8
         .decode(builder.takeBytes(), allowMalformed: true)
-        .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     throw _mapStatus(
       response.statusCode,

@@ -42,6 +42,8 @@ class _RetryPromptHostState extends ConsumerState<RetryPromptHost> {
           errorCode: state.errorCode,
           // 部分完成（有文件失败）不会走异常通道，错误码只在记录里。
           recordError: state.record?.error?.code,
+          // 完整错误描述（HTTP 状态 / 响应体 / 套接字错误），弹框里原样展示。
+          recordErrorMessage: state.record?.error?.message,
           finishedAt: state.record?.finishedAt,
           // 压缩任务有独立的重跑入口（还要过口令门禁），不在这里弹重试。
           compress: state.task?.mode == TransferMode.compress,
@@ -63,6 +65,7 @@ class _RetryPromptHostState extends ConsumerState<RetryPromptHost> {
       RunStatus? status,
       String? errorCode,
       String? recordError,
+      String? recordErrorMessage,
       DateTime? finishedAt,
       bool compress,
     })
@@ -82,6 +85,7 @@ class _RetryPromptHostState extends ConsumerState<RetryPromptHost> {
     _enqueue(
       _RetryPrompt(
         code: code,
+        detail: view.recordErrorMessage,
         onRetry: () => ref.read(runControllerProvider.notifier).retryRun(),
       ),
     );
@@ -108,6 +112,7 @@ class _RetryPromptHostState extends ConsumerState<RetryPromptHost> {
       _enqueue(
         _RetryPrompt(
           code: code,
+          detail: task.errorMessage,
           failedFiles: task.failedFiles,
           onRetry: () =>
               ref.read(transferTasksProvider.notifier).retry(task.id),
@@ -133,9 +138,12 @@ class _RetryPromptHostState extends ConsumerState<RetryPromptHost> {
         final l10n = AppLocalizations.of(context)!;
         final message = [
           if (prompt.code != null) l10n.progressError(prompt.code!),
+          // 完整错误描述：HTTP 状态与响应体、套接字错误等。内容可能很长
+          // （服务端返回的 XML / HTML），所以下面放进可滚动、可选择的文本。
+          if (prompt.detail?.trim().isNotEmpty ?? false) prompt.detail!.trim(),
           if (prompt.failedFiles > 0)
             l10n.progressFailedFiles(prompt.failedFiles),
-        ].join('\n');
+        ].join('\n\n');
         final retry = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
@@ -144,7 +152,15 @@ class _RetryPromptHostState extends ConsumerState<RetryPromptHost> {
               color: Theme.of(dialogContext).colorScheme.error,
             ),
             title: Text(l10n.alertErrorTitle),
-            content: Text(message),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560, maxHeight: 360),
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  message,
+                  style: Theme.of(dialogContext).textTheme.bodyMedium,
+                ),
+              ),
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -168,9 +184,17 @@ class _RetryPromptHostState extends ConsumerState<RetryPromptHost> {
 }
 
 class _RetryPrompt {
-  const _RetryPrompt({this.code, this.failedFiles = 0, required this.onRetry});
+  const _RetryPrompt({
+    this.code,
+    this.detail,
+    this.failedFiles = 0,
+    required this.onRetry,
+  });
 
   final String? code;
+
+  /// 底层错误的完整描述；没有就只显示错误码。
+  final String? detail;
   final int failedFiles;
   final Future<void> Function() onRetry;
 }

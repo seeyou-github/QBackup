@@ -513,8 +513,12 @@ class _TransferTile extends ConsumerWidget {
               task.errorCode != null) ...[
             const SizedBox(height: 4),
             Text(
-              l10n.progressError(task.errorCode!),
-              maxLines: 1,
+              // 带上底层描述：只看 errorCode 不知道服务端到底回了什么；
+              // 完整内容在失败弹框里可滚动、可复制。
+              task.errorMessage?.trim().isNotEmpty ?? false
+                  ? '${l10n.progressError(task.errorCode!)}\n${task.errorMessage!.trim()}'
+                  : l10n.progressError(task.errorCode!),
+              maxLines: 3,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.labelSmall?.copyWith(
                 color: theme.colorScheme.error,
@@ -845,6 +849,8 @@ class _ActiveError extends ConsumerWidget {
           errorCode: state.errorCode,
           // 部分完成（有文件失败）不走异常通道，错误码只在记录里。
           recordError: state.record?.error?.code,
+          // 完整错误描述（HTTP 状态 / 响应体 / 套接字错误）。
+          recordErrorMessage: state.record?.error?.message,
           running: state.running,
           // 压缩任务有独立的重跑入口（还要过口令门禁），这里不给通用重试。
           compress: state.task?.mode == TransferMode.compress,
@@ -880,6 +886,18 @@ class _ActiveError extends ConsumerWidget {
             color: theme.colorScheme.error,
           ),
         ),
+        // 底层错误原样展示：网络问题必须看得到服务端返回了什么。页面本身就是
+        // 列表，可纵向滚动；SelectableText 让用户能选中复制。
+        if (state.recordErrorMessage?.trim().isNotEmpty ?? false) ...[
+          const SizedBox(height: 4),
+          SelectableText(
+            state.recordErrorMessage!.trim(),
+            key: const Key('progress-error-detail'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.error,
+            ),
+          ),
+        ],
         // 弹框里选了「稍后处理」也还有救：文件都在，补写清单就够，别逼用户
         // 重跑整个任务（无变更的运行根本不会走到写清单那一步）。
         if (!state.running && errorCode == manifestErrorCode) ...[

@@ -69,6 +69,7 @@ class TransferTask {
     this.totalBytes = 0,
     this.doneBytes = 0,
     this.errorCode,
+    this.errorMessage,
     this.plan = const [],
   });
 
@@ -96,6 +97,12 @@ class TransferTask {
   final int totalBytes;
   final int doneBytes;
   final String? errorCode;
+
+  /// 底层错误的完整描述（HTTP 状态与响应体、套接字错误等）。
+  ///
+  /// [errorCode] 只够分类；排查网络问题要看服务端到底回了什么，所以一并落盘，
+  /// 错误弹框里原样展示、可滚动可复制。
+  final String? errorMessage;
 
   /// 还没传完的项（暂停时写进记录，继续时据此接着跑）。
   ///
@@ -131,7 +138,9 @@ class TransferTask {
     int? totalBytes,
     int? doneBytes,
     String? errorCode,
+    String? errorMessage,
     bool clearError = false,
+    bool clearErrorMessage = false,
     List<TransferPlanItem>? plan,
   }) => TransferTask(
     id: id,
@@ -148,6 +157,9 @@ class TransferTask {
     totalBytes: totalBytes ?? this.totalBytes,
     doneBytes: doneBytes ?? this.doneBytes,
     errorCode: clearError ? null : (errorCode ?? this.errorCode),
+    errorMessage: clearError || clearErrorMessage
+        ? null
+        : (errorMessage ?? this.errorMessage),
     plan: plan ?? this.plan,
   );
 
@@ -173,6 +185,7 @@ class TransferTask {
     totalBytes: json['totalBytes'] as int? ?? 0,
     doneBytes: json['doneBytes'] as int? ?? 0,
     errorCode: json['errorCode'] as String?,
+    errorMessage: json['errorMessage'] as String?,
     plan: [
       for (final item in (json['plan'] as List?) ?? const [])
         if (item is Map)
@@ -195,6 +208,7 @@ class TransferTask {
     'totalBytes': totalBytes,
     'doneBytes': doneBytes,
     if (errorCode != null) 'errorCode': errorCode,
+    if (errorMessage != null) 'errorMessage': errorMessage,
     if (plan.isNotEmpty) 'plan': [for (final item in plan) item.toJson()],
   };
 }

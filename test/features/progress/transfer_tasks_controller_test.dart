@@ -119,6 +119,7 @@ class _UploadService extends FakeRemoteService {
               const AppError(
                 AppErrorCategory.network,
                 code: 'webdav.uploadFailed',
+                message: 'HTTP 507 for /dav/dst/a.txt: insufficient storage',
               ),
             )
           : (waiting?.future ?? Future.value()),
@@ -546,6 +547,8 @@ void main() {
     expect(task.doneFiles, 1);
     expect(task.failedFiles, 1);
     expect(task.errorCode, 'webdav.uploadFailed');
+    // 底层描述要跟着落进记录：错误弹框要显示服务端返回了什么。
+    expect(task.errorMessage, contains('HTTP 507'));
   });
 
   test('暂停上传：记下剩余文件，继续时重新走中断的那个文件', () async {

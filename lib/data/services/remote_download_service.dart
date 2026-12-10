@@ -25,12 +25,16 @@ class RemoteDownloadOutcome {
     required this.failed,
     required this.bytes,
     this.errorCode,
+    this.errorMessage,
   });
 
   final int done;
   final int failed;
   final int bytes;
   final String? errorCode;
+
+  /// 第一个失败的完整描述（HTTP 状态 / 响应体 / 套接字错误），供错误弹框展示。
+  final String? errorMessage;
 
   bool get hasFailures => failed > 0;
 }
@@ -96,6 +100,7 @@ class RemoteDownloadService {
     var bytes = 0;
     var cancelled = false;
     String? errorCode;
+    String? errorMessage;
     for (final item in items) {
       if (isCancelled?.call() ?? false) {
         cancelled = true;
@@ -136,9 +141,10 @@ class RemoteDownloadService {
           }
           failed++;
           errorCode ??= error.code ?? 'remote.downloadFailed';
+          errorMessage ??= error.message ?? error.toString();
           onFile?.call(item, false);
           break;
-        } on Object {
+        } on Object catch (error) {
           if (isCancelled?.call() ?? false) {
             cancelled = true;
             if (!(isPausing?.call() ?? false)) {
@@ -150,6 +156,7 @@ class RemoteDownloadService {
           if (attempt == 1) continue;
           failed++;
           errorCode ??= 'remote.downloadFailed';
+          errorMessage ??= '$error';
           onFile?.call(item, false);
           break;
         }
@@ -162,6 +169,7 @@ class RemoteDownloadService {
       bytes: bytes,
       // 取消不是「失败」，但界面得知道这次没跑完，所以照样带错误码回去。
       errorCode: cancelled ? 'run.cancelled' : (failed > 0 ? errorCode : null),
+      errorMessage: cancelled ? null : errorMessage,
     );
   }
 }
