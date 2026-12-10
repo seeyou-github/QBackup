@@ -170,7 +170,7 @@ class WebDavChunkUploader {
       await sink.mkdir(plan.chunkDir);
       created = true;
 
-      final existing = await _existingChunks(plan.chunkDir);
+      final existing = await _existingChunks(plan);
       final pending = plan.missing(existing);
       var done = plan.existingBytes(existing);
       onProgress?.call(done);
@@ -198,9 +198,10 @@ class WebDavChunkUploader {
       );
       return plan;
     } catch (error) {
-      // 失败时清掉分块目录，避免服务端堆积半成品；已完成的块也一并丢弃
-      // （重跑会重新上传，语义比残留脏目录更可预期）。
-      if (created) await _cleanup(plan.chunkDir);
+      // 网络中断（含暂停断连 / 自动重试）保留分块目录：下次按已存在的块续传，
+      // 删了就只能从头再传。其余错误（目录冲突、服务端不认分块、源文件被
+      // 截断…）照旧清理，别在服务端堆积半成品。
+      if (created && !_keepChunksAfter(error)) await _cleanup(plan.chunkDir);
       rethrow;
     }
   }
@@ -294,13 +295,22 @@ class WebDavChunkUploader {
     }
   }
 
-  /// 分块目录里已存在的块名（只认纯数字命名，忽略 `.file` 等标记）。
-  Future<Set<String>> _existingChunks(String chunkDir) async {
+  /// 分块目录里已存在、且长度与当前计划一致的块名（忽略 `.file` 等标记）。
+  ///
+  /// 只认名字的话，断线时只写了一半的块会被当成已完成，拼出来的文件是坏的；
+  /// 这里用 PROPFIND 的大小再核一遍（服务端不报大小时宁可重传这一块）。
+  Future<Set<String>> _existingChunks(ChunkUploadPlan plan) async {
+    final expected = {
+      for (final chunk in plan.chunks) chunk.name: chunk.length,
+    };
     try {
-      final entries = await sink.list(chunkDir);
+      final entries = await sink.list(plan.chunkDir);
       return {
         for (final entry in entries)
-          if (!entry.isDirectory && _isChunkName(entry.name)) entry.name,
+          if (!entry.isDirectory &&
+              _isChunkName(entry.name) &&
+              expected[entry.name] == entry.size)
+            entry.name,
       };
     } on AppError catch (error) {
       if (error.category == AppErrorCategory.network) rethrow;
@@ -311,6 +321,10 @@ class WebDavChunkUploader {
 
   static bool _isChunkName(String name) =>
       name.isNotEmpty && int.tryParse(name) != null;
+
+  /// 网络错误只说明这次连接断了，不代表分块路线走不通：保留分块目录续传。
+  static bool _keepChunksAfter(Object error) =>
+      error is AppError && error.category == AppErrorCategory.network;
 
   Future<void> _cleanup(String chunkDir) async {
     try {

@@ -6,6 +6,7 @@ import '../../../app/providers.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../data/services/remote_download_service.dart';
 import '../../../data/services/remote_upload_service.dart';
+import '../../../data/webdav/range_download.dart';
 import '../../../domain/models/remote.dart';
 import '../../../domain/models/remote_entry.dart';
 import '../../../domain/models/run_record.dart';
@@ -223,6 +224,8 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       remote: remote,
       targetDir: targetDir,
       isCancelled: () => running.stopped,
+      // 暂停保留 .partial，继续时续传；取消才清掉半成品。
+      isPausing: () => running.pausing,
     );
     _running[task.id] = running;
     await _foregroundBegin(task.label);
@@ -331,8 +334,9 @@ class TransferTasksController extends Notifier<TransferTasksState> {
 
   /// 继续一条被暂停的传输：计划里只剩没传完的项，已完成的文件不再重做。
   ///
-  /// 停在半路的那个文件不在「已完成」集合里，所以会从头再传一遍——上传是
-  /// 整份 PUT；下载由 `RangeDownloader` 先试续传，服务端不认就退化成全量。
+  /// 停在半路的那个文件不在「已完成」集合里，会重新走一次传输：下载由
+  /// `RangeDownloader` 从 `.partial` / 已完成分段续传；上传在服务端支持分块时
+  /// 沿用上一次的分块会话（跳过已上传的块），普通整文件 PUT 只能重传。
   Future<void> resume(String id) async {
     await _ready;
     final task = _find(id);
@@ -366,6 +370,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
             remote: remote,
             targetDir: task.targetDir,
             isCancelled: () => running.stopped,
+            isPausing: () => running.pausing,
           );
     final upload = task.isUpload
         ? RemoteUploadService(
@@ -466,6 +471,11 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     if (running == null) {
       final task = _find(id);
       if (task != null && task.paused) {
+        // 暂停时下载的 .partial 留着等「继续」；既然点了取消，半成品别留在
+        // 用户目录里（上传的服务端分块目录由服务层下次上传时覆盖/清理）。
+        if (!task.isUpload) {
+          unawaited(_discardPausedDownloadPartials(task.plan));
+        }
         unawaited(_finish(id, TransferTaskStatus.cancelled, 'run.cancelled'));
       }
       return;
@@ -479,6 +489,21 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       pausing: {...state.pausing}..remove(id),
     );
     AppLogger.instance.info('transfer', 'cancel', {'id': id});
+  }
+
+  /// 取消已暂停的下载：plan 里还没传完的文件，`.partial` / 分段残留一并清掉。
+  Future<void> _discardPausedDownloadPartials(
+    List<TransferPlanItem> plan,
+  ) async {
+    try {
+      for (final item in plan) {
+        await discardDownloadPartials(item.local);
+      }
+    } on Object catch (error) {
+      AppLogger.instance.warn('transfer', 'items.discardPartialsFailed', {
+        'message': '$error',
+      });
+    }
   }
 
   /// 暂停一条还在跑的传输：断连收尾，记下「还剩哪些文件」等用户点继续。

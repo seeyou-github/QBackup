@@ -539,7 +539,7 @@ void main() {
     expect(task.errorCode, 'webdav.uploadFailed');
   });
 
-  test('暂停上传：记下剩余文件，继续时把中断的那个文件从头重传', () async {
+  test('暂停上传：记下剩余文件，继续时重新走中断的那个文件', () async {
     final abortable = _AbortableUploadService()..gate = Completer<void>();
     container.dispose();
     container = ProviderContainer(
@@ -569,7 +569,8 @@ void main() {
 
     final paused = state().tasks.single;
     expect(paused.status, TransferTaskStatus.paused);
-    // 中断的 a.txt 和还没开始的 b.txt 都留在计划里，继续时按顺序重来。
+    // 中断的 a.txt 和还没开始的 b.txt 都留在计划里，继续时按顺序重来
+    // （服务层再按下载断点 / 分块会话续传，这里用假服务只验证会重走一遍）。
     expect(
       [for (final item in paused.plan) item.remote],
       ['dst/a.txt', 'dst/b.txt'],
@@ -580,7 +581,7 @@ void main() {
     // 计划落盘：应用被杀掉后重启还能接着传。
     expect(store.saved.single.plan, hasLength(2));
 
-    // 继续：两个文件都重传，a.txt 从头再来一遍。
+    // 继续：两个文件都重新走一遍，a.txt 交给服务层决定是续传还是重传。
     abortable.gate = null;
     await container.read(transferTasksProvider.notifier).resume(id);
 

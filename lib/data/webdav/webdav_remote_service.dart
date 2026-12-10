@@ -62,6 +62,9 @@ class WebDavRemoteService
   int get segmentSizeBytes => _settings.segmentSizeBytes;
 
   /// 分块会话标识生成器；测试可注入固定值以验证断点续传。
+  ///
+  /// 为空时按「本地文件 + 目标路径 + 大小 + 修改时间」派生稳定 ID：暂停 /
+  /// 重试 / 重启后再传同一个文件，才能找回上一轮的分块目录、跳过已上传块。
   final String Function()? transferIdFactory;
   final Map<String, WebDavClient> _clients = {};
   final Map<String, String> _signatures = {};
@@ -182,7 +185,7 @@ class WebDavRemoteService
             remotePath: remotePath,
             file: file,
             totalBytes: length,
-            transferId: transferIdFactory?.call() ?? _transferId(),
+            transferId: await _chunkSessionId(file, remotePath, length),
             onProgress: onProgress,
           );
           return;
@@ -219,6 +222,46 @@ class WebDavRemoteService
   String _transferId() =>
       '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}'
       '${Random().nextInt(0x7fffffff).toRadixString(36)}';
+
+  /// 分块会话标识：优先用测试注入的工厂；默认按「本地文件 + 目标路径 +
+  /// 大小 + 修改时间 + 分块大小」派生稳定值。
+  ///
+  /// 稳定是续传的前提：暂停 / 重试 / 重启后再传同一个文件要落回同一个分块
+  /// 目录，才能列出并跳过已上传的块。文件或分块大小一变就换新目录，不会把
+  /// 上一版的分块拼进新文件。
+  Future<String> _chunkSessionId(
+    File file,
+    String remotePath,
+    int length,
+  ) async {
+    final factory = transferIdFactory;
+    if (factory != null) return factory();
+    DateTime? modified;
+    try {
+      modified = await file.lastModified();
+    } on FileSystemException {
+      // 读不到修改时间：退回随机 ID，这一轮照常传，只是没法续传。
+    }
+    if (modified == null) return _transferId();
+    final chunkSize = chunkSizeBytes <= 0
+        ? RemoteCapabilities.defaultChunkSizeBytes
+        : chunkSizeBytes;
+    return _stableId(
+      '${file.path}\u0000$remotePath\u0000$length'
+      '\u0000${modified.microsecondsSinceEpoch}\u0000$chunkSize',
+    );
+  }
+
+  /// 把任意字符串压成两段 32 位哈希（base36），只含字母数字，可直接当目录名。
+  static String _stableId(String value) {
+    var first = 0x811c9dc5;
+    var second = 0x01000193;
+    for (final unit in value.codeUnits) {
+      first = ((first ^ unit) * 0x01000193) & 0xffffffff;
+      second = ((second + unit) * 0x85ebca6b) & 0xffffffff;
+    }
+    return '${first.toRadixString(36)}${second.toRadixString(36)}';
+  }
 
   /// 下载：**不分品牌、不设大小门槛**，一律交给 [RangeDownloader]。
   ///

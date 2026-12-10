@@ -265,6 +265,22 @@ void main() {
       expect(progress.last, 10);
     });
 
+    test('长度不符的分块当作没传过，重新上传（防半截块拼进文件）', () async {
+      sink.listings['backup/big.bin-chunking-t1'] = const [
+        RemoteEntry(
+          path: 'backup/big.bin-chunking-t1/0000000000',
+          isDirectory: false,
+          // 计划里这块是 4 字节：断线时只写了一半。
+          size: 2,
+        ),
+      ];
+
+      await upload();
+
+      expect(sink.puts, hasLength(3));
+      expect(sink.moves, hasLength(1));
+    });
+
     test('分块目录列不出来时按「无已完成块」继续', () async {
       sink.listError = const AppError(
         AppErrorCategory.config,
@@ -288,6 +304,23 @@ void main() {
         throwsA(isA<AppError>().having((e) => e.code, 'code', 'webdav.500')),
       );
       expect(sink.deletes, ['backup/big.bin-chunking-t1']);
+      expect(sink.moves, isEmpty);
+    });
+
+    test('网络中断保留分块目录，下次继续时按块续传', () async {
+      sink.putError = const AppError(
+        AppErrorCategory.network,
+        code: 'webdav.network',
+      );
+
+      await expectLater(
+        upload(),
+        throwsA(
+          isA<AppError>().having((e) => e.code, 'code', 'webdav.network'),
+        ),
+      );
+      // 断线不是「服务端不支持分块」：已经传上去的块留着，重试/继续时跳过。
+      expect(sink.deletes, isEmpty);
       expect(sink.moves, isEmpty);
     });
 

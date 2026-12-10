@@ -45,12 +45,16 @@ class RemoteDownloadService {
     required this.remote,
     required this.targetDir,
     this.isCancelled,
+    this.isPausing,
   });
 
   final RemoteService service;
   final RemoteConfig remote;
   final String targetDir;
   final bool Function()? isCancelled;
+
+  /// 这次停止是「暂停」而不是「取消」：断连后保留 `.partial`，继续时续传。
+  final bool Function()? isPausing;
 
   /// 展开目录，得到「远端文件 → 本地路径」清单（目录本身不下载，只建父目录）。
   Future<List<RemoteDownloadItem>> plan(List<RemoteEntry> roots) async {
@@ -114,9 +118,11 @@ class RemoteDownloadService {
         // 「下载失败」，既不该记进 failed，也不该触发 onFile(false)。
         if (isCancelled?.call() ?? false) {
           cancelled = true;
-          // 手动取消＝这次不要了：半成品（.partial）留在用户目录里只会占空间。
-          // 网络失败/进程被杀则保留，靠它续传。
-          await discardDownloadPartials(item.localPath);
+          // 暂停保留 .partial，继续时 RangeDownloader 从这里续；只有「取消」
+          // 才是这次不要了，把半成品清掉。网络失败/进程被杀同样保留。
+          if (!(isPausing?.call() ?? false)) {
+            await discardDownloadPartials(item.localPath);
+          }
           break;
         }
         failed++;
@@ -125,7 +131,9 @@ class RemoteDownloadService {
       } on Object {
         if (isCancelled?.call() ?? false) {
           cancelled = true;
-          await discardDownloadPartials(item.localPath);
+          if (!(isPausing?.call() ?? false)) {
+            await discardDownloadPartials(item.localPath);
+          }
           break;
         }
         failed++;

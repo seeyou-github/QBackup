@@ -72,6 +72,7 @@ void main() {
   RemoteDownloadService build({
     Set<String> failing = const {},
     bool Function()? isCancelled,
+    bool Function()? isPausing,
   }) {
     service = _DownloadService(failing: failing);
     service.seed('r1', 'src', [
@@ -86,6 +87,7 @@ void main() {
       remote: _remote,
       targetDir: target.path,
       isCancelled: isCancelled,
+      isPausing: isPausing,
     );
   }
 
@@ -188,6 +190,35 @@ void main() {
         [target.path, 'src', 'a.txt.partial'].join(Platform.pathSeparator),
       ).exists(),
       isFalse,
+    );
+  });
+
+  test('暂停断连保留 .partial，继续时才能从断点续传', () async {
+    var stopped = false;
+    final aborting = _AbortOnDownloadService(() => stopped = true);
+    aborting.seed('r1', 'src', [
+      const RemoteEntry(path: 'src/a.txt', isDirectory: false, size: 10),
+    ]);
+    final run = RemoteDownloadService(
+      service: aborting,
+      remote: _remote,
+      targetDir: target.path,
+      isCancelled: () => stopped,
+      isPausing: () => true,
+    );
+    final items = await run.plan([
+      const RemoteEntry(path: 'src', isDirectory: true),
+    ]);
+
+    final outcome = await run.run(items);
+
+    expect(outcome.errorCode, 'run.cancelled');
+    // 暂停不是「不要了」：断点必须留给下次继续，RangeDownloader 才有得续。
+    expect(
+      await File(
+        [target.path, 'src', 'a.txt.partial'].join(Platform.pathSeparator),
+      ).exists(),
+      isTrue,
     );
   });
 }

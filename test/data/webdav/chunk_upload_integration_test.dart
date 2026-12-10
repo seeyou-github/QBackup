@@ -120,4 +120,27 @@ void main() {
 
     expect(server.putPaths, ['backup/big.bin']);
   });
+
+  test('同一文件两次上传用同一个分块会话，暂停后才找得到已传的块', () async {
+    server.davHeader = '1, 2, extended-mkcol';
+    final dav = service();
+    addTearDown(dav.close);
+
+    String chunkDirOf(List<String> paths) => paths
+        .firstWhere((path) => path.contains('-chunking-'))
+        .split('/')
+        .firstWhere((segment) => segment.contains('-chunking-'));
+
+    final first = await dav.upload(remote(), file.path, 'backup/big.bin');
+    await first.done;
+    final firstDir = chunkDirOf(server.putPaths);
+
+    server.putPaths.clear();
+    final second = await dav.upload(remote(), file.path, 'backup/big.bin');
+    await second.done;
+
+    // 会话 ID 由「文件 + 目标 + 大小 + mtime」派生：两次一致，续传时才能
+    // 列出并跳过上一轮已上传的分块。
+    expect(chunkDirOf(server.putPaths), firstDir);
+  });
 }
