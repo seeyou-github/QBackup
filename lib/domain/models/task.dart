@@ -186,26 +186,13 @@ class Task {
     return errors;
   }
 
-  /// 读取时把同步任务的校验方式归一为 MD5。
+  /// 读取时**原样保留**落库的校验方式。
   ///
-  /// 老配置里可能落着 `checksum: "size"`（同步任务曾经允许选它）。同步的判定
-  /// 逻辑已经不再看这个字段，但归一之后「任务详情里显示什么」才不会自相矛盾。
-  /// 压缩任务保留它自己的选择——压缩包的 `size` 档是刻意的性能取舍。
+  /// 同步任务的判定固定用 [syncChecksumPolicy]，链路根本不读这个字段；因此
+  /// 没必要在读取时改写它——那样会让「存进去什么、读出来什么」不再一致（备份
+  /// 包往返、任务仓储读回都会被改写），也平白改变压缩侧之外任务的存储语义。
+  /// 老配置里残留的 `checksum: "size"` 保持原样即可，它本来就不参与判定。
   factory Task.fromJson(Map<String, dynamic> json) {
-    final mode = _enumByName(
-      TransferMode.values,
-      json['mode'] as String?,
-      TransferMode.direct,
-    );
-    final checksum = mode == TransferMode.compress
-        ? _enumByName(
-            ChecksumPolicy.values,
-            json['checksum'] as String?,
-            // 压缩任务的缺省档必须仍是 size：它是刻意的性能取舍（不读产物内容），
-            // 改成摘要档会让压缩侧凭空多读一遍归档。
-            ChecksumPolicy.size,
-          )
-        : syncChecksumPolicy;
     return Task(
       id: json['id'] as String? ?? '',
       name: json['name'] as String? ?? '',
@@ -215,8 +202,17 @@ class Task {
         json['direction'] as String?,
         SyncDirection.localToRemoteSync,
       ),
-      mode: mode,
-      checksum: checksum,
+      mode: _enumByName(
+        TransferMode.values,
+        json['mode'] as String?,
+        TransferMode.direct,
+      ),
+      checksum: _enumByName(
+        ChecksumPolicy.values,
+        json['checksum'] as String?,
+        // 缺省 size：压缩任务靠它避免多读一遍产物；同步链路不看这个字段。
+        ChecksumPolicy.size,
+      ),
       local: LocalRoot.fromJson(_mapOf(json['local'])),
       compress: json['compress'] is Map
           ? CompressConfig.fromJson(_mapOf(json['compress']))
