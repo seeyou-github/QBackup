@@ -408,6 +408,40 @@ void main() {
     expect(state().tasks.single.status, TransferTaskStatus.success);
   });
 
+  test('定时刷新只换实时进度，不动任务列表（进度页不会整页重建）', () async {
+    useUploadService();
+    uploader.gate = Completer<void>();
+    final files = await localFiles();
+
+    final running = container
+        .read(transferTasksProvider.notifier)
+        .startUpload(
+          remote: _remote,
+          files: files,
+          targetDir: 'dst',
+          label: 'a.txt',
+        );
+    await uploader.started.future;
+    final id = state().tasks.single.id;
+    for (var i = 0; i < 100 && !state().progress.containsKey(id); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    final beforeTasks = state().tasks;
+    final beforeProgress = state().progress[id];
+    expect(beforeProgress, isNotNull);
+
+    container.read(transferTasksProvider.notifier).refreshProgress();
+
+    // 换的是 progress 里的那份快照，tasks 还是同一个 list 实例：
+    // 进度页按 tasks 订阅，整页和列表不会被这次刷新带着重建。
+    expect(identical(state().tasks, beforeTasks), isTrue);
+    expect(identical(state().progress[id], beforeProgress), isFalse);
+    expect(state().progress[id]!.doneBytes, beforeProgress!.doneBytes);
+
+    uploader.gate!.complete();
+    await running;
+  });
+
   test('上传单文件失败：落成「部分完成」并带上上传错误码', () async {
     useUploadService();
     uploader.failing.add('dst/a.txt');

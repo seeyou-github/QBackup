@@ -94,8 +94,17 @@ typedef _Outcome = ({int done, int failed, String? errorCode});
 class TransferTasksController extends Notifier<TransferTasksState> {
   final ForegroundService _foreground = ForegroundService();
   final Map<String, _RunningTransfer> _running = {};
+
+  /// 在跑任务的进度泵：定时刷新快照时按 id 找回各自的聚合器。
+  final Map<String, _ProgressPump> _pumps = {};
   int _foregroundRefs = 0;
   bool _disposed = false;
+
+  /// 实时进度（网速 / 剩余时间）推给界面的节拍。
+  ///
+  /// 默认按「后台」算：没人看的时候没必要每秒都重建界面。进度页可见且应用在
+  /// 前台时会把它调到 1 秒（见 [setProgressPublishInterval]）。
+  Duration _publishInterval = const Duration(seconds: 5);
 
   /// 首次读取持久化记录的完成信号：新增任务必须等它读完再插、否则会被
   /// 「读到的旧列表」覆盖掉。
@@ -108,6 +117,33 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     // 记录读取不能阻塞首帧：先把空列表交出去，读完再通知一次。
     _ready = _loadSaved();
     return const TransferTasksState();
+  }
+
+  /// 调整实时进度的刷新节拍。
+  ///
+  /// 进度页可见且应用在前台时传 1 秒；切到别的分类、最小化或退到后台时传回
+  /// 较慢的节拍。字节回调本身仍会更新聚合器（数据不丢），只是不会更频繁地把
+  /// 快照推给界面。
+  void setProgressPublishInterval(Duration value) {
+    if (value <= Duration.zero || value == _publishInterval) return;
+    _publishInterval = value;
+  }
+
+  /// 重算并发布所有在跑任务的进度快照。
+  ///
+  /// 网速和剩余时间都是按时间窗口算的：建目录、等服务端响应、代理缓冲区排空
+  /// 这些空档里没有字节回调，只靠回调发布的话数字会停在最后一刻（看起来就是
+  /// 「网速一直是 64 KB/s、剩余时间一直不变」）。定时调一次这里，让空档期的
+  /// 速度自然衰减、剩余时间跟着更新。
+  void refreshProgress() {
+    if (_disposed || _pumps.isEmpty) return;
+    final next = <String, RunProgress>{...state.progress};
+    for (final entry in _pumps.entries) {
+      next[entry.key] = entry.value.aggregator.snapshot();
+    }
+    // 只换 progress，不碰 tasks：进度页是按 tasks 的整体身份订阅的，
+    // 这样列表和整页都不会跟着重建（见 ProgressPage.build）。
+    _publish(progress: next);
   }
 
   Future<void> _loadSaved() async {
@@ -633,11 +669,14 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       ),
     );
     _publishProgress(taskId, aggregator.snapshot());
-    return _ProgressPump(
+    final pump = _ProgressPump(
       aggregator,
       (snapshot) => _publishProgress(taskId, snapshot),
       doneBytes: doneBytes,
+      interval: () => _publishInterval,
     );
+    _pumps[taskId] = pump;
+    return pump;
   }
 
   /// 一批传完：按「取消 / 全成 / 全败 / 部分」定性并收尾。
@@ -665,6 +704,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   /// 收尾清理：摘掉运行态、关通知、清实时进度、落盘。
   Future<void> _release(String taskId) async {
     _running.remove(taskId);
+    _pumps.remove(taskId);
     _clearStopFlags(taskId);
     await _foregroundEnd();
     _publishProgress(taskId, null);
@@ -812,11 +852,18 @@ class TransferTasksController extends Notifier<TransferTasksState> {
 /// 重试会让累计值回退，增量法会重复计数。这里按绝对值收口（见
 /// [ProgressAggregator.setDoneBytes]），已完成的文件单独累加。
 class _ProgressPump {
-  _ProgressPump(this.aggregator, this._publish, {int doneBytes = 0})
-    : _completedBytes = doneBytes;
+  _ProgressPump(
+    this.aggregator,
+    this._publish, {
+    int doneBytes = 0,
+    required this.interval,
+  }) : _completedBytes = doneBytes;
 
   final ProgressAggregator aggregator;
   final void Function(RunProgress snapshot) _publish;
+
+  /// 当前允许的发布节拍：进度页可见时 1 秒，后台时更慢。
+  final Duration Function() interval;
 
   /// 在途文件 → 已传字节。
   final Map<String, int> _inflight = {};
@@ -840,13 +887,14 @@ class _ProgressPump {
     _publish(aggregator.snapshot());
   }
 
-  /// 分块回调很密：200ms 汇总一次，界面不抖、也不用每次都 setState。
+  /// 字节回调可能很密：按当前节拍汇总一次再推给界面（进度页可见时 1 秒），
+  /// 空档期由 [TransferTasksController.refreshProgress] 补刷。
   void bytes(String key, int done) {
     if (done <= 0) return;
     _inflight[key] = done;
     _sync();
     final now = DateTime.now();
-    if (now.difference(_lastPublish) < const Duration(milliseconds: 200)) {
+    if (now.difference(_lastPublish) < interval()) {
       return;
     }
     _lastPublish = now;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,11 +34,74 @@ _TaskType _taskTypeOf(Task task) {
   };
 }
 
-class ProgressPage extends ConsumerWidget {
+class ProgressPage extends ConsumerStatefulWidget {
   const ProgressPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProgressPage> createState() => _ProgressPageState();
+}
+
+class _ProgressPageState extends ConsumerState<ProgressPage>
+    with WidgetsBindingObserver {
+  /// 可见且在前台：进度信息固定 1 秒刷新一次。
+  static const _activeInterval = Duration(seconds: 1);
+
+  /// 页面不可见 / 应用在后台：没必要刷那么勤。
+  static const _idleInterval = Duration(seconds: 5);
+
+  Timer? _ticker;
+  bool _visible = true;
+  bool _resumed = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _restartTicker();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // StatefulShellRoute 的分支切换会把非当前分支的 TickerMode 关掉：
+    // 切到别的分类后就不用每秒钟算一次进度了。
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible == _visible) return;
+    _visible = visible;
+    _restartTicker();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (resumed == _resumed) return;
+    _resumed = resumed;
+    _restartTicker();
+  }
+
+  /// 按「可见 + 前台」重设节拍，并立刻补刷一次，打开页面不用等一个周期。
+  void _restartTicker() {
+    _ticker?.cancel();
+    final interval = _visible && _resumed ? _activeInterval : _idleInterval;
+    final tasks = ref.read(transferTasksProvider.notifier)
+      ..setProgressPublishInterval(interval);
+    _ticker = Timer.periodic(interval, (_) => tasks.refreshProgress());
+    // 这里可能正处在 build 阶段（initState / didChangeDependencies），
+    // 直接改 provider 会触发「build 期间 markNeedsBuild」，放到帧后补刷。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) tasks.refreshProgress();
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     // 只订阅「顶部卡片还要不要显示」需要的几位：进度每变一次就整页重建的话，
     // 下面的历史列表、日志展开区都会被无谓地重画。各块自己按需订阅（见
     // _ActiveRun 的子组件），刷新范围才收得住。
@@ -292,20 +357,31 @@ class _TransferTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final state = ref.watch(transferTasksProvider);
-    TransferTask? task;
-    for (final value in state.tasks) {
-      if (value.id == taskId) {
-        task = value;
-        break;
-      }
-    }
+    // 只盯这一条任务需要的那几位：每秒刷新进度时，别的行不会跟着重建。
+    final view = ref.watch(
+      transferTasksProvider.select((state) {
+        TransferTask? task;
+        for (final value in state.tasks) {
+          if (value.id == taskId) {
+            task = value;
+            break;
+          }
+        }
+        return (
+          task: task,
+          progress: state.progress[taskId],
+          cancelling: state.cancelling.contains(taskId),
+          pausing: state.pausing.contains(taskId),
+        );
+      }),
+    );
+    final task = view.task;
     // 列表刚被删掉（理论上不会）：这一帧直接不占位。
     if (task == null) return const SizedBox.shrink();
 
-    final progress = state.progress[taskId];
-    final cancelling = state.cancelling.contains(taskId);
-    final pausing = state.pausing.contains(taskId);
+    final progress = view.progress;
+    final cancelling = view.cancelling;
+    final pausing = view.pausing;
     final active = task.active;
     final status = _transferStatusColor(theme, task.status);
     final detail = _detail(l10n, task, progress);

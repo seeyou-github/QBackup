@@ -58,6 +58,8 @@ class _FakeTransferTasksController extends TransferTasksController {
   final List<String> cancelled = [];
   final List<String> paused = [];
   final List<String> resumed = [];
+  final List<Duration> intervals = [];
+  int refreshCalls = 0;
 
   @override
   TransferTasksState build() => _initial;
@@ -70,6 +72,12 @@ class _FakeTransferTasksController extends TransferTasksController {
 
   @override
   Future<void> resume(String id) async => resumed.add(id);
+
+  @override
+  void setProgressPublishInterval(Duration value) => intervals.add(value);
+
+  @override
+  void refreshProgress() => refreshCalls++;
 }
 
 /// 压缩任务执行器的替身：只提供一份运行态，取消 / 暂停 / 继续各记一笔。
@@ -163,6 +171,43 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('进度页可见时每秒刷新一次，后台则放慢', (tester) async {
+    final transfers = _FakeTransferTasksController(
+      const TransferTasksState(loaded: true),
+    );
+    addTearDown(
+      () => tester.binding.handleAppLifecycleStateChanged(
+        AppLifecycleState.resumed,
+      ),
+    );
+    await pumpPage(
+      tester,
+      _FakeRunController(const RunViewState()),
+      transfers: transfers,
+    );
+
+    // 打开页面先补刷一次；可见且在前台时固定 1 秒一次。
+    expect(transfers.intervals.last, const Duration(seconds: 1));
+    expect(transfers.refreshCalls, 1);
+    await tester.pump(const Duration(seconds: 1));
+    expect(transfers.refreshCalls, 2);
+
+    // 退到后台：节拍放慢，1 秒内不再刷新（切换那一下的补刷不算）。
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(transfers.intervals.last, const Duration(seconds: 5));
+    final afterSwitch = transfers.refreshCalls;
+    await tester.pump(const Duration(seconds: 1));
+    expect(transfers.refreshCalls, afterSwitch);
+    await tester.pump(const Duration(seconds: 5));
+    expect(transfers.refreshCalls, greaterThan(afterSwitch));
+
+    // 回到前台：节拍回到 1 秒。
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(transfers.intervals.last, const Duration(seconds: 1));
+  });
 
   testWidgets('running view shows phase, progress and cancel action', (
     tester,
