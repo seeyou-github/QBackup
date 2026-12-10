@@ -9,7 +9,7 @@ import '../../../data/services/target_resolver.dart';
 import '../../../data/verify/hash.dart';
 import '../../../data/verify/sync_snapshot_store.dart';
 import '../../../data/webdav/remote_scanner.dart';
-import '../../../domain/models/remote_config.dart';
+import '../../../domain/models/remote.dart';
 import '../../../domain/models/sync_direction.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/diff_planner.dart';
@@ -210,7 +210,8 @@ Future<void> _clearRemoteRoot(
       message: root,
     );
   }
-  final RemoteFileRemover remover = service;
+  // `is!` + throw 不做类型提升，必须显式转换；否则这里仍被当成 RemoteService。
+  final remover = service as RemoteFileRemover;
   final scan = await RemoteScanner(list: (path) => service.list(cfg, path))
       .scan(root);
   final tops = <String>{};
