@@ -235,7 +235,7 @@ void main() {
   });
 
   testWidgets(
-    'sync tasks default to size + mtime and offer four checksum options',
+    'sync tasks fix the checksum at md5 and no longer offer a picker',
     (tester) async {
       final service = FakeTaskService();
       await _pumpEditor(
@@ -248,17 +248,11 @@ void main() {
       expect(find.text('压缩后同步'), findsNothing);
       expect(find.text('直接同步'), findsNothing);
       expect(find.byKey(const Key('open-compress-settings')), findsNothing);
-      // 默认「文件大小与修改时间」，并给出这一档的漏检提示。
-      expect(find.text('文件大小与修改时间'), findsOneWidget);
-      expect(find.textContaining('只比较文件大小与修改时间'), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('task-checksum')));
-      await tester.pumpAndSettle();
-      expect(find.text('MD5'), findsWidgets);
-      expect(find.text('SHA-1'), findsWidgets);
-      expect(find.text('SHA-256'), findsWidgets);
-      await tester.tap(find.text('SHA-1').last);
-      await tester.pumpAndSettle();
+      // 校验方式不再让用户选：内容一致性固定由 MD5 判定，mtime 只用来省开销。
+      expect(find.byKey(const Key('task-checksum')), findsNothing);
+      expect(find.text('校验方式'), findsNothing);
+      expect(find.text('文件大小与修改时间'), findsNothing);
 
       await tester.enterText(find.byType(TextFormField).at(0), '照片备份');
       await tester.tap(find.byKey(const Key('task-local-path')));
@@ -272,7 +266,7 @@ void main() {
       await _save(tester);
 
       expect(service.created, hasLength(1));
-      expect(service.created.single.checksum, ChecksumPolicy.sha1);
+      expect(service.created.single.checksum, ChecksumPolicy.md5);
       expect(service.created.single.mode, TransferMode.direct);
     },
   );

@@ -23,6 +23,8 @@ class _FakeStore extends FakeRemoteService {
     String localPath,
     String remotePath, {
     void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
   }) async {
     uploads.add(remotePath);
     files[remotePath] = await File(localPath).readAsBytes();

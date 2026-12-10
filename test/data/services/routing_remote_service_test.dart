@@ -34,6 +34,8 @@ class _RecordingWebDav
     String localPath,
     String remotePath, {
     void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
   }) async => TransferHandle(
     remotePath: remotePath,
     localPath: localPath,

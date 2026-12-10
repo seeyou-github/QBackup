@@ -1,10 +1,13 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qbackup/app/providers.dart';
+import 'package:qbackup/data/verify/sync_snapshot.dart';
 import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/domain/models/remote.dart';
@@ -61,6 +64,18 @@ class _RecordingRunController extends RunController {
 void main() {
   late FakeRemoteService service;
   late Directory dir;
+
+  /// 预置远端目录级快照。
+  ///
+  /// 远端有文件却没有快照时，差异页会按三态判定抛 snapshot.missing——这是
+  /// 刻意的（宁可报错也不把远端文件全判成多余），所以「远端已有内容」的
+  /// 用例都得先摆好这份记账。
+  void seedSnapshot([Map<String, SyncEntry> files = const {}]) {
+    service.seedFile(
+      'backup/.qbackup/sync.snapshot.json.gz',
+      SyncSnapshot(generatedAt: DateTime.utc(2026, 12, 1), files: files).encode(),
+    );
+  }
 
   setUp(() async {
     await resetTmpConfig();
@@ -135,6 +150,7 @@ void main() {
 
   testWidgets('rows carry the status tag', (tester) async {
     await write(tester, 'sub/a.txt', 'hello');
+    seedSnapshot();
     service.seed('r1', 'backup', [
       const RemoteEntry(path: 'backup/old.txt', isDirectory: false, size: 9),
     ]);
@@ -165,6 +181,7 @@ void main() {
   testWidgets('each status gets its own name color and tag', (tester) async {
     await write(tester, 'new.txt', 'a');
     await write(tester, 'mod.txt', 'changed content');
+    seedSnapshot();
     service.seed('r1', 'backup', [
       const RemoteEntry(path: 'backup/mod.txt', isDirectory: false, size: 2),
       const RemoteEntry(path: 'backup/gone.txt', isDirectory: false, size: 3),
@@ -315,6 +332,15 @@ void main() {
 
   testWidgets('没有「仅显示差异」开关：未变的文件始终不列', (tester) async {
     await write(tester, 'keep.txt', 'same');
+    // 快照里的 mtime 与本地一致 → 走 3.1 直接判定「未变」，连摘要都不算。
+    final stat = await File('${dir.path}/keep.txt').stat();
+    seedSnapshot({
+      'keep.txt': SyncEntry(
+        size: 4,
+        mtime: stat.modified.toUtc().toIso8601String(),
+        md5: 'ignored',
+      ),
+    });
     service.seed('r1', 'backup', [
       const RemoteEntry(path: 'backup/keep.txt', isDirectory: false, size: 4),
     ]);
@@ -329,8 +355,30 @@ void main() {
     expect(find.text('已是最新'), findsOneWidget);
   });
 
+  testWidgets('内容相同、只有 mtime 变 → 标「仅时间戳」，不算作修改', (tester) async {
+    await write(tester, 'a.txt', 'abcd');
+    // 快照记着同一份内容（摘要与磁盘一致），但 mtime 是很久以前
+    seedSnapshot({
+      'a.txt': SyncEntry(
+        size: 4,
+        mtime: DateTime.utc(2026, 1, 1).toIso8601String(),
+        md5: md5.convert(utf8.encode('abcd')).toString(),
+      ),
+    });
+    service.seed('r1', 'backup', [
+      const RemoteEntry(path: 'backup/a.txt', isDirectory: false, size: 4),
+    ]);
+
+    await pumpPage(tester, _task(dir.path));
+
+    expect(find.text('仅时间戳'), findsOneWidget);
+    expect(find.text('修改'), findsNothing);
+    expect(find.text('a.txt'), findsOneWidget);
+  });
+
   testWidgets('copy mode keeps remote extras', (tester) async {
     await write(tester, 'a.txt', 'x');
+    seedSnapshot();
     service.seed('r1', 'backup', [
       const RemoteEntry(path: 'backup/extra.txt', isDirectory: false, size: 2),
     ]);

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_capabilities.dart';
@@ -13,8 +15,18 @@ class FakeRemoteService implements RemoteService {
   AppError? listError;
   AppError? mkdirError;
 
+  /// 远端已存在的文件内容（完整路径 → 字节）。
+  ///
+  /// 默认是空的：这个 fake 早先只关心「列目录」，download 不会落文件。同步
+  /// 快照需要真实内容，用例用 `seedFile` 显式摆一份；没摆的路径仍然走
+  /// 「下回来却没有文件」的旧行为。
+  final Map<String, List<int>> storedFiles = {};
+
   void seed(String remoteId, String path, List<RemoteEntry> entries) =>
       (trees[remoteId] ??= {})[path] = List.of(entries);
+
+  void seedFile(String remotePath, List<int> bytes) =>
+      storedFiles[remotePath] = bytes;
 
   @override
   Future<RemoteCapabilities> capabilities(RemoteConfig cfg) async =>
@@ -49,6 +61,8 @@ class FakeRemoteService implements RemoteService {
     String localPath,
     String remotePath, {
     void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
   }) async => TransferHandle(
     remotePath: remotePath,
     localPath: localPath,
@@ -61,9 +75,17 @@ class FakeRemoteService implements RemoteService {
     String remotePath,
     String localPath, {
     void Function(int doneBytes)? onProgress,
-  }) async => TransferHandle(
-    remotePath: remotePath,
-    localPath: localPath,
-    done: Future.value(),
-  );
+  }) async {
+    final bytes = storedFiles[remotePath];
+    if (bytes != null) {
+      final target = File(localPath);
+      await target.parent.create(recursive: true);
+      await target.writeAsBytes(bytes, flush: true);
+    }
+    return TransferHandle(
+      remotePath: remotePath,
+      localPath: localPath,
+      done: Future.value(),
+    );
+  }
 }

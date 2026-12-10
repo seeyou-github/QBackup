@@ -7,7 +7,7 @@ import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/run_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/data/services/direct_run_service.dart';
-import 'package:qbackup/data/verify/manifest.dart';
+import 'package:qbackup/data/verify/sync_snapshot.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/remote_entry.dart';
@@ -36,6 +36,8 @@ class _TrackingService extends FakeRemoteService {
     String localPath,
     String remotePath, {
     void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
   }) async {
     final error = uploadError;
     if (error != null) throw error;
@@ -73,6 +75,14 @@ class _TrackingService extends FakeRemoteService {
   }
 }
 
+/// 快照路径按远端目录锚定，不含 taskId。
+const snapshotPath = 'backup/.qbackup/sync.snapshot.json.gz';
+
+/// 一个明显早于本地文件的时间，保证判定走「size 相同、mtime 不同」那一支。
+final staleMtime = DateTime.utc(2020, 1, 1).toIso8601String();
+
+String md5OfText(String text) => md5.convert(text.codeUnits).toString();
+
 const _remote = RemoteConfig(
   id: 'r1',
   name: 'NAS',
@@ -95,6 +105,8 @@ class _LiveRemoteService extends FakeRemoteService {
     String localPath,
     String remotePath, {
     void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
   }) async {
     uploads.add(remotePath);
     files[remotePath] = await File(localPath).readAsBytes();
@@ -140,7 +152,7 @@ Task _task(
   SyncDirection direction = SyncDirection.localToRemoteSync,
   int maxDelete = 500,
   bool deleteGuard = true,
-  ChecksumPolicy checksum = ChecksumPolicy.size,
+  ChecksumPolicy checksum = ChecksumPolicy.md5,
 }) => Task(
   id: 't1',
   name: '备份',
@@ -203,6 +215,23 @@ void main() {
     await file.writeAsString(content);
   }
 
+  /// 预置「上次同步的记账」。
+  ///
+  /// 远端有文件却没有快照时，运行会按三态判定直接报 snapshot.missing——宁可
+  /// 停下，也不把远端文件全判成「多余」删掉。所以凡是操作「远端已有内容」的
+  /// 用例，都得先摆好这份记账。
+  void seedSnapshot(Map<String, SyncEntry> files) {
+    service.files[snapshotPath] = SyncSnapshot(
+      generatedAt: DateTime.utc(2026, 11, 1),
+      files: files,
+    ).encode();
+  }
+
+  SyncSnapshot? savedSnapshot() {
+    final bytes = service.files[snapshotPath];
+    return bytes == null ? null : SyncSnapshot.decode(bytes);
+  }
+
   test('本地→远端首次同步：上传全部文件并成功收尾', () async {
     await write('a.txt', 'abc');
     await write('sub/b.txt', 'hello');
@@ -238,11 +267,42 @@ void main() {
     expect(await runs.listForTask('t1'), hasLength(1));
   });
 
+  test('换本地路径 + 换任务：复用同一份快照，不上传也不读盘', () async {
+    await write('a.txt', 'abc');
+    await write('sub/b.txt', 'de');
+    await runner.run(_task(dir.path));
+    expect(service.payloads, ['backup/a.txt', 'backup/sub/b.txt']);
+
+    // 模拟「把目录搬到另一台电脑 / 另一个盘」：内容一模一样，mtime 是新的。
+    final moved = Directory('${dir.path}-moved');
+    addTearDown(() async {
+      if (await moved.exists()) await moved.delete(recursive: true);
+    });
+    for (final entry in {'a.txt': 'abc', 'sub/b.txt': 'de'}.entries) {
+      final file = File('${moved.path}/${entry.key}');
+      await file.parent.create(recursive: true);
+      await file.writeAsString(entry.value);
+    }
+    service.uploads.clear();
+
+    // 新任务、新本地路径，远端目录不变：快照是目录级锚定的，能直接找到。
+    final second = _task(moved.path).copyWith(id: 't2', name: '搬到新盘');
+    final record = await runner.run(second);
+
+    expect(record.status, RunStatus.success);
+    expect(record.plannedFiles, 0);
+    // 一个业务文件都不该重传；快照已经在位，连写入都不需要。
+    expect(service.payloads, isEmpty);
+    expect(service.uploads, isEmpty);
+    expect(savedSnapshot()!.files.keys.toSet(), {'a.txt', 'sub/b.txt'});
+  });
+
   test('同步模式删除远端多余文件', () async {
     await write('a.txt', 'x');
     service.seed('r1', 'backup', [
       const RemoteEntry(path: 'backup/old.txt', isDirectory: false, size: 9),
     ]);
+    seedSnapshot(const {});
 
     final record = await runner.run(_task(dir.path));
 
@@ -257,6 +317,7 @@ void main() {
     service.seed('r1', 'backup', [
       const RemoteEntry(path: 'backup/old.txt', isDirectory: false, size: 9),
     ]);
+    seedSnapshot(const {});
 
     final record = await runner.run(
       _task(dir.path, direction: SyncDirection.localToRemoteCopy),
@@ -267,6 +328,8 @@ void main() {
   });
 
   test('删除数超过 max_delete 触发守卫，记录留失败', () async {
+    // 远端有内容却没有快照会让运行直接报 snapshot.missing，先补上记账。
+    seedSnapshot(const {});
     service.seed('r1', 'backup', [
       for (var i = 0; i < 3; i++)
         RemoteEntry(path: 'backup/old$i.txt', isDirectory: false, size: 1),
@@ -427,133 +490,137 @@ void main() {
     );
   });
 
-  test('sha256 策略：上传完不抛异常即成功，并写入哈希清单', () async {
+  test('首次上传：写完快照，条目带 size / mtime / md5', () async {
     await write('a.txt', 'abc');
 
-    final record = await runner.run(
-      _task(dir.path, checksum: ChecksumPolicy.sha256),
-    );
+    final record = await runner.run(_task(dir.path));
 
     expect(record.status, RunStatus.success);
     expect(record.error, isNull);
-    // 不再回读：每个文件只上传一次。
-    expect(
-      service.uploads.where((path) => path == 'backup/a.txt'),
-      hasLength(1),
-    );
-    expect(service.uploads.toSet(), {
-      'backup/a.txt',
-      'backup/.qbackup/manifest/t1.manifest.json.gz',
-    });
+    // 不再回读：每个文件只上传一次，外加一次快照 PUT。
+    expect(service.uploads.where((path) => path == 'backup/a.txt'), hasLength(1));
+    expect(service.uploads.toSet(), {'backup/a.txt', snapshotPath});
+
+    final saved = savedSnapshot()!;
+    expect(saved.version, SyncSnapshot.currentVersion);
+    expect(saved.files['a.txt']!.size, 3);
+    expect(saved.files['a.txt']!.md5, md5OfText('abc'));
+    expect(saved.files['a.txt']!.mtime, isNotNull);
   });
 
-  group('清单 v2', () {
-    const manifestPath = 'backup/.qbackup/manifest/t1.manifest.json.gz';
-
-    VerifyManifest? savedManifest() {
-      final bytes = service.files[manifestPath];
-      return bytes == null ? null : VerifyManifest.decode(bytes);
-    }
-
-    VerifyManifest previousManifest(Map<String, ManifestFile> files) =>
-        VerifyManifest(
-          taskId: 't1',
-          generatedAt: DateTime.utc(2026, 11, 1),
-          files: files,
-        );
-
-    test('合并旧条目并写入策略与设备标识', () async {
+  group('快照 v3', () {
+    test('合并旧条目：没写到的保留，写过的覆盖', () async {
       await write('a.txt', 'abc');
-      service.files[manifestPath] = previousManifest(const {
-        'old.txt': ManifestFile(size: 7, sha256: 'ff'),
-        'a.txt': ManifestFile(size: 1, sha256: '00'),
-      }).encode();
+      seedSnapshot({
+        'old.txt': SyncEntry(size: 7, mtime: staleMtime, md5: 'ff'),
+        'a.txt': SyncEntry(size: 1, mtime: staleMtime, md5: '00'),
+      });
 
-      await runner.run(_task(dir.path, checksum: ChecksumPolicy.sha256));
+      await runner.run(_task(dir.path));
 
-      final saved = savedManifest()!;
-      expect(saved.version, VerifyManifest.currentVersion);
-      expect(saved.policy, ChecksumPolicy.sha256);
-      expect(saved.deviceId, 'test-device');
+      final saved = savedSnapshot()!;
       // 本次没写到的条目原样保留
-      expect(saved.files['old.txt']!.sha256, 'ff');
-      // 本次写过的条目被覆盖
+      expect(saved.files['old.txt']!.md5, 'ff');
+      // 本次写过的条目被覆盖：size 3、md5 是真实内容的摘要
       expect(saved.files['a.txt']!.size, 3);
-      expect(saved.files['a.txt']!.sha256, isNot('00'));
+      expect(saved.files['a.txt']!.md5, md5OfText('abc'));
     });
 
-    test('远端已删除的文件从清单中剔除', () async {
+    test('远端已删除的文件从快照中剔除', () async {
       await write('a.txt', 'x');
       service.seed('r1', 'backup', [
         const RemoteEntry(path: 'backup/old.txt', isDirectory: false, size: 9),
       ]);
-      service.files[manifestPath] = previousManifest(const {
-        'old.txt': ManifestFile(size: 9, sha256: 'ff'),
-        'a.txt': ManifestFile(size: 1, sha256: '00'),
-      }).encode();
+      seedSnapshot({
+        'old.txt': SyncEntry(size: 9, mtime: staleMtime, md5: 'ff'),
+        'a.txt': SyncEntry(size: 1, mtime: staleMtime, md5: '00'),
+      });
 
-      await runner.run(_task(dir.path, checksum: ChecksumPolicy.sha256));
+      await runner.run(_task(dir.path));
 
       expect(deletes, ['backup/old.txt']);
-      final saved = savedManifest()!;
+      final saved = savedSnapshot()!;
       expect(saved.files.containsKey('old.txt'), isFalse);
       expect(saved.files.containsKey('a.txt'), isTrue);
     });
 
-    test('旧清单损坏时整份重写，不影响运行成功', () async {
+    test('快照损坏时报错停止：不传、不删、不重建', () async {
       await write('a.txt', 'abc');
-      service.files[manifestPath] = 'broken payload'.codeUnits;
+      service.files[snapshotPath] = 'broken payload'.codeUnits;
 
-      final record = await runner.run(
-        _task(dir.path, checksum: ChecksumPolicy.sha256),
+      await expectLater(
+        runner.run(_task(dir.path)),
+        throwsA(
+          isA<AppError>().having((error) => error.code, 'code', 'snapshot.corrupt'),
+        ),
       );
 
-      expect(record.status, RunStatus.success);
-      expect(savedManifest()!.files.keys, ['a.txt']);
+      expect(service.payloads, isEmpty);
+      expect(deletes, isEmpty);
+      // 损坏的快照不能被空快照覆盖：那会让下次运行把远端文件全判成多余。
+      expect(service.files[snapshotPath], 'broken payload'.codeUnits);
     });
 
-    test('读取旧清单报错时退化为整份重写', () async {
+    test('快照读取报错时整次运行失败，绝不按空快照继续', () async {
       await write('a.txt', 'abc');
-      // 清单目录可写但不可读（例如被服务端策略拒绝）
       service.downloadError = const AppError(
         AppErrorCategory.config,
         code: 'webdav.forbidden',
       );
 
-      final record = await runner.run(
-        _task(dir.path, checksum: ChecksumPolicy.sha256),
+      await expectLater(
+        runner.run(_task(dir.path)),
+        throwsA(
+          isA<AppError>().having((error) => error.code, 'code', 'webdav.forbidden'),
+        ),
       );
 
-      expect(record.status, RunStatus.success);
-      expect(savedManifest()!.files.keys, ['a.txt']);
+      expect(service.payloads, isEmpty);
     });
 
-    test('补写清单：只重传清单，不动业务文件', () async {
+    test('远端有文件却没有快照：报 snapshot.missing，一个字节都不动', () async {
       await write('a.txt', 'abc');
-      final task = _task(dir.path, checksum: ChecksumPolicy.sha256);
+      service.seed('r1', 'backup', [
+        const RemoteEntry(path: 'backup/stranger.txt', isDirectory: false, size: 4),
+      ]);
+
+      await expectLater(
+        runner.run(_task(dir.path)),
+        throwsA(
+          isA<AppError>().having((error) => error.code, 'code', 'snapshot.missing'),
+        ),
+      );
+
+      expect(service.payloads, isEmpty);
+      expect(deletes, isEmpty);
+    });
+
+    test('补写快照：只传快照，不动业务文件', () async {
+      await write('a.txt', 'abc');
+      final task = _task(dir.path);
       final record = await runner.run(task);
       expect(record.status, RunStatus.success);
 
-      // 模拟「文件都传完了，清单没写进去」：远端清单消失。
-      service.files.remove(manifestPath);
+      // 模拟「文件都传完了，快照没写进去」：远端快照消失。
+      service.files.remove(snapshotPath);
       service.uploads.clear();
 
       final error = await runner.rewriteManifest(task, record.id);
 
       expect(error, isNull);
-      // 只补清单，业务文件一个都不该重传。
-      expect(service.uploads, [manifestPath]);
+      // 只补快照，业务文件一个都不该重传。
+      expect(service.uploads, [snapshotPath]);
       expect(service.payloads, isEmpty);
-      final saved = savedManifest()!;
+      final saved = savedSnapshot()!;
       expect(saved.files.keys, ['a.txt']);
       expect(saved.files['a.txt']!.size, 3);
     });
 
-    test('补写清单仍失败时返回 integrity.manifest', () async {
+    test('补写快照仍失败时返回 integrity.manifest', () async {
       await write('a.txt', 'abc');
-      final task = _task(dir.path, checksum: ChecksumPolicy.sha256);
+      final task = _task(dir.path);
       final record = await runner.run(task);
-      service.files.remove(manifestPath);
+      service.files.remove(snapshotPath);
       service.uploadError = const AppError(
         AppErrorCategory.network,
         code: 'webdav.timeout',
@@ -562,28 +629,28 @@ void main() {
       final error = await runner.rewriteManifest(task, record.id);
 
       expect(error!.code, 'integrity.manifest');
-      expect(savedManifest(), isNull);
+      expect(savedSnapshot(), isNull);
     });
 
-    test('补写清单按运行明细重建，不重跑差异计划', () async {
+    test('补写按运行明细重建；已被改过的文件不写矛盾条目', () async {
       await write('a.txt', 'abc');
       await write('b.txt', 'de');
-      final task = _task(dir.path, checksum: ChecksumPolicy.sha256);
+      final task = _task(dir.path);
       final record = await runner.run(task);
-      service.files.remove(manifestPath);
+      service.files.remove(snapshotPath);
       service.uploads.clear();
 
-      // 运行结束后把本地文件改掉：补写清单用的是运行记录里的条目，
-      // 不该因为「文件又变了」而把新内容写进清单。
+      // 运行结束后把本地文件改掉：补写用的是运行记录里的 size（3 字节），
+      // 而磁盘上已经是 15 字节。此时算出的摘要与记录的 size 不匹配，
+      // 写进去会让下次判定彻底失效——必须跳过这条。
       await write('a.txt', 'changed-content');
 
       final error = await runner.rewriteManifest(task, record.id);
 
       expect(error, isNull);
-      final saved = savedManifest()!;
-      expect(saved.files.keys.toSet(), {'a.txt', 'b.txt'});
-      // 大小来自运行记录（3 字节），不是改动后的 15 字节。
-      expect(saved.files['a.txt']!.size, 3);
+      final saved = savedSnapshot()!;
+      expect(saved.files.keys.toSet(), {'b.txt'});
+      expect(saved.files['b.txt']!.md5, md5OfText('de'));
     });
   });
 
@@ -591,7 +658,11 @@ void main() {
     test('覆盖已有文件后按新哈希比对，不误报 integrity', () async {
       await write('a.txt', 'abc');
       final live = _LiveRemoteService();
-      // 远端旧内容是 4 字节，触发一次覆盖上传
+      // 远端旧内容是 4 字节：快照记着它，本地 3 字节，触发一次替换上传
+      live.files[snapshotPath] = SyncSnapshot(
+        generatedAt: DateTime.utc(2026, 11, 1),
+        files: {'a.txt': SyncEntry(size: 4, mtime: staleMtime, md5: md5OfText('wxyz'))},
+      ).encode();
       live.files['backup/a.txt'] = 'wxyz'.codeUnits;
       final liveRunner = DirectRunService(
         service: live,

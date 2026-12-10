@@ -53,6 +53,8 @@ class _FakeRemote implements RemoteService {
     String localPath,
     String remotePath, {
     void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
   }) async {
     if (failUploadContaining != null &&
         remotePath.contains(failUploadContaining!)) {

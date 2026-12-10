@@ -95,6 +95,8 @@ class _UploadService extends FakeRemoteService {
     String localPath,
     String remotePath, {
     void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
   }) async {
     uploads.add(remotePath);
     if (!started.isCompleted) started.complete();

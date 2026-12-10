@@ -36,6 +36,8 @@ class _FakeStore extends FakeRemoteService implements RemoteFileRemover {
     String localPath,
     String remotePath, {
     void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
   }) async {
     files[remotePath] = await File(localPath).readAsBytes();
     return super.upload(cfg, localPath, remotePath);

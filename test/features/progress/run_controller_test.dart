@@ -44,6 +44,8 @@ class _TrackingService extends FakeRemoteService {
     String localPath,
     String remotePath, {
     void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
   }) async {
     final failure = uploadFailure;
     if (failure != null) throw failure;
