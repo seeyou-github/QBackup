@@ -22,19 +22,47 @@ class ExcludeDecision {
 /// 路径按大小写不敏感比较；正则规则保持用户语义（可用 `(?i)` 显式忽略大小写）。
 /// 规则集中存在正则时 [canPruneDirectories] 为 false，调用方需逐文件匹配。
 class ExcludeRuleEngine {
-  ExcludeRuleEngine({ExcludeRuleSet? global, ExcludeRuleSet? task})
-    : _groups = [
-        if (global != null && !global.isEmpty)
-          _RuleGroup(
-            global,
-            ExclusionReason.globalDir,
-            ExclusionReason.globalFile,
-          ),
-        if (task != null && !task.isEmpty)
-          _RuleGroup(task, ExclusionReason.taskDir, ExclusionReason.taskFile),
-      ];
+  ExcludeRuleEngine({
+    ExcludeRuleSet? global,
+    ExcludeRuleSet? task,
+    List<String> builtinDirs = const <String>[],
+  }) : _groups = [
+         if (builtinDirs.isNotEmpty)
+           _RuleGroup(
+             ExcludeRuleSet(dirs: builtinDirs),
+             ExclusionReason.globalDir,
+             ExclusionReason.globalFile,
+           ),
+         if (global != null && !global.isEmpty)
+           _RuleGroup(
+             global,
+             ExclusionReason.globalDir,
+             ExclusionReason.globalFile,
+           ),
+         if (task != null && !task.isEmpty)
+           _RuleGroup(task, ExclusionReason.taskDir, ExclusionReason.taskFile),
+       ];
+
+  ExcludeRuleEngine._groups(this._groups);
 
   final List<_RuleGroup> _groups;
+
+  /// 在现有规则之上再叠一条**恒排除**的目录规则（内置目录用，比如同步垃圾箱）。
+  ///
+  /// 与用户规则分开传，是因为它不可关闭：`.Delete` 一旦被同步逻辑看见，
+  /// 就会被判成「目标端多余」再删一遍，删进它自己里面。
+  ExcludeRuleEngine withBuiltinDir(String dir) {
+    final pattern = dir.trim();
+    if (pattern.isEmpty) return this;
+    return ExcludeRuleEngine._groups([
+      _RuleGroup(
+        ExcludeRuleSet(dirs: [pattern]),
+        ExclusionReason.globalDir,
+        ExclusionReason.globalFile,
+      ),
+      ..._groups,
+    ]);
+  }
 
   bool get hasRegexRules => _groups.any((group) => group.hasRegex);
 

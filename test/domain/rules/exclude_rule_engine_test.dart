@@ -95,6 +95,34 @@ void main() {
   });
 
   group('ExcludeRuleEngine 优先级与剪枝', () {
+    test('内置目录规则：同步垃圾箱恒定排除，且压过用户规则', () {
+      // 用户把 `.Delete` 从全局排除里删掉也照样排除：它一旦被同步逻辑看见，
+      // 就会被判成「目标端多余」再挪进自己里面。
+      final engine = ExcludeRuleEngine(
+        global: const ExcludeRuleSet(dirs: ['cache']),
+      ).withBuiltinDir('.Delete');
+
+      expect(engine.evaluate('.Delete', isDir: true).excluded, isTrue);
+      expect(
+        engine.evaluate('.Delete/Txt/a.txt', isDir: false).excluded,
+        isTrue,
+      );
+      // 任意层级的同名目录一并排除。
+      expect(
+        engine.evaluate('Txt/.Delete/a.txt', isDir: false).excluded,
+        isTrue,
+      );
+      // 名字只是前缀相同的目录不能误伤。
+      expect(engine.evaluate('.Deleted/a.txt', isDir: false).excluded, isFalse);
+      // 原有规则不受影响。
+      expect(engine.evaluate('cache/x.bin', isDir: false).excluded, isTrue);
+    });
+
+    test('空的内置目录名不产生规则', () {
+      final engine = ExcludeRuleEngine().withBuiltinDir('  ');
+      expect(engine.evaluate('anything/a.txt', isDir: false).excluded, isFalse);
+    });
+
     test('全局规则优先于任务规则', () {
       final engine = ExcludeRuleEngine(
         global: const ExcludeRuleSet(files: ['*.tmp']),

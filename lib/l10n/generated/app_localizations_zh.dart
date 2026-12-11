@@ -135,6 +135,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get transferSectionTitle => '传输';
 
   @override
+  String get syncSectionTitle => '同步';
+
+  @override
+  String get syncKeepDeletedTitle => '同步不删除文件';
+
+  @override
+  String get syncKeepDeletedHint => '开启后将文件移动到 .Delete 目录，手动删除';
+
+  @override
   String get transferSettingsHint => '对所有任务生效';
 
   @override

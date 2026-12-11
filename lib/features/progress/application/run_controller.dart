@@ -11,6 +11,7 @@ import '../../../data/services/compress_run_coordinator.dart';
 import '../../../data/services/direct_run_service.dart';
 import '../../../domain/models/archive.dart';
 import '../../../domain/models/run_record.dart';
+import '../../../domain/models/sync_trash.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/models/transfer_settings.dart';
 import '../../../domain/services/remote_service.dart';
@@ -442,7 +443,21 @@ class RunController extends Notifier<RunViewState> {
       deviceId: AppInfo.deviceLabel,
       // 文件级并发取自全局设置（我的 → 设置 → 传输），与任务无关。
       transferSettings: await _transferSettings(),
+      // 「同步不删除文件」同样是全局设置，读不到就按默认（开）走。
+      keepDeleted: await _keepDeleted(),
     );
+  }
+
+  /// 「同步不删除文件」：等设置真正读出来再跑，别拿首帧的出厂值做决定。
+  Future<bool> _keepDeleted() async {
+    try {
+      final raw = await ref
+          .read(settingsRepositoryProvider)
+          .getString(SyncTrash.settingKey);
+      return SyncTrash.parse(raw);
+    } on Object {
+      return SyncTrash.defaultEnabled;
+    }
   }
 
   /// 传输参数：等设置真正读出来再用，避免首帧拿到出厂值。

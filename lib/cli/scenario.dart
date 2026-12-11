@@ -23,6 +23,7 @@ import '../data/webdav/remote_scanner.dart';
 import '../domain/models/remote.dart';
 import '../domain/models/remote_entry.dart';
 import '../domain/models/run_record.dart';
+import '../domain/models/sync_trash.dart';
 import '../domain/models/task.dart';
 import '../domain/models/transfer_settings.dart';
 import '../domain/models/compress_task_snapshot.dart';
@@ -1249,6 +1250,18 @@ class ScenarioRunner {
     return {'key': key, 'value': value};
   }
 
+  /// 「同步不删除文件」开关：读设置表，读不到按默认（开）。
+  Future<bool> _keepDeleted() async {
+    try {
+      final raw = await container
+          .read(settingsRepositoryProvider)
+          .getString(SyncTrash.settingKey);
+      return SyncTrash.parse(raw);
+    } on Object {
+      return SyncTrash.defaultEnabled;
+    }
+  }
+
   // ------------------------------------------------------------ 传输基准
 
   /// 改本轮生效的传输参数（并发/段长）。
@@ -1720,6 +1733,9 @@ class ScenarioRunner {
           deviceId: AppInfo.deviceLabel,
           // 场景可以用 transfer.set 临时改并发（基准用例靠它对比串行/并发）。
           transferSettings: cliTransferSettings,
+          // 「同步不删除文件」读真实设置表：场景用 settings.set 改它，
+          // 才能同时覆盖「移进 .Delete」和「真删」两条路径。
+          keepDeleted: await _keepDeleted(),
         );
         watcher = _watchPartial(
           step,

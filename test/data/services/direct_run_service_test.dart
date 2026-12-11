@@ -118,6 +118,25 @@ class _TrackingService extends FakeRemoteService {
   }
 }
 
+/// 会真搬家的假远端：`MOVE` 直接把 `files` 里的键改名，垃圾箱用例才能断言
+/// 「挪过去了」而不是只看调用参数。
+class _MoverService extends _TrackingService implements RemoteFileMover {
+  final List<({String from, String to})> moves = [];
+
+  @override
+  Future<void> move(RemoteConfig cfg, String from, String to) async {
+    moves.add((from: from, to: to));
+    final affected = [
+      for (final key in files.keys.toList())
+        if (key == from || key.startsWith('$from/')) key,
+    ];
+    for (final key in affected) {
+      final value = files.remove(key)!;
+      files[key == from ? to : '$to${key.substring(from.length)}'] = value;
+    }
+  }
+}
+
 /// 快照路径按远端目录锚定，不含 taskId。
 const snapshotPath = 'backup/.qbackup/sync.snapshot.json.gz';
 
@@ -845,5 +864,149 @@ void main() {
     // 失败项绝不能进快照：写进去等于把「本地新内容」记成「远端已有」，下一轮
     // 大小与时间一致就直接跳过，远端旧内容永远修不回来。
     expect(saved.files.containsKey('bad.txt'), isFalse);
+  });
+
+  // ---------------------------------------------------------------- 同步垃圾箱
+
+  group('同步不删除文件（.Delete）', () {
+    late _MoverService mover;
+    late List<({String from, String to})> moves;
+
+    /// 每个用例自己装配 runner：垃圾箱开关和 move 回调都要能单独调。
+    DirectRunService buildRunner({bool keepDeleted = true}) => DirectRunService(
+      service: mover,
+      remotes: remotes,
+      tasks: tasks,
+      runs: runs,
+      delete: (cfg, path) async => deletes.add(path),
+      move: (cfg, from, to) => mover.move(cfg, from, to),
+      keepDeleted: keepDeleted,
+      retryFactory: () => RetryPolicy(sleep: (_) async {}, jitter: () => 1),
+      idFactory: () => 'run-trash',
+      clock: () => DateTime.utc(2026, 12, 1, 9),
+      deviceId: 'test-device',
+      transferSettings: const TransferSettings(
+        uploadConcurrency: 1,
+        downloadConcurrency: 1,
+      ),
+    );
+
+    setUp(() {
+      mover = _MoverService();
+      // 用例里的 seedSnapshot / savedSnapshot 都走 `service`，统一换成会搬家的假远端。
+      service = mover;
+      moves = mover.moves;
+    });
+
+    test('远端多余文件挪进 .Delete，保留相对路径', () async {
+      await write('a.txt', 'x');
+      mover.files['backup/Txt/old.txt'] = 'old'.codeUnits;
+      seedSnapshot(const {});
+
+      final record = await buildRunner().run(_task(dir.path));
+
+      expect(record.status, RunStatus.success);
+      // 计数照旧算「删了 1 个」：目标端确实不再有这个文件。
+      expect(record.deletedFiles, 1);
+      expect(deletes, isEmpty, reason: '开关开着就不该发 DELETE');
+      expect(moves, [
+        (from: 'backup/Txt/old.txt', to: 'backup/.Delete/Txt/old.txt'),
+      ]);
+      expect(mover.files.containsKey('backup/Txt/old.txt'), isFalse);
+      expect(mover.files['backup/.Delete/Txt/old.txt'], 'old'.codeUnits);
+    });
+
+    test('整目录被删：整个文件夹挪进 .Delete，而不是逐个文件', () async {
+      await write('a.txt', 'x');
+      mover.files['backup/Txt/sub/a.txt'] = 'aa'.codeUnits;
+      mover.files['backup/Txt/b.txt'] = 'bb'.codeUnits;
+      seedSnapshot({
+        'Txt/sub/a.txt': SyncEntry(size: 2, mtime: staleMtime, md5: 'ff'),
+        'Txt/b.txt': SyncEntry(size: 2, mtime: staleMtime, md5: 'ff'),
+      });
+
+      final record = await buildRunner().run(_task(dir.path));
+
+      expect(record.status, RunStatus.success);
+      // 一条目录 MOVE 带走整棵子树：逐文件 MOVE 只会多打几次网络。
+      expect(moves, [(from: 'backup/Txt', to: 'backup/.Delete/Txt')]);
+      expect(mover.files.containsKey('backup/Txt/sub/a.txt'), isFalse);
+      expect(mover.files['backup/.Delete/Txt/sub/a.txt'], 'aa'.codeUnits);
+    });
+
+    test('关掉开关后恢复真删，不进垃圾箱', () async {
+      await write('a.txt', 'x');
+      mover.seed('r1', 'backup', [
+        const RemoteEntry(path: 'backup/old.txt', isDirectory: false, size: 9),
+      ]);
+      seedSnapshot(const {});
+
+      final record = await buildRunner(keepDeleted: false).run(_task(dir.path));
+
+      expect(record.status, RunStatus.success);
+      expect(record.deletedFiles, 1);
+      expect(deletes, ['backup/old.txt']);
+      expect(moves, isEmpty);
+    });
+
+    test('.Delete 目录不参与同步：既不传上去也不当成多余删掉', () async {
+      await write('a.txt', 'x');
+      mover.seed('r1', 'backup', [
+        const RemoteEntry(
+          path: 'backup/.Delete/trash.txt',
+          isDirectory: false,
+          size: 5,
+        ),
+      ]);
+      mover.files['backup/.Delete/trash.txt'] = 'trash'.codeUnits;
+      seedSnapshot(const {});
+
+      final record = await buildRunner().run(_task(dir.path));
+
+      expect(record.status, RunStatus.success);
+      expect(record.deletedFiles, 0);
+      expect(deletes, isEmpty);
+      expect(moves, isEmpty);
+      // 垃圾箱里的东西原封不动，别被自己的同步逻辑吃掉。
+      expect(mover.files['backup/.Delete/trash.txt'], 'trash'.codeUnits);
+    });
+
+    test('反向同步：本地多余文件挪进本地 .Delete', () async {
+      await write('old.txt', 'gone');
+      mover.seed('r1', 'backup', [
+        const RemoteEntry(path: 'backup/keep.txt', isDirectory: false, size: 4),
+      ]);
+      mover.files['backup/keep.txt'] = 'keep'.codeUnits;
+      seedSnapshot({
+        'keep.txt': SyncEntry(size: 4, mtime: staleMtime, md5: 'ff'),
+        'old.txt': SyncEntry(size: 4, mtime: staleMtime, md5: 'ff'),
+      });
+
+      final record = await buildRunner().run(
+        _task(dir.path, direction: SyncDirection.remoteToLocalSync),
+      );
+
+      expect(record.status, RunStatus.success);
+      expect(deletes, isEmpty);
+      final trashed = File('${dir.path}/.Delete/old.txt');
+      expect(trashed.existsSync(), isTrue);
+      expect(trashed.readAsStringSync(), 'gone');
+      expect(File('${dir.path}/old.txt').existsSync(), isFalse);
+      // 反向同步正常文件照旧下载。
+      expect(File('${dir.path}/keep.txt').readAsStringSync(), 'keep');
+    });
+
+    test('反向同步：本地整目录挪进本地 .Delete', () async {
+      await write('Txt/a.txt', 'aa');
+      seedSnapshot(const {});
+
+      final record = await buildRunner().run(
+        _task(dir.path, direction: SyncDirection.remoteToLocalSync),
+      );
+
+      expect(record.status, RunStatus.success);
+      expect(Directory('${dir.path}/Txt').existsSync(), isFalse);
+      expect(File('${dir.path}/.Delete/Txt/a.txt').readAsStringSync(), 'aa');
+    });
   });
 }

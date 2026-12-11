@@ -12,6 +12,7 @@ import '../../../core/widgets/settings_section_card.dart';
 import '../../../domain/models/transfer_settings.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../application/hide_compress_controller.dart';
+import '../application/keep_deleted_controller.dart';
 import '../application/log_settings_controller.dart';
 import '../application/proxy_settings_controller.dart';
 import '../application/transfer_settings_controller.dart';
@@ -34,6 +35,7 @@ class SettingsPage extends ConsumerWidget {
     final transferController = ref.read(transferSettingsProvider.notifier);
     final proxyEnabled = ref.watch(proxySettingsProvider).value ?? true;
     final proxyController = ref.read(proxySettingsProvider.notifier);
+    final keepDeleted = ref.watch(keepDeletedEnabledProvider);
     // 同步读一次系统代理（注册表 + 1 秒缓存），用来在副标题里告诉用户
     // 现在到底有没有代理可用——开关开着但没代理，也是一种「直连」。
     final proxy = ref.watch(systemProxyReaderProvider).read();
@@ -180,6 +182,24 @@ class SettingsPage extends ConsumerWidget {
                   ),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
+              ),
+            ],
+          ),
+          SettingsSectionCard(
+            title: l10n.syncSectionTitle,
+            children: [
+              SwitchListTile(
+                key: const Key('settings-keep-deleted-toggle'),
+                secondary: const Icon(Icons.delete_sweep_outlined),
+                title: Text(l10n.syncKeepDeletedTitle),
+                subtitle: Text(l10n.syncKeepDeletedHint),
+                value: keepDeleted,
+                onChanged: (value) {
+                  AppLogger.instance.info('ui', 'settings.keepDeleted', {
+                    'enabled': value,
+                  });
+                  ref.read(keepDeletedProvider.notifier).set(value);
+                },
               ),
             ],
           ),

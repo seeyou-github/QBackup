@@ -5,6 +5,7 @@ import '../../core/logging/app_logger.dart';
 import '../../domain/models/fs_entry.dart';
 import '../../domain/models/run_item.dart';
 import '../../domain/models/run_record.dart';
+import '../../domain/models/sync_trash.dart';
 import '../../domain/models/task.dart';
 import '../../domain/models/transfer_settings.dart';
 import '../../domain/planning/diff_planner.dart';
@@ -38,6 +39,7 @@ class DirectRunService {
     this.move,
     this.deviceId = '',
     this.transferSettings = const TransferSettings(),
+    this.keepDeleted = SyncTrash.defaultEnabled,
     this.localScanner = const LocalScanner(),
     this.planner = const SyncPlanner(),
     RetryPolicy Function()? retryFactory,
@@ -67,6 +69,12 @@ class DirectRunService {
   /// 与任务解绑是刻意的：同一个远端被十个任务用十种并发去压，服务端限流
   /// 了都查不出是谁干的。
   final TransferSettings transferSettings;
+
+  /// 「同步不删除文件」：目标端多余条目挪进 `.Delete/`，而不是真删。
+  ///
+  /// 全局开关（我的 → 设置 → 同步），默认开。关掉就恢复成真删——垃圾箱里的
+  /// 旧文件不会因此被清掉，`.Delete` 始终不参与同步。
+  final bool keepDeleted;
 
   final LocalScanner localScanner;
   final SyncPlanner planner;
@@ -192,6 +200,12 @@ class DirectRunService {
     final id = runId ?? _idFactory();
     final token = CancellationToken();
     _tokens[id] = token;
+    // 垃圾箱目录恒定排除：它就在目标端同步根下，不排除的话每一轮都会被判成
+    // 「目标端多余」，然后被挪进它自己里面。源端若有同名目录也一并忽略，
+    // 免得把用户的 `.Delete` 传上去（两边语义必须一致，否则会来回打架）。
+    final scanExcludes = (excludes ?? ExcludeRuleEngine()).withBuiltinDir(
+      SyncTrash.dirName,
+    );
     final machine = RunStateMachine();
     var record = RunRecord(
       id: id,
@@ -274,12 +288,12 @@ class DirectRunService {
 
       final local = await localScanner.scan(
         task.local.path,
-        excludes: excludes,
+        excludes: scanExcludes,
         isCancelled: () => token.isCancelled,
       );
       final remoteScan = await RemoteScanner(
         list: (path) => service.list(cfg, path),
-        excludes: excludes,
+        excludes: scanExcludes,
         retry: _retryFactory(),
       ).scan(task.remote.path, isCancelled: () => token.isCancelled);
       token.throwIfCancelled();
@@ -456,6 +470,9 @@ class DirectRunService {
           localRoot: task.local.path,
           remoteRoot: task.remote.path,
           delete: delete,
+          move: move,
+          // 「同步不删除文件」开着时，删除项一律改走 MOVE 进 `.Delete/`。
+          trashDir: keepDeleted ? SyncTrash.dirName : null,
           concurrency: concurrency,
           retry: _retryFactory(),
           isCancelled: () => token.isCancelled,

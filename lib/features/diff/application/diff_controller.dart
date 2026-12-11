@@ -11,6 +11,7 @@ import '../../../data/verify/sync_snapshot_store.dart';
 import '../../../data/webdav/remote_scanner.dart';
 import '../../../domain/models/remote.dart';
 import '../../../domain/models/sync_direction.dart';
+import '../../../domain/models/sync_trash.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/diff_planner.dart';
 import '../../../domain/rules/exclude_rule_engine.dart';
@@ -85,6 +86,9 @@ final diffProvider = FutureProvider.autoDispose.family<DiffSnapshot, Task>((
   final excludes = ExcludeRuleEngine(
     global: globalRules,
     task: task.compress?.exclude,
+    // 与真正跑任务时保持一致：`.Delete` 恒定排除，否则预览会把垃圾箱里的
+    // 文件列成「将被删除」，跟实际执行结论对不上。
+    builtinDirs: const [SyncTrash.dirName],
   );
 
   final local = await const LocalScanner().scan(

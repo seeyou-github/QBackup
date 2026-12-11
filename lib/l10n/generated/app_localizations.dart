@@ -344,6 +344,24 @@ abstract class AppLocalizations {
   /// **'传输'**
   String get transferSectionTitle;
 
+  /// No description provided for @syncSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步'**
+  String get syncSectionTitle;
+
+  /// No description provided for @syncKeepDeletedTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步不删除文件'**
+  String get syncKeepDeletedTitle;
+
+  /// No description provided for @syncKeepDeletedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启后将文件移动到 .Delete 目录，手动删除'**
+  String get syncKeepDeletedHint;
+
   /// No description provided for @transferSettingsHint.
   ///
   /// In zh, this message translates to:

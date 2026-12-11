@@ -141,6 +141,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get transferSectionTitle => 'Transfer';
 
   @override
+  String get syncSectionTitle => 'Sync';
+
+  @override
+  String get syncKeepDeletedTitle => 'Keep deleted files';
+
+  @override
+  String get syncKeepDeletedHint =>
+      'When on, removed files are moved to the .Delete folder instead of being erased';
+
+  @override
   String get transferSettingsHint => 'Applies to all tasks';
 
   @override

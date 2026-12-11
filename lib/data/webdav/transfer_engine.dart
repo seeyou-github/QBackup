@@ -10,6 +10,11 @@ import '../../domain/services/remote_service.dart';
 import '../verify/hash.dart';
 
 typedef RemoteDelete = Future<void> Function(RemoteConfig cfg, String path);
+typedef RemoteMove = Future<void> Function(
+  RemoteConfig cfg,
+  String from,
+  String to,
+);
 
 class TransferFailure {
   const TransferFailure({
@@ -56,6 +61,8 @@ class TransferEngine {
     required this.localRoot,
     required this.remoteRoot,
     this.delete,
+    this.move,
+    this.trashDir,
     this.concurrency = 4,
     RetryPolicy? retry,
     this.isCancelled,
@@ -71,6 +78,14 @@ class TransferEngine {
   final String localRoot;
   final String remoteRoot;
   final RemoteDelete? delete;
+  final RemoteMove? move;
+
+  /// 非空时删除操作改为「挪进目标端该目录」：目标端同步根下的子目录名
+  /// （通常是 `.Delete`）。null = 真删。
+  ///
+  /// 只影响同步模式判定出来的删除项，与「目标端不支持删除」无关——挪动
+  /// 走的是 MOVE，探测不到 [move] 会报 `run.moveUnsupported`。
+  final String? trashDir;
   final int concurrency;
   final RetryPolicy retry;
   final bool Function()? isCancelled;
@@ -258,6 +273,11 @@ class TransferEngine {
         // 每轮都重新下载一遍。
         await _restoreModified(op);
       case TransferOpType.deleteRemote:
+        final trash = trashDir;
+        if (trash != null) {
+          await _trashRemote(op);
+          return null;
+        }
         final deleteFn = delete;
         if (deleteFn == null) {
           throw const AppError(
@@ -268,6 +288,10 @@ class TransferEngine {
         // WebDAV 的 DELETE 打在 collection 上就是递归删除，目录同样走这条。
         await deleteFn(remote, _remotePath(op.path));
       case TransferOpType.deleteLocal:
+        if (trashDir != null) {
+          await _trashLocal(op);
+          return null;
+        }
         if (op.isDir) {
           final dir = Directory(_localPath(op.path));
           if (!await dir.exists()) return null;
@@ -308,6 +332,134 @@ class TransferEngine {
     } on FileSystemException {
       // 只读盘、权限不足等场景忽略。
     }
+  }
+
+  // ------------------------------------------------------------ 垃圾箱（不删）
+
+  /// 把远端多余条目挪进垃圾箱：`<远端根>/.Delete/<原相对路径>`。
+  ///
+  /// 目录也是一条 MOVE：WebDAV 的 MOVE 打在 collection 上就是整棵子树，
+  /// 正好对应「删了整个文件夹就把文件夹挪过去」。
+  ///
+  /// 目标父级必须自己补齐：MOVE 不会替我们建父目录，缺了直接 409。
+  ///
+  /// **目录撞名会加序号**（`.Delete/Txt (2)`）：先删了 `Txt/a.txt`（进
+  /// `.Delete/Txt/a.txt`），后来又删了整个 `Txt`，如果直接覆盖，之前那份
+  /// 垃圾就没了——「不删除」的功能不能反过来丢数据。文件撞名则按后一次
+  /// 覆盖（同一个路径的最新版本），这也是文件系统的常规预期。
+  Future<void> _trashRemote(TransferOp op) async {
+    final mover = move;
+    if (mover == null) {
+      throw const AppError(
+        AppErrorCategory.config,
+        code: 'run.moveUnsupported',
+      );
+    }
+    final trashRoot = _joinRemote(remoteRoot, trashDir!);
+    final from = _remotePath(op.path);
+    final base = _joinRemote(trashRoot, op.path);
+    final to = op.isDir ? await _freeRemoteTrashPath(base) : base;
+    final parent = _parentOf(to);
+    if (parent.isNotEmpty) await service.mkdir(remote, parent);
+    try {
+      await mover(remote, from, to);
+    } on AppError catch (error) {
+      // 源已经不在（上一轮挪过、或被外部删了）：没有东西要挪，不算失败。
+      if (error.code == 'webdav.notFound' || error.code == 'local.notFound') {
+        return;
+      }
+      rethrow;
+    }
+  }
+
+  /// 本地删除同样进垃圾箱：`<本地根>/.Delete/<原相对路径>`。
+  Future<void> _trashLocal(TransferOp op) async {
+    final trashRoot = _localPath(trashDir!);
+    final base = '$trashRoot/${op.path}';
+    try {
+      if (op.isDir) {
+        final dir = Directory(_localPath(op.path));
+        if (!await dir.exists()) return;
+        final target = await _freeLocalTrashPath(base);
+        await File(target).parent.create(recursive: true);
+        await dir.rename(target);
+        return;
+      }
+      final file = File(_localPath(op.path));
+      if (!await file.exists()) return;
+      await _prepareLocalTrashTarget(base);
+      await file.rename(base);
+    } on FileSystemException catch (error) {
+      throw AppError(
+        AppErrorCategory.disk,
+        code: 'io.local',
+        message: error.toString(),
+      );
+    }
+  }
+
+  /// 文件撞名：清掉旧的那份再改名（Windows 上 rename 到已存在目标会直接失败）。
+  Future<void> _prepareLocalTrashTarget(String target) async {
+    final parent = File(target).parent;
+    await parent.create(recursive: true);
+    final dir = Directory(target);
+    if (await dir.exists()) {
+      await dir.delete(recursive: true);
+      return;
+    }
+    final file = File(target);
+    if (await file.exists()) await file.delete();
+  }
+
+  /// 目录撞名：`X` 已存在就依次试 `X (2)`、`X (3)`…，绝不覆盖已有的垃圾。
+  Future<String> _freeLocalTrashPath(String base) async {
+    for (var index = 1; index < 100; index++) {
+      final candidate = index == 1 ? base : '$base ($index)';
+      if (!await Directory(candidate).exists() &&
+          !await File(candidate).exists()) {
+        return candidate;
+      }
+    }
+    return '$base (${DateTime.now().millisecondsSinceEpoch})';
+  }
+
+  /// 远端目录撞名判定：列一次目标父目录看名字在不在。
+  ///
+  /// 只在「整个目录被删」时问一次（目录级删除本来就少），文件挪动不会走到这里。
+  Future<String> _freeRemoteTrashPath(String base) async {
+    for (var index = 1; index < 100; index++) {
+      final candidate = index == 1 ? base : '$base ($index)';
+      if (!await _remoteTrashOccupied(candidate)) return candidate;
+    }
+    return '$base (${DateTime.now().millisecondsSinceEpoch})';
+  }
+
+  Future<bool> _remoteTrashOccupied(String path) async {
+    final parent = _parentOf(path);
+    final name = _baseName(path);
+    try {
+      final entries = await service.list(remote, parent);
+      return entries.any((entry) => _baseName(entry.path) == name);
+    } on AppError catch (error) {
+      if (error.code == 'webdav.notFound' || error.code == 'local.notFound') {
+        return false;
+      }
+      rethrow;
+    }
+  }
+
+  static String _baseName(String path) {
+    final normalized = path.replaceAll(RegExp(r'[\\/]+$'), '');
+    final index = normalized.lastIndexOf(RegExp(r'[\\/]'));
+    if (index < 0) return normalized;
+    return normalized.substring(index + 1);
+  }
+
+  static String _parentOf(String path) {
+    final normalized = path.replaceAll(RegExp(r'[\\/]+$'), '');
+    final index = normalized.lastIndexOf(RegExp(r'[\\/]'));
+    if (index <= 0) return '';
+    return normalized.substring(0, index);
   }
 
   bool _isFatal(AppError error) => switch (error.category) {

@@ -1,0 +1,145 @@
+{
+  "name": "wd16-trash",
+  "root": "D:/Download/Test/webdav/wd16",
+  "steps": [
+    {
+      "op": "log",
+      "message": "真实 WebDAV：同步不删除文件——删除项挪进 .Delete，保留原相对路径"
+    },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src/Txt/sub" },
+    { "op": "fs.mkdir", "path": "${root}/src/Photos" },
+    {
+      "op": "fs.write",
+      "path": "${root}/src/Txt/a.txt",
+      "bytes": 1024,
+      "fill": "0123456789abcdef"
+    },
+    {
+      "op": "fs.write",
+      "path": "${root}/src/Txt/sub/b.txt",
+      "bytes": 1024,
+      "fill": "qbackup-trash-1k"
+    },
+    {
+      "op": "fs.write",
+      "path": "${root}/src/Photos/p1.txt",
+      "bytes": 1024,
+      "fill": "photo-1k"
+    },
+    {
+      "op": "fs.write",
+      "path": "${root}/src/keep.txt",
+      "bytes": 1024,
+      "fill": "keep-1k"
+    },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd16",
+        "name": "wd16-trash",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd16" }
+      }
+    },
+    { "op": "remote.rm", "id": "wd16", "path": "" },
+    { "op": "settings.set", "key": "sync.keepDeleted", "value": "true" },
+
+    { "op": "log", "message": "首次上传 4 个 1KB 文件" },
+    { "op": "log.mark", "name": "first" },
+    {
+      "op": "run",
+      "id": "wd16",
+      "expect": { "status": "success", "doneFiles": 4, "plannedFiles": 4 }
+    },
+    { "op": "log.expect", "from": "first", "contains": ["uploads=4"] },
+    {
+      "op": "remote.expect",
+      "id": "wd16",
+      "files": ["keep.txt", "Photos/p1.txt", "Txt/a.txt", "Txt/sub/b.txt"]
+    },
+
+    { "op": "log", "message": "删单个文件：挪进 .Delete，相对路径原样保留" },
+    { "op": "fs.delete", "path": "${root}/src/Txt/a.txt" },
+    { "op": "wait", "ms": 1200 },
+    {
+      "op": "run",
+      "id": "wd16",
+      "expect": { "status": "success", "deletedFiles": 1, "doneFiles": 0 }
+    },
+    {
+      "op": "remote.expect",
+      "id": "wd16",
+      "files": ["keep.txt", "Photos/p1.txt", "Txt/sub/b.txt"]
+    },
+    {
+      "op": "remote.expect",
+      "id": "wd16",
+      "path": ".Delete",
+      "files": ["Txt/a.txt"],
+      "sizes": { "Txt/a.txt": 1024 }
+    },
+
+    { "op": "log", "message": "垃圾箱不参与同步：再跑一次必须完全静默" },
+    { "op": "log.mark", "name": "second" },
+    {
+      "op": "run",
+      "id": "wd16",
+      "expect": { "status": "success", "doneFiles": 0, "deletedFiles": 0 }
+    },
+    {
+      "op": "log.expect",
+      "from": "second",
+      "contains": ["uploads=0", "digested=0"]
+    },
+    {
+      "op": "remote.expect",
+      "id": "wd16",
+      "path": ".Delete",
+      "files": ["Txt/a.txt"]
+    },
+
+    { "op": "log", "message": "删整个文件夹：整棵子树挪进 .Delete" },
+    { "op": "fs.delete", "path": "${root}/src/Photos" },
+    { "op": "wait", "ms": 1200 },
+    {
+      "op": "run",
+      "id": "wd16",
+      "expect": { "status": "success", "deletedFiles": 1, "doneFiles": 0 }
+    },
+    {
+      "op": "remote.expect",
+      "id": "wd16",
+      "files": ["keep.txt", "Txt/sub/b.txt"]
+    },
+    {
+      "op": "remote.expect",
+      "id": "wd16",
+      "path": ".Delete",
+      "files": ["Photos/p1.txt", "Txt/a.txt"],
+      "sizes": { "Photos/p1.txt": 1024, "Txt/a.txt": 1024 }
+    },
+
+    { "op": "log", "message": "关掉开关：恢复真删，不再往 .Delete 里放东西" },
+    { "op": "settings.set", "key": "sync.keepDeleted", "value": "false" },
+    { "op": "fs.delete", "path": "${root}/src/keep.txt" },
+    { "op": "wait", "ms": 1200 },
+    {
+      "op": "run",
+      "id": "wd16",
+      "expect": { "status": "success", "deletedFiles": 1, "doneFiles": 0 }
+    },
+    { "op": "remote.expect", "id": "wd16", "files": ["Txt/sub/b.txt"] },
+    {
+      "op": "remote.expect",
+      "id": "wd16",
+      "path": ".Delete",
+      "files": ["Photos/p1.txt", "Txt/a.txt"]
+    },
+
+    { "op": "settings.set", "key": "sync.keepDeleted", "value": "true" }
+  ]
+}
