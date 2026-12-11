@@ -274,6 +274,9 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
                           final entry = sorted[index];
                           final path = entry.path;
                           return AnimatedCrossFade(
+                            // 行会随排序/刷新换位置：没有 key 时 State 可能被
+                            // 复用到另一个条目上，动画就从别的行身上播出来。
+                            key: ValueKey(path),
                             duration: _deleteAnimation,
                             sizeCurve: Curves.easeInOut,
                             crossFadeState: _deleting.contains(path)
@@ -684,6 +687,9 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       ),
     );
     if (confirmed != true) return;
+    // 上一步还没收尾（同一次删除连点两下、或别的写操作在跑）：直接返回。
+    // 否则行会先淡出、_mutate 又因为 busy 立刻退出，用户看到的是一次闪烁。
+    if (_busy) return;
     // 先把要删的行收起/淡出；服务端报错时清掉 _deleting，行会动画复原。
     final animationDone = Completer<void>();
     setState(() => _deleting.addAll(paths));
