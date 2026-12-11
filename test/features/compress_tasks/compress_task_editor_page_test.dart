@@ -330,25 +330,30 @@ void main() {
       updatedAt: DateTime.utc(2026),
     );
 
-    testWidgets('开关默认关闭，开启后换成一级项平铺清单、默认不勾选', (tester) async {
+    testWidgets('开关默认关闭；开启后树还在，只有一级行多出勾选框', (tester) async {
       await _pump(tester, initial: task());
 
-      // 关着：还是文件树，没有复选框。
+      // 关着：树照旧，没有复选框，根目录散文件也不进树。
       expect(
         find.byKey(const Key('compress-task-only-selected')),
         findsOneWidget,
       );
       expect(find.byType(Checkbox), findsNothing);
       expect(find.byKey(const Key('compress-node-Docs')), findsOneWidget);
+      expect(find.byKey(const Key('compress-node-a.txt')), findsNothing);
 
       await tester.tap(find.byKey(const Key('compress-task-only-selected')));
       await tester.pumpAndSettle();
 
-      // 开着：树没了，改成一级子文件夹 + 根目录散文件，每行右侧一个复选框。
-      expect(find.byKey(const Key('compress-node-Docs')), findsNothing);
+      // 开着：树保留（一级行仍是加密下拉，子层仍是高频星标），一级行末尾
+      // 多一个勾选框。
+      expect(find.byKey(const Key('compress-node-Docs')), findsOneWidget);
+      expect(find.byKey(const Key('compress-scope-Docs')), findsOneWidget);
+
+      // 一级子文件夹 + 根目录散文件都有勾选框，且默认全不勾。
       for (final name in ['Docs', 'Pics', 'cache', 'a.txt', 'b.txt']) {
         expect(
-          find.byKey(Key('compress-pick-$name')),
+          find.byKey(Key('compress-pick-check-$name')),
           findsOneWidget,
           reason: '清单里应该有 $name',
         );
@@ -357,6 +362,17 @@ void main() {
         );
         expect(box.value, isFalse, reason: '$name 默认不该被勾选');
       }
+
+      // 子层不给勾选框：白名单只认一级，给了会让人以为能单独挑子目录。
+      // 但子层的高频星标照旧可用——勾选模式不影响高频标记。
+      await tester.tap(find.byKey(const Key('compress-expand-Docs')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('compress-node-Docs/Hot')), findsOneWidget);
+      expect(find.byKey(const Key('compress-star-Docs/Hot')), findsOneWidget);
+      expect(
+        find.byKey(const Key('compress-pick-check-Docs/Hot')),
+        findsNothing,
+      );
     });
 
     testWidgets('只勾一个文件夹与一个散文件：保存后配置里只有这两项', (tester) async {

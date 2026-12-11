@@ -1489,7 +1489,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compressOnlySelectedListHint =>
-      '勾选要压缩的文件夹和要复制的文件；没勾选的一律跳过，排除规则仍然生效。';
+      '在树的一级行上勾选要压缩的文件夹、要复制的文件；没勾选的一律跳过，排除规则仍然生效。';
 
   @override
   String get compressSelectionRequired => '请至少勾选一个要压缩的文件夹或文件';

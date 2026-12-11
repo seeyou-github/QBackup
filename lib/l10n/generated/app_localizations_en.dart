@@ -1526,7 +1526,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compressOnlySelectedListHint =>
-      'Check the folders to compress and the files to copy; anything unchecked is skipped. Exclude rules still apply.';
+      'Tick the top-level rows you want compressed or copied; anything unchecked is skipped. Exclude rules still apply.';
 
   @override
   String get compressSelectionRequired =>

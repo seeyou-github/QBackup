@@ -455,8 +455,8 @@ class _CompressTaskEditorPageState
               ),
             ),
             const SizedBox(height: 20),
-            // 「仅压缩选中的文件夹」必须在「选择压缩内容」上方：它决定下面
-            // 那块到底显示文件树还是勾选清单。
+            // 「仅压缩选中的文件夹」必须在「选择压缩内容」上方：它决定树上的
+            // 一级行要不要带勾选框。
             SwitchListTile(
               key: const Key('compress-task-only-selected'),
               contentPadding: EdgeInsets.zero,
@@ -479,27 +479,19 @@ class _CompressTaskEditorPageState
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               )
-            else if (controller != null && controller.onlySelected) ...[
-              if (controller.selectionItems.isEmpty)
-                _emptySourceHint(l10n)
-              else ...[
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text(
-                    l10n.compressOnlySelectedListHint,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-                for (final item in controller.selectionItems)
-                  _buildPickRow(context, l10n, controller, item),
-              ],
-            ] else if (controller == null || controller.roots.isEmpty)
+            else if (controller == null ||
+                (controller.roots.isEmpty &&
+                    (!controller.onlySelected ||
+                        controller.selectionItems.isEmpty)))
               _emptySourceHint(l10n)
             else ...[
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Text(
-                  l10n.compressSelectContentHint,
+                  // 勾选模式换了口径：不再「默认全压」，而是「勾了才压」。
+                  controller.onlySelected
+                      ? l10n.compressOnlySelectedListHint
+                      : l10n.compressSelectContentHint,
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
@@ -533,13 +525,10 @@ class _CompressTaskEditorPageState
       };
 
   /// 标题行：左侧「选择压缩内容」，右侧折叠按钮（不再有全选）。
-  ///
-  /// 勾选模式下是平铺清单，没有可折叠的层级，按钮直接不显示。
   Widget _treeHeader(
     AppLocalizations l10n,
     CompressTaskEditorController? controller,
   ) {
-    final flat = controller?.onlySelected ?? false;
     return Row(
       children: [
         Expanded(
@@ -548,23 +537,22 @@ class _CompressTaskEditorPageState
             style: Theme.of(context).textTheme.titleSmall,
           ),
         ),
-        if (!flat)
-          TextButton(
-            key: const Key('compress-task-collapse'),
-            onPressed: controller == null
-                ? null
-                : () => setState(() {
-                    if (_expanded.isEmpty) {
-                      for (final root in controller.roots) {
-                        _expandAll(root);
-                      }
-                    } else {
-                      _expanded.clear();
-                      _revealed.clear();
+        TextButton(
+          key: const Key('compress-task-collapse'),
+          onPressed: controller == null
+              ? null
+              : () => setState(() {
+                  if (_expanded.isEmpty) {
+                    for (final root in controller.roots) {
+                      _expandAll(root);
                     }
-                  }),
-            child: Text(l10n.compressCollapseAll),
-          ),
+                  } else {
+                    _expanded.clear();
+                    _revealed.clear();
+                  }
+                }),
+          child: Text(l10n.compressCollapseAll),
+        ),
       ],
     );
   }
@@ -577,10 +565,19 @@ class _CompressTaskEditorPageState
     }
   }
 
+  /// 当前可见的树行：只把「已展开且已加载」的节点摊平，未展开的分支不产生行。
+  ///
+  /// 勾选模式额外把根目录散文件挂在树的末尾，按一级行处理：它们不参与压缩，
+  /// 但可以被勾选后复制过去，所以必须出现在同一张清单里。
   List<_TreeRow> _visibleRows(CompressTaskEditorController controller) {
     final rows = <_TreeRow>[];
     for (final root in controller.roots) {
       _flatten(root, 0, true, rows);
+    }
+    if (controller.onlySelected) {
+      for (final item in controller.selectionItems) {
+        if (!item.isDirectory) rows.add(_LooseFileRow(node: item));
+      }
     }
     return rows;
   }
@@ -633,11 +630,74 @@ class _CompressTaskEditorPageState
     AppLocalizations l10n,
     CompressTaskEditorController controller,
     _TreeRow row,
+  ) => switch (row) {
+    _MoreRow() => _buildMoreRow(l10n, row),
+    _LooseFileRow() => _buildLooseFileRow(context, l10n, controller, row),
+    _NodeRow() => _buildNodeRow(context, l10n, controller, row),
+  };
+
+  /// 勾选模式下的根目录散文件行：只有图标、名字、排除标签和最右侧的勾选框。
+  ///
+  /// 散文件不压缩，所以既没有加密下拉也没有高频星标——那两个都只对「打成
+  /// 一个包」的文件夹才有意义。
+  Widget _buildLooseFileRow(
+    BuildContext context,
+    AppLocalizations l10n,
+    CompressTaskEditorController controller,
+    _LooseFileRow row,
   ) {
-    if (row is _MoreRow) {
-      return _buildMoreRow(l10n, row);
-    }
-    final nodeRow = row as _NodeRow;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final node = row.node;
+    final excluded = !node.selectable;
+    final dim = theme.disabledColor;
+
+    return Container(
+      key: Key('compress-node-${node.relPath}'),
+      margin: const EdgeInsets.symmetric(vertical: 1),
+      decoration: excluded
+          ? BoxDecoration(
+              border: Border.all(color: scheme.outlineVariant),
+              borderRadius: BorderRadius.circular(6),
+              color: scheme.surfaceContainerHighest.withAlpha(40),
+            )
+          : null,
+      child: Row(
+        children: [
+          const SizedBox(width: 40),
+          Icon(
+            Icons.description,
+            size: 18,
+            color: excluded ? dim : scheme.primary,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              node.name,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: excluded ? dim : null),
+            ),
+          ),
+          if (excluded)
+            _Tag(label: l10n.compressExcludedTag, color: scheme.outline),
+          Checkbox(
+            key: Key('compress-pick-check-${node.relPath}'),
+            value: controller.isItemSelected(node.relPath),
+            onChanged: excluded
+                ? null
+                : (_) => controller.toggleItem(node.relPath),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNodeRow(
+    BuildContext context,
+    AppLocalizations l10n,
+    CompressTaskEditorController controller,
+    _NodeRow nodeRow,
+  ) {
     final node = nodeRow.node;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -645,6 +705,9 @@ class _CompressTaskEditorPageState
     final expanded = _expanded.contains(node.relPath);
     final hasChildren = node.children.isNotEmpty;
     final dim = theme.disabledColor;
+    // 勾选模式只在一级行上给勾选框：白名单只认一级，子层的「选/不选」
+    // 由所属的一级文件夹整体决定，给子层也放一个会让人以为能单独挑。
+    final pickable = controller.onlySelected && nodeRow.isRoot;
 
     return Container(
       key: Key('compress-node-${node.relPath}'),
@@ -724,6 +787,14 @@ class _CompressTaskEditorPageState
               ),
               onPressed: () => controller.toggleHighFrequency(node.relPath),
             ),
+          if (pickable)
+            Checkbox(
+              key: Key('compress-pick-check-${node.relPath}'),
+              value: controller.isItemSelected(node.relPath),
+              onChanged: excluded
+                  ? null
+                  : (_) => controller.toggleItem(node.relPath),
+            ),
         ],
       ),
     );
@@ -746,99 +817,6 @@ class _CompressTaskEditorPageState
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
-      ),
-    );
-  }
-
-  /// 勾选模式下的一行：一级子文件夹或根目录散文件，右侧一个复选框。
-  ///
-  /// 与文件树不同，这里没有层级、也没有三态——每一项就是「压 / 不压」
-  /// （散文件是「复制 / 不复制」）的二选一，勾了才算数。
-  Widget _buildPickRow(
-    BuildContext context,
-    AppLocalizations l10n,
-    CompressTaskEditorController controller,
-    SelectionNode item,
-  ) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final excluded = !item.selectable;
-    final dim = theme.disabledColor;
-    final selected = controller.isItemSelected(item.relPath);
-
-    return Container(
-      key: Key('compress-pick-${item.relPath}'),
-      margin: const EdgeInsets.symmetric(vertical: 1),
-      decoration: excluded
-          ? BoxDecoration(
-              border: Border.all(color: scheme.outlineVariant),
-              borderRadius: BorderRadius.circular(6),
-              color: scheme.surfaceContainerHighest.withAlpha(40),
-            )
-          : null,
-      child: InkWell(
-        onTap: excluded ? null : () => controller.toggleItem(item.relPath),
-        child: Row(
-          children: [
-            Icon(
-              item.isDirectory ? Icons.folder : Icons.description,
-              size: 18,
-              color: excluded ? dim : scheme.primary,
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                item.name,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: excluded ? dim : null),
-              ),
-            ),
-            if (excluded)
-              _Tag(label: l10n.compressExcludedTag, color: scheme.outline),
-            // 加密范围与高频只对文件夹有意义：散文件是原样复制的，既不打包
-            // 也没有「高频包」这一说。
-            if (item.isDirectory)
-              DropdownButton<ZipEncryptScope>(
-                key: Key('compress-pick-scope-${item.relPath}'),
-                value: controller.scopeOf(item.relPath),
-                underline: const SizedBox.shrink(),
-                style: theme.textTheme.bodySmall,
-                items: [
-                  for (final scope in ZipEncryptScope.values)
-                    DropdownMenuItem(
-                      value: scope,
-                      child: Text(_scopeLabel(l10n, scope)),
-                    ),
-                ],
-                onChanged: (value) {
-                  if (value != null) controller.setScope(item.relPath, value);
-                },
-              ),
-            if (item.isDirectory)
-              IconButton(
-                key: Key('compress-pick-star-${item.relPath}'),
-                visualDensity: VisualDensity.compact,
-                tooltip: l10n.compressHotTag,
-                icon: Icon(
-                  controller.isHighFrequency(item.relPath)
-                      ? Icons.star
-                      : Icons.star_border,
-                  size: 18,
-                  color: controller.isHighFrequency(item.relPath)
-                      ? Colors.amber
-                      : null,
-                ),
-                onPressed: () => controller.toggleHighFrequency(item.relPath),
-              ),
-            Checkbox(
-              key: Key('compress-pick-check-${item.relPath}'),
-              value: selected,
-              onChanged: excluded
-                  ? null
-                  : (_) => controller.toggleItem(item.relPath),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1039,6 +1017,13 @@ class _MoreRow extends _TreeRow {
   final String parentPath;
   final int remaining;
   final int visible;
+}
+
+/// 勾选模式下挂在树末尾的根目录散文件：一级行，但不是压缩单元。
+class _LooseFileRow extends _TreeRow {
+  const _LooseFileRow({required this.node}) : super(0);
+
+  final SelectionNode node;
 }
 
 /// 树里的小标签：高频 / 排除。

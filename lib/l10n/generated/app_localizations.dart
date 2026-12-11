@@ -2795,7 +2795,7 @@ abstract class AppLocalizations {
   /// No description provided for @compressOnlySelectedListHint.
   ///
   /// In zh, this message translates to:
-  /// **'勾选要压缩的文件夹和要复制的文件；没勾选的一律跳过，排除规则仍然生效。'**
+  /// **'在树的一级行上勾选要压缩的文件夹、要复制的文件；没勾选的一律跳过，排除规则仍然生效。'**
   String get compressOnlySelectedListHint;
 
   /// No description provided for @compressSelectionRequired.
