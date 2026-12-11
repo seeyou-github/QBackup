@@ -1666,16 +1666,21 @@ class ScenarioRunner {
     final cfg = await _resolve(task);
     final service = container.read(remoteServiceProvider);
     final rules = await container.read(globalExcludesProvider.future);
+    // 与真正跑任务、以及界面上的差异页保持一致：`.Delete` 恒定排除，
+    // 否则预览会把垃圾箱里的东西列成「将被删除」。
     final excludes = ExcludeRuleEngine(
       global: rules,
       task: task.compress?.exclude,
+      builtinDirs: const [SyncTrash.dirName],
     );
     final local = await const LocalScanner().scan(
       task.local.path,
       excludes: excludes,
     );
-    final remote = await RemoteScanner(list: (path) => service.list(cfg, path))
-        .scan(task.remote.path);
+    final remote = await RemoteScanner(
+      list: (path) => service.list(cfg, path),
+      excludes: excludes,
+    ).scan(task.remote.path);
 
     final store = SyncSnapshotStore(
       service: service,

@@ -76,8 +76,9 @@
         "maxDelete": 1
       }
     },
-    { "op": "run", "id": "cli-opt-guard", "expectError": "run.maxDelete" },
-    { "op": "fs.expect", "path": "${root}/guard-dst/o1.txt", "exists": true },
+    { "op": "log", "message": "预置快照：guard-dst 有 3 个文件，没有记账会先被三态判定拦下" },
+    { "op": "snapshot.seed", "id": "cli-opt-guard" },
+    { "op": "run", "id": "cli-opt-guard", "expectError": "run.maxDelete" },    { "op": "fs.expect", "path": "${root}/guard-dst/o1.txt", "exists": true },
 
     { "op": "log", "message": "关掉删除保护后同样场景应放行" },
     {
