@@ -316,4 +316,69 @@ void main() {
       throwsA(isA<AppError>().having((e) => e.code, 'code', 'run.maxDelete')),
     );
   });
+
+  test('空文件夹也压出包，且第二轮不再重建', () async {
+    await Directory('${localDir.path}/Empty').create();
+    const roots = [
+      RootSelection(relPath: 'Camera'),
+      RootSelection(relPath: 'Docs'),
+      RootSelection(relPath: 'Empty'),
+    ];
+
+    final first = await run(cfg: config(roots: roots));
+
+    expect(first.failed, isEmpty);
+    expect(
+      first.plan.artifacts.map((a) => a.artifactName),
+      contains('Empty.zip'),
+    );
+    expect(File('${outputDir.path}/Empty.zip').existsSync(), isTrue);
+    // 清单里不该记入那个目录条目：记进去下一轮就会被当成「文件被删」。
+    final snapshot = await store.load('t1');
+    expect(snapshot!.artifacts['Empty.zip']!.files, isEmpty);
+
+    remote.uploads.clear();
+    final second = await run(cfg: config(roots: roots));
+    expect(second.uploaded, isEmpty);
+    expect(second.failed, isEmpty);
+  });
+
+  test('取消勾选的根：旧包留在远端，不进待清理清单', () async {
+    await run(cfg: config());
+    remote.uploads.clear();
+
+    final result = await run(
+      cfg: config(
+        roots: const [
+          RootSelection(relPath: 'Camera'),
+          RootSelection(relPath: 'Docs', selected: false),
+        ],
+      ),
+    );
+
+    // 内容没变，只省掉 Docs 的维护：不该判定为删包。
+    expect(result.plan.staleArtifacts, isEmpty);
+    expect(result.deleted, isEmpty);
+    expect(remote.deletes, isEmpty);
+    expect(result.uploaded, isEmpty);
+  });
+
+  test('勾选白名单：没勾的一级文件夹不产包', () async {
+    final result = await run(
+      cfg: CompressConfig(
+        outputPath: outputDir.path,
+        roots: const [
+          RootSelection(relPath: 'Camera'),
+          RootSelection(relPath: 'Docs', selected: false),
+        ],
+        onlySelected: true,
+        selectedItems: const {'Camera'},
+      ),
+    );
+
+    expect(result.plan.artifacts.map((a) => a.artifactName).toSet(), {
+      'Camera.zip',
+    });
+    expect(result.uploaded, ['Camera.zip']);
+  });
 }

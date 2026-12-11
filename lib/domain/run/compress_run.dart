@@ -462,13 +462,16 @@ class CompressRunService {
         sha256: await _hashIfExists(file),
         size: await _sizeIfExists(file),
         files: {
+          // 目录条目不是「文件」：记进清单的话，下一轮会把它当成一个已被删除
+          // 的文件，把空文件夹的包判成「有变动」而反复重建。
           for (final entry in artifact.entries)
-            entry.entryName: FsEntry(
-              path: entry.entryName,
-              isDirectory: false,
-              size: entry.size,
-              modified: entry.modifiedAt,
-            ),
+            if (!entry.isDirectory)
+              entry.entryName: FsEntry(
+                path: entry.entryName,
+                isDirectory: false,
+                size: entry.size,
+                modified: entry.modifiedAt,
+              ),
         },
       );
     }

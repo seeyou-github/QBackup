@@ -24,6 +24,8 @@ CompressConfig _config({
   bool directStore = true,
   ExcludeRuleSet exclude = const ExcludeRuleSet(),
   PasswordSpec? password,
+  bool onlySelected = false,
+  Set<String> selectedItems = const <String>{},
 }) => CompressConfig(
   outputPath: 'D:/Backup',
   roots:
@@ -35,6 +37,8 @@ CompressConfig _config({
   directStore: directStore,
   exclude: exclude,
   password: password,
+  onlySelected: onlySelected,
+  selectedItems: selectedItems,
 );
 
 CompressPlan _plan({
@@ -491,6 +495,91 @@ void main() {
 
       expect(artifact.entries.single.srcPath, 'D:/Photos/Camera/2024/a.jpg');
       expect(artifact.entries.single.entryName, 'Camera/2024/a.jpg');
+    });
+  });
+
+  group('空文件夹与勾选白名单', () {
+    test('磁盘上存在但一个文件都没有：产一个只含目录条目的包', () {
+      final plan = _plan(
+        config: _config(roots: const [RootSelection(relPath: 'Empty')]),
+        local: _m([_dir('Empty')]),
+      );
+
+      final artifact = plan.artifacts.single;
+      expect(artifact.artifactName, 'Empty.zip');
+      expect(artifact.reason, RebuildReason.firstRun);
+      final entry = artifact.entries.single;
+      expect(entry.isDirectory, isTrue);
+      expect(entry.entryName, 'Empty/');
+      expect(artifact.totalBytes, 0);
+      // 空包没有文件，清单里也就没有可记的条目，下一轮不会判成「有变动」。
+      expect(plan.fileTargets, isEmpty);
+    });
+
+    test('空文件夹的包已存在且清单为空文件时不再重建', () {
+      final plan = _plan(
+        config: _config(roots: const [RootSelection(relPath: 'Empty')]),
+        local: _m([_dir('Empty')]),
+        previous: const CompressSnapshot(
+          artifacts: {'Empty.zip': ArtifactState(name: 'Empty.zip', size: 200)},
+        ),
+        presence: const {'Empty.zip': ArtifactPresence(exists: true)},
+      );
+
+      expect(plan.artifacts, isEmpty);
+      expect(plan.upToDate.single.artifactName, 'Empty.zip');
+    });
+
+    test('目录连条目都没有：不产包，按旧产物清理', () {
+      final plan = _plan(
+        config: _config(roots: const [RootSelection(relPath: 'Gone')]),
+        local: _m([_dir('Camera')]),
+        previous: const CompressSnapshot(
+          artifacts: {'Gone.zip': ArtifactState(name: 'Gone.zip', size: 5)},
+        ),
+      );
+
+      expect(plan.artifacts, isEmpty);
+      expect(plan.staleArtifacts, ['Gone.zip']);
+    });
+
+    test('没勾的一级文件夹整块跳过，旧包不进待清理清单', () {
+      final plan = _plan(
+        config: _config(
+          roots: const [
+            RootSelection(relPath: 'Camera'),
+            RootSelection(relPath: 'Docs', selected: false),
+          ],
+          onlySelected: true,
+          selectedItems: {'Camera'},
+        ),
+        local: _tree(),
+        previous: CompressSnapshot(
+          artifacts: {
+            'Docs.zip': ArtifactState(
+              name: 'Docs.zip',
+              size: 10,
+              files: {'Docs/report.pdf': _file('Docs/report.pdf')},
+            ),
+          },
+        ),
+      );
+
+      expect(plan.artifacts.map((a) => a.artifactName), ['Camera.zip']);
+      // 用户只是把 Docs 移出范围：远端那个包该留着，两侧口径必须一致。
+      expect(plan.staleArtifacts, isEmpty);
+      expect(plan.deletedCount, 0);
+    });
+
+    test('根目录散文件不参与压缩', () {
+      final plan = _plan(
+        config: _config(roots: const [RootSelection(relPath: 'Camera')]),
+        local: _m([_file('Camera/2024/a.jpg'), _file('note.txt')]),
+      );
+
+      expect(plan.artifacts.single.entries.map((e) => e.entryName), [
+        'Camera/2024/a.jpg',
+      ]);
     });
   });
 }

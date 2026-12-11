@@ -244,12 +244,26 @@ class CompressPlanner {
 
     // 1) 按一级子文件夹归类；排除规则在归类时生效。
     final byRoot = <String, List<FsEntry>>{};
+    // 磁盘上确实存在的一级子文件夹。扫描结果里目录本身也是条目，空文件夹靠它
+    // 才能和「已经删掉的目录」区分开——两者在文件集合里都看不见。
+    final existingRoots = <String>{
+      for (final entry in local.values)
+        if (entry.isDirectory && PathUtils.segments(entry.path).length == 1)
+          PathUtils.segments(entry.path).first,
+    };
     var excludedFiles = 0;
     final files = local.values.where((entry) => !entry.isDirectory).toList()
       ..sort((a, b) => a.path.compareTo(b.path));
     for (final entry in files) {
       final segments = PathUtils.segments(entry.path);
-      if (segments.isEmpty) continue;
+      // 根目录下的散文件不参与压缩：它们由复制逻辑单独处理。
+      if (segments.length < 2) continue;
+      // 勾选模式下白名单只认一级：没勾的一级子文件夹整块跳过，里面的文件既
+      // 不进包，也不会被当成「本次要处理的内容」。口径与详情页一致。
+      if (config.onlySelected &&
+          !config.selectedItems.contains(segments.first)) {
+        continue;
+      }
       if (excludeEngine.evaluate(entry.path, isDir: false).excluded) {
         excludedFiles++;
         continue;
@@ -281,6 +295,9 @@ class CompressPlanner {
         continue;
       }
 
+      // 空文件夹：目录确实在磁盘上，但一个文件都扫不出来。
+      final emptyRoot = rootFiles.isEmpty && existingRoots.contains(rootPath);
+
       final included = _applyWhitelist(
         rootFiles,
         rootPath,
@@ -303,7 +320,10 @@ class CompressPlanner {
         final kindFiles = kind == CompressArtifactKind.hot
             ? hotFiles
             : normalFiles;
-        if (kindFiles.isEmpty) continue;
+        // 空文件夹只产普通包（没有文件可分高频）；有文件的根照旧跳过空集合。
+        final onlyDirectoryEntry =
+            emptyRoot && kind == CompressArtifactKind.normal;
+        if (kindFiles.isEmpty && !onlyDirectoryEntry) continue;
 
         final encrypted = _encryptedFor(root.encrypt, kind);
         final name = config.artifactName(
@@ -314,16 +334,20 @@ class CompressPlanner {
         produced.add(name);
         rootArtifactNames.add(name);
 
-        final entries = [
-          for (final file in kindFiles)
-            ZipEntryPlan(
-              srcPath: _sourcePath(localRootPath, file.path),
-              entryName: file.path,
-              size: file.size,
-              modifiedAt: file.modified,
-              store: config.directStore && _isDirectStore(file.path),
-            ),
-        ];
+        // 空文件夹压出来的包里只有一个目录条目：解压时据此还原空目录，
+        // 否则产物就是一个什么都没有的 zip，用户看不出区别。
+        final entries = onlyDirectoryEntry
+            ? [ZipEntryPlan.directory(entryName: '$rootPath/')]
+            : [
+                for (final file in kindFiles)
+                  ZipEntryPlan(
+                    srcPath: _sourcePath(localRootPath, file.path),
+                    entryName: file.path,
+                    size: file.size,
+                    modifiedAt: file.modified,
+                    store: config.directStore && _isDirectStore(file.path),
+                  ),
+              ];
 
         final state = previous?.artifacts[name];
         final reason = _rebuildReason(
@@ -379,6 +403,15 @@ class CompressPlanner {
 
     // 统一判定旧产物：清单由本任务独占，凡上次产出而本次未产出的都是旧产物
     // （未选中根、被删掉的根、后缀/加密改名、根内容清空都走这条路径）。
+    //
+    // 例外是「被移出范围的根」：勾选模式下用户取消勾选某个一级文件夹，只是
+    // 让它不再参与压缩，并不等于要删掉远端已有的包。详情页同样不为它出行，
+    // 两边口径必须一致，否则会出现「预览 0 个待删、执行后包没了」。
+    final outOfScope = <String>{
+      for (final root in config.roots)
+        if (!root.selected)
+          ..._expectedArtifactNames(config, PathUtils.normalize(root.relPath)),
+    };
     if (previous != null) {
       final seen = <String>{
         for (final change in changes)
@@ -387,6 +420,7 @@ class CompressPlanner {
       };
       for (final entry in previous.artifacts.entries) {
         if (produced.contains(entry.key)) continue;
+        if (outOfScope.contains(entry.key)) continue;
         stale.add(entry.key);
         // 旧产物整体不再产出时，其下的文件对差异视图而言就是删除；
         // 这些文件不会出现在任何当前根的比对里（根被删/被取消选中）。

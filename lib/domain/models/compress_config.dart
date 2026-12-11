@@ -200,7 +200,12 @@ class CompressConfig {
   List<String> validate() {
     final errors = <String>[];
     if (outputPath.trim().isEmpty) errors.add('compress.outputPath.empty');
-    if (roots.isEmpty) errors.add('compress.roots.empty');
+    // 勾选模式下「一个根都没选中」同样是空任务：散文件只复制、不压缩，
+    // 一个选中的一级文件夹都没有就永远产不出包。
+    if (roots.isEmpty ||
+        (onlySelected && roots.every((root) => !root.selected))) {
+      errors.add('compress.roots.empty');
+    }
     if (selectionEmpty) errors.add('compress.selection.empty');
 
     final seen = <String>{};

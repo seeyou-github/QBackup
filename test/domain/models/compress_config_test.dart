@@ -244,5 +244,18 @@ void main() {
         isTrue,
       );
     });
+
+    test('勾选模式下根全被标成未选中 → roots.empty（散文件压不出包）', () {
+      const config = CompressConfig(
+        outputPath: 'D:/Out',
+        roots: [
+          RootSelection(relPath: 'a', selected: false),
+          RootSelection(relPath: 'b', selected: false),
+        ],
+        onlySelected: true,
+        selectedItems: {'note.txt'},
+      );
+      expect(config.validate(), contains('compress.roots.empty'));
+    });
   });
 }
