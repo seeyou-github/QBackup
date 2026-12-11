@@ -15,7 +15,6 @@ Task buildTask({
   CompressConfig? compress,
   RemoteTarget remote = const WebDavTarget(remoteId: 'r1', path: 'backup'),
   int maxDelete = 500,
-  double sortOrder = 0,
   DateTime? createdAt,
 }) => Task(
   id: id,
@@ -30,7 +29,6 @@ Task buildTask({
   deleteGuardEnabled: false,
   maxDelete: maxDelete,
   modifyWindow: const Duration(milliseconds: 2000),
-  sortOrder: sortOrder,
   createdAt: createdAt ?? DateTime.utc(2026, 1, 1),
   updatedAt: DateTime.utc(2026, 1, 2),
 );
@@ -95,34 +93,20 @@ void main() {
     expect((loaded.remote as LanTarget).deviceId, 'd1');
   });
 
-  test('列表按 sortOrder 升序、创建时间兜底', () async {
+  test('列表按名称排序，大小写不敏感', () async {
     await repo.insert(
-      buildTask(
-        id: 'late',
-        name: '置底',
-        sortOrder: 2,
-        createdAt: DateTime.utc(2026, 1, 1),
-      ),
+      buildTask(id: 'b', name: 'beta', createdAt: DateTime.utc(2026, 1, 1)),
     );
     await repo.insert(
-      buildTask(
-        id: 'second',
-        name: '第二',
-        sortOrder: 0,
-        createdAt: DateTime.utc(2026, 1, 3),
-      ),
+      buildTask(id: 'a', name: 'Alpha', createdAt: DateTime.utc(2026, 1, 3)),
     );
     await repo.insert(
-      buildTask(
-        id: 'first',
-        name: '第一',
-        sortOrder: 0,
-        createdAt: DateTime.utc(2026, 1, 2),
-      ),
+      buildTask(id: 'a2', name: 'alpha', createdAt: DateTime.utc(2026, 1, 2)),
     );
 
     final ids = [for (final task in await repo.list()) task.id];
-    expect(ids, ['first', 'second', 'late']);
+    // 与创建顺序无关：Alpha / alpha 折成同一个名字后相邻，再用码点定先后。
+    expect(ids, ['a', 'a2', 'b']);
   });
 
   test('nameExists 忽略自身', () async {
@@ -146,15 +130,5 @@ void main() {
     await repo.delete('t1');
     expect(await repo.list(), isEmpty);
     expect(await repo.findById('t1'), isNull);
-  });
-
-  test('reorder 按列表顺序写 sortOrder', () async {
-    await repo.insert(buildTask(id: 'a', name: 'A'));
-    await repo.insert(buildTask(id: 'b', name: 'B', sortOrder: 1));
-    await repo.insert(buildTask(id: 'c', name: 'C', sortOrder: 2));
-
-    await repo.reorder(['c', 'a', 'b']);
-    final ids = [for (final task in await repo.list()) task.id];
-    expect(ids, ['c', 'a', 'b']);
   });
 }

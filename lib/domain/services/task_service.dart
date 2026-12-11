@@ -12,11 +12,9 @@ abstract class TaskService {
   Future<Task> update(Task task);
 
   Future<void> delete(String id);
-
-  Future<void> reorder(List<String> idsInOrder);
 }
 
-/// 基于 [TaskRepository] 的实现：字段校验、名称唯一、时间戳与置顶排序。
+/// 基于 [TaskRepository] 的实现：字段校验、名称唯一、时间戳。
 class TaskServiceImpl implements TaskService {
   TaskServiceImpl(
     this._repo, {
@@ -95,9 +93,6 @@ class TaskServiceImpl implements TaskService {
     }
     AppLogger.instance.info('task', 'delete', {'taskId': id});
   }
-
-  @override
-  Future<void> reorder(List<String> idsInOrder) => _repo.reorder(idsInOrder);
 
   void _ensureValid(Task task) {
     final errors = task.validate();

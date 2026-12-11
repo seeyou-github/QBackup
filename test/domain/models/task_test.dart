@@ -18,7 +18,6 @@ Task makeTask({
   bool deleteGuardEnabled = true,
   int maxDelete = 500,
   Duration modifyWindow = const Duration(seconds: 1),
-  double sortOrder = 0,
 }) => Task(
   id: id,
   name: name,
@@ -32,7 +31,6 @@ Task makeTask({
   deleteGuardEnabled: deleteGuardEnabled,
   maxDelete: maxDelete,
   modifyWindow: modifyWindow,
-  sortOrder: sortOrder,
   createdAt: DateTime.utc(2026, 1, 1, 8),
   updatedAt: DateTime.utc(2026, 1, 2, 9, 30),
 );
@@ -157,10 +155,6 @@ void main() {
         makeTask(modifyWindow: const Duration(seconds: -1)).validate(),
         contains('task.modifyWindow.negative'),
       );
-      expect(
-        makeTask(sortOrder: double.nan).validate(),
-        contains('task.sortOrder.nan'),
-      );
     });
   });
 
@@ -172,7 +166,6 @@ void main() {
         deleteGuardEnabled: false,
         maxDelete: 120,
         modifyWindow: const Duration(milliseconds: 2000),
-        sortOrder: 1.5,
       );
       final decoded = Task.fromJson(task.toJson());
       expect(decoded.toJson(), task.toJson());

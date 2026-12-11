@@ -432,9 +432,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Marks the run as cancelled. Files already transferred are kept.';
 
   @override
-  String get pinTask => 'Pin to top';
-
-  @override
   String get deleteTask => 'Delete task';
 
   @override

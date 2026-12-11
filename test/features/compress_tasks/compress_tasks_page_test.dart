@@ -206,7 +206,7 @@ void main() {
     expect(find.text('detail:压缩任务'), findsOneWidget);
   });
 
-  testWidgets('更多菜单是编辑 / 置顶 / 删除', (tester) async {
+  testWidgets('更多菜单是编辑 / 删除', (tester) async {
     final service = FakeTaskService([_compressTask('c1')]);
     await _pump(tester, service: service);
 
@@ -214,9 +214,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('编辑压缩任务'), findsOneWidget);
-    expect(find.text('置顶'), findsOneWidget);
     expect(find.text('删除'), findsOneWidget);
     expect(find.text('检测变化'), findsNothing);
+    // 「置顶」已下线：顺序由任务名称决定，不再提供手工排序。
+    expect(find.text('置顶'), findsNothing);
 
     await tester.tap(find.text('编辑压缩任务'));
     await tester.pumpAndSettle();
@@ -264,7 +265,7 @@ void main() {
 
     final buttonRect = tester.getRect(button);
     final items = find.byType(PopupMenuItem<String>);
-    expect(items, findsNWidgets(3));
+    expect(items, findsNWidgets(2));
     final menuRect = tester
         .getRect(items.last)
         .expandToInclude(tester.getRect(items.first));
@@ -283,7 +284,7 @@ void main() {
     expect(find.text('edit:new'), findsOneWidget);
   });
 
-  testWidgets('置顶与删除会写回任务服务', (tester) async {
+  testWidgets('删除会写回任务服务', (tester) async {
     final service = FakeTaskService([
       _compressTask('c1', name: 'A'),
       _compressTask('c2', name: 'B'),
@@ -292,8 +293,13 @@ void main() {
 
     await tester.tap(find.byKey(const Key('compress-task-more-c2')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('置顶'));
+    await tester.tap(find.text('删除').last);
     await tester.pumpAndSettle();
-    expect(service.reorderCalls.single, ['c2', 'c1']);
+    expect(find.text('删除压缩任务'), findsOneWidget);
+    // 确认按钮也叫「删除」，此时菜单已关，剩下的就是对话框那颗。
+    await tester.tap(find.text('删除').last);
+    await tester.pumpAndSettle();
+
+    expect(service.deleted, ['c2']);
   });
 }

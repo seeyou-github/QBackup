@@ -878,12 +878,6 @@ abstract class AppLocalizations {
   /// **'将把该运行标记为已取消，已完成的文件保留。'**
   String get abandonRunBody;
 
-  /// No description provided for @pinTask.
-  ///
-  /// In zh, this message translates to:
-  /// **'置顶'**
-  String get pinTask;
-
   /// No description provided for @deleteTask.
   ///
   /// In zh, this message translates to:

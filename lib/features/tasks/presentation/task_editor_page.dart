@@ -355,7 +355,6 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
       deleteGuardEnabled: _initial?.deleteGuardEnabled ?? true,
       maxDelete: _initial?.maxDelete ?? 500,
       modifyWindow: _initial?.modifyWindow ?? const Duration(seconds: 1),
-      sortOrder: _initial?.sortOrder ?? 0,
       createdAt: _initial?.createdAt ?? now,
       updatedAt: now,
     );

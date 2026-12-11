@@ -144,7 +144,7 @@ void main() {
     expect(find.text('检测差异'), findsNothing);
   });
 
-  testWidgets('more menu lists diff, edit, pin and delete', (tester) async {
+  testWidgets('more menu lists diff, edit and delete', (tester) async {
     await tester.pumpWidget(_app(service: FakeTaskService([_task('a')])));
     await tester.pumpAndSettle();
 
@@ -153,42 +153,11 @@ void main() {
 
     expect(find.text('检测差异'), findsOneWidget);
     expect(find.text('编辑任务'), findsOneWidget);
-    expect(find.text('置顶'), findsOneWidget);
     expect(find.text('删除任务'), findsOneWidget);
+    // 「置顶」已下线：顺序由任务名称决定，不再提供手工排序。
+    expect(find.text('置顶'), findsNothing);
     // 运行中才有的停止入口不再出现在菜单里，交给右侧按钮。
     expect(find.text('停止'), findsNothing);
-  });
-
-  testWidgets('pin moves the task to the top', (tester) async {
-    final service = FakeTaskService([_task('a'), _task('b')]);
-    await tester.pumpWidget(_app(service: service));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const Key('task-more-b')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('置顶'));
-    await tester.pumpAndSettle();
-
-    expect(service.reorderCalls, [
-      ['b', 'a'],
-    ]);
-    expect(
-      tester.getTopLeft(find.text('b')).dy,
-      lessThan(tester.getTopLeft(find.text('a')).dy),
-    );
-  });
-
-  testWidgets('pin is disabled for the task already on top', (tester) async {
-    final service = FakeTaskService([_task('a'), _task('b')]);
-    await tester.pumpWidget(_app(service: service));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const Key('task-more-a')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('置顶'));
-    await tester.pumpAndSettle();
-
-    expect(service.reorderCalls, isEmpty);
   });
 
   testWidgets('delete asks for confirmation and removes the task', (

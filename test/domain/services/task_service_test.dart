@@ -174,14 +174,12 @@ void main() {
     expect(await repo.list(), isEmpty);
   });
 
-  test('重排按传入顺序生效', () async {
+  test('列表按名称排序，不再受创建顺序影响', () async {
+    final c = await service.create(buildTask(name: 'C'));
     final a = await service.create(buildTask(name: 'A'));
     final b = await service.create(buildTask(name: 'B'));
-    final c = await service.create(buildTask(name: 'C'));
-
-    await service.reorder([c.id, a.id, b.id]);
 
     final ids = [for (final task in await service.list()) task.id];
-    expect(ids, [c.id, a.id, b.id]);
+    expect(ids, [a.id, b.id, c.id]);
   });
 }

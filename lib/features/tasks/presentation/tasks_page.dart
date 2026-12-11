@@ -53,8 +53,7 @@ class TasksPage extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
             itemCount: tasks.length,
             separatorBuilder: (_, _) => const SizedBox(height: 8),
-            itemBuilder: (context, index) =>
-                _TaskCard(task: tasks[index], tasks: tasks, index: index),
+            itemBuilder: (context, index) => _TaskCard(task: tasks[index]),
           );
         },
       ),
@@ -68,17 +67,9 @@ class TasksPage extends ConsumerWidget {
 /// 里更完整，列表上只留用户扫一眼就能分辨的标题。菜单入口也从「右键/长按
 /// 整张卡片」改成卡片右侧的显式按钮——长按在桌面端不好发现，右键更不直观。
 class _TaskCard extends ConsumerStatefulWidget {
-  const _TaskCard({
-    required this.task,
-    required this.tasks,
-    required this.index,
-  });
+  const _TaskCard({required this.task});
 
   final Task task;
-  final List<Task> tasks;
-
-  /// 在当前列表里的位置，用来判断「置顶」是否还有意义。
-  final int index;
 
   @override
   ConsumerState<_TaskCard> createState() => _TaskCardState();
@@ -88,15 +79,6 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
   bool _hovered = false;
 
   Task get task => widget.task;
-
-  Future<void> _pin() async {
-    final others = widget.tasks
-        .map((item) => item.id)
-        .where((id) => id != task.id)
-        .toList();
-    await ref.read(taskServiceProvider).reorder([task.id, ...others]);
-    ref.invalidate(tasksProvider);
-  }
 
   Future<void> _delete() async {
     final l10n = AppLocalizations.of(context)!;
@@ -147,8 +129,6 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
         _openDiff();
       case 'edit':
         context.push('/tasks/edit', extra: task);
-      case 'pin':
-        _pin();
       case 'delete':
         _delete();
     }
@@ -168,13 +148,6 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
         value: 'edit',
         label: l10n.editTask,
         icon: Icons.edit_outlined,
-      ),
-      MenuAction(
-        value: 'pin',
-        label: l10n.pinTask,
-        icon: Icons.vertical_align_top,
-        // 已经在第一条时置顶是空操作，直接置灰。
-        enabled: widget.index > 0,
       ),
       MenuAction(
         value: 'delete',

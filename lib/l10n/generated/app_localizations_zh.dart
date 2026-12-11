@@ -417,9 +417,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get abandonRunBody => '将把该运行标记为已取消，已完成的文件保留。';
 
   @override
-  String get pinTask => '置顶';
-
-  @override
   String get deleteTask => '删除任务';
 
   @override

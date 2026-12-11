@@ -60,11 +60,8 @@ class CompressTasksPage extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
             itemCount: tasks.length,
             separatorBuilder: (_, _) => const SizedBox(height: 8),
-            itemBuilder: (context, index) => _CompressTaskCard(
-              task: tasks[index],
-              tasks: tasks,
-              index: index,
-            ),
+            itemBuilder: (context, index) =>
+                _CompressTaskCard(task: tasks[index]),
           );
         },
       ),
@@ -73,15 +70,9 @@ class CompressTasksPage extends ConsumerWidget {
 }
 
 class _CompressTaskCard extends ConsumerStatefulWidget {
-  const _CompressTaskCard({
-    required this.task,
-    required this.tasks,
-    required this.index,
-  });
+  const _CompressTaskCard({required this.task});
 
   final Task task;
-  final List<Task> tasks;
-  final int index;
 
   @override
   ConsumerState<_CompressTaskCard> createState() => _CompressTaskCardState();
@@ -115,15 +106,6 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
         );
   }
 
-  Future<void> _pin() async {
-    final others = widget.tasks
-        .map((item) => item.id)
-        .where((id) => id != task.id)
-        .toList();
-    await ref.read(taskServiceProvider).reorder([task.id, ...others]);
-    ref.invalidate(tasksProvider);
-  }
-
   Future<void> _delete() async {
     final l10n = AppLocalizations.of(context)!;
     final confirmed = await showDialog<bool>(
@@ -150,7 +132,7 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
     } on AppError catch (error) {
       if (mounted) showAppAlert(context, l10n.saveFailed(error.code ?? ''));
     }
-    // 置顶/删除都要失效上游：列表是 tasksProvider 的派生结果。
+    // 删除后要失效上游：列表是 tasksProvider 的派生结果。
     ref.invalidate(tasksProvider);
   }
 
@@ -167,12 +149,6 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
           icon: Icons.edit_outlined,
         ),
         MenuAction(
-          value: 'pin',
-          label: l10n.pinTask,
-          icon: Icons.vertical_align_top,
-          enabled: widget.index > 0,
-        ),
-        MenuAction(
           value: 'delete',
           label: l10n.delete,
           icon: Icons.delete_outline,
@@ -185,8 +161,6 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
     switch (value) {
       case 'edit':
         context.push('/compress/edit', extra: task);
-      case 'pin':
-        await _pin();
       case 'delete':
         await _delete();
     }

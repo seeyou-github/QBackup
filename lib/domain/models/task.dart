@@ -71,7 +71,6 @@ class Task {
     this.deleteGuardEnabled = true,
     this.maxDelete = 500,
     this.modifyWindow = const Duration(seconds: 1),
-    this.sortOrder = 0,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -88,14 +87,13 @@ class Task {
   final bool deleteGuardEnabled;
   final int maxDelete;
   final Duration modifyWindow;
-  final double sortOrder;
   final DateTime createdAt;
   final DateTime updatedAt;
 
   /// 压缩任务：只把一级子文件夹压成 zip，不做任何同步。
   ///
   /// 与同步任务共用一张表，靠 [mode] 区分——两者的运行、界面、快照完全不同，
-  /// 但「名称/描述/置顶/排序」这些外壳能力没必要各写一份。
+  /// 但「名称/描述/校验」这些外壳能力没必要各写一份。
   bool get isCompress => mode == TransferMode.compress;
 
   Task copyWith({
@@ -112,7 +110,6 @@ class Task {
     bool? deleteGuardEnabled,
     int? maxDelete,
     Duration? modifyWindow,
-    double? sortOrder,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) => Task(
@@ -128,7 +125,6 @@ class Task {
     deleteGuardEnabled: deleteGuardEnabled ?? this.deleteGuardEnabled,
     maxDelete: maxDelete ?? this.maxDelete,
     modifyWindow: modifyWindow ?? this.modifyWindow,
-    sortOrder: sortOrder ?? this.sortOrder,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -182,7 +178,6 @@ class Task {
 
     if (maxDelete < 0) errors.add('task.maxDelete.range');
     if (modifyWindow.isNegative) errors.add('task.modifyWindow.negative');
-    if (sortOrder.isNaN) errors.add('task.sortOrder.nan');
     return errors;
   }
 
@@ -223,7 +218,6 @@ class Task {
       modifyWindow: Duration(
         milliseconds: json['modifyWindowMs'] as int? ?? 1000,
       ),
-      sortOrder: (json['sortOrder'] as num?)?.toDouble() ?? 0,
       createdAt: _dateOf(json['createdAt']),
       updatedAt: _dateOf(json['updatedAt']),
     );
@@ -242,7 +236,6 @@ class Task {
     'deleteGuardEnabled': deleteGuardEnabled,
     'maxDelete': maxDelete,
     'modifyWindowMs': modifyWindow.inMilliseconds,
-    'sortOrder': sortOrder,
     'createdAt': createdAt.toUtc().toIso8601String(),
     'updatedAt': updatedAt.toUtc().toIso8601String(),
   };

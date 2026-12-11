@@ -10,7 +10,6 @@ class FakeTaskService implements TaskService {
   final List<Task> created = [];
   final List<Task> updated = [];
   final List<String> deleted = [];
-  final List<List<String>> reorderCalls = [];
 
   @override
   Future<List<Task>> list() async {
@@ -38,13 +37,5 @@ class FakeTaskService implements TaskService {
   Future<void> delete(String id) async {
     deleted.add(id);
     tasks.removeWhere((task) => task.id == id);
-  }
-
-  @override
-  Future<void> reorder(List<String> idsInOrder) async {
-    reorderCalls.add(List.of(idsInOrder));
-    tasks = [
-      for (final id in idsInOrder) tasks.firstWhere((task) => task.id == id),
-    ];
   }
 }

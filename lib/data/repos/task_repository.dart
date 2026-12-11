@@ -13,12 +13,19 @@ class TaskRepository {
 
   final JsonFileStore _file;
 
+  /// 列表按任务名称排序（不区分大小写），同名再按创建时间。
+  ///
+  /// 早先是「手工置顶 + `sortOrder`」，置顶入口撤掉后顺序完全由名称决定：
+  /// 用户找任务靠的是名字，位置稳定比手工排序更省事。中文按码点比较，不做
+  /// 拼音转换——Flutter 不自带 ICU collation，为排序拖一个拼音表不划算。
   Future<List<Task>> list() async {
     final tasks =
         JsonFileStore.objectsOf(await _file.read(), 'tasks', Task.fromJson)
           ..sort((a, b) {
-            final byOrder = a.sortOrder.compareTo(b.sortOrder);
-            return byOrder != 0 ? byOrder : a.createdAt.compareTo(b.createdAt);
+            final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+            if (byName != 0) return byName;
+            final byExact = a.name.compareTo(b.name);
+            return byExact != 0 ? byExact : a.createdAt.compareTo(b.createdAt);
           });
     return tasks;
   }
@@ -52,22 +59,6 @@ class TaskRepository {
     tasks.removeWhere((item) => item.id == id);
     _writeBack(data, tasks);
     return before - tasks.length;
-  });
-
-  /// 按传入顺序写回 [Task.sortOrder]（0 为列表顶部）。
-  Future<void> reorder(List<String> idsInOrder) => _file.update((data) {
-    final tasks = JsonFileStore.objectsOf(data, 'tasks', Task.fromJson);
-    final order = {
-      for (var index = 0; index < idsInOrder.length; index++)
-        idsInOrder[index]: index.toDouble(),
-    };
-    final updated = [
-      for (final task in tasks)
-        order.containsKey(task.id)
-            ? task.copyWith(sortOrder: order[task.id])
-            : task,
-    ];
-    _writeBack(data, updated);
   });
 
   void _writeBack(Map<String, Object?> data, List<Task> tasks) {

@@ -186,7 +186,6 @@
   "abandonRun": "Abandon run",
   "abandonRunTitle": "Abandon interrupted run?",
   "abandonRunBody": "Marks the run as cancelled. Files already transferred are kept.",
-  "pinTask": "Pin to top",
   "deleteTask": "Delete task",
   "deleteTaskTitle": "Delete task",
   "deleteTaskBody": "Deletes the local task configuration only; remote data is untouched.",
