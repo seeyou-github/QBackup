@@ -29,6 +29,7 @@ import '../../common/remote_folder_dialog.dart';
 import '../../progress/application/transfer_tasks_controller.dart';
 import '../application/download_dir_store.dart';
 import '../application/remote_browser.dart';
+import 'remote_delete_progress.dart';
 
 class RemotePage extends ConsumerWidget {
   const RemotePage({super.key});
@@ -134,15 +135,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   /// 有远端写操作在进行：按钮置灰，避免同一个目录被并发改两次。
   bool _busy = false;
 
-  /// 先收起/淡出、再真正删的行。失败时清掉这份集合，行会动画复原。
-  final Set<String> _deleting = <String>{};
-
-  /// 单行删除动画时长：同时用于行动画和「刷新前至少播完」的等待。
-  static const _deleteRowAnimation = Duration(milliseconds: 220);
-
-  /// 逐行错开的总预算：行多时把间隔压进这个区间，不会为动画等太久。
-  static const _deleteStaggerBudget = Duration(milliseconds: 320);
-
   RemoteConfig _current(RemoteBrowserState browser) {
     for (final remote in widget.remotes) {
       if (remote.id == browser.remoteId) return remote;
@@ -164,15 +156,12 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     String action,
     Future<void> Function() body, {
     RemoteLocation? refresh,
-    Future<void> Function()? beforeRefresh,
   }) async {
     if (_busy) return false;
     setState(() => _busy = true);
     final l10n = AppLocalizations.of(context)!;
     try {
       await body();
-      // 删行的动画要先播完再刷新，否则服务端秒回时列表直接换掉，动画看不见。
-      if (beforeRefresh != null) await beforeRefresh();
       // 成功静默：列表/目录树已经反映结果，失败才需要显式告知。
       if (!mounted) return true;
       final location = refresh ?? _location(ref.read(remoteBrowserProvider));
@@ -273,37 +262,24 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
                           color: Theme.of(context).colorScheme.outlineVariant
                               .withAlpha(90),
                         ),
-                        itemBuilder: (context, index) {
-                          final entry = sorted[index];
-                          final path = entry.path;
-                          return AnimatedCrossFade(
-                            // 行会随排序/刷新换位置：没有 key 时 State 可能被
-                            // 复用到另一个条目上，动画就从别的行身上播出来。
-                            key: ValueKey(path),
-                            duration: _deleteRowAnimation,
-                            sizeCurve: Curves.easeOutCubic,
-                            crossFadeState: _deleting.contains(path)
-                                ? CrossFadeState.showSecond
-                                : CrossFadeState.showFirst,
-                            firstChild: _EntryRow(
-                              entry: entry,
-                              selecting: browser.selecting,
-                              selected: browser.selection.contains(path),
-                              onTap: () => _onTap(browser, entry),
-                              onToggle: () => ref
-                                  .read(remoteBrowserProvider.notifier)
-                                  .toggle(path),
-                              onDownload: () => _download(current, entry),
-                              onRename: () => _rename(current, entry),
-                              onDelete: () => _delete(current, [path]),
-                              menu: _menuFor(l10n, current),
-                              onMenuSelected: (value) =>
-                                  _onMenu(value, current, [entry]),
-                            ),
-                            // 高度 0 + 淡出：行被「抽走」，空出的位置随动画收拢。
-                            secondChild: const SizedBox(width: double.infinity),
-                          );
-                        },
+                        itemBuilder: (context, index) => _EntryRow(
+                          entry: sorted[index],
+                          selecting: browser.selecting,
+                          selected: browser.selection.contains(
+                            sorted[index].path,
+                          ),
+                          onTap: () => _onTap(browser, sorted[index]),
+                          onToggle: () => ref
+                              .read(remoteBrowserProvider.notifier)
+                              .toggle(sorted[index].path),
+                          onDownload: () => _download(current, sorted[index]),
+                          onRename: () => _rename(current, sorted[index]),
+                          onDelete: () =>
+                              _delete(current, [sorted[index].path]),
+                          menu: _menuFor(l10n, current),
+                          onMenuSelected: (value) =>
+                              _onMenu(value, current, [sorted[index]]),
+                        ),
                       ),
               ),
             ),
@@ -521,7 +497,9 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
                   ),
                   _barAction(
                     l10n.remoteDeleteSelected,
-                    selected.isEmpty ? null : () => _delete(current, selected),
+                    selected.isEmpty
+                        ? null
+                        : () => _delete(current, selected, showProgress: true),
                     destructive: true,
                   ),
                 ],
@@ -670,7 +648,11 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     });
   }
 
-  Future<void> _delete(RemoteConfig remote, List<String> paths) async {
+  Future<void> _delete(
+    RemoteConfig remote,
+    List<String> paths, {
+    bool showProgress = false,
+  }) async {
     final l10n = AppLocalizations.of(context)!;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -691,81 +673,86 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     );
     if (confirmed != true || !mounted) return;
     // 上一步还没收尾（同一次删除连点两下、或别的写操作在跑）：直接返回。
-    // 否则行会先淡出、_mutate 又因为 busy 立刻退出，用户看到的是一次闪烁。
     if (_busy) {
       showAppAlert(context, l10n.remoteBusyHint);
       return;
     }
-    // 先把要删的行一行接一行收起/淡出；服务端报错时清掉 _deleting，行会动画复原。
-    final animationDone = _animateDelete(paths);
-    final ok = await _mutate(
-      'delete',
-      () async {
-        final service = ref.read(remoteServiceProvider);
-        final remover = service is RemoteFileRemover
-            ? service as RemoteFileRemover
-            : null;
-        if (remover == null) {
-          throw AppError(
-            AppErrorCategory.config,
-            code: 'remote.unsupported',
-            message: l10n.remoteActionUnsupported,
-          );
-        }
-        for (final path in paths) {
-          await remover.delete(remote, path);
-        }
-      },
-      // 快删时也要等动画播完再刷新，否则列表直接换掉、动画看不见。
-      beforeRefresh: () => animationDone,
-    );
-    if (!mounted) return;
-    final location = _location(ref.read(remoteBrowserProvider));
-    if (!ok) {
-      // 失败时先让这一轮淡出走完再复原，否则行会在请求返回的同一帧里被放回
-      // 去，用户看不到任何「正在删」的反馈。
-      await animationDone;
-      if (!mounted) return;
-      setState(() => _deleting.clear());
-      // 多选里可能有一部分真的删掉了：刷新一次让列表回到真实状态，别让删成功
-      // 的行停在「复原」的样子上。
-      ref.read(remoteListingCacheProvider).invalidate(location);
-      ref.invalidate(remoteListingProvider(location));
+    final service = ref.read(remoteServiceProvider);
+    final remover = service is RemoteFileRemover
+        ? service as RemoteFileRemover
+        : null;
+    if (remover == null) {
+      showAppAlert(context, l10n.remoteActionUnsupported);
       return;
     }
-    // 成功：等新列表真正到货再撤掉隐藏标记。列表用的是
-    // `skipLoadingOnRefresh`（刷新期间仍渲染旧值），若在这里立刻清，旧列表里
-    // 的行会先动画复原、等新列表回来再消失，看着像「删了又恢复」。
-    try {
-      await ref.read(remoteListingProvider(location).future);
-    } on Object {
-      // 刷新失败：仍然把行放回去，让用户看到服务器上的真实状态。
+    // 单行菜单里的删除快到看不到进度，仍走静默路径（只有失败才弹提示）；
+    // 多选栏的「删除选中」一律开进度框，哪怕这次只选了一项。
+    if (!showProgress) {
+      final ok = await _mutate(
+        'delete',
+        () => remover.delete(remote, paths.single),
+      );
+      if (!mounted) return;
+      if (ok) ref.read(remoteBrowserProvider.notifier).setSelecting(false);
+      return;
     }
-    if (!mounted) return;
-    setState(() => _deleting.clear());
-    // 删完就退出多选：底部工具栏跟着收起，选中项也一并清掉。
-    ref.read(remoteBrowserProvider.notifier).setSelecting(false);
+    await _deleteWithProgress(remote, paths, remover);
   }
 
-  /// 播放删除动画：待删的行按顺序一行接一行被抽走。
+  /// 多选删除：开着进度框逐项删。
   ///
-  /// 十几行一起收缩，看上去就是「列表一下子空了」——尤其确认弹窗还在淡出，
-  /// 用户基本察觉不到。改成逐行错开后能明显看到行消失的过程；行多时把间隔
-  /// 压进 [_deleteStaggerBudget]，整体不会为动画等太久。
-  ///
-  /// 返回的 Future 在最后一行动画播完时完成：删除请求与动画并行发出，列表
-  /// 刷新等它，这样服务端秒回也不会把动画吞掉。
-  Future<void> _animateDelete(List<String> paths) async {
-    if (paths.isEmpty) return;
-    final step = paths.length <= 1
-        ? Duration.zero
-        : _deleteStaggerBudget ~/ (paths.length - 1);
-    for (var index = 0; index < paths.length; index++) {
-      if (!mounted) return;
-      setState(() => _deleting.add(paths[index]));
-      if (index < paths.length - 1) await Future<void>.delayed(step);
+  /// 进度、失败项和原因都摆在框里；关框之后才退出多选、刷新列表——中途列表
+  /// 不动，避免「行突然消失、界面停在空白」这种没有反馈的变化。取消时当前
+  /// 这一项会先收尾（HTTP 请求没法撤），从下一项起不再发。
+  Future<void> _deleteWithProgress(
+    RemoteConfig remote,
+    List<String> paths,
+    RemoteFileRemover remover,
+  ) async {
+    setState(() => _busy = true);
+    final progress = RemoteDeleteProgress(total: paths.length);
+    // 先开框再发请求：第一项就可能失败，原因必须落到框里。
+    final closed = RemoteDeleteProgressDialog.show(context, progress);
+    try {
+      for (final path in paths) {
+        if (progress.cancelRequested) break;
+        progress.begin(path);
+        try {
+          await remover.delete(remote, path);
+          progress.succeeded(path);
+        } on AppError catch (error, stack) {
+          AppLogger.instance.exception(
+            'ui',
+            'remote.delete.failed',
+            error,
+            stack,
+            {'path': path, 'code': error.code ?? ''},
+          );
+          progress.failed(path, error.summary);
+        } on Object catch (error, stack) {
+          AppLogger.instance.exception(
+            'ui',
+            'remote.delete.failed',
+            error,
+            stack,
+            {'path': path},
+          );
+          progress.failed(path, '$error');
+        }
+      }
+    } finally {
+      progress.finish(cancelled: progress.cancelRequested);
     }
-    await Future<void>.delayed(_deleteRowAnimation);
+    // 全部成功时对话框自己关；有失败或被取消时等用户点「关闭」。
+    await closed;
+    if (!mounted) return;
+    setState(() => _busy = false);
+    // 取消/部分失败也会留下已删的项：刷新一次让列表回到服务器上的真实状态。
+    final location = _location(ref.read(remoteBrowserProvider));
+    ref.read(remoteListingCacheProvider).invalidate(location);
+    ref.invalidate(remoteListingProvider(location));
+    // 删完就退出多选：底部工具栏跟着收起，选中项也一并清掉。
+    ref.read(remoteBrowserProvider.notifier).setSelecting(false);
   }
 
   Future<void> _copyOrMoveTo(
