@@ -1781,11 +1781,34 @@ class ScenarioRunner {
       final key = '${entry.key}';
       final expected = entry.value;
       final value = actual[key];
-      final same = expected is num && value is num
-          ? expected == value
-          : '$expected' == '$value';
-      _check(index, same, '$key 期望 $expected，实际 $value');
+      _check(index, _sameValue(expected, value), '$key 期望 $expected，实际 $value');
     }
+  }
+
+  /// 深比较：Map/List 逐项比，不看顺序。
+  ///
+  /// 两边都拼成字符串比会踩 Map 的插入顺序——快照里的 `sizes` 是按 entries
+  /// 顺序拼的，服务端 PROPFIND 返回顺序一变就假失败（wd13 就栽在这上面）。
+  bool _sameValue(Object? expected, Object? actual) {
+    if (expected is num && actual is num) return expected == actual;
+    if (expected is Map && actual is Map) {
+      if (expected.length != actual.length) return false;
+      for (final entry in expected.entries) {
+        final key = '${entry.key}';
+        final match = actual.entries.where((e) => '${e.key}' == key);
+        if (match.isEmpty) return false;
+        if (!_sameValue(entry.value, match.first.value)) return false;
+      }
+      return true;
+    }
+    if (expected is List && actual is List) {
+      if (expected.length != actual.length) return false;
+      for (var i = 0; i < expected.length; i++) {
+        if (!_sameValue(expected[i], actual[i])) return false;
+      }
+      return true;
+    }
+    return '$expected' == '$actual';
   }
 
   /// 按「已经落了这么多字节」触发取消，而不是按时间。
