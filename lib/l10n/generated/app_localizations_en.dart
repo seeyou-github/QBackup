@@ -1537,6 +1537,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compressExcludedTag => 'Excluded';
 
   @override
+  String get compressExcludeFolderTask => 'Exclude this folder (task)';
+
+  @override
+  String get compressExcludeFolderGlobal => 'Exclude this folder (global)';
+
+  @override
+  String get compressExcludeFileTask => 'Exclude this file (task)';
+
+  @override
+  String get compressExcludeFileGlobal => 'Exclude this file (global)';
+
+  @override
   String get compressScopeNone => 'No encryption';
 
   @override

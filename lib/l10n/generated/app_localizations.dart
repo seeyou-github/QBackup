@@ -2804,6 +2804,30 @@ abstract class AppLocalizations {
   /// **'排除'**
   String get compressExcludedTag;
 
+  /// No description provided for @compressExcludeFolderTask.
+  ///
+  /// In zh, this message translates to:
+  /// **'排除此文件夹（任务级）'**
+  String get compressExcludeFolderTask;
+
+  /// No description provided for @compressExcludeFolderGlobal.
+  ///
+  /// In zh, this message translates to:
+  /// **'排除此文件夹（全局）'**
+  String get compressExcludeFolderGlobal;
+
+  /// No description provided for @compressExcludeFileTask.
+  ///
+  /// In zh, this message translates to:
+  /// **'排除此文件（任务级）'**
+  String get compressExcludeFileTask;
+
+  /// No description provided for @compressExcludeFileGlobal.
+  ///
+  /// In zh, this message translates to:
+  /// **'排除此文件（全局）'**
+  String get compressExcludeFileGlobal;
+
   /// No description provided for @compressScopeNone.
   ///
   /// In zh, this message translates to:

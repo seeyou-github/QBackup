@@ -1500,6 +1500,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compressExcludedTag => '排除';
 
   @override
+  String get compressExcludeFolderTask => '排除此文件夹（任务级）';
+
+  @override
+  String get compressExcludeFolderGlobal => '排除此文件夹（全局）';
+
+  @override
+  String get compressExcludeFileTask => '排除此文件（任务级）';
+
+  @override
+  String get compressExcludeFileGlobal => '排除此文件（全局）';
+
+  @override
   String get compressScopeNone => '不加密';
 
   @override
