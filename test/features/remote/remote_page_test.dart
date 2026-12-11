@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
@@ -87,8 +88,14 @@ class _DeletingFakeService extends FakeRemoteService
   final List<String> deleted = [];
   AppError? deleteError;
 
+  /// 让删除请求停在半路：测试可以先断言「正在删」的中间态，再放行看失败复原。
+  /// 依赖「立即抛错」会让请求和复原挤在同一轮 microtask 里，动画根本来不及构建。
+  Completer<void>? deleteGate;
+
   @override
   Future<void> delete(RemoteConfig cfg, String path) async {
+    final gate = deleteGate;
+    if (gate != null) await gate.future;
     if (deleteError != null) throw deleteError!;
     deleted.add(path);
     // 真的从假目录里摘掉，才能验证「删完刷新后当前目录不再有这一行」。
@@ -307,7 +314,9 @@ void main() {
 
   testWidgets('多选删除失败时行动画复原，仍留在多选模式', (tester) async {
     await _saveRemote('r1', 'NAS');
+    final gate = Completer<void>();
     final remover = _DeletingFakeService()
+      ..deleteGate = gate
       ..deleteError = const AppError(
         AppErrorCategory.network,
         code: 'webdav.deleteFailed',
@@ -328,7 +337,7 @@ void main() {
     await tester.tap(find.text('删除'));
     await tester.pump();
 
-    // 删除请求一发出，行就开始收起/淡出。
+    // 删除请求一发出，行就开始收起/淡出（请求还挂在 gate 上）。
     expect(
       find.byWidgetPredicate(
         (widget) =>
@@ -337,6 +346,10 @@ void main() {
       ),
       findsWidgets,
     );
+
+    // 动画走完再放行，失败后行复原——与真实网络「等一会儿才报错」一致。
+    await tester.pump(const Duration(milliseconds: 300));
+    gate.complete();
     await tester.pumpAndSettle();
 
     expect(find.text('webdav.deleteFailed'), findsOneWidget);

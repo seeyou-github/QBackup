@@ -686,10 +686,13 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
     // 上一步还没收尾（同一次删除连点两下、或别的写操作在跑）：直接返回。
     // 否则行会先淡出、_mutate 又因为 busy 立刻退出，用户看到的是一次闪烁。
-    if (_busy) return;
+    if (_busy) {
+      showAppAlert(context, l10n.remoteBusyHint);
+      return;
+    }
     // 先把要删的行收起/淡出；服务端报错时清掉 _deleting，行会动画复原。
     final animationDone = Completer<void>();
     setState(() => _deleting.addAll(paths));
@@ -718,9 +721,31 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       beforeRefresh: () => animationDone.future,
     );
     if (!mounted) return;
+    final location = _location(ref.read(remoteBrowserProvider));
+    if (!ok) {
+      // 失败时先让这一轮淡出走完再复原，否则行会在请求返回的同一帧里被放回
+      // 去，用户看不到任何「正在删」的反馈。
+      await animationDone.future;
+      if (!mounted) return;
+      setState(() => _deleting.clear());
+      // 多选里可能有一部分真的删掉了：刷新一次让列表回到真实状态，别让删成功
+      // 的行停在「复原」的样子上。
+      ref.read(remoteListingCacheProvider).invalidate(location);
+      ref.invalidate(remoteListingProvider(location));
+      return;
+    }
+    // 成功：等新列表真正到货再撤掉隐藏标记。列表用的是
+    // `skipLoadingOnRefresh`（刷新期间仍渲染旧值），若在这里立刻清，旧列表里
+    // 的行会先动画复原、等新列表回来再消失，看着像「删了又恢复」。
+    try {
+      await ref.read(remoteListingProvider(location).future);
+    } on Object {
+      // 刷新失败：仍然把行放回去，让用户看到服务器上的真实状态。
+    }
+    if (!mounted) return;
     setState(() => _deleting.clear());
     // 删完就退出多选：底部工具栏跟着收起，选中项也一并清掉。
-    if (ok) ref.read(remoteBrowserProvider.notifier).setSelecting(false);
+    ref.read(remoteBrowserProvider.notifier).setSelecting(false);
   }
 
   Future<void> _copyOrMoveTo(
