@@ -53,6 +53,16 @@ Future<void> main(List<String> argv) async {
     exitCode = 1;
     return;
   }
+  // 应用只认这个文件名：写错了传到远端也不会被读取，而脚本这边照样报「完成」，
+  // 排查起来要绕一大圈，不如在写盘前就拦住。
+  final outName = out.replaceAll('\\', '/').split('/').last;
+  if (outName != SyncSnapshot.fileName) {
+    stderr
+      ..writeln('输出文件名必须是 ${SyncSnapshot.fileName}，当前是：$outName')
+      ..writeln('（放到远端 ${SyncSnapshot.relativePath} 才会被应用读取）');
+    exitCode = 2;
+    return;
+  }
 
   final rules = _rulesFrom(args);
   final excludes = ExcludeRuleEngine(
