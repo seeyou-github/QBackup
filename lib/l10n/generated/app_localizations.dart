@@ -2780,6 +2780,30 @@ abstract class AppLocalizations {
   /// **'所有文件默认参与压缩，只想排除个别内容时用下方规则。'**
   String get compressSelectContentHint;
 
+  /// No description provided for @compressOnlySelectedTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅压缩选中的文件夹'**
+  String get compressOnlySelectedTitle;
+
+  /// No description provided for @compressOnlySelectedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启后只处理勾选的一级文件夹和根目录文件，之后新增的一级内容不再自动纳入'**
+  String get compressOnlySelectedHint;
+
+  /// No description provided for @compressOnlySelectedListHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'勾选要压缩的文件夹和要复制的文件；没勾选的一律跳过，排除规则仍然生效。'**
+  String get compressOnlySelectedListHint;
+
+  /// No description provided for @compressSelectionRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请至少勾选一个要压缩的文件夹或文件'**
+  String get compressSelectionRequired;
+
   /// No description provided for @compressTaskNoRootsTitle.
   ///
   /// In zh, this message translates to:

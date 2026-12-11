@@ -13,6 +13,8 @@ CompressConfig _config({
   List<String> highFreq = const [],
   String output = '/backup/zip',
   ExcludeRuleSet exclude = const ExcludeRuleSet(),
+  bool onlySelected = false,
+  Set<String> selectedItems = const <String>{},
 }) => CompressConfig(
   outputPath: output,
   roots:
@@ -20,6 +22,8 @@ CompressConfig _config({
       const [RootSelection(relPath: 'Docs'), RootSelection(relPath: 'Pics')],
   highFreq: HighFreqSpec(paths: highFreq),
   exclude: exclude,
+  onlySelected: onlySelected,
+  selectedItems: selectedItems,
 );
 
 Map<String, FsEntry> _entries(
@@ -720,6 +724,124 @@ void main() {
 
       expect(session.roots, isEmpty);
       expect(session.rowFor('a.txt', const {}), isNull);
+    });
+  });
+
+  group('仅压缩选中的文件夹', () {
+    final when = DateTime.utc(2026, 1, 1);
+
+    test('没勾的一级文件夹整块不参与，勾了的照常出包', () {
+      final plan = _planner.plan(
+        checksum: ChecksumPolicy.size,
+        config: _config(
+          roots: const [RootSelection(relPath: 'Docs')],
+          onlySelected: true,
+          selectedItems: {'Docs'},
+        ),
+        entries: _entries({
+          'Docs/a.txt': 10,
+          'Pics/b.txt': 20,
+          'Extra/c.txt': 30,
+        }),
+      );
+
+      expect(plan.rows.map((row) => row.rootRelPath), ['Docs']);
+      expect(plan.rows.single.artifacts.single.name, 'Docs.zip');
+      expect(plan.compressCount, 1);
+    });
+
+    test('没勾的散文件不复制，勾了的才出复制行', () {
+      final plan = _planner.plan(
+        checksum: ChecksumPolicy.size,
+        config: _config(
+          roots: const [],
+          onlySelected: true,
+          selectedItems: {'a.txt'},
+        ),
+        entries: _entries({'a.txt': 3, 'b.txt': 4}),
+      );
+
+      expect(plan.rows.map((row) => row.rootRelPath), ['a.txt']);
+      expect(plan.rows.single.action, CompressRowAction.copyFile);
+      expect(plan.copyCount, 1);
+    });
+
+    test('勾选的文件夹内部新增文件照常压：白名单只认一级', () {
+      final plan = _planner.plan(
+        checksum: ChecksumPolicy.size,
+        config: _config(
+          roots: const [RootSelection(relPath: 'Docs')],
+          onlySelected: true,
+          selectedItems: {'Docs'},
+        ),
+        entries: _entries({'Docs/a.txt': 10, 'Docs/new/deep.txt': 11}),
+      );
+
+      final row = plan.rows.single;
+      expect(row.status, CompressRowStatus.added);
+      expect(row.artifacts.single.files.map((file) => file.path), [
+        'Docs/a.txt',
+        'Docs/new/deep.txt',
+      ]);
+    });
+
+    test('快照里属于未勾选文件夹的旧包不再出现在表里', () {
+      final plan = _planner.plan(
+        checksum: ChecksumPolicy.size,
+        config: _config(
+          roots: const [RootSelection(relPath: 'Docs')],
+          onlySelected: true,
+          selectedItems: {'Docs'},
+        ),
+        entries: _entries({'Docs/a.txt': 10}),
+        previous: CompressTaskSnapshot(
+          files: {
+            'Docs/a.txt': SnapshotFile(size: 10, modified: when),
+            'Pics/b.txt': SnapshotFile(size: 20, modified: when),
+          },
+          archives: {
+            'Docs.zip': SnapshotArchive(
+              name: 'Docs.zip',
+              rootRelPath: 'Docs',
+              size: 10,
+              checksum: '',
+            ),
+            'Pics.zip': SnapshotArchive(
+              name: 'Pics.zip',
+              rootRelPath: 'Pics',
+              size: 20,
+              checksum: '',
+            ),
+          },
+        ),
+      );
+
+      // Pics 被移出范围：既不该重新压，也不该冒出一行「文件夹删除」去删包。
+      expect(plan.rows.map((row) => row.rootRelPath), ['Docs']);
+      expect(plan.deleteCount, 0);
+    });
+
+    test('排除规则在勾选项上同样生效', () {
+      final plan = _planner.plan(
+        checksum: ChecksumPolicy.size,
+        config: _config(
+          roots: const [RootSelection(relPath: 'Docs')],
+          onlySelected: true,
+          selectedItems: {'Docs', 'a.txt'},
+          exclude: const ExcludeRuleSet(dirs: ['Docs/cache']),
+        ),
+        entries: _entries({
+          'Docs/a.txt': 10,
+          'Docs/cache/skip.bin': 99,
+          'a.txt': 3,
+        }),
+      );
+
+      final rows = {for (final row in plan.rows) row.rootRelPath: row};
+      expect(rows.keys, ['Docs', 'a.txt']);
+      expect(rows['Docs']!.artifacts.single.files.map((file) => file.path), [
+        'Docs/a.txt',
+      ]);
     });
   });
 }

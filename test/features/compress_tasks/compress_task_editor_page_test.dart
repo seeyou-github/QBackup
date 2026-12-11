@@ -52,6 +52,9 @@ Map<String, FsEntry> _entries() {
     'Docs/Hot/h.txt': file('Docs/Hot/h.txt', 3),
     'Pics/p.txt': file('Pics/p.txt', 3),
     'cache/x.bin': file('cache/x.bin', 9),
+    // 根目录散文件：「仅压缩选中的文件夹」清单里要和文件夹一起列出来。
+    'a.txt': file('a.txt', 3),
+    'b.txt': file('b.txt', 3),
   };
 }
 
@@ -311,5 +314,96 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(textOf('compress-task-encrypted-suffix'), '_Locked');
+  });
+
+  group('仅压缩选中的文件夹', () {
+    Task task() => Task(
+      id: 't1',
+      name: '压缩',
+      direction: SyncDirection.localToRemoteCopy,
+      mode: TransferMode.compress,
+      checksum: ChecksumPolicy.md5,
+      local: const LocalRoot.path('/data/src'),
+      compress: const CompressConfig(outputPath: '/data/out', roots: []),
+      remote: const LocalTarget(path: '/data/out'),
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+
+    testWidgets('开关默认关闭，开启后换成一级项平铺清单、默认不勾选', (tester) async {
+      await _pump(tester, initial: task());
+
+      // 关着：还是文件树，没有复选框。
+      expect(
+        find.byKey(const Key('compress-task-only-selected')),
+        findsOneWidget,
+      );
+      expect(find.byType(Checkbox), findsNothing);
+      expect(find.byKey(const Key('compress-node-Docs')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('compress-task-only-selected')));
+      await tester.pumpAndSettle();
+
+      // 开着：树没了，改成一级子文件夹 + 根目录散文件，每行右侧一个复选框。
+      expect(find.byKey(const Key('compress-node-Docs')), findsNothing);
+      for (final name in ['Docs', 'Pics', 'cache', 'a.txt', 'b.txt']) {
+        expect(
+          find.byKey(Key('compress-pick-$name')),
+          findsOneWidget,
+          reason: '清单里应该有 $name',
+        );
+        final box = tester.widget<Checkbox>(
+          find.byKey(Key('compress-pick-check-$name')),
+        );
+        expect(box.value, isFalse, reason: '$name 默认不该被勾选');
+      }
+    });
+
+    testWidgets('只勾一个文件夹与一个散文件：保存后配置里只有这两项', (tester) async {
+      final service = await _pump(tester);
+
+      await tester.enterText(
+        find.byKey(const Key('compress-task-name')),
+        '挑着压',
+      );
+      await tester.tap(find.byKey(const Key('compress-task-source')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('compress-task-output')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('compress-task-only-selected')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('compress-pick-check-Docs')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('compress-pick-check-b.txt')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('compress-task-save')));
+      await tester.pumpAndSettle();
+
+      final config = service.created.single.compress!;
+      expect(config.onlySelected, isTrue);
+      expect(config.selectedItems, {'Docs', 'b.txt'});
+      // 散文件不产包，roots 里只该有被勾选的文件夹。
+      expect(config.roots.map((root) => root.relPath), ['Docs']);
+    });
+
+    testWidgets('一个都没勾就保存：弹提示、不建任务', (tester) async {
+      final service = await _pump(tester);
+
+      await tester.enterText(find.byKey(const Key('compress-task-name')), '空选');
+      await tester.tap(find.byKey(const Key('compress-task-source')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('compress-task-output')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('compress-task-only-selected')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('compress-task-save')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('请至少勾选一个要压缩的文件夹或文件'), findsOneWidget);
+      expect(service.created, isEmpty);
+    });
   });
 }

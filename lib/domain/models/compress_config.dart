@@ -149,6 +149,8 @@ class CompressConfig {
     this.password,
     this.exclude = const ExcludeRuleSet(),
     this.directStore = true,
+    this.onlySelected = false,
+    this.selectedItems = const <String>{},
   });
 
   final String outputPath;
@@ -162,6 +164,23 @@ class CompressConfig {
 
   /// 已压缩类型（jpg/mp4/zip…）直存，不再 deflate（§6.7，可在设置中关闭）。
   final bool directStore;
+
+  /// 「仅压缩选中的文件夹」：只处理 [selectedItems] 里列出的内容。
+  ///
+  /// 与 [RootSelection.includedChildren] 的区别是**作用范围**：白名单只认
+  /// 一级子项（一级子文件夹或根目录下的散文件），一旦确定就固定下来——
+  /// 之后源目录里新增的一级子文件夹/散文件不会被自动纳入，用户想压就得回
+  /// 编辑器重新勾选。老配置没有这个字段，读出来是 false（全量处理）。
+  final bool onlySelected;
+
+  /// 勾选的一级子项：一级子文件夹名，或根目录下的散文件名（都不含 `/`）。
+  ///
+  /// 只有 [onlySelected] 为真时才有意义；关掉开关时保留这份清单，方便用户
+  /// 再次打开时接着上次的选择，规划阶段不看它。
+  final Set<String> selectedItems;
+
+  /// 开关开着却一个都没勾：等于「什么都不压」，必须拦在保存前。
+  bool get selectionEmpty => onlySelected && selectedItems.isEmpty;
 
   bool get hasEncryption => roots.any(
     (root) => root.selected && root.encrypt != ZipEncryptScope.none,
@@ -182,6 +201,7 @@ class CompressConfig {
     final errors = <String>[];
     if (outputPath.trim().isEmpty) errors.add('compress.outputPath.empty');
     if (roots.isEmpty) errors.add('compress.roots.empty');
+    if (selectionEmpty) errors.add('compress.selection.empty');
 
     final seen = <String>{};
     for (final root in roots) {
@@ -195,6 +215,15 @@ class CompressConfig {
       }
       if (root.relPath.contains('/')) {
         errors.add('compress.root.notFirstLevel: ${root.relPath}');
+      }
+    }
+
+    // 勾选项只允许一级名字：带 `/` 的会绕开「只认一级」的规划口径，
+    // 变成一条永远匹配不上的死规则。
+    for (final item in selectedItems) {
+      final value = PathUtils.normalize(item);
+      if (value.isEmpty || value.contains('/') || value == '..') {
+        errors.add('compress.selection.invalid: $item');
       }
     }
 
@@ -232,6 +261,10 @@ class CompressConfig {
         : null,
     exclude: ExcludeRuleSet.fromJson(_mapOf(json['exclude'])),
     directStore: json['directStore'] as bool? ?? true,
+    onlySelected: json['onlySelected'] as bool? ?? false,
+    selectedItems:
+        (json['selectedItems'] as List?)?.whereType<String>().toSet() ??
+        const <String>{},
   );
 
   Map<String, dynamic> toJson() => {
@@ -244,6 +277,8 @@ class CompressConfig {
     if (password != null) 'password': password!.toJson(),
     'exclude': exclude.toJson(),
     'directStore': directStore,
+    'onlySelected': onlySelected,
+    'selectedItems': selectedItems.toList()..sort(),
   };
 }
 

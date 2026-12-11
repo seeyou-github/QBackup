@@ -425,8 +425,11 @@ class CompressTaskPlanner {
       task: config.exclude,
     );
     // 只认一级相对路径：带 `/` 的是压缩文件夹内部的文件，归 zip 管。
+    // 勾选模式下还要过一遍白名单：没勾的散文件不复制、也不清理旧副本。
     bool keep(String name) =>
-        !name.contains('/') && !engine.evaluate(name, isDir: false).excluded;
+        !name.contains('/') &&
+        (!config.onlySelected || config.selectedItems.contains(name)) &&
+        !engine.evaluate(name, isDir: false).excluded;
     final rows = <CompressRow>[];
     for (final entry in entries.values) {
       if (entry.isDirectory) continue;
@@ -762,6 +765,9 @@ class CompressTaskPlanner {
   ///
   /// 根目录下的散文件（路径只有一段，如 `a.txt`）**不参与压缩**：它们由
   /// [planTopLevelFile] 单独出一行，执行时直接复制到保存文件夹。
+  ///
+  /// 「仅压缩选中的文件夹」开着时，没被勾上的一级子文件夹整块跳过：那些
+  /// 目录里的文件既不进包，也不会因为「磁盘上有」而被当成待处理内容。
   Map<String, List<FsEntry>> _filesByRoot(
     CompressConfig config,
     Map<String, FsEntry> entries,
@@ -781,6 +787,10 @@ class CompressTaskPlanner {
     for (final file in files) {
       final segments = PathUtils.segments(file.path);
       if (segments.length < 2) continue;
+      if (config.onlySelected &&
+          !config.selectedItems.contains(segments.first)) {
+        continue;
+      }
       if (engine.evaluate(file.path, isDir: false).excluded) continue;
       final root = segments.first;
       final whitelist = whitelists[root];
@@ -892,7 +902,14 @@ class CompressTaskSession {
     final all = <String>{..._byRoot.keys};
     for (final archive
         in previous?.archives.values ?? const <SnapshotArchive>[]) {
-      if (archive.rootRelPath.isNotEmpty) all.add(archive.rootRelPath);
+      if (archive.rootRelPath.isEmpty) continue;
+      // 勾选模式下没被勾上的一级文件夹直接消失：它的旧包既不该出现在表里，
+      // 也不该被「文件夹已删除」顺带清掉——用户只是把它移出了范围。
+      if (config.onlySelected &&
+          !config.selectedItems.contains(archive.rootRelPath)) {
+        continue;
+      }
+      all.add(archive.rootRelPath);
     }
     roots = all.toList()..sort();
     _selected = {

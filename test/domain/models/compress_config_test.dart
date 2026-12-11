@@ -200,6 +200,49 @@ void main() {
       expect(decoded.level, CompressionLevel.normal);
       expect(decoded.password, isNull);
       expect(decoded.exclude.isEmpty, isTrue);
+      // 老配置没有「仅压缩选中的文件夹」：默认关闭，行为与升级前一致。
+      expect(decoded.onlySelected, isFalse);
+      expect(decoded.selectedItems, isEmpty);
+    });
+
+    test('round-trips onlySelected 与勾选清单', () {
+      const config = CompressConfig(
+        outputPath: 'D:/Out',
+        roots: [RootSelection(relPath: 'folder-a')],
+        onlySelected: true,
+        selectedItems: {'folder-a', 'b.txt'},
+      );
+      final decoded = CompressConfig.fromJson(config.toJson());
+      expect(decoded.onlySelected, isTrue);
+      expect(decoded.selectedItems, {'folder-a', 'b.txt'});
+      expect(decoded.toJson(), config.toJson());
+    });
+  });
+
+  group('仅压缩选中的文件夹校验', () {
+    test('开关开着却一个都没勾 → selection.empty', () {
+      const config = CompressConfig(
+        outputPath: 'D:/Out',
+        roots: [RootSelection(relPath: 'a')],
+        onlySelected: true,
+      );
+      expect(config.selectionEmpty, isTrue);
+      expect(config.validate(), contains('compress.selection.empty'));
+    });
+
+    test('勾选项必须是合法的一级名字', () {
+      const config = CompressConfig(
+        outputPath: 'D:/Out',
+        roots: [RootSelection(relPath: 'a')],
+        onlySelected: true,
+        selectedItems: {'a', 'deep/nested.txt'},
+      );
+      expect(
+        config.validate().any(
+          (e) => e.startsWith('compress.selection.invalid'),
+        ),
+        isTrue,
+      );
     });
   });
 }

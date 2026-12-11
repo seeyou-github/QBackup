@@ -14,6 +14,10 @@ import '../../../domain/security/zip_password.dart';
 /// 与老的「压缩设置」最大的不同：文件树不再有勾选框——所有文件默认参与压缩，
 /// 想少压点东西只能靠排除规则。因此树在这里只有三个可交互点：
 /// 一级子文件夹的加密范围、任意节点的「高频」星标、以及规则的增删改。
+///
+/// 例外是「仅压缩选中的文件夹」开关：打开后不再用树，改成一级子项（一级子
+/// 文件夹 + 根目录散文件）的平铺勾选清单，只有勾上的才参与压缩/复制。清单
+/// 是**固定白名单**：之后源目录里新出现的一级子项不会自动纳入。
 class CompressTaskEditorController extends ChangeNotifier {
   CompressTaskEditorController({
     required this.sourcePath,
@@ -32,7 +36,12 @@ class CompressTaskEditorController extends ChangeNotifier {
            defaultEncryptedSuffixFor(initial?.password?.hint),
        _directStore = initial?.directStore ?? true,
        _password = initial?.password,
-       _exclude = initial?.exclude ?? const ExcludeRuleSet() {
+       _exclude = initial?.exclude ?? const ExcludeRuleSet(),
+       _onlySelected = initial?.onlySelected ?? false,
+       _selectedItems = {
+         for (final item in initial?.selectedItems ?? const <String>{})
+           PathUtils.normalize(item),
+       } {
     final password = initial?.password;
     if (password != null) {
       _passwordAsHash = true;
@@ -40,6 +49,7 @@ class CompressTaskEditorController extends ChangeNotifier {
       _passwordHint = password.hint ?? '';
     }
     _tree = _buildTree();
+    _items = _buildItems();
     _applyInitial(initial);
   }
 
@@ -57,6 +67,13 @@ class CompressTaskEditorController extends ChangeNotifier {
   final bool _directStore;
   PasswordSpec? _password;
   ExcludeRuleSet _exclude;
+
+  /// 「仅压缩选中的文件夹」开关与勾选清单（一级相对路径）。
+  bool _onlySelected;
+  final Set<String> _selectedItems;
+
+  /// 一级子项清单（目录在前、文件在后），排除规则命中的置灰。
+  late List<SelectionNode> _items;
 
   String _passwordText = '';
   String _passwordHint = '';
@@ -91,6 +108,22 @@ class CompressTaskEditorController extends ChangeNotifier {
   List<SelectionNode> get roots =>
       _tree.topLevel.where((node) => node.isDirectory).toList();
 
+  /// 勾选模式下要展示的平铺清单：所有一级子文件夹 + 根目录下的散文件。
+  ///
+  /// 直接读扫描结果而不是树，是因为树只为「有文件」的目录建节点——空目录
+  /// 在树里根本不存在，而用户眼里它就是该出现在清单里的一个文件夹。
+  List<SelectionNode> get selectionItems => _items;
+
+  bool get onlySelected => _onlySelected;
+
+  /// 已勾选的一级子项（按名称排序，供界面/测试断言）。
+  List<String> get selectedItems => _selectedItems.toList()..sort();
+
+  int get selectedItemCount => _selectedItems.length;
+
+  bool isItemSelected(String relPath) =>
+      _selectedItems.contains(PathUtils.normalize(relPath));
+
   int get rootCount => roots.length;
 
   /// 参与压缩的文件数（已剔除排除项）。
@@ -120,8 +153,34 @@ class CompressTaskEditorController extends ChangeNotifier {
     return false;
   }
 
-  bool get needsPassword =>
-      roots.any((root) => scopeOf(root.relPath) != ZipEncryptScope.none);
+  bool get needsPassword => roots.any(
+    (root) =>
+        (!_onlySelected || _selectedItems.contains(root.relPath)) &&
+        scopeOf(root.relPath) != ZipEncryptScope.none,
+  );
+
+  /// 开关切换。关掉时保留勾选清单：用户再打开还是上次那批，不用重勾一遍。
+  void setOnlySelected(bool value) {
+    if (_onlySelected == value) return;
+    _onlySelected = value;
+    notifyListeners();
+  }
+
+  /// 勾选/取消某个一级子项。排除规则命中的项不可勾选。
+  void toggleItem(String relPath) {
+    final path = PathUtils.normalize(relPath);
+    if (path.isEmpty || path.contains('/')) return;
+    SelectionNode? item;
+    for (final candidate in _items) {
+      if (candidate.relPath == path) {
+        item = candidate;
+        break;
+      }
+    }
+    if (item == null || !item.selectable) return;
+    if (!_selectedItems.remove(path)) _selectedItems.add(path);
+    notifyListeners();
+  }
 
   void setChecksum(ChecksumPolicy value) {
     if (_checksum == value) return;
@@ -219,21 +278,27 @@ class CompressTaskEditorController extends ChangeNotifier {
 
   void _applyExclude(List<String> dirs, List<String> files) {
     _exclude = ExcludeRuleSet(dirs: dirs, files: files);
-    // 规则变了，树要重建：被排除的节点会重新置灰。
+    // 规则变了，树要重建：被排除的节点会重新置灰。清单同理，但已勾选项
+    // 不从这里删——规则是可撤的，勾选意图该留着，真正生效与否交给规划器。
     _tree = _buildTree();
+    _items = _buildItems();
     notifyListeners();
   }
 
   /// 生成可直接存进任务的压缩配置。
+  ///
+  /// 勾选模式下 `roots` 只留勾上的文件夹：没勾的文件夹既不出压缩包，也不该
+  /// 出现在详情页/规划器里（规划器另有 `selectedItems` 兜底，两处口径一致）。
   CompressConfig build() => CompressConfig(
     outputPath: _outputPath,
     roots: [
       for (final root in roots)
-        RootSelection(
-          relPath: root.relPath,
-          selected: true,
-          encrypt: scopeOf(root.relPath),
-        ),
+        if (!_onlySelected || _selectedItems.contains(root.relPath))
+          RootSelection(
+            relPath: root.relPath,
+            selected: true,
+            encrypt: scopeOf(root.relPath),
+          ),
     ],
     highFreq: HighFreqSpec(paths: highFreqPaths, suffix: _hotSuffix.trim()),
     normalSuffix: _normalSuffix,
@@ -242,6 +307,8 @@ class CompressTaskEditorController extends ChangeNotifier {
     password: _password,
     exclude: _exclude,
     directStore: _directStore,
+    onlySelected: _onlySelected,
+    selectedItems: Set<String>.of(_selectedItems),
   );
 
   /// 保存前校验；返回错误码列表，空表示通过。
@@ -249,6 +316,11 @@ class CompressTaskEditorController extends ChangeNotifier {
     final errors = <String>[];
     if (sourcePath.trim().isEmpty) errors.add('task.local.empty');
     if (_outputPath.trim().isEmpty) errors.add('compress.outputPath.empty');
+    // 开关开着却一个都没勾：比「没有一级子文件夹」更具体，排在前面让界面
+    // 优先显示这一条。
+    if (_onlySelected && _selectedItems.isEmpty) {
+      errors.add('compress.selection.empty');
+    }
     if (roots.isEmpty) errors.add('compress.roots.empty');
     errors.addAll(ExcludeRuleCodec.validate(_exclude));
     if (needsPassword && (_password == null || !_password!.isValid)) {
@@ -280,6 +352,33 @@ class CompressTaskEditorController extends ChangeNotifier {
     excludes: ExcludeRuleEngine(global: globalExcludes, task: _exclude),
   );
 
+  /// 一级子项清单：目录在前、文件在后，各自按名称排序。
+  ///
+  /// 只认一级相对路径（不含 `/`）：更深的层级归各自的一级文件夹管，列出来
+  /// 反而会让用户以为能单独挑某一层。
+  List<SelectionNode> _buildItems() {
+    final engine = ExcludeRuleEngine(global: globalExcludes, task: _exclude);
+    final dirs = <SelectionNode>[];
+    final files = <SelectionNode>[];
+    for (final entry in _entries.values) {
+      final path = PathUtils.normalize(entry.path);
+      if (path.isEmpty || path.contains('/')) continue;
+      final decision = engine.evaluate(path, isDir: entry.isDirectory);
+      final node = SelectionNode(
+        relPath: path,
+        name: path,
+        isDirectory: entry.isDirectory,
+        excludedReason: decision.excluded
+            ? decision.reason?.name ?? 'excluded'
+            : null,
+      );
+      (entry.isDirectory ? dirs : files).add(node);
+    }
+    dirs.sort((a, b) => a.name.compareTo(b.name));
+    files.sort((a, b) => a.name.compareTo(b.name));
+    return [...dirs, ...files];
+  }
+
   void _applyInitial(CompressConfig? initial) {
     if (initial == null) {
       for (final root in roots) {
@@ -295,5 +394,11 @@ class CompressTaskEditorController extends ChangeNotifier {
           .map(PathUtils.normalize)
           .where((path) => path.isNotEmpty),
     );
+    // 源目录里已经不存在的勾选项留着只会在界面上变成一条勾不上的幽灵项；
+    // 被排除规则命中的项仍在清单里（只是置灰），勾选意图保留。
+    if (initial.onlySelected) {
+      final known = {for (final item in _items) item.relPath};
+      _selectedItems.removeWhere((item) => !known.contains(item));
+    }
   }
 }

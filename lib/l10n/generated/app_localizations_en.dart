@@ -1518,6 +1518,21 @@ class AppLocalizationsEn extends AppLocalizations {
       'Every file is included by default; use the rules below to exclude some.';
 
   @override
+  String get compressOnlySelectedTitle => 'Only compress selected folders';
+
+  @override
+  String get compressOnlySelectedHint =>
+      'Process only the checked top-level folders and root files; anything added later is not picked up automatically.';
+
+  @override
+  String get compressOnlySelectedListHint =>
+      'Check the folders to compress and the files to copy; anything unchecked is skipped. Exclude rules still apply.';
+
+  @override
+  String get compressSelectionRequired =>
+      'Select at least one folder or file to compress';
+
+  @override
   String get compressTaskNoRootsTitle => 'Nothing to compress';
 
   @override

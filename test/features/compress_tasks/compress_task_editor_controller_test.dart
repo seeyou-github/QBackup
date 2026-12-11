@@ -187,4 +187,135 @@ void main() {
 
     expect(controller.encryptedSuffix, '_Locked');
   });
+
+  group('仅压缩选中的文件夹', () {
+    // 带根目录散文件的一套条目：勾选清单要同时覆盖文件夹与散文件。
+    Map<String, FsEntry> withLooseFiles() {
+      final when = DateTime.utc(2026, 1, 1);
+      FsEntry file(String path) =>
+          FsEntry(path: path, isDirectory: false, size: 3, modified: when);
+      FsEntry dir(String path) => FsEntry(path: path, isDirectory: true);
+      return {
+        for (final path in ['folder-a', 'folder-b']) path: dir(path),
+        for (final path in [
+          'folder-a/x.txt',
+          'folder-b/y.txt',
+          'a.txt',
+          'b.txt',
+        ])
+          path: file(path),
+      };
+    }
+
+    CompressTaskEditorController build({CompressConfig? initial}) =>
+        CompressTaskEditorController(
+          sourcePath: '/data/src',
+          entries: withLooseFiles(),
+          initial:
+              initial ??
+              const CompressConfig(outputPath: '/data/out', roots: []),
+        );
+
+    test('开关默认关闭，清单照样列出所有一级子文件夹与散文件', () {
+      final controller = build();
+      expect(controller.onlySelected, isFalse);
+      // 目录在前、文件在后，各自按名称排序。
+      expect(controller.selectionItems.map((item) => item.relPath), [
+        'folder-a',
+        'folder-b',
+        'a.txt',
+        'b.txt',
+      ]);
+      expect(controller.selectionItems.first.isDirectory, isTrue);
+      expect(controller.selectedItemCount, 0);
+    });
+
+    test('打开开关后默认一个都不选中，保存会被拦下', () {
+      final controller = build();
+      controller.setOnlySelected(true);
+
+      expect(controller.selectedItemCount, 0);
+      expect(controller.build().roots, isEmpty);
+      expect(controller.validate(), contains('compress.selection.empty'));
+    });
+
+    test('只勾 folder-a 与 b.txt：配置里只有这两项，roots 只有 folder-a', () {
+      final controller = build();
+      controller.setOnlySelected(true);
+      controller.toggleItem('folder-a');
+      controller.toggleItem('b.txt');
+
+      final config = controller.build();
+      expect(config.onlySelected, isTrue);
+      expect(config.selectedItems, {'folder-a', 'b.txt'});
+      expect(config.roots.map((root) => root.relPath), ['folder-a']);
+      // 散文件不产包，所以 roots 里不该出现它。
+      expect(controller.validate(), isEmpty);
+    });
+
+    test('取消勾选就退回未选中，重复切换不会留下脏状态', () {
+      final controller = build();
+      controller.setOnlySelected(true);
+      controller.toggleItem('folder-b');
+      expect(controller.isItemSelected('folder-b'), isTrue);
+
+      controller.toggleItem('folder-b');
+      expect(controller.isItemSelected('folder-b'), isFalse);
+      expect(controller.build().selectedItems, isEmpty);
+    });
+
+    test('关掉开关后勾选清单留着，再打开接着用', () {
+      final controller = build();
+      controller.setOnlySelected(true);
+      controller.toggleItem('folder-a');
+
+      controller.setOnlySelected(false);
+      expect(controller.build().onlySelected, isFalse);
+      // 关着时 roots 恢复成全部一级文件夹。
+      expect(controller.build().roots.map((root) => root.relPath), [
+        'folder-a',
+        'folder-b',
+      ]);
+
+      controller.setOnlySelected(true);
+      expect(controller.isItemSelected('folder-a'), isTrue);
+    });
+
+    test('排除规则命中的项不可勾选，也进不了清单结果', () {
+      final controller = CompressTaskEditorController(
+        sourcePath: '/data/src',
+        entries: withLooseFiles(),
+        initial: const CompressConfig(
+          outputPath: '/data/out',
+          roots: [],
+          exclude: ExcludeRuleSet(dirs: ['folder-b']),
+        ),
+      );
+      controller.setOnlySelected(true);
+
+      final blocked = controller.selectionItems.firstWhere(
+        (item) => item.relPath == 'folder-b',
+      );
+      expect(blocked.selectable, isFalse);
+
+      controller.toggleItem('folder-b');
+      expect(controller.isItemSelected('folder-b'), isFalse);
+    });
+
+    test('编辑已有任务：回填开关与勾选，清单里已消失的项被剔除', () {
+      final controller = build(
+        initial: const CompressConfig(
+          outputPath: '/data/out',
+          roots: [RootSelection(relPath: 'folder-a')],
+          onlySelected: true,
+          selectedItems: {'folder-a', 'gone.txt'},
+        ),
+      );
+
+      expect(controller.onlySelected, isTrue);
+      expect(controller.isItemSelected('folder-a'), isTrue);
+      // 源目录里已经没有 gone.txt：留着只会在界面上显示成勾不上的幽灵项。
+      expect(controller.selectedItems, ['folder-a']);
+    });
+  });
 }

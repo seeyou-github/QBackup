@@ -703,4 +703,48 @@ void main() {
       detail.dispose();
     });
   });
+
+  test('仅压缩选中的文件夹：详情页只出现勾选项', () async {
+    await File('${root.path}/src/note.txt').writeAsString('n');
+    final picked = Task(
+      id: 't1',
+      name: '压缩任务',
+      direction: SyncDirection.localToRemoteCopy,
+      mode: TransferMode.compress,
+      checksum: ChecksumPolicy.size,
+      local: LocalRoot.path('${root.path}/src'),
+      compress: CompressConfig(
+        outputPath: '${root.path}/out',
+        roots: const [RootSelection(relPath: 'Docs')],
+        onlySelected: true,
+        selectedItems: const {'Docs', 'note.txt'},
+      ),
+      remote: LocalTarget(path: '${root.path}/out'),
+      createdAt: DateTime.utc(2026, 1, 1),
+      updatedAt: DateTime.utc(2026, 1, 1),
+    );
+    final detail = CompressTaskDetailController(
+      task: picked,
+      snapshotStore: store,
+      runService: LocalCompressRunService(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: store,
+      ),
+      globalExcludes: const ExcludeRuleSet(),
+      scan: (path) async => (await const LocalScanner().scan(path)).entries,
+      hasher: hashFile,
+    );
+
+    await detail.load();
+
+    // Pics / New 在磁盘上但没勾；Gone 只在快照里有包——三者都不该进表。
+    expect(detail.order, ['Docs', 'note.txt']);
+    expect(detail.plan!.rows.map((row) => row.rootRelPath), [
+      'Docs',
+      'note.txt',
+    ]);
+    expect(detail.rowOf('Docs')!.action, CompressRowAction.compress);
+    expect(detail.rowOf('note.txt')!.action, CompressRowAction.copyFile);
+    detail.dispose();
+  });
 }

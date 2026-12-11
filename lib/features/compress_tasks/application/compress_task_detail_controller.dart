@@ -416,7 +416,8 @@ class CompressTaskDetailController extends ChangeNotifier {
   /// 进页面时要显示的文件夹行：磁盘一级子目录（套排除规则后）∪ 快照里还有包的根。
   ///
   /// 排除规则必须在这里就生效：被排除的文件夹连「扫描中…」都不该出现，
-  /// 否则用户会以为它会产出压缩包。
+  /// 否则用户会以为它会产出压缩包。「仅压缩选中的文件夹」同理——没勾的
+  /// 文件夹连行都不该有（判定口径与 [CompressTaskSession] 保持一致）。
   List<String> _pendingRoots(
     List<FsEntry> items,
     CompressConfig config,
@@ -434,6 +435,9 @@ class CompressTaskDetailController extends ChangeNotifier {
     // 误判成「已移出范围」（判定口径与 CompressTaskSession 保持一致）。
     final respectsSelection = config.roots.any((root) => !root.selected);
     bool keep(String root) {
+      if (config.onlySelected && !config.selectedItems.contains(root)) {
+        return false;
+      }
       if (respectsSelection && !selected.contains(root)) return false;
       return !engine.evaluate(root, isDir: true).excluded;
     }
@@ -458,7 +462,8 @@ class CompressTaskDetailController extends ChangeNotifier {
   /// 的散文件（源文件可能已经被删，副本还在保存文件夹里，需要一行去清掉）。
   ///
   /// 这些条目**不压缩**，执行时原样复制到保存文件夹，所以它们既不是压缩任务
-  /// 的「根」，也不受根的勾选状态影响，只认排除规则。
+  /// 的「根」，也不受根的勾选状态影响，只认排除规则与「仅压缩选中的文件夹」
+  /// 的白名单。
   List<String> _pendingFiles(
     List<FsEntry> items,
     CompressConfig config,
@@ -470,7 +475,9 @@ class CompressTaskDetailController extends ChangeNotifier {
     );
     // 只认一级相对路径：带 `/` 的是压缩文件夹**内部**的文件，归 zip 管。
     bool keep(String name) =>
-        !name.contains('/') && !engine.evaluate(name, isDir: false).excluded;
+        !name.contains('/') &&
+        (!config.onlySelected || config.selectedItems.contains(name)) &&
+        !engine.evaluate(name, isDir: false).excluded;
 
     return <String>{
       for (final item in items)
