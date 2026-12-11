@@ -122,12 +122,6 @@ Future<void> _saveRemote(String id, String name) =>
       ),
     );
 
-/// 当前处于「正在删」状态（收起/淡出）的行数。
-int _collapsingRows(WidgetTester tester) => tester
-    .widgetList<AnimatedCrossFade>(find.byType(AnimatedCrossFade))
-    .where((widget) => widget.crossFadeState == CrossFadeState.showSecond)
-    .length;
-
 void main() {
   late FakeRemoteService service;
   late Directory downloadDir;
@@ -288,9 +282,10 @@ void main() {
     expect(tester.getTopLeft(find.text('下载')).dy, greaterThan(rowBottom - 1));
   });
 
-  testWidgets('多选删除成功后底部工具栏自动收起', (tester) async {
+  testWidgets('多选删除弹出进度框，删完自动关闭并收起工具栏', (tester) async {
     await _saveRemote('r1', 'NAS');
-    final remover = _DeletingFakeService();
+    final gate = Completer<void>();
+    final remover = _DeletingFakeService()..deleteGate = gate;
     // 复用 pumpPage 里的 service 覆盖，避免同一个 provider 覆盖两次。
     service = remover;
     remover.seed('r1', '', [
@@ -311,6 +306,15 @@ void main() {
     await tester.tap(find.text('删除'));
     await tester.pumpAndSettle();
 
+    // 请求还挂在 gate 上：进度框留在屏幕上，列表里的行不动。
+    expect(find.text('正在删除…'), findsOneWidget);
+    expect(find.text('已完成 0 / 1'), findsOneWidget);
+    expect(find.text('a.txt'), findsOneWidget, reason: '删除过程中列表不提前挪走行');
+
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('正在删除…'), findsNothing, reason: '全部成功应自动关闭进度框');
     expect(remover.deleted, ['a.txt']);
     expect(find.text('删除选中'), findsNothing, reason: '删除成功后应退出多选、收起底部工具栏');
     // 删除结束后刷新的是当前目录，条目也就从列表里消失。
@@ -318,7 +322,57 @@ void main() {
     expect(find.text('a.txt'), findsNothing);
   });
 
-  testWidgets('多选删除按行依次收起，不会整个列表一下子消失', (tester) async {
+  testWidgets('多选删除失败时进度框列出失败项与原因', (tester) async {
+    await _saveRemote('r1', 'NAS');
+    final gate = Completer<void>();
+    final remover = _DeletingFakeService()
+      ..deleteGate = gate
+      ..deleteError = const AppError(
+        AppErrorCategory.network,
+        code: 'webdav.deleteFailed',
+        message: '503 Service Unavailable',
+      );
+    service = remover;
+    remover.seed('r1', '', [
+      const RemoteEntry(path: 'a.txt', isDirectory: false),
+      const RemoteEntry(path: 'b.txt', isDirectory: false),
+    ]);
+    await pumpPage(tester);
+
+    await tester.longPress(find.text('a.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('多选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除选中'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    // 失败后停在结果态：哪一项、什么原因都列出来，不会自己消失。
+    expect(find.text('删除未完成'), findsOneWidget);
+    expect(find.text('失败 2 项'), findsOneWidget);
+    expect(
+      find.text('webdav.deleteFailed · 503 Service Unavailable'),
+      findsNWidgets(2),
+      reason: '每个失败项都要带原因',
+    );
+
+    await tester.tap(find.byKey(const Key('remote-delete-close')));
+    await tester.pumpAndSettle();
+    expect(find.text('删除选中'), findsNothing, reason: '关框后退出多选');
+    expect(
+      service.listCalls.last,
+      (remoteId: 'r1', path: ''),
+      reason: '关框后刷新列表，别让行停在旧状态',
+    );
+  });
+
+  testWidgets('删除进度框可取消：停止后续删除并说明已删项', (tester) async {
     await _saveRemote('r1', 'NAS');
     final gate = Completer<void>();
     final remover = _DeletingFakeService()..deleteGate = gate;
@@ -339,71 +393,27 @@ void main() {
     await tester.tap(find.text('删除选中'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除'));
-
-    // 找第一帧有行开始收起的时刻：这一刻只应该有一行在动，说明是逐行抽走，
-    // 而不是十几行同时收缩（那样看起来就是「列表瞬间空掉」）。
-    var collapsing = 0;
-    for (var frame = 0; frame < 5 && collapsing == 0; frame++) {
-      await tester.pump(const Duration(milliseconds: 16));
-      collapsing = _collapsingRows(tester);
-    }
-    expect(collapsing, 1, reason: '确认删除后应逐行开始收起');
-
-    // 3 行 → 间隔压在 320ms 预算内（160ms 一行）：中途仍有一行没动。
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(_collapsingRows(tester), 2);
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(_collapsingRows(tester), 3);
-
-    gate.complete();
     await tester.pumpAndSettle();
-    expect(find.text('删除选中'), findsNothing, reason: '删完仍然要退出多选');
-  });
 
-  testWidgets('多选删除失败时行动画复原，仍留在多选模式', (tester) async {
-    await _saveRemote('r1', 'NAS');
-    final gate = Completer<void>();
-    final remover = _DeletingFakeService()
-      ..deleteGate = gate
-      ..deleteError = const AppError(
-        AppErrorCategory.network,
-        code: 'webdav.deleteFailed',
-      );
-    service = remover;
-    remover.seed('r1', '', [
-      const RemoteEntry(path: 'Photos', isDirectory: true),
-      const RemoteEntry(path: 'a.txt', isDirectory: false),
-    ]);
-    await pumpPage(tester);
-
-    await tester.longPress(find.text('a.txt'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('多选'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('删除选中'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('删除'));
+    await tester.tap(find.byKey(const Key('remote-delete-cancel')));
     await tester.pump();
+    expect(find.text('正在取消…'), findsOneWidget);
 
-    // 删除请求一发出，行就开始收起/淡出（请求还挂在 gate 上）。
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is AnimatedCrossFade &&
-            widget.crossFadeState == CrossFadeState.showSecond,
-      ),
-      findsWidgets,
-    );
-
-    // 动画走完再放行，失败后行复原——与真实网络「等一会儿才报错」一致。
-    await tester.pump(const Duration(milliseconds: 300));
+    // 放行当前这一项：请求已经发出，撤不回来；后面两项不再发。
     gate.complete();
     await tester.pumpAndSettle();
 
-    // 提示文案是「操作失败：<code>」，整句才是一个 Text。
-    expect(find.textContaining('webdav.deleteFailed'), findsOneWidget);
-    expect(find.text('a.txt'), findsOneWidget, reason: '删除失败应把行动画复原');
-    expect(find.text('删除选中'), findsOneWidget, reason: '失败不能清掉用户的选择');
+    expect(find.text('删除已取消'), findsOneWidget);
+    expect(find.text('已停止，剩余文件没有删除。'), findsOneWidget);
+    expect(find.text('已删除 1 项'), findsOneWidget, reason: '取消时要说明哪些文件已经删掉了');
+    expect(remover.deleted, ['a.txt']);
+
+    await tester.tap(find.byKey(const Key('remote-delete-close')));
+    await tester.pumpAndSettle();
+    expect(find.text('删除选中'), findsNothing, reason: '取消后也退出多选');
+    expect(service.listCalls.last, (remoteId: 'r1', path: ''));
+    expect(find.text('a.txt'), findsNothing, reason: '刷新后已删的项从列表消失');
+    expect(find.text('b.txt'), findsOneWidget, reason: '没删到的项还在');
   });
 
   testWidgets('switches device and resets the path', (tester) async {
