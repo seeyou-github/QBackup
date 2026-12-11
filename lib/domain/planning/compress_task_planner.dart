@@ -385,6 +385,14 @@ class CompressTaskPlanner {
     int excludedFiles = 0,
     ExcludeRuleSet? globalExcludes,
   }) {
+    // 空文件夹在扫描结果里只剩一个目录条目：由它推出「磁盘上确实存在的一级
+    // 文件夹」，空目录才不会被当成「目录已删除」。CLI 的 inspect 走这条路，
+    // 缺了它就会和详情页得出相反结论（详情页是逐根扫描，自己会传）。
+    final existingRoots = <String>{
+      for (final entry in entries.values)
+        if (entry.isDirectory && PathUtils.segments(entry.path).length == 1)
+          PathUtils.segments(entry.path).first,
+    };
     final session = CompressTaskSession(
       planner: this,
       config: config,
@@ -392,6 +400,7 @@ class CompressTaskPlanner {
       entries: entries,
       previous: previous,
       archives: archives,
+      existingRoots: existingRoots,
       globalExcludes: globalExcludes,
     );
     return CompressTaskPlan(
