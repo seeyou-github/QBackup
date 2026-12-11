@@ -353,6 +353,7 @@ class TransferEngine {
       throw const AppError(
         AppErrorCategory.config,
         code: 'run.moveUnsupported',
+        message: '目标端不支持移动，无法把删除项挪进 .Delete',
       );
     }
     final trashRoot = _joinRemote(remoteRoot, trashDir!);

@@ -39,7 +39,7 @@ class DirectRunService {
     this.move,
     this.deviceId = '',
     this.transferSettings = const TransferSettings(),
-    this.keepDeleted = SyncTrash.defaultEnabled,
+    this.keepDeleted = false,
     this.localScanner = const LocalScanner(),
     this.planner = const SyncPlanner(),
     RetryPolicy Function()? retryFactory,
@@ -72,8 +72,10 @@ class DirectRunService {
 
   /// 「同步不删除文件」：目标端多余条目挪进 `.Delete/`，而不是真删。
   ///
-  /// 全局开关（我的 → 设置 → 同步），默认开。关掉就恢复成真删——垃圾箱里的
-  /// 旧文件不会因此被清掉，`.Delete` 始终不参与同步。
+  /// 这里默认 **false**（删除就是删除），由调用方按用户设置决定：生产入口是
+  /// `RunController`，它读 `sync.keepDeleted`（缺省 true，见 [SyncTrash]）。
+  /// 不在这里直接读设置，是因为这个服务不持有设置仓库，也不该为一次运行去
+  /// 摸全局配置。
   final bool keepDeleted;
 
   final LocalScanner localScanner;

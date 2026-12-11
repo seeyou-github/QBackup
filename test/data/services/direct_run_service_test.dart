@@ -898,8 +898,18 @@ void main() {
       moves = mover.moves;
     });
 
+    /// 快照替换也走同一个 move 回调（`.qbackup/xxx.tmp` → 正式文件），
+    /// 断言垃圾箱动作时得把它滤掉。
+    List<({String from, String to})> trashMoves() => [
+      for (final move in moves)
+        if (!move.from.contains('/.qbackup/')) move,
+    ];
+
     test('远端多余文件挪进 .Delete，保留相对路径', () async {
       await write('a.txt', 'x');
+      // 目录 `Txt` 本身在源端还在（只剩 keep.txt），这样被删的才是「文件」
+      // 而不是整个目录。
+      await write('Txt/keep.txt', 'keep');
       mover.files['backup/Txt/old.txt'] = 'old'.codeUnits;
       seedSnapshot(const {});
 
@@ -909,7 +919,7 @@ void main() {
       // 计数照旧算「删了 1 个」：目标端确实不再有这个文件。
       expect(record.deletedFiles, 1);
       expect(deletes, isEmpty, reason: '开关开着就不该发 DELETE');
-      expect(moves, [
+      expect(trashMoves(), [
         (from: 'backup/Txt/old.txt', to: 'backup/.Delete/Txt/old.txt'),
       ]);
       expect(mover.files.containsKey('backup/Txt/old.txt'), isFalse);
@@ -929,7 +939,7 @@ void main() {
 
       expect(record.status, RunStatus.success);
       // 一条目录 MOVE 带走整棵子树：逐文件 MOVE 只会多打几次网络。
-      expect(moves, [(from: 'backup/Txt', to: 'backup/.Delete/Txt')]);
+      expect(trashMoves(), [(from: 'backup/Txt', to: 'backup/.Delete/Txt')]);
       expect(mover.files.containsKey('backup/Txt/sub/a.txt'), isFalse);
       expect(mover.files['backup/.Delete/Txt/sub/a.txt'], 'aa'.codeUnits);
     });
@@ -946,7 +956,7 @@ void main() {
       expect(record.status, RunStatus.success);
       expect(record.deletedFiles, 1);
       expect(deletes, ['backup/old.txt']);
-      expect(moves, isEmpty);
+      expect(trashMoves(), isEmpty);
     });
 
     test('.Delete 目录不参与同步：既不传上去也不当成多余删掉', () async {
@@ -966,7 +976,7 @@ void main() {
       expect(record.status, RunStatus.success);
       expect(record.deletedFiles, 0);
       expect(deletes, isEmpty);
-      expect(moves, isEmpty);
+      expect(trashMoves(), isEmpty);
       // 垃圾箱里的东西原封不动，别被自己的同步逻辑吃掉。
       expect(mover.files['backup/.Delete/trash.txt'], 'trash'.codeUnits);
     });
