@@ -55,7 +55,10 @@ class CompressTaskEditorController extends ChangeNotifier {
 
   final String sourcePath;
   final Map<String, FsEntry> _entries;
-  final ExcludeRuleSet? globalExcludes;
+
+  /// 全局排除规则：树上右键「排除此文件夹/文件（全局）」后要立刻生效，
+  /// 所以不是 final——加完规则由 [applyGlobalExcludes] 换掉再重建树。
+  ExcludeRuleSet? globalExcludes;
 
   late SelectionTree _tree;
   String _outputPath;
@@ -274,6 +277,16 @@ class CompressTaskEditorController extends ChangeNotifier {
       dirs ? [..._exclude.dirs, value] : _exclude.dirs,
       dirs ? _exclude.files : [..._exclude.files, value],
     );
+  }
+
+  /// 树上右键加的全局规则已经落盘：换成这一份再重建树。
+  ///
+  /// 不重建的话，刚排除的文件夹/文件要等下一次扫描才置灰，用户会以为没生效。
+  void applyGlobalExcludes(ExcludeRuleSet rules) {
+    globalExcludes = rules;
+    _tree = _buildTree();
+    _items = _buildItems();
+    notifyListeners();
   }
 
   void updateExcludeRule({
