@@ -81,12 +81,22 @@ class ArtifactPresence {
 
 /// 上次成功运行的快照。
 class CompressSnapshot {
-  const CompressSnapshot({this.artifacts = const {}, this.failed = const {}});
+  const CompressSnapshot({
+    this.artifacts = const {},
+    this.failed = const {},
+    this.copies = const {},
+  });
 
   final Map<String, ArtifactState> artifacts;
 
   /// 上次失败的产物名；这些一律重建。
   final Set<String> failed;
+
+  /// 上次同步到保存目录的根目录散文件（文件相对路径 → 当时的大小与时间）。
+  ///
+  /// 散文件不压缩、只复制，判定「要不要再复制一遍」靠这份记录；源文件删掉后
+  /// 也要靠它知道该去清哪一份副本。
+  final Map<String, FsEntry> copies;
 }
 
 /// 一个待产出的 zip。
@@ -167,6 +177,31 @@ class CompressFileChange {
   final String artifactName;
 }
 
+/// 一个待复制到保存目录的根目录散文件。
+///
+/// 散文件不参与压缩：源里是什么就复制过去什么（覆盖同名文件），源删了就把
+/// 副本删掉。语义与详情页那套执行器完全一致。
+class CompressCopyPlan {
+  const CompressCopyPlan({
+    required this.name,
+    required this.srcPath,
+    required this.targetPath,
+    required this.size,
+    this.modified,
+  });
+
+  /// 相对本地根的路径（一级，不含 `/`）。
+  final String name;
+
+  final String srcPath;
+
+  /// 保存目录里的目标路径（`compress.outputPath` + 文件名）。
+  final String targetPath;
+
+  final int size;
+  final DateTime? modified;
+}
+
 /// 压缩计划的完整结果。
 class CompressPlan {
   const CompressPlan({
@@ -176,6 +211,8 @@ class CompressPlan {
     required this.changes,
     required this.fileTargets,
     required this.staleArtifacts,
+    this.copies = const [],
+    this.staleCopies = const [],
     this.excludedFiles = 0,
   });
 
@@ -195,13 +232,21 @@ class CompressPlan {
   /// 上次产出、本次不再产出的产物名（同步模式按清单清理，复制模式保留）。
   final List<String> staleArtifacts;
 
+  /// 要复制到保存目录的根目录散文件（不压缩）。
+  final List<CompressCopyPlan> copies;
+
+  /// 源文件已经删掉、副本还留着的散文件名（要清掉）。
+  final List<String> staleCopies;
+
   final int excludedFiles;
 
   int get totalInputBytes => artifacts.fold(0, (sum, a) => sum + a.totalBytes);
 
   int get totalFiles => artifacts.fold(0, (sum, a) => sum + a.entries.length);
 
-  bool get hasWork => artifacts.isNotEmpty;
+  int get copyBytes => copies.fold(0, (sum, copy) => sum + copy.size);
+
+  bool get hasWork => artifacts.isNotEmpty || copies.isNotEmpty;
 
   int get addedCount =>
       changes.where((c) => c.status == CompressFileStatus.added).length;
@@ -256,16 +301,19 @@ class CompressPlanner {
       ..sort((a, b) => a.path.compareTo(b.path));
     for (final entry in files) {
       final segments = PathUtils.segments(entry.path);
-      // 根目录下的散文件不参与压缩：它们由复制逻辑单独处理。
+      if (segments.isEmpty) continue;
+      // 排除计数要在分流之前：散文件虽然不压，但它被排除时同样要计入，
+      // 否则界面上的「已排除」会少算。
+      if (excludeEngine.evaluate(entry.path, isDir: false).excluded) {
+        excludedFiles++;
+        continue;
+      }
+      // 根目录下的散文件不参与压缩：它们由下面的复制逻辑单独处理。
       if (segments.length < 2) continue;
       // 勾选模式下白名单只认一级：没勾的一级子文件夹整块跳过，里面的文件既
       // 不进包，也不会被当成「本次要处理的内容」。口径与详情页一致。
       if (config.onlySelected &&
           !config.selectedItems.contains(segments.first)) {
-        continue;
-      }
-      if (excludeEngine.evaluate(entry.path, isDir: false).excluded) {
-        excludedFiles++;
         continue;
       }
       byRoot.putIfAbsent(segments.first, () => <FsEntry>[]).add(entry);
@@ -401,6 +449,46 @@ class CompressPlanner {
       );
     }
 
+    // 根目录散文件：不压缩，原样复制到保存目录（覆盖同名文件）。
+    //
+    // 判定只看「上次复制过去的记录」：没有记录、或大小/时间变了就再复制一遍。
+    // 不去读目标文件本身——那也是唯一能说明「用户手动删了副本」的来源，但那
+    // 属于极端情况，为它多一次 IO 不划算。
+    final copies = <CompressCopyPlan>[];
+    final staleCopies = <String>[];
+    for (final file in files) {
+      if (PathUtils.segments(file.path).length != 1) continue;
+      if (excludeEngine.evaluate(file.path, isDir: false).excluded) continue;
+      if (config.onlySelected && !config.selectedItems.contains(file.path)) {
+        continue;
+      }
+      final old = previous?.copies[file.path];
+      final changed =
+          old == null ||
+          old.size != file.size ||
+          (old.modified != null &&
+              file.modified != null &&
+              old.modified!.difference(file.modified!).abs() > modifyWindow);
+      if (!changed) continue;
+      copies.add(
+        CompressCopyPlan(
+          name: file.path,
+          srcPath: _sourcePath(localRootPath, file.path),
+          targetPath: _joinOutput(config.outputPath, file.path),
+          size: file.size,
+          modified: file.modified,
+        ),
+      );
+    }
+    // 源文件已经没了、但上次复制过：副本也不能留着。
+    for (final name in previous?.copies.keys ?? const <String>[]) {
+      if (local.containsKey(name)) continue;
+      if (config.onlySelected && !config.selectedItems.contains(name)) continue;
+      if (excludeEngine.evaluate(name, isDir: false).excluded) continue;
+      staleCopies.add(name);
+    }
+    staleCopies.sort();
+
     // 统一判定旧产物：清单由本任务独占，凡上次产出而本次未产出的都是旧产物
     // （未选中根、被删掉的根、后缀/加密改名、根内容清空都走这条路径）。
     //
@@ -447,6 +535,8 @@ class CompressPlanner {
       changes: changes,
       fileTargets: fileTargets,
       staleArtifacts: staleList,
+      copies: copies,
+      staleCopies: staleCopies,
       excludedFiles: excludedFiles,
     );
   }

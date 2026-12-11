@@ -580,6 +580,32 @@ void main() {
       expect(plan.artifacts.single.entries.map((e) => e.entryName), [
         'Camera/2024/a.jpg',
       ]);
+      // 散文件不压缩，但要复制到保存目录。
+      expect(plan.copies.single.name, 'note.txt');
+      expect(plan.copies.single.targetPath, 'D:/Backup/note.txt');
+      expect(plan.copies.single.srcPath, 'D:/Photos/note.txt');
+    });
+
+    test('散文件内容没变就不再复制，源删了给出清副本', () {
+      final previous = CompressSnapshot(
+        copies: {'note.txt': _file('note.txt')},
+      );
+
+      final unchanged = _plan(
+        config: _config(roots: const [RootSelection(relPath: 'Camera')]),
+        local: _m([_dir('Camera'), _file('note.txt')]),
+        previous: previous,
+      );
+      expect(unchanged.copies, isEmpty);
+      expect(unchanged.staleCopies, isEmpty);
+
+      final gone = _plan(
+        config: _config(roots: const [RootSelection(relPath: 'Camera')]),
+        local: _m([_dir('Camera')]),
+        previous: previous,
+      );
+      expect(gone.copies, isEmpty);
+      expect(gone.staleCopies, ['note.txt']);
     });
   });
 }

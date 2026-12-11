@@ -381,4 +381,25 @@ void main() {
     });
     expect(result.uploaded, ['Camera.zip']);
   });
+
+  test('根目录散文件复制到保存目录，源删了副本跟着清', () async {
+    await File('${localDir.path}/note.txt').writeAsString('hello');
+    final copy = File('${outputDir.path}/note.txt');
+
+    final first = await run(cfg: config());
+    expect(first.copied, ['note.txt']);
+    expect(first.copiedBytes, 'hello'.length);
+    expect(copy.readAsStringSync(), 'hello');
+
+    // 内容没变：第二轮不该再复制一遍。
+    final second = await run(cfg: config());
+    expect(second.copied, isEmpty);
+    expect(second.failed, isEmpty);
+
+    // 源文件删掉：保存目录里的副本也不能留着。
+    await File('${localDir.path}/note.txt').delete();
+    final third = await run(cfg: config());
+    expect(third.copied, isEmpty);
+    expect(copy.existsSync(), isFalse);
+  });
 }

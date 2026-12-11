@@ -72,6 +72,7 @@ class FileCompressSnapshotStore implements CompressSnapshotStore {
         failed:
             (json['failed'] as List?)?.whereType<String>().toSet() ??
             const <String>{},
+        copies: _decodeCopies(json['copies']),
       );
     } on FormatException {
       // 清单损坏按「无历史」处理：全部重建，不做静默跳过。
@@ -100,8 +101,34 @@ class FileCompressSnapshotStore implements CompressSnapshotStore {
           },
       },
       'failed': snapshot.failed.toList(),
+      'copies': {
+        for (final entry in snapshot.copies.entries)
+          entry.key: {
+            'size': entry.value.size,
+            'modified': entry.value.modified?.toIso8601String(),
+          },
+      },
     };
     await file.writeAsString(jsonEncode(payload));
+  }
+
+  /// 老清单没有 `copies` 段：读出来当空，散文件下一轮按「首次复制」处理。
+  static Map<String, FsEntry> _decodeCopies(Object? value) {
+    if (value is! Map) return const {};
+    final result = <String, FsEntry>{};
+    for (final entry in value.entries) {
+      final path = entry.key.toString();
+      final data = entry.value;
+      if (data is! Map) continue;
+      final modified = data['modified'];
+      result[path] = FsEntry(
+        path: path,
+        isDirectory: false,
+        size: (data['size'] as num?)?.toInt() ?? 0,
+        modified: modified is String ? DateTime.tryParse(modified) : null,
+      );
+    }
+    return result;
   }
 
   static Map<String, FsEntry> _decodeFiles(Object? value) {
@@ -178,7 +205,9 @@ class CompressRunResult {
     this.uploaded = const [],
     this.deleted = const [],
     this.failed = const [],
+    this.copied = const [],
     this.uploadedBytes = 0,
+    this.copiedBytes = 0,
     this.skipped = 0,
   });
 
@@ -193,14 +222,20 @@ class CompressRunResult {
   /// 失败的产物名。
   final List<String> failed;
 
+  /// 本次成功复制到保存目录的根目录散文件名。
+  final List<String> copied;
+
   final int uploadedBytes;
+
+  final int copiedBytes;
 
   /// 因内容未变而跳过的产物数。
   final int skipped;
 
   bool get hasFailures => failed.isNotEmpty;
 
-  bool get hasWork => uploaded.isNotEmpty || deleted.isNotEmpty;
+  bool get hasWork =>
+      uploaded.isNotEmpty || deleted.isNotEmpty || copied.isNotEmpty;
 }
 
 /// 压缩计划摘要：进度页需要分母，运行期一次性抛给上层。
@@ -409,6 +444,31 @@ class CompressRunService {
       }
     }
 
+    // 阶段 3：根目录散文件不压缩，直接复制到保存目录（与详情页同一语义）。
+    final copied = <String>[];
+    var copiedBytes = 0;
+    for (final copy in plan.copies) {
+      cancel?.throwIfCancelled();
+      try {
+        final target = File(copy.targetPath);
+        await target.parent.create(recursive: true);
+        await File(copy.srcPath).copy(copy.targetPath);
+        copied.add(copy.name);
+        copiedBytes += copy.size;
+      } catch (_) {
+        // 单个散文件复制失败不阻塞压缩包：下一轮会重试。
+      }
+    }
+    for (final name in plan.staleCopies) {
+      cancel?.throwIfCancelled();
+      try {
+        final target = File(_artifactPath(config, name));
+        if (await target.exists()) await target.delete();
+      } catch (_) {
+        // 删不掉就留着，下一轮再试。
+      }
+    }
+
     // 同步模式清理旧产物；复制模式保留。
     final deleted = <String>[];
     if (task.direction.deletesExtras && plan.staleArtifacts.isNotEmpty) {
@@ -435,14 +495,16 @@ class CompressRunService {
       }
     }
 
-    await _persist(taskId: task.id, plan: plan, failed: failed);
+    await _persist(taskId: task.id, plan: plan, failed: failed, previous: previous);
 
     return CompressRunResult(
       plan: plan,
       uploaded: uploaded,
       deleted: deleted,
       failed: failed,
+      copied: copied,
       uploadedBytes: uploadedBytes,
+      copiedBytes: copiedBytes,
       skipped: plan.upToDate.length,
     );
   }
@@ -452,6 +514,7 @@ class CompressRunService {
     required String taskId,
     required CompressPlan plan,
     required List<String> failed,
+    CompressSnapshot? previous,
   }) async {
     final artifacts = <String, ArtifactState>{};
     for (final artifact in [...plan.artifacts, ...plan.upToDate]) {
@@ -475,9 +538,34 @@ class CompressRunService {
         },
       );
     }
+    // 散文件副本的记录：本次复制成功的写进去，本次没动过的原样保留，
+    // 源文件已删的（staleCopies）从记录里去掉。
+    final touched = <String>{
+      for (final copy in plan.copies) copy.name,
+      ...plan.staleCopies,
+    };
+    final copies = <String, FsEntry>{
+      for (final entry
+          in previous?.copies.entries ?? const <String, FsEntry>{}.entries)
+        if (!touched.contains(entry.key)) entry.key: entry.value,
+    };
+    for (final copy in plan.copies) {
+      if (!await File(copy.targetPath).exists()) continue;
+      copies[copy.name] = FsEntry(
+        path: copy.name,
+        isDirectory: false,
+        size: copy.size,
+        modified: copy.modified,
+      );
+    }
+
     await store.save(
       taskId,
-      CompressSnapshot(artifacts: artifacts, failed: failed.toSet()),
+      CompressSnapshot(
+        artifacts: artifacts,
+        failed: failed.toSet(),
+        copies: copies,
+      ),
     );
   }
 
