@@ -1826,6 +1826,12 @@ abstract class AppLocalizations {
   /// **'操作失败：{code}'**
   String remoteActionFailed(String code);
 
+  /// No description provided for @remoteBusyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'上一个远端操作还没结束，请稍候再试'**
+  String get remoteBusyHint;
+
   /// No description provided for @remoteRenamed.
   ///
   /// In zh, this message translates to:
@@ -2797,6 +2803,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'请至少勾选一个要压缩的文件夹或文件'**
   String get compressSelectionRequired;
+
+  /// No description provided for @compressSelectionExcluded.
+  ///
+  /// In zh, this message translates to:
+  /// **'勾选的内容都被排除规则过滤了，没有可处理的内容'**
+  String get compressSelectionExcluded;
 
   /// No description provided for @compressTaskNoRootsTitle.
   ///

@@ -596,6 +596,7 @@
       }
     }
   },
+  "remoteBusyHint": "Another remote operation is still running, please try again in a moment",
   "remoteRenamed": "Renamed to {name}",
   "@remoteRenamed": {
     "placeholders": {
@@ -891,6 +892,7 @@
   "compressOnlySelectedHint": "Process only the checked top-level folders and root files; anything added later is not picked up automatically.",
   "compressOnlySelectedListHint": "Tick the top-level rows you want compressed or copied; anything unchecked is skipped. Exclude rules still apply.",
   "compressSelectionRequired": "Select at least one folder or file to compress",
+  "compressSelectionExcluded": "Everything you selected is filtered out by exclude rules, so there is nothing to process",
   "compressTaskNoRootsTitle": "Nothing to compress",
   "compressTaskNoRootsBody": "The source folder has no top-level folders yet.",
   "compressChooseSourceFirst": "Choose the folder to compress first",

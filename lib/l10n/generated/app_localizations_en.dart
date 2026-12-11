@@ -984,6 +984,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get remoteBusyHint =>
+      'Another remote operation is still running, please try again in a moment';
+
+  @override
   String remoteRenamed(String name) {
     return 'Renamed to $name';
   }
@@ -1528,6 +1532,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get compressSelectionRequired =>
       'Select at least one folder or file to compress';
+
+  @override
+  String get compressSelectionExcluded =>
+      'Everything you selected is filtered out by exclude rules, so there is nothing to process';
 
   @override
   String get compressTaskNoRootsTitle => 'Nothing to compress';

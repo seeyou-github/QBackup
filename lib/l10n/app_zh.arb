@@ -596,6 +596,7 @@
       }
     }
   },
+  "remoteBusyHint": "上一个远端操作还没结束，请稍候再试",
   "remoteRenamed": "已重命名为 {name}",
   "@remoteRenamed": {
     "placeholders": {
@@ -918,6 +919,7 @@
   "compressOnlySelectedHint": "开启后只处理勾选的一级文件夹和根目录文件，之后新增的一级内容不再自动纳入",
   "compressOnlySelectedListHint": "在树的一级行上勾选要压缩的文件夹、要复制的文件；没勾选的一律跳过，排除规则仍然生效。",
   "compressSelectionRequired": "请至少勾选一个要压缩的文件夹或文件",
+  "compressSelectionExcluded": "勾选的内容都被排除规则过滤了，没有可处理的内容",
   "compressTaskNoRootsTitle": "没有可压缩的内容",
   "compressTaskNoRootsBody": "源文件夹下没有一级子文件夹，先把要压缩的文件夹放进去。",
   "compressChooseSourceFirst": "请先选择需要压缩的文件夹",

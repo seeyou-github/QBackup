@@ -960,6 +960,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get remoteBusyHint => '上一个远端操作还没结束，请稍候再试';
+
+  @override
   String remoteRenamed(String name) {
     return '已重命名为 $name';
   }
@@ -1490,6 +1493,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compressSelectionRequired => '请至少勾选一个要压缩的文件夹或文件';
+
+  @override
+  String get compressSelectionExcluded => '勾选的内容都被排除规则过滤了，没有可处理的内容';
 
   @override
   String get compressTaskNoRootsTitle => '没有可压缩的内容';
