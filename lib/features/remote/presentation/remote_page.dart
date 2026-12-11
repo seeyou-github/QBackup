@@ -610,10 +610,9 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     }
     if (entry.isDirectory) {
       ref.read(remoteBrowserProvider.notifier).enter(entry.path);
-      return;
     }
-    final l10n = AppLocalizations.of(context)!;
-    _alert(l10n.comingSoon, kind: AppAlertKind.info);
+    // 点文件不做事：远端文件没有「打开」这一说，下载/重命名/删除都在
+    // 行尾菜单里。这里以前弹「该功能将在后续里程碑提供」，纯粹是噪音。
   }
 
   // -------------------------------------------------------------- 操作

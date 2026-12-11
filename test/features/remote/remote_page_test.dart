@@ -223,6 +223,24 @@ void main() {
     );
   });
 
+  testWidgets('点击文件不弹任何提示框', (tester) async {
+    await _saveRemote('r1', 'NAS');
+    service.seed('r1', '', [
+      const RemoteEntry(path: 'a.txt', isDirectory: false),
+    ]);
+    await pumpPage(tester);
+
+    await tester.tap(find.text('a.txt'));
+    await tester.pumpAndSettle();
+
+    // 远端文件没有「打开」动作，下载/重命名/删除都在行尾菜单里。
+    // 单击只当点空气：不弹对话框、不进目录、不触发列表刷新。
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('提示'), findsNothing);
+    expect(find.text('确定'), findsNothing);
+    expect(service.listCalls, hasLength(1));
+  });
+
   testWidgets('long press opens the row menu below the entry', (tester) async {
     await _saveRemote('r1', 'NAS');
     service.seed('r1', '', [
