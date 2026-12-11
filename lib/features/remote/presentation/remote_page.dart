@@ -137,8 +137,11 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   /// 先收起/淡出、再真正删的行。失败时清掉这份集合，行会动画复原。
   final Set<String> _deleting = <String>{};
 
-  /// 删除动画时长：同时用于行动画和「刷新前至少播完」的等待。
-  static const _deleteAnimation = Duration(milliseconds: 220);
+  /// 单行删除动画时长：同时用于行动画和「刷新前至少播完」的等待。
+  static const _deleteRowAnimation = Duration(milliseconds: 220);
+
+  /// 逐行错开的总预算：行多时把间隔压进这个区间，不会为动画等太久。
+  static const _deleteStaggerBudget = Duration(milliseconds: 320);
 
   RemoteConfig _current(RemoteBrowserState browser) {
     for (final remote in widget.remotes) {
@@ -277,8 +280,8 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
                             // 行会随排序/刷新换位置：没有 key 时 State 可能被
                             // 复用到另一个条目上，动画就从别的行身上播出来。
                             key: ValueKey(path),
-                            duration: _deleteAnimation,
-                            sizeCurve: Curves.easeInOut,
+                            duration: _deleteRowAnimation,
+                            sizeCurve: Curves.easeOutCubic,
                             crossFadeState: _deleting.contains(path)
                                 ? CrossFadeState.showSecond
                                 : CrossFadeState.showFirst,
@@ -693,12 +696,8 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       showAppAlert(context, l10n.remoteBusyHint);
       return;
     }
-    // 先把要删的行收起/淡出；服务端报错时清掉 _deleting，行会动画复原。
-    final animationDone = Completer<void>();
-    setState(() => _deleting.addAll(paths));
-    Timer(_deleteAnimation, () {
-      if (!animationDone.isCompleted) animationDone.complete();
-    });
+    // 先把要删的行一行接一行收起/淡出；服务端报错时清掉 _deleting，行会动画复原。
+    final animationDone = _animateDelete(paths);
     final ok = await _mutate(
       'delete',
       () async {
@@ -718,14 +717,14 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
         }
       },
       // 快删时也要等动画播完再刷新，否则列表直接换掉、动画看不见。
-      beforeRefresh: () => animationDone.future,
+      beforeRefresh: () => animationDone,
     );
     if (!mounted) return;
     final location = _location(ref.read(remoteBrowserProvider));
     if (!ok) {
       // 失败时先让这一轮淡出走完再复原，否则行会在请求返回的同一帧里被放回
       // 去，用户看不到任何「正在删」的反馈。
-      await animationDone.future;
+      await animationDone;
       if (!mounted) return;
       setState(() => _deleting.clear());
       // 多选里可能有一部分真的删掉了：刷新一次让列表回到真实状态，别让删成功
@@ -746,6 +745,27 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     setState(() => _deleting.clear());
     // 删完就退出多选：底部工具栏跟着收起，选中项也一并清掉。
     ref.read(remoteBrowserProvider.notifier).setSelecting(false);
+  }
+
+  /// 播放删除动画：待删的行按顺序一行接一行被抽走。
+  ///
+  /// 十几行一起收缩，看上去就是「列表一下子空了」——尤其确认弹窗还在淡出，
+  /// 用户基本察觉不到。改成逐行错开后能明显看到行消失的过程；行多时把间隔
+  /// 压进 [_deleteStaggerBudget]，整体不会为动画等太久。
+  ///
+  /// 返回的 Future 在最后一行动画播完时完成：删除请求与动画并行发出，列表
+  /// 刷新等它，这样服务端秒回也不会把动画吞掉。
+  Future<void> _animateDelete(List<String> paths) async {
+    if (paths.isEmpty) return;
+    final step = paths.length <= 1
+        ? Duration.zero
+        : _deleteStaggerBudget ~/ (paths.length - 1);
+    for (var index = 0; index < paths.length; index++) {
+      if (!mounted) return;
+      setState(() => _deleting.add(paths[index]));
+      if (index < paths.length - 1) await Future<void>.delayed(step);
+    }
+    await Future<void>.delayed(_deleteRowAnimation);
   }
 
   Future<void> _copyOrMoveTo(
