@@ -131,6 +131,15 @@ class ZipWriter {
       for (final plan in request.entries) {
         checkCancelled();
 
+        // 目录条目（空文件夹占位）：没有内容可读，直接写一个目录项，
+        // 解压时据此还原空目录，而不是得到一个什么都没有的 zip。
+        if (plan.isDirectory) {
+          encoder.add(ArchiveFile.directory(plan.entryName), autoClose: true);
+          filesDone++;
+          emit(ArchivePhase.compress, plan.entryName, 0, 0, force: true);
+          continue;
+        }
+
         var entryBytes = 0;
         var sinceCancelCheck = 0;
         final source = CountingInputStream(

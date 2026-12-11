@@ -94,8 +94,14 @@ class CompressArtifactInfo {
   int get totalBytes => files.fold(0, (sum, file) => sum + file.size);
 
   /// zip 条目：保留一级目录前缀，解压后能还原目录结构。
+  ///
+  /// 空文件夹（[files] 为空）也要压出个包：只写一个目录条目 `<root>/`，
+  /// 解压后能还原这个空目录；否则产物就是一个空 zip。
   List<ZipEntryPlan> entries(String localRootPath) {
     final root = localRootPath.replaceAll(RegExp(r'[\\/]+$'), '');
+    if (files.isEmpty) {
+      return [ZipEntryPlan.directory(entryName: '$rootRelPath/')];
+    }
     return [
       for (final file in files)
         ZipEntryPlan(
@@ -809,11 +815,28 @@ class CompressTaskPlanner {
   }
 
   /// 一个根要产出哪些包：普通集合 + 高频集合，各自按加密范围决定是否加密。
+  ///
+  /// 空文件夹（[files] 为空）同样产出一个普通包：包内只有一个目录条目，
+  /// 用户勾上的空文件夹也能同步到保存文件夹，而不是永远停在「待扫描」。
   List<CompressArtifactInfo> _artifactsForRoot({
     required CompressConfig config,
     required String root,
     required List<FsEntry> files,
   }) {
+    final scope = _scopeOf(config, root);
+    if (files.isEmpty) {
+      final encrypted = _encryptedFor(scope, CompressArtifactKind.normal);
+      return [
+        CompressArtifactInfo(
+          name: config.artifactName(rootName: root, encrypted: encrypted),
+          rootRelPath: root,
+          files: const [],
+          hot: false,
+          encrypted: encrypted,
+          directStore: config.directStore,
+        ),
+      ];
+    }
     final prefixes = [
       for (final path in config.highFreq.paths)
         if (PathUtils.normalize(path).isNotEmpty) PathUtils.normalize(path),
@@ -827,7 +850,6 @@ class CompressTaskPlanner {
         normal.add(file);
       }
     }
-    final scope = _scopeOf(config, root);
     final result = <CompressArtifactInfo>[];
     for (final kind in CompressArtifactKind.values) {
       final kindFiles = kind == CompressArtifactKind.hot ? hot : normal;
@@ -893,6 +915,7 @@ class CompressTaskSession {
     required Map<String, FsEntry> entries,
     required this.previous,
     this.archives = const {},
+    this.existingRoots = const {},
     ExcludeRuleSet? globalExcludes,
   }) : _planner = planner,
        _entries = entries,
@@ -930,6 +953,12 @@ class CompressTaskSession {
   final Map<String, List<FsEntry>> _byRoot;
   final bool _digestUsable;
 
+  /// 磁盘上确实存在、但扫描不出任何文件的一级文件夹（空文件夹）。
+  ///
+  /// 扫描结果里空目录与「已经删掉的目录」长一个样（都没有文件条目），
+  /// 光看 entries 分不清；详情页扫完一个根没报错就把它记进来。
+  final Set<String> existingRoots;
+
   late final bool _rebuildBaseline;
   late final Set<String> _selected;
   late final bool _respectsSelection;
@@ -963,8 +992,12 @@ class CompressTaskSession {
         previous?.filesOf(root) ?? const <String, SnapshotFile>{};
     final previousArchives = previous?.archivesOf(root).toList() ?? const [];
 
+    // 空文件夹一个文件都扫不出来，但它确实还在磁盘上（[existingRoots]）：
+    // 不能按「文件夹已删除」处理，否则用户勾上的空目录永远压不出包。
+    final rootExists = rootFiles.isNotEmpty || existingRoots.contains(root);
+
     // 磁盘上没有这个目录：只处理「上次还产出过包」的清理。
-    if (rootFiles.isEmpty) {
+    if (!rootExists) {
       if (previousArchives.isEmpty && previousFiles.isEmpty) return null;
       return CompressRow(
         rootRelPath: root,

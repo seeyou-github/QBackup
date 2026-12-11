@@ -704,6 +704,80 @@ void main() {
     });
   });
 
+  test('空文件夹也能压缩：显示「新增」，包里带一个目录条目；目录没了能删包', () async {
+    final dir = await Directory.systemTemp.createTemp('qbackup-empty-folder');
+    addTearDown(() async {
+      try {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      } on FileSystemException {
+        // Windows 上句柄偶尔没释放，留着临时目录不影响结论。
+      }
+    });
+    await Directory('${dir.path}/src/Empty').create(recursive: true);
+    await Directory('${dir.path}/out').create(recursive: true);
+    final emptyStore = await CompressTaskSnapshotStore.open(
+      '${dir.path}/state/compress.sqlite',
+    );
+    final engine = DartArchiveEngine(useIsolate: false);
+    final emptyTask = Task(
+      id: 'empty',
+      name: '压缩任务',
+      direction: SyncDirection.localToRemoteCopy,
+      mode: TransferMode.compress,
+      checksum: ChecksumPolicy.size,
+      local: LocalRoot.path('${dir.path}/src'),
+      compress: CompressConfig(
+        outputPath: '${dir.path}/out',
+        roots: const [RootSelection(relPath: 'Empty')],
+      ),
+      remote: LocalTarget(path: '${dir.path}/out'),
+      createdAt: DateTime.utc(2026, 1, 1),
+      updatedAt: DateTime.utc(2026, 1, 1),
+    );
+    final detail = CompressTaskDetailController(
+      task: emptyTask,
+      snapshotStore: emptyStore,
+      runService: LocalCompressRunService(engine: engine, store: emptyStore),
+      globalExcludes: const ExcludeRuleSet(),
+      scan: (path) async => (await const LocalScanner().scan(path)).entries,
+      hasher: hashFile,
+    );
+
+    await detail.load();
+    // 空文件夹不再被当成「文件夹已删除」：首次压缩就是一行「新增 / 压缩」。
+    final row = detail.plan!.rows.single;
+    expect(row.status, CompressRowStatus.added);
+    expect(row.action, CompressRowAction.compress);
+    expect(row.artifacts.single.name, 'Empty.zip');
+    expect(
+      row.artifacts.single.entries('${dir.path}/src').single.isDirectory,
+      isTrue,
+    );
+
+    final outcome = await detail.run();
+    expect(outcome!.ok, isTrue);
+    final zip = File('${dir.path}/out/Empty.zip');
+    expect(zip.existsSync(), isTrue);
+    // 包里只有一个目录条目：解压后能还原这个空文件夹。
+    final entries = await engine.list(zip.path);
+    expect(entries.single.isDirectory, isTrue);
+    expect(entries.single.name, 'Empty/');
+    expect(detail.plan!.hasWork, isFalse);
+    final saved = await emptyStore.load('empty');
+    expect(saved!.archives.keys, contains('Empty.zip'));
+
+    // 空文件夹被删掉：这一行变成「文件夹删除」，执行后把包清掉。
+    await Directory('${dir.path}/src/Empty').delete();
+    await detail.load();
+    final gone = detail.rowOf('Empty')!;
+    expect(gone.status, CompressRowStatus.folderDeleted);
+    expect(gone.action, CompressRowAction.deleteArchive);
+
+    await detail.run();
+    expect(zip.existsSync(), isFalse);
+    detail.dispose();
+  });
+
   test('仅压缩选中的文件夹：详情页只出现勾选项', () async {
     await File('${root.path}/src/note.txt').writeAsString('n');
     final picked = Task(

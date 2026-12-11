@@ -23,7 +23,19 @@ class ZipEntryPlan {
     required this.size,
     this.modifiedAt,
     this.store = false,
+    this.isDirectory = false,
   });
+
+  /// 目录条目：没有源文件、内容为空，`entryName` 以 `/` 结尾。
+  ///
+  /// 空文件夹压出来的包里只有这一个条目，解压时据此还原空目录；
+  /// 没有它的话产物就是一个空 zip，解压后什么都没有。
+  const ZipEntryPlan.directory({required this.entryName})
+    : srcPath = '',
+      size = 0,
+      modifiedAt = null,
+      store = true,
+      isDirectory = true;
 
   /// 本地源文件绝对路径。
   final String srcPath;
@@ -39,6 +51,9 @@ class ZipEntryPlan {
 
   /// 已压缩类型直存（不再 deflate），由后缀清单与压缩设置决定。
   final bool store;
+
+  /// 这是不是一个目录条目（空文件夹占位），写入时不读任何源文件。
+  final bool isDirectory;
 }
 
 /// 字节级进度事件。

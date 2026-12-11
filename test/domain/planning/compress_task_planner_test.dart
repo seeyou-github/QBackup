@@ -844,4 +844,52 @@ void main() {
       ]);
     });
   });
+
+  group('空文件夹', () {
+    test('存在但一个文件都没有的根照常成行：新增，并产出一个普通包', () {
+      final session = CompressTaskSession(
+        planner: _planner,
+        config: _config(roots: const [RootSelection(relPath: 'Empty')]),
+        checksum: ChecksumPolicy.md5,
+        entries: const {},
+        previous: null,
+        // 扫描回来一个文件都没有，但目录确实还在。
+        existingRoots: const {'Empty'},
+      );
+
+      final row = session.rowFor('Empty', const {})!;
+      expect(row.status, CompressRowStatus.added);
+      expect(row.action, CompressRowAction.compress);
+      final artifact = row.artifacts.single;
+      expect(artifact.name, 'Empty.zip');
+      expect(artifact.files, isEmpty);
+      // 包里只放一个目录条目：解压后能还原这个空目录。
+      final entry = artifact.entries('/src').single;
+      expect(entry.isDirectory, isTrue);
+      expect(entry.entryName, 'Empty/');
+    });
+
+    test('目录已经没了（快照里还有包）仍按「文件夹删除」处理', () {
+      final session = CompressTaskSession(
+        planner: _planner,
+        config: _config(roots: const [RootSelection(relPath: 'Empty')]),
+        checksum: ChecksumPolicy.md5,
+        entries: const {},
+        previous: const CompressTaskSnapshot(
+          archives: {
+            'Empty.zip': SnapshotArchive(
+              name: 'Empty.zip',
+              rootRelPath: 'Empty',
+              size: 120,
+              checksum: '',
+            ),
+          },
+        ),
+      );
+
+      final row = session.rowFor('Empty', const {})!;
+      expect(row.status, CompressRowStatus.folderDeleted);
+      expect(row.action, CompressRowAction.deleteArchive);
+    });
+  });
 }

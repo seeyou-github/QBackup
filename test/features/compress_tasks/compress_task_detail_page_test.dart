@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/data/archive/archive_engine.dart';
 import 'package:qbackup/data/local/compress_snapshot_database.dart';
 import 'package:qbackup/data/local/compress_task_snapshot_store.dart';
@@ -160,7 +161,15 @@ CompressTaskDetailController _controller({
   // 列一级子项必须注入：默认实现走真实 dart:io，而 testWidgets 的 FakeAsync
   // 里真实 IO 不会完成，测试会一直等到 10 分钟超时。
   topLevels: (_) async => _items(const ['Docs', 'Pics', 'New', 'Gone']),
-  scan: (root) async => _under(root),
+  scan: (root) async => _rootName(root) == 'Gone'
+      // 真实扫描器对不存在的目录抛 local.notFound：磁盘上「目录没了」与
+      // 「目录还在但一个文件都没有」不能混为一谈，假扫描器也得照这个来。
+      ? throw const AppError(
+          AppErrorCategory.config,
+          code: 'local.notFound',
+          message: 'Gone',
+        )
+      : _under(root),
   archiveStats: (_, _) async => archives,
   hasher: (_, _) async => 'hash',
 );
@@ -623,7 +632,8 @@ void main() {
         engine: DartArchiveEngine(useIsolate: false),
         store: _MemoryStore(null),
       ),
-      topLevels: (_) async => _items(const ['Docs', 'Pics']),
+      // 源目录下一个一级子文件夹都没有（空文件夹算可压缩的，不算空态）。
+      topLevels: (_) async => const [],
       scan: (_) async => const {},
       archiveStats: (_, _) async => const {},
       hasher: (_, _) async => 'h',
@@ -632,6 +642,34 @@ void main() {
     await pump(tester, controller);
 
     expect(find.text('这个任务还没有可压缩的文件夹'), findsOneWidget);
+    controller.dispose();
+  });
+
+  testWidgets('空文件夹也正常出状态：新增 + 压缩，不再停在「待扫描」', (tester) async {
+    final controller = CompressTaskDetailController(
+      task: _task(),
+      snapshotStore: _MemoryStore(null),
+      runService: LocalCompressRunService(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: _MemoryStore(null),
+      ),
+      topLevels: (_) async => _items(const ['Docs', 'Empty']),
+      // Empty 目录存在但一个文件都扫不出来。
+      scan: (root) async =>
+          _rootName(root) == 'Empty' ? const {} : _under(root),
+      archiveStats: (_, _) async => const {},
+      hasher: (_, _) async => 'h',
+    );
+    await controller.load();
+    await pump(tester, controller);
+
+    // 空文件夹不再留在占位行上：有真实状态、有可点的「压缩」。
+    expect(find.byKey(const Key('compress-row-Empty')), findsOneWidget);
+    expect(find.byKey(const Key('compress-row-pending-Empty')), findsNothing);
+    expect(find.byKey(const Key('compress-row-action-Empty')), findsOneWidget);
+    expect(controller.rowOf('Empty')!.status, CompressRowStatus.added);
+    expect(find.text('新增'), findsNWidgets(2));
+    expect(find.text('待压缩 2 · 待删除 0'), findsOneWidget);
     controller.dispose();
   });
 
