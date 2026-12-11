@@ -698,6 +698,39 @@
       }
     }
   },
+  "remoteDeleteProgressTitle": "Deleting…",
+  "remoteDeleteProgressDone": "Deletion complete",
+  "remoteDeleteProgressFailed": "Deletion incomplete",
+  "remoteDeleteProgressCancelled": "Deletion cancelled",
+  "remoteDeleteProgressCount": "{done} of {total} done",
+  "@remoteDeleteProgressCount": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteDeleteProgressCurrent": "Deleting {path}",
+  "@remoteDeleteProgressCurrent": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteDeleteCancelling": "Cancelling…",
+  "remoteDeleteCancelledHint": "Stopped; the remaining files were left untouched.",
+  "remoteDeleteFailedCount": "{count} failed",
+  "@remoteDeleteFailedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "remoteDownloaded": "Downloaded to {path}",
   "@remoteDownloaded": {
     "placeholders": {

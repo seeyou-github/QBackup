@@ -1120,6 +1120,40 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get remoteDeleteProgressTitle => 'Deleting…';
+
+  @override
+  String get remoteDeleteProgressDone => 'Deletion complete';
+
+  @override
+  String get remoteDeleteProgressFailed => 'Deletion incomplete';
+
+  @override
+  String get remoteDeleteProgressCancelled => 'Deletion cancelled';
+
+  @override
+  String remoteDeleteProgressCount(int done, int total) {
+    return '$done of $total done';
+  }
+
+  @override
+  String remoteDeleteProgressCurrent(String path) {
+    return 'Deleting $path';
+  }
+
+  @override
+  String get remoteDeleteCancelling => 'Cancelling…';
+
+  @override
+  String get remoteDeleteCancelledHint =>
+      'Stopped; the remaining files were left untouched.';
+
+  @override
+  String remoteDeleteFailedCount(int count) {
+    return '$count failed';
+  }
+
+  @override
   String remoteDownloaded(String path) {
     return 'Downloaded to $path';
   }

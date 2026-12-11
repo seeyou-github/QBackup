@@ -2060,6 +2060,60 @@ abstract class AppLocalizations {
   /// **'已删除 {count} 项'**
   String remoteDeleted(int count);
 
+  /// No description provided for @remoteDeleteProgressTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在删除…'**
+  String get remoteDeleteProgressTitle;
+
+  /// No description provided for @remoteDeleteProgressDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除完成'**
+  String get remoteDeleteProgressDone;
+
+  /// No description provided for @remoteDeleteProgressFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除未完成'**
+  String get remoteDeleteProgressFailed;
+
+  /// No description provided for @remoteDeleteProgressCancelled.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除已取消'**
+  String get remoteDeleteProgressCancelled;
+
+  /// No description provided for @remoteDeleteProgressCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'已完成 {done} / {total}'**
+  String remoteDeleteProgressCount(int done, int total);
+
+  /// No description provided for @remoteDeleteProgressCurrent.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在删除：{path}'**
+  String remoteDeleteProgressCurrent(String path);
+
+  /// No description provided for @remoteDeleteCancelling.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在取消…'**
+  String get remoteDeleteCancelling;
+
+  /// No description provided for @remoteDeleteCancelledHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'已停止，剩余文件没有删除。'**
+  String get remoteDeleteCancelledHint;
+
+  /// No description provided for @remoteDeleteFailedCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'失败 {count} 项'**
+  String remoteDeleteFailedCount(int count);
+
   /// No description provided for @remoteDownloaded.
   ///
   /// In zh, this message translates to:

@@ -1095,6 +1095,39 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get remoteDeleteProgressTitle => '正在删除…';
+
+  @override
+  String get remoteDeleteProgressDone => '删除完成';
+
+  @override
+  String get remoteDeleteProgressFailed => '删除未完成';
+
+  @override
+  String get remoteDeleteProgressCancelled => '删除已取消';
+
+  @override
+  String remoteDeleteProgressCount(int done, int total) {
+    return '已完成 $done / $total';
+  }
+
+  @override
+  String remoteDeleteProgressCurrent(String path) {
+    return '正在删除：$path';
+  }
+
+  @override
+  String get remoteDeleteCancelling => '正在取消…';
+
+  @override
+  String get remoteDeleteCancelledHint => '已停止，剩余文件没有删除。';
+
+  @override
+  String remoteDeleteFailedCount(int count) {
+    return '失败 $count 项';
+  }
+
+  @override
   String remoteDownloaded(String path) {
     return '已下载到 $path';
   }

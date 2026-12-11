@@ -698,6 +698,39 @@
       }
     }
   },
+  "remoteDeleteProgressTitle": "正在删除…",
+  "remoteDeleteProgressDone": "删除完成",
+  "remoteDeleteProgressFailed": "删除未完成",
+  "remoteDeleteProgressCancelled": "删除已取消",
+  "remoteDeleteProgressCount": "已完成 {done} / {total}",
+  "@remoteDeleteProgressCount": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteDeleteProgressCurrent": "正在删除：{path}",
+  "@remoteDeleteProgressCurrent": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteDeleteCancelling": "正在取消…",
+  "remoteDeleteCancelledHint": "已停止，剩余文件没有删除。",
+  "remoteDeleteFailedCount": "失败 {count} 项",
+  "@remoteDeleteFailedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "remoteDownloaded": "已下载到 {path}",
   "@remoteDownloaded": {
     "placeholders": {
