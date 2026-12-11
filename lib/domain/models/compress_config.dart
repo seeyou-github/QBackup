@@ -203,7 +203,7 @@ class CompressConfig {
     // 勾选模式下「只选了根目录散文件」是合法配置：它们不压缩，但会复制到
     // 保存文件夹，一个包都没有不代表没有活可干。真正的空任务由
     // [selectionEmpty] 判，别按「没有可压缩的文件夹」拦。
-    final pickedSomething = !onlySelected || selectedItems.isNotEmpty;
+    final pickedSomething = onlySelected && selectedItems.isNotEmpty;
     if (roots.isEmpty && !pickedSomething) errors.add('compress.roots.empty');
     if (selectionEmpty) errors.add('compress.selection.empty');
 

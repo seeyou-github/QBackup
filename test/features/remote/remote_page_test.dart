@@ -352,7 +352,8 @@ void main() {
     gate.complete();
     await tester.pumpAndSettle();
 
-    expect(find.text('webdav.deleteFailed'), findsOneWidget);
+    // 提示文案是「操作失败：<code>」，整句才是一个 Text。
+    expect(find.textContaining('webdav.deleteFailed'), findsOneWidget);
     expect(find.text('a.txt'), findsOneWidget, reason: '删除失败应把行动画复原');
     expect(find.text('删除选中'), findsOneWidget, reason: '失败不能清掉用户的选择');
   });

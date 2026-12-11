@@ -311,25 +311,30 @@ class CompressTaskEditorController extends ChangeNotifier {
   /// 还能认出「属于它的旧包不该因为移出范围而被清掉」。若干脆不写进配置，
   /// 执行器就分不清「用户主动移出」和「文件夹被删了」，表现是「预览说不动、
   /// 跑完包没了」。
+  /// 拆成两个方法而不是写在 collection-if 里：Dart 的 `else` 会就近绑定到
+  /// 内层的 `if (item.isDirectory)`，一不小心就让两条分支都执行。
+  List<RootSelection> _selectionRoots() => [
+    for (final item in _items)
+      if (item.isDirectory)
+        RootSelection(
+          relPath: item.relPath,
+          selected: _selectedItems.contains(item.relPath),
+          encrypt: scopeOf(item.relPath),
+        ),
+  ];
+
+  List<RootSelection> _treeRoots() => [
+    for (final root in roots)
+      RootSelection(
+        relPath: root.relPath,
+        selected: true,
+        encrypt: scopeOf(root.relPath),
+      ),
+  ];
+
   CompressConfig build() => CompressConfig(
     outputPath: _outputPath,
-    roots: [
-      if (_onlySelected)
-        for (final item in _items)
-          if (item.isDirectory)
-            RootSelection(
-              relPath: item.relPath,
-              selected: _selectedItems.contains(item.relPath),
-              encrypt: scopeOf(item.relPath),
-            )
-          else
-            for (final root in roots)
-              RootSelection(
-                relPath: root.relPath,
-                selected: true,
-                encrypt: scopeOf(root.relPath),
-              ),
-    ],
+    roots: _onlySelected ? _selectionRoots() : _treeRoots(),
     highFreq: HighFreqSpec(paths: highFreqPaths, suffix: _hotSuffix.trim()),
     normalSuffix: _normalSuffix,
     encryptedSuffix: _encryptedSuffix.trim(),

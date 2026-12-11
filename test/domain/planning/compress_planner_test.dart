@@ -91,7 +91,7 @@ void main() {
       expect(plan.totalFiles, 4);
     });
 
-    test('未选中根不压缩、不传输，历史产物进入待清理', () {
+    test('未选中根不压缩、不传输，旧包也不清（只是移出范围）', () {
       final previous = CompressSnapshot(
         artifacts: {
           'Camera.zip': ArtifactState(
@@ -122,7 +122,9 @@ void main() {
       );
 
       expect(plan.artifacts, isEmpty);
-      expect(plan.staleArtifacts, ['Camera.zip']);
+      // Camera 只是被取消勾选，不是被删掉：远端已有的包要留着，详情页那边
+      // 同样不会为它出行。真被删掉的根（不在 roots 里）仍会进待清理清单。
+      expect(plan.staleArtifacts, isEmpty);
       expect(
         plan.fileTargets.keys.where((p) => p.startsWith('Camera/')),
         isEmpty,
