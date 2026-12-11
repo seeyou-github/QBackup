@@ -23,6 +23,9 @@
       }
     },
 
+    { "op": "log", "message": "预置快照：目标端已有文件，但没有记账会被三态判定拦下" },
+    { "op": "snapshot.seed", "id": "cli-r2l-sync" },
+
     { "op": "log", "message": "反向同步：下载 2 个，删除本地多余 1 个" },
     { "op": "diff", "id": "cli-r2l-sync", "expect": { "added": 2, "deletes": 1 } },
     {

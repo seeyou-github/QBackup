@@ -232,6 +232,8 @@ class ScenarioRunner {
         return _diff(step);
       case 'snapshot.expect':
         return _snapshotExpect(step);
+      case 'snapshot.seed':
+        return _snapshotSeed(step);
       case 'snapshot.rm':
         return _snapshotRemove(step);
       case 'run':
@@ -1562,6 +1564,53 @@ class ScenarioRunner {
     };
     _assertExpected(step['expect'], detail);
     return detail;
+  }
+
+  /// 预置一份远端快照，模拟「上一轮同步过、现在有内容基准」。
+  ///
+  /// 目标端已经有文件但没有快照时，运行会按三态判定直接报 `snapshot.missing`
+  /// （宁可停下，也不把目标端文件全判成多余）。用例想验证「首次运行就删掉
+  /// 多余文件」，就必须先摆好这份记账——`files` 缺省为空，即「上一轮同步过
+  /// 一次、什么都没留下」。
+  ///
+  /// `files` 的写法：
+  /// ```
+  /// { "a.txt": { "size": 3, "md5": "...", "mtime": "2026-12-01T00:00:00Z" } }
+  /// ```
+  /// `size` 必填，`md5` / `mtime` 可省略（缺 md5 的条目按「无基准」处理）。
+  Future<Map<String, Object?>> _snapshotSeed(Map<String, Object?> step) async {
+    final task = await _task(step);
+    final cfg = await _resolve(task);
+    final service = container.read(remoteServiceProvider);
+    final files = <String, SyncEntry>{};
+    final raw = step['files'];
+    if (raw is Map) {
+      for (final entry in raw.entries) {
+        final path = '${entry.key}';
+        final spec = entry.value;
+        if (spec is! Map) {
+          throw AppError(
+            AppErrorCategory.internal,
+            code: 'cli.snapshot.badSpec',
+            message: '快照条目 $path 必须是对象：{"size": 3, "md5": "..."}',
+          );
+        }
+        files[path] = SyncEntry(
+          size: (spec['size'] as num?)?.toInt() ?? 0,
+          mtime: spec['mtime'] as String?,
+          md5: spec['md5'] as String?,
+        );
+      }
+    }
+    final store = SyncSnapshotStore(
+      service: service,
+      remote: cfg,
+      remoteRoot: task.remote.path,
+    );
+    await store.save(
+      SyncSnapshot(generatedAt: DateTime.now().toUtc(), files: files),
+    );
+    return {'path': store.pathFor(), 'count': files.length};
   }
 
   /// 删掉远端快照，模拟「记账丢了」。

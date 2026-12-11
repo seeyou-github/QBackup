@@ -24,7 +24,7 @@
     { "op": "run", "id": "cli-opt-size", "expect": { "status": "success", "doneFiles": 1 } },
     {
       "op": "fs.expect",
-      "path": "${root}/dst/.qbackup/manifest/cli-opt-size.manifest.json.gz",
+      "path": "${root}/dst/.qbackup/sync.snapshot.json.gz",
       "exists": true
     },
     { "op": "log", "message": "size 策略下再跑一次：靠清单里的 size/mtime 判为未变" },
@@ -46,7 +46,7 @@
     { "op": "run", "id": "cli-opt-sha", "expect": { "status": "success", "doneFiles": 1 } },
     {
       "op": "fs.expect",
-      "path": "${root}/dst-sha/.qbackup/manifest/cli-opt-sha.manifest.json.gz",
+      "path": "${root}/dst-sha/.qbackup/sync.snapshot.json.gz",
       "exists": true
     },
 

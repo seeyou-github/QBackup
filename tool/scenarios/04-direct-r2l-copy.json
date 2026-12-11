@@ -22,6 +22,9 @@
       }
     },
 
+    { "op": "log", "message": "预置快照：目标端已有文件，但没有记账会被三态判定拦下" },
+    { "op": "snapshot.seed", "id": "cli-r2l-copy" },
+
     { "op": "log", "message": "反向复制：下载 1 个，本地多余文件保留" },
     { "op": "diff", "id": "cli-r2l-copy", "expect": { "added": 1, "deletes": 0 } },
     {

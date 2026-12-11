@@ -24,6 +24,9 @@
       }
     },
 
+    { "op": "log", "message": "预置快照：目标端已有文件，但没有记账会被三态判定拦下" },
+    { "op": "snapshot.seed", "id": "cli-l2r-sync" },
+
     { "op": "log", "message": "差异预览：2 新增 + 1 删除（同步模式删远端多余）" },
     { "op": "diff", "id": "cli-l2r-sync", "expect": { "added": 2, "deletes": 1 } },
 
@@ -61,7 +64,7 @@
     },
     {
       "op": "fs.expect",
-      "path": "${root}/dst/.qbackup/manifest/cli-l2r-sync.manifest.json.gz",
+      "path": "${root}/dst/.qbackup/sync.snapshot.json.gz",
       "exists": true
     },
 
@@ -90,7 +93,7 @@
     { "op": "fs.expect", "path": "${root}/dst/intruder.txt", "exists": false },
     {
       "op": "fs.expect",
-      "path": "${root}/dst/.qbackup/manifest/cli-l2r-sync.manifest.json.gz",
+      "path": "${root}/dst/.qbackup/sync.snapshot.json.gz",
       "exists": true
     }
   ]

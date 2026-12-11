@@ -23,6 +23,9 @@
       }
     },
 
+    { "op": "log", "message": "预置快照：目标端已有文件，但没有记账会被三态判定拦下" },
+    { "op": "snapshot.seed", "id": "cli-l2r-copy" },
+
     { "op": "log", "message": "复制模式：远端多余文件必须保留，deletes=0" },
     { "op": "diff", "id": "cli-l2r-copy", "expect": { "added": 2, "deletes": 0 } },
     {
