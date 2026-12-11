@@ -235,11 +235,13 @@ void main() {
       controller.setOnlySelected(true);
 
       expect(controller.selectedItemCount, 0);
-      expect(controller.build().roots, isEmpty);
+      // 未勾选的根仍留在配置里，只是标记成未选中：执行器靠这个标记把
+      // 「用户移出范围」和「文件夹被删了」区分开。
+      expect(controller.build().roots.where((root) => root.selected), isEmpty);
       expect(controller.validate(), contains('compress.selection.empty'));
     });
 
-    test('只勾 folder-a 与 b.txt：配置里只有这两项，roots 只有 folder-a', () {
+    test('只勾 folder-a 与 b.txt：勾中的进白名单，未勾的根标记为未选中', () {
       final controller = build();
       controller.setOnlySelected(true);
       controller.toggleItem('folder-a');
@@ -248,9 +250,21 @@ void main() {
       final config = controller.build();
       expect(config.onlySelected, isTrue);
       expect(config.selectedItems, {'folder-a', 'b.txt'});
-      expect(config.roots.map((root) => root.relPath), ['folder-a']);
+      expect(
+        config.roots.map((root) => '${root.relPath}:${root.selected}'),
+        ['folder-a:true', 'folder-b:false'],
+      );
       // 散文件不产包，所以 roots 里不该出现它。
       expect(controller.validate(), isEmpty);
+    });
+
+    test('只勾散文件时校验不通过：一个一级文件夹都没选，压不出任何包', () {
+      final controller = build();
+      controller.setOnlySelected(true);
+      controller.toggleItem('b.txt');
+
+      expect(controller.selectedItemCount, 1);
+      expect(controller.validate(), contains('compress.roots.empty'));
     });
 
     test('取消勾选就退回未选中，重复切换不会留下脏状态', () {

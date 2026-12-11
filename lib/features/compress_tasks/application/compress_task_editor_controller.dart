@@ -287,18 +287,19 @@ class CompressTaskEditorController extends ChangeNotifier {
 
   /// 生成可直接存进任务的压缩配置。
   ///
-  /// 勾选模式下 `roots` 只留勾上的文件夹：没勾的文件夹既不出压缩包，也不该
-  /// 出现在详情页/规划器里（规划器另有 `selectedItems` 兜底，两处口径一致）。
+  /// 勾选模式下**保留全部一级文件夹**，只把没勾的标成 `selected: false`：
+  /// 执行器据此跳过压缩，同时还能认出「属于它的旧包不该因为移出范围而被清掉」。
+  /// 若干脆不写进配置，执行器就再也分不清「用户主动移出」和「文件夹被删了」，
+  /// 只能按旧产物清理，表现就是「预览说不动、跑完包没了」。
   CompressConfig build() => CompressConfig(
     outputPath: _outputPath,
     roots: [
       for (final root in roots)
-        if (!_onlySelected || _selectedItems.contains(root.relPath))
-          RootSelection(
-            relPath: root.relPath,
-            selected: true,
-            encrypt: scopeOf(root.relPath),
-          ),
+        RootSelection(
+          relPath: root.relPath,
+          selected: !_onlySelected || _selectedItems.contains(root.relPath),
+          encrypt: scopeOf(root.relPath),
+        ),
     ],
     highFreq: HighFreqSpec(paths: highFreqPaths, suffix: _hotSuffix.trim()),
     normalSuffix: _normalSuffix,
@@ -318,10 +319,19 @@ class CompressTaskEditorController extends ChangeNotifier {
     if (_outputPath.trim().isEmpty) errors.add('compress.outputPath.empty');
     // 开关开着却一个都没勾：比「没有一级子文件夹」更具体，排在前面让界面
     // 优先显示这一条。
+    // 勾选模式下只勾了根目录散文件同样不行：散文件走「复制」，一个一级文件夹
+    // 都没选的任务压不出任何包，保存下去就是一个永远没产物的空任务。
+    final picked = _onlySelected
+        ? [
+            for (final root in roots)
+              if (_selectedItems.contains(root.relPath)) root,
+          ]
+        : roots;
     if (_onlySelected && _selectedItems.isEmpty) {
       errors.add('compress.selection.empty');
+    } else if (picked.isEmpty) {
+      errors.add('compress.roots.empty');
     }
-    if (roots.isEmpty) errors.add('compress.roots.empty');
     errors.addAll(ExcludeRuleCodec.validate(_exclude));
     if (needsPassword && (_password == null || !_password!.isValid)) {
       errors.add('compress.password.missing');
