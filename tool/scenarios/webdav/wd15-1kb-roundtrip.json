@@ -1,0 +1,146 @@
+{
+  "name": "wd15-1kb-roundtrip",
+  "root": "D:/Download/Test/webdav/wd15",
+  "steps": [
+    {
+      "op": "log",
+      "message": "真实 WebDAV：1KB 小文件的上传→回读→改写→删除→静默全链路"
+    },
+    { "op": "fs.reset", "path": "${root}" },
+    { "op": "fs.mkdir", "path": "${root}/src/deep" },
+    {
+      "op": "fs.write",
+      "path": "${root}/src/one.txt",
+      "bytes": 1024,
+      "fill": "0123456789abcdef"
+    },
+    {
+      "op": "fs.write",
+      "path": "${root}/src/two.txt",
+      "bytes": 1024,
+      "fill": "qbackup-webdav-1k"
+    },
+    {
+      "op": "fs.write",
+      "path": "${root}/src/deep/three.txt",
+      "bytes": 1024,
+      "fill": "deep-nested-1k"
+    },
+
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd15",
+        "name": "wd15-1kb",
+        "direction": "localToRemoteSync",
+        "mode": "direct",
+        "local": { "kind": "path", "path": "${root}/src" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd15" }
+      }
+    },
+    { "op": "remote.rm", "id": "wd15", "path": "" },
+    { "op": "remote.expect", "id": "wd15", "files": [] },
+
+    { "op": "log", "message": "首次上传：3 个 1KB 文件，含一层嵌套目录" },
+    { "op": "log.mark", "name": "first-upload" },
+    {
+      "op": "run",
+      "id": "wd15",
+      "expect": { "status": "success", "doneFiles": 3, "plannedFiles": 3 }
+    },
+    { "op": "log.expect", "from": "first-upload", "contains": ["uploads=3"] },
+    {
+      "op": "remote.expect",
+      "id": "wd15",
+      "files": ["one.txt", "two.txt", "deep/three.txt"],
+      "sizes": { "one.txt": 1024, "two.txt": 1024, "deep/three.txt": 1024 }
+    },
+    {
+      "op": "snapshot.expect",
+      "id": "wd15",
+      "expect": {
+        "exists": true,
+        "count": 3,
+        "digested": ["deep/three.txt", "one.txt", "two.txt"]
+      }
+    },
+
+    { "op": "log", "message": "反向下载：落到空目录，逐字节比对 sha256" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "wd15-back",
+        "name": "wd15-back",
+        "direction": "remoteToLocalCopy",
+        "mode": "direct",
+        "local": { "kind": "path", "path": "${root}/back" },
+        "remote": { "kind": "webdav", "remoteId": "${remote}", "path": "Test/wd15" }
+      }
+    },
+    { "op": "fs.reset", "path": "${root}/back" },
+    {
+      "op": "run",
+      "id": "wd15-back",
+      "expect": { "status": "success", "doneFiles": 3 }
+    },
+    { "op": "dir.expect", "path": "${root}/back", "sameAs": "${root}/src" },
+
+    { "op": "log", "message": "同长度改写：1024 字节换内容，只能靠 mtime 识别" },
+    {
+      "op": "fs.write",
+      "path": "${root}/src/one.txt",
+      "bytes": 1024,
+      "fill": "fedcba9876543210"
+    },
+    { "op": "wait", "ms": 1200 },
+    { "op": "log.mark", "name": "modified" },
+    {
+      "op": "run",
+      "id": "wd15",
+      "expect": { "status": "success", "doneFiles": 1, "plannedFiles": 1 }
+    },
+    { "op": "log.expect", "from": "modified", "contains": ["uploads=1"] },
+    {
+      "op": "remote.expect",
+      "id": "wd15",
+      "files": ["one.txt", "two.txt", "deep/three.txt"],
+      "sizes": { "one.txt": 1024 }
+    },
+
+    { "op": "log", "message": "本地删除：远端对应文件必须一起清掉" },
+    { "op": "fs.delete", "path": "${root}/src/two.txt" },
+    { "op": "wait", "ms": 1200 },
+    {
+      "op": "run",
+      "id": "wd15",
+      "expect": { "status": "success", "deletedFiles": 1 }
+    },
+    {
+      "op": "remote.expect",
+      "id": "wd15",
+      "files": ["one.txt", "deep/three.txt"]
+    },
+
+    { "op": "log", "message": "再跑一次：必须完全静默，不传也不算摘要" },
+    { "op": "log.mark", "name": "settled" },
+    {
+      "op": "run",
+      "id": "wd15",
+      "expect": { "status": "success", "doneFiles": 0, "deletedFiles": 0 }
+    },
+    {
+      "op": "log.expect",
+      "from": "settled",
+      "contains": ["uploads=0", "digested=0"]
+    },
+
+    { "op": "log", "message": "最终回读：改写后的内容必须原样下来" },
+    { "op": "fs.reset", "path": "${root}/back" },
+    {
+      "op": "run",
+      "id": "wd15-back",
+      "expect": { "status": "success", "doneFiles": 2 }
+    },
+    { "op": "dir.expect", "path": "${root}/back", "sameAs": "${root}/src" }
+  ]
+}
