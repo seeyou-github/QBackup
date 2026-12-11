@@ -420,10 +420,11 @@ class ScenarioRunner {
     }
     final files = <String>[];
     final dirs = <String>[];
-    // `.qbackup/` 是应用自己写的清单目录，不属于用户数据，默认不参与比对。
+    // `.qbackup/` 是应用自己写的清单目录，`.Delete/` 是同步垃圾箱，都不属于
+    // 用户数据，默认不参与比对。
     final ignore = step.containsKey('ignore')
         ? (step['ignore'] as List).cast<String>()
-        : const ['.qbackup'];
+        : const ['.qbackup', SyncTrash.dirName];
     bool ignored(String rel) =>
         ignore.any((prefix) => rel == prefix || rel.startsWith('$prefix/'));
     await for (final entity in dir.list(
@@ -573,6 +574,14 @@ class ScenarioRunner {
     final files = <String>[];
     final dirs = <String>[];
     final sizes = <String, int>{};
+    // 应用自己写的目录不算用户数据：`.qbackup` 是同步快照，`.Delete` 是
+    // 「同步不删除文件」的垃圾箱。用例断言的是**被同步的那棵树**，这两者
+    // 都不在里面。要断言垃圾箱内容就显式 `path: ".Delete"`，或者 `ignore: []`。
+    final ignore = step.containsKey('ignore')
+        ? (step['ignore'] as List).cast<String>()
+        : const ['.qbackup', SyncTrash.dirName];
+    bool ignored(String rel) =>
+        ignore.any((prefix) => rel == prefix || rel.startsWith('$prefix/'));
     try {
       final scan = await RemoteScanner(
         list: (path) => service.list(cfg, path),
@@ -580,6 +589,7 @@ class ScenarioRunner {
       ).scan(target);
       // key 才是相对路径；RemoteEntry.path 是服务端给的完整路径。
       for (final entry in scan.entries.entries) {
+        if (ignored(entry.key)) continue;
         if (entry.value.isDirectory) {
           dirs.add(entry.key);
         } else {
