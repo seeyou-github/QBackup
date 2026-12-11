@@ -81,14 +81,24 @@ class _FakeLocalPicker implements PathPicker {
   }) async => null;
 }
 
-/// 带删除能力的假远端：多选用例要验证「删完自动收工具栏」。
+/// 带删除能力的假远端：多选用例要验证「行动画 → 刷新 → 自动收工具栏」。
 class _DeletingFakeService extends FakeRemoteService
     implements RemoteFileRemover {
   final List<String> deleted = [];
+  AppError? deleteError;
 
   @override
   Future<void> delete(RemoteConfig cfg, String path) async {
+    if (deleteError != null) throw deleteError!;
     deleted.add(path);
+    // 真的从假目录里摘掉，才能验证「删完刷新后当前目录不再有这一行」。
+    final slash = path.lastIndexOf('/');
+    final parent = slash < 0 ? '' : path.substring(0, slash);
+    final tree = trees[cfg.id];
+    if (tree == null) return;
+    final entries = tree[parent];
+    if (entries == null) return;
+    tree[parent] = entries.where((entry) => entry.path != path).toList();
   }
 }
 
@@ -290,6 +300,48 @@ void main() {
 
     expect(remover.deleted, ['a.txt']);
     expect(find.text('删除选中'), findsNothing, reason: '删除成功后应退出多选、收起底部工具栏');
+    // 删除结束后刷新的是当前目录，条目也就从列表里消失。
+    expect(service.listCalls.last, (remoteId: 'r1', path: ''));
+    expect(find.text('a.txt'), findsNothing);
+  });
+
+  testWidgets('多选删除失败时行动画复原，仍留在多选模式', (tester) async {
+    await _saveRemote('r1', 'NAS');
+    final remover = _DeletingFakeService()
+      ..deleteError = const AppError(
+        AppErrorCategory.network,
+        code: 'webdav.deleteFailed',
+      );
+    service = remover;
+    remover.seed('r1', '', [
+      const RemoteEntry(path: 'Photos', isDirectory: true),
+      const RemoteEntry(path: 'a.txt', isDirectory: false),
+    ]);
+    await pumpPage(tester);
+
+    await tester.longPress(find.text('a.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('多选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除选中'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pump();
+
+    // 删除请求一发出，行就开始收起/淡出。
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is AnimatedCrossFade &&
+            widget.crossFadeState == CrossFadeState.showSecond,
+      ),
+      findsWidgets,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('webdav.deleteFailed'), findsOneWidget);
+    expect(find.text('a.txt'), findsOneWidget, reason: '删除失败应把行动画复原');
+    expect(find.text('删除选中'), findsOneWidget, reason: '失败不能清掉用户的选择');
   });
 
   testWidgets('switches device and resets the path', (tester) async {

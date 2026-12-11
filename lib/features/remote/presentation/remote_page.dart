@@ -134,6 +134,12 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   /// 有远端写操作在进行：按钮置灰，避免同一个目录被并发改两次。
   bool _busy = false;
 
+  /// 先收起/淡出、再真正删的行。失败时清掉这份集合，行会动画复原。
+  final Set<String> _deleting = <String>{};
+
+  /// 删除动画时长：同时用于行动画和「刷新前至少播完」的等待。
+  static const _deleteAnimation = Duration(milliseconds: 220);
+
   RemoteConfig _current(RemoteBrowserState browser) {
     for (final remote in widget.remotes) {
       if (remote.id == browser.remoteId) return remote;
@@ -155,12 +161,15 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     String action,
     Future<void> Function() body, {
     RemoteLocation? refresh,
+    Future<void> Function()? beforeRefresh,
   }) async {
     if (_busy) return false;
     setState(() => _busy = true);
     final l10n = AppLocalizations.of(context)!;
     try {
       await body();
+      // 删行的动画要先播完再刷新，否则服务端秒回时列表直接换掉，动画看不见。
+      if (beforeRefresh != null) await beforeRefresh();
       // 成功静默：列表/目录树已经反映结果，失败才需要显式告知。
       if (!mounted) return true;
       final location = refresh ?? _location(ref.read(remoteBrowserProvider));
@@ -261,24 +270,34 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
                           color: Theme.of(context).colorScheme.outlineVariant
                               .withAlpha(90),
                         ),
-                        itemBuilder: (context, index) => _EntryRow(
-                          entry: sorted[index],
-                          selecting: browser.selecting,
-                          selected: browser.selection.contains(
-                            sorted[index].path,
-                          ),
-                          onTap: () => _onTap(browser, sorted[index]),
-                          onToggle: () => ref
-                              .read(remoteBrowserProvider.notifier)
-                              .toggle(sorted[index].path),
-                          onDownload: () => _download(current, sorted[index]),
-                          onRename: () => _rename(current, sorted[index]),
-                          onDelete: () =>
-                              _delete(current, [sorted[index].path]),
-                          menu: _menuFor(l10n, current),
-                          onMenuSelected: (value) =>
-                              _onMenu(value, current, [sorted[index]]),
-                        ),
+                        itemBuilder: (context, index) {
+                          final entry = sorted[index];
+                          final path = entry.path;
+                          return AnimatedCrossFade(
+                            duration: _deleteAnimation,
+                            sizeCurve: Curves.easeInOut,
+                            crossFadeState: _deleting.contains(path)
+                                ? CrossFadeState.showSecond
+                                : CrossFadeState.showFirst,
+                            firstChild: _EntryRow(
+                              entry: entry,
+                              selecting: browser.selecting,
+                              selected: browser.selection.contains(path),
+                              onTap: () => _onTap(browser, entry),
+                              onToggle: () => ref
+                                  .read(remoteBrowserProvider.notifier)
+                                  .toggle(path),
+                              onDownload: () => _download(current, entry),
+                              onRename: () => _rename(current, entry),
+                              onDelete: () => _delete(current, [path]),
+                              menu: _menuFor(l10n, current),
+                              onMenuSelected: (value) =>
+                                  _onMenu(value, current, [entry]),
+                            ),
+                            // 高度 0 + 淡出：行被「抽走」，空出的位置随动画收拢。
+                            secondChild: const SizedBox(width: double.infinity),
+                          );
+                        },
                       ),
               ),
             ),
@@ -665,23 +684,35 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       ),
     );
     if (confirmed != true) return;
-    final ok = await _mutate('delete', () async {
-      final service = ref.read(remoteServiceProvider);
-      final remover = service is RemoteFileRemover
-          ? service as RemoteFileRemover
-          : null;
-      if (remover == null) {
-        throw AppError(
-          AppErrorCategory.config,
-          code: 'remote.unsupported',
-          message: l10n.remoteActionUnsupported,
-        );
-      }
-      for (final path in paths) {
-        await remover.delete(remote, path);
-      }
+    // 先把要删的行收起/淡出；服务端报错时清掉 _deleting，行会动画复原。
+    final animationDone = Completer<void>();
+    setState(() => _deleting.addAll(paths));
+    Timer(_deleteAnimation, () {
+      if (!animationDone.isCompleted) animationDone.complete();
     });
+    final ok = await _mutate(
+      'delete',
+      () async {
+        final service = ref.read(remoteServiceProvider);
+        final remover = service is RemoteFileRemover
+            ? service as RemoteFileRemover
+            : null;
+        if (remover == null) {
+          throw AppError(
+            AppErrorCategory.config,
+            code: 'remote.unsupported',
+            message: l10n.remoteActionUnsupported,
+          );
+        }
+        for (final path in paths) {
+          await remover.delete(remote, path);
+        }
+      },
+      // 快删时也要等动画播完再刷新，否则列表直接换掉、动画看不见。
+      beforeRefresh: () => animationDone.future,
+    );
     if (!mounted) return;
+    setState(() => _deleting.clear());
     // 删完就退出多选：底部工具栏跟着收起，选中项也一并清掉。
     if (ok) ref.read(remoteBrowserProvider.notifier).setSelecting(false);
   }
