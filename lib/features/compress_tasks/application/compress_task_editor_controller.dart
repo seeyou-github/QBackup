@@ -121,10 +121,16 @@ class CompressTaskEditorController extends ChangeNotifier {
 
   int get selectedItemCount => _selectedItems.length;
 
+  /// 勾选项里至少有一条没被排除规则挡住——有它才算「有活可干」。
+  bool get _pickedParticipates => _items.any(
+    (item) => item.selectable && _selectedItems.contains(item.relPath),
+  );
+
   bool isItemSelected(String relPath) =>
       _selectedItems.contains(PathUtils.normalize(relPath));
 
-  int get rootCount => roots.length;
+  /// 一级子文件夹数（含空目录：它们不在树里，但确实是用户要压的文件夹）。
+  int get rootCount => _items.where((item) => item.isDirectory).length;
 
   /// 参与压缩的文件数（已剔除排除项）。
   int get fileCount => _tree.selectableFileCount;
@@ -153,11 +159,21 @@ class CompressTaskEditorController extends ChangeNotifier {
     return false;
   }
 
-  bool get needsPassword => roots.any(
-    (root) =>
-        (!_onlySelected || _selectedItems.contains(root.relPath)) &&
-        scopeOf(root.relPath) != ZipEncryptScope.none,
-  );
+  /// 这次要不要口令：只看真正参与压缩的一级文件夹。
+  ///
+  /// 勾选模式下要按清单取而不是按树取——空文件夹不在树里，却同样可以设
+  /// 加密范围，按树算会把它的口令要求漏掉。
+  bool get needsPassword {
+    if (_onlySelected) {
+      return _items.any(
+        (item) =>
+            item.isDirectory &&
+            _selectedItems.contains(item.relPath) &&
+            scopeOf(item.relPath) != ZipEncryptScope.none,
+      );
+    }
+    return roots.any((root) => scopeOf(root.relPath) != ZipEncryptScope.none);
+  }
 
   /// 开关切换。关掉时保留勾选清单：用户再打开还是上次那批，不用重勾一遍。
   void setOnlySelected(bool value) {
@@ -287,19 +303,32 @@ class CompressTaskEditorController extends ChangeNotifier {
 
   /// 生成可直接存进任务的压缩配置。
   ///
-  /// 勾选模式下**保留全部一级文件夹**，只把没勾的标成 `selected: false`：
-  /// 执行器据此跳过压缩，同时还能认出「属于它的旧包不该因为移出范围而被清掉」。
-  /// 若干脆不写进配置，执行器就再也分不清「用户主动移出」和「文件夹被删了」，
-  /// 只能按旧产物清理，表现就是「预览说不动、跑完包没了」。
+  /// 勾选模式下以**一级子项清单**为准生成 roots（含空文件夹）：树只为「有文件」
+  /// 的目录建节点，空目录在树里不存在，按树生成就永远压不出空文件夹的包，
+  /// 它的加密范围也会一起丢。
+  ///
+  /// 没勾的文件夹同样保留、只把 `selected` 置 false：执行器据此跳过压缩，同时
+  /// 还能认出「属于它的旧包不该因为移出范围而被清掉」。若干脆不写进配置，
+  /// 执行器就分不清「用户主动移出」和「文件夹被删了」，表现是「预览说不动、
+  /// 跑完包没了」。
   CompressConfig build() => CompressConfig(
     outputPath: _outputPath,
     roots: [
-      for (final root in roots)
-        RootSelection(
-          relPath: root.relPath,
-          selected: !_onlySelected || _selectedItems.contains(root.relPath),
-          encrypt: scopeOf(root.relPath),
-        ),
+      if (_onlySelected)
+        for (final item in _items)
+          if (item.isDirectory)
+            RootSelection(
+              relPath: item.relPath,
+              selected: _selectedItems.contains(item.relPath),
+              encrypt: scopeOf(item.relPath),
+            )
+      else
+        for (final root in roots)
+          RootSelection(
+            relPath: root.relPath,
+            selected: true,
+            encrypt: scopeOf(root.relPath),
+          ),
     ],
     highFreq: HighFreqSpec(paths: highFreqPaths, suffix: _hotSuffix.trim()),
     normalSuffix: _normalSuffix,
@@ -317,19 +346,15 @@ class CompressTaskEditorController extends ChangeNotifier {
     final errors = <String>[];
     if (sourcePath.trim().isEmpty) errors.add('task.local.empty');
     if (_outputPath.trim().isEmpty) errors.add('compress.outputPath.empty');
-    // 开关开着却一个都没勾：比「没有一级子文件夹」更具体，排在前面让界面
-    // 优先显示这一条。
-    // 勾选模式下只勾了根目录散文件同样不行：散文件走「复制」，一个一级文件夹
-    // 都没选的任务压不出任何包，保存下去就是一个永远没产物的空任务。
-    final picked = _onlySelected
-        ? [
-            for (final root in roots)
-              if (_selectedItems.contains(root.relPath)) root,
-          ]
-        : roots;
-    if (_onlySelected && _selectedItems.isEmpty) {
-      errors.add('compress.selection.empty');
-    } else if (picked.isEmpty) {
+    if (_onlySelected) {
+      // 只勾根目录散文件是合法配置：它们不压缩，但会复制到保存文件夹。
+      if (_selectedItems.isEmpty) {
+        errors.add('compress.selection.empty');
+      } else if (!_pickedParticipates) {
+        // 勾了，但每一条都被排除规则挡住：跑起来会「成功但什么都没做」。
+        errors.add('compress.selection.excluded');
+      }
+    } else if (roots.isEmpty) {
       errors.add('compress.roots.empty');
     }
     errors.addAll(ExcludeRuleCodec.validate(_exclude));

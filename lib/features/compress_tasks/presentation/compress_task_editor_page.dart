@@ -283,6 +283,7 @@ class _CompressTaskEditorPageState
         'compress.outputPath.empty' => l10n.compressOutputRequired,
         'compress.roots.empty' => l10n.compressRootsRequired,
         'compress.selection.empty' => l10n.compressSelectionRequired,
+        'compress.selection.excluded' => l10n.compressSelectionExcluded,
         'compress.password.missing' => l10n.compressPasswordMissing,
         'compress.password.invalidHash' => l10n.compressPasswordInvalidHash,
         'task.local.empty' => l10n.localPathRequired,
@@ -566,17 +567,36 @@ class _CompressTaskEditorPageState
 
   /// 当前可见的树行：只把「已展开且已加载」的节点摊平，未展开的分支不产生行。
   ///
-  /// 勾选模式额外把根目录散文件挂在树的末尾，按一级行处理：它们不参与压缩，
-  /// 但可以被勾选后复制过去，所以必须出现在同一张清单里。
+  /// 勾选模式改以「一级子项清单」为准：树只为有文件的目录建节点，空文件夹在
+  /// 树里不存在，若仍按树遍历，空目录连一行都画不出来，也就勾不上。清单里
+  /// 有、树里也有的目录仍按树渲染（可以展开子层、设加密与高频）；只有清单里
+  /// 才有的（空目录）用同一个节点行渲染，保持勾选框与加密下拉一致。
+  ///
+  /// 根目录散文件挂在末尾，按一级行处理：它们不参与压缩，但可以被勾选后复制
+  /// 过去，所以必须出现在同一张清单里。
   List<_TreeRow> _visibleRows(CompressTaskEditorController controller) {
     final rows = <_TreeRow>[];
-    for (final root in controller.roots) {
-      _flatten(root, 0, true, rows);
-    }
-    if (controller.onlySelected) {
-      for (final item in controller.selectionItems) {
-        if (!item.isDirectory) rows.add(_LooseFileRow(node: item));
+    if (!controller.onlySelected) {
+      for (final root in controller.roots) {
+        _flatten(root, 0, true, rows);
       }
+      return rows;
+    }
+    final byPath = {for (final root in controller.roots) root.relPath: root};
+    for (final item in controller.selectionItems) {
+      if (!item.isDirectory) continue;
+      final node =
+          byPath[item.relPath] ??
+          SelectionNode(
+            relPath: item.relPath,
+            name: item.name,
+            isDirectory: true,
+            excludedReason: item.excludedReason,
+          );
+      _flatten(node, 0, true, rows);
+    }
+    for (final item in controller.selectionItems) {
+      if (!item.isDirectory) rows.add(_LooseFileRow(node: item));
     }
     return rows;
   }

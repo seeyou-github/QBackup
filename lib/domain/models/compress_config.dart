@@ -200,12 +200,11 @@ class CompressConfig {
   List<String> validate() {
     final errors = <String>[];
     if (outputPath.trim().isEmpty) errors.add('compress.outputPath.empty');
-    // 勾选模式下「一个根都没选中」同样是空任务：散文件只复制、不压缩，
-    // 一个选中的一级文件夹都没有就永远产不出包。
-    if (roots.isEmpty ||
-        (onlySelected && roots.every((root) => !root.selected))) {
-      errors.add('compress.roots.empty');
-    }
+    // 勾选模式下「只选了根目录散文件」是合法配置：它们不压缩，但会复制到
+    // 保存文件夹，一个包都没有不代表没有活可干。真正的空任务由
+    // [selectionEmpty] 判，别按「没有可压缩的文件夹」拦。
+    final pickedSomething = !onlySelected || selectedItems.isNotEmpty;
+    if (roots.isEmpty && !pickedSomething) errors.add('compress.roots.empty');
     if (selectionEmpty) errors.add('compress.selection.empty');
 
     final seen = <String>{};

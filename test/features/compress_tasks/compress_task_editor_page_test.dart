@@ -46,7 +46,9 @@ Map<String, FsEntry> _entries() {
   FsEntry file(String path, int size) =>
       FsEntry(path: path, isDirectory: false, size: size, modified: when);
   return {
-    for (final dir in ['Docs', 'Docs/Hot', 'Pics', 'cache'])
+    // Empty 是空文件夹：文件树里没有它的节点（树只按文件建目录），
+    // 但勾选清单必须能列出它，否则空文件夹永远选不上。
+    for (final dir in ['Docs', 'Docs/Hot', 'Pics', 'cache', 'Empty'])
       dir: FsEntry(path: dir, isDirectory: true),
     'Docs/a.txt': file('Docs/a.txt', 3),
     'Docs/Hot/h.txt': file('Docs/Hot/h.txt', 3),
@@ -400,8 +402,42 @@ void main() {
       final config = service.created.single.compress!;
       expect(config.onlySelected, isTrue);
       expect(config.selectedItems, {'Docs', 'b.txt'});
-      // 散文件不产包，roots 里只该有被勾选的文件夹。
-      expect(config.roots.map((root) => root.relPath), ['Docs']);
+      // 散文件不产包；未勾选的文件夹留着但标记为未选中，只有 Docs 参与压缩。
+      expect(
+        config.roots.where((root) => root.selected).map((root) => root.relPath),
+        ['Docs'],
+      );
+    });
+
+    testWidgets('勾选模式下空文件夹也在清单里，勾上就能保存', (tester) async {
+      final service = await _pump(tester);
+
+      await tester.enterText(
+        find.byKey(const Key('compress-task-name')),
+        '空目录也要压',
+      );
+      await tester.tap(find.byKey(const Key('compress-task-source')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('compress-task-output')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('compress-task-only-selected')));
+      await tester.pumpAndSettle();
+
+      // 空目录在文件树里没有节点，勾选清单必须给它补一行。
+      expect(find.byKey(const Key('compress-node-Empty')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('compress-pick-check-Empty')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('compress-task-save')));
+      await tester.pumpAndSettle();
+
+      final config = service.created.single.compress!;
+      expect(config.selectedItems, {'Empty'});
+      expect(
+        config.roots.where((root) => root.selected).map((root) => root.relPath),
+        ['Empty'],
+      );
     });
 
     testWidgets('一个都没勾就保存：弹提示、不建任务', (tester) async {

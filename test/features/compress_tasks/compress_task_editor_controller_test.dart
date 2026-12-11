@@ -189,14 +189,16 @@ void main() {
   });
 
   group('仅压缩选中的文件夹', () {
-    // 带根目录散文件的一套条目：勾选清单要同时覆盖文件夹与散文件。
+    // 带根目录散文件的一套条目：勾选清单要同时覆盖文件夹、空文件夹与散文件。
+    // `empty-dir` 在文件树里不存在（树只按文件建目录节点），只能从清单里选到。
     Map<String, FsEntry> withLooseFiles() {
       final when = DateTime.utc(2026, 1, 1);
       FsEntry file(String path) =>
           FsEntry(path: path, isDirectory: false, size: 3, modified: when);
       FsEntry dir(String path) => FsEntry(path: path, isDirectory: true);
       return {
-        for (final path in ['folder-a', 'folder-b']) path: dir(path),
+        for (final path in ['empty-dir', 'folder-a', 'folder-b'])
+          path: dir(path),
         for (final path in [
           'folder-a/x.txt',
           'folder-b/y.txt',
@@ -219,8 +221,9 @@ void main() {
     test('开关默认关闭，清单照样列出所有一级子文件夹与散文件', () {
       final controller = build();
       expect(controller.onlySelected, isFalse);
-      // 目录在前、文件在后，各自按名称排序。
+      // 目录在前、文件在后，各自按名称排序；空目录同样在清单里。
       expect(controller.selectionItems.map((item) => item.relPath), [
+        'empty-dir',
         'folder-a',
         'folder-b',
         'a.txt',
@@ -252,19 +255,70 @@ void main() {
       expect(config.selectedItems, {'folder-a', 'b.txt'});
       expect(
         config.roots.map((root) => '${root.relPath}:${root.selected}'),
-        ['folder-a:true', 'folder-b:false'],
+        ['empty-dir:false', 'folder-a:true', 'folder-b:false'],
       );
       // 散文件不产包，所以 roots 里不该出现它。
       expect(controller.validate(), isEmpty);
     });
 
-    test('只勾散文件时校验不通过：一个一级文件夹都没选，压不出任何包', () {
+    test('只勾根目录散文件也能保存：它们只复制、不压缩', () {
       final controller = build();
       controller.setOnlySelected(true);
       controller.toggleItem('b.txt');
 
+      final config = controller.build();
       expect(controller.selectedItemCount, 1);
-      expect(controller.validate(), contains('compress.roots.empty'));
+      expect(config.selectedItems, {'b.txt'});
+      // 一个文件夹都没勾，roots 全为未选中，但这仍是合法任务。
+      expect(config.roots.where((root) => root.selected), isEmpty);
+      expect(controller.validate(), isEmpty);
+      expect(config.validate(), isEmpty);
+    });
+
+    test('只勾空文件夹也能保存：空目录照旧进 roots', () {
+      final controller = build();
+      controller.setOnlySelected(true);
+      controller.toggleItem('empty-dir');
+
+      final config = controller.build();
+      // 空目录不在文件树里，只能从清单生成——少了这条就永远压不出空文件夹。
+      expect(
+        config.roots.map((root) => '${root.relPath}:${root.selected}'),
+        ['empty-dir:true', 'folder-a:false', 'folder-b:false'],
+      );
+      expect(controller.validate(), isEmpty);
+      expect(config.validate(), isEmpty);
+    });
+
+    test('勾选的文件夹可以设加密范围并计入口令要求', () {
+      final controller = build();
+      controller.setOnlySelected(true);
+      controller.toggleItem('empty-dir');
+      controller.setScope('empty-dir', ZipEncryptScope.all);
+
+      expect(controller.needsPassword, isTrue);
+      expect(
+        controller.build().roots
+            .firstWhere((root) => root.relPath == 'empty-dir')
+            .encrypt,
+        ZipEncryptScope.all,
+      );
+    });
+
+    test('勾选项全被排除规则挡住时拦下', () {
+      final controller = CompressTaskEditorController(
+        sourcePath: '/data/src',
+        entries: withLooseFiles(),
+        initial: const CompressConfig(
+          outputPath: '/data/out',
+          roots: [],
+          exclude: ExcludeRuleSet(dirs: ['folder-a']),
+          onlySelected: true,
+          selectedItems: {'folder-a'},
+        ),
+      );
+
+      expect(controller.validate(), contains('compress.selection.excluded'));
     });
 
     test('取消勾选就退回未选中，重复切换不会留下脏状态', () {

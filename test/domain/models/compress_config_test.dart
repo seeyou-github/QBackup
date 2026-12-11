@@ -245,7 +245,7 @@ void main() {
       );
     });
 
-    test('勾选模式下根全被标成未选中 → roots.empty（散文件压不出包）', () {
+    test('勾选模式下根全未选中但勾了散文件 → 不算空任务', () {
       const config = CompressConfig(
         outputPath: 'D:/Out',
         roots: [
@@ -255,7 +255,8 @@ void main() {
         onlySelected: true,
         selectedItems: {'note.txt'},
       );
-      expect(config.validate(), contains('compress.roots.empty'));
+      // 散文件只复制、不产包，但仍是有效配置：别按「没有可压缩的文件夹」拦。
+      expect(config.validate(), isEmpty);
     });
   });
 }
