@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -16,6 +18,7 @@ import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/fakes.dart';
 import '../../support/localization_delegates.dart';
+import '../../support/tmp_config.dart';
 
 class _FakePicker implements PathPicker {
   _FakePicker(this.results);
@@ -66,6 +69,7 @@ Future<FakeTaskService> _pump(
   PathPicker? picker,
   ExcludeRuleSet global = const ExcludeRuleSet(),
   Size size = const Size(1000, 2400),
+  List<dynamic> overrides = const [],
 }) async {
   final service = FakeTaskService();
   tester.view.physicalSize = size;
@@ -95,6 +99,7 @@ Future<FakeTaskService> _pump(
         pathPickerProvider.overrideWithValue(
           picker ?? _FakePicker(const ['/data/src', '/data/out']),
         ),
+        ...overrides,
       ],
       child: MaterialApp.router(
         routerConfig: router,
@@ -108,6 +113,16 @@ Future<FakeTaskService> _pump(
   router.push('/edit');
   await tester.pumpAndSettle();
   return service;
+}
+
+/// 在树行的指定节点上点右键：桌面端弹排除菜单的入口。
+Future<void> _secondaryTap(WidgetTester tester, String nodeKey) async {
+  await tester.tap(
+    find.byKey(Key(nodeKey)),
+    buttons: kSecondaryButton,
+    kind: PointerDeviceKind.mouse,
+  );
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -181,6 +196,73 @@ void main() {
     await _pump(tester, initial: initial);
 
     expect(find.text('排除'), findsOneWidget);
+  });
+
+  testWidgets('右键文件夹弹出排除菜单：任务级规则写进任务', (tester) async {
+    final service = await _pump(tester);
+    await tester.tap(find.byKey(const Key('compress-task-source')));
+    await tester.pumpAndSettle();
+
+    await _secondaryTap(tester, 'compress-node-Docs');
+    // 文件夹的菜单只有「文件夹」两档；文案里带作用范围，避免点错。
+    expect(find.text('排除此文件夹（任务级）'), findsOneWidget);
+    expect(find.text('排除此文件夹（全局）'), findsOneWidget);
+    expect(find.text('排除此文件（任务级）'), findsNothing);
+
+    await tester.tap(find.text('排除此文件夹（任务级）'));
+    await tester.pumpAndSettle();
+    expect(find.text('排除'), findsWidgets, reason: '加规则后树里要立刻标出排除');
+
+    await tester.enterText(find.byKey(const Key('compress-task-name')), '压缩');
+    await tester.tap(find.byKey(const Key('compress-task-output')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('compress-task-save')));
+    await tester.pumpAndSettle();
+
+    final task = service.created.single;
+    // 规则只写文件夹全名，不写完整相对路径。
+    expect(task.compress!.exclude.dirs, ['Docs']);
+  });
+
+  testWidgets('右键文件可加全局排除规则，落盘并立刻置灰', (tester) async {
+    // 全局规则要真的写盘：widget 测试里换内存版配置存储，否则 IO 会挂住。
+    useMemoryConfig();
+    final service = await _pump(
+      tester,
+      overrides: [configStoreProvider.overrideWithValue(tmpConfigStore())],
+    );
+    await tester.tap(find.byKey(const Key('compress-task-source')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('compress-expand-Docs')));
+    await tester.pumpAndSettle();
+
+    await _secondaryTap(tester, 'compress-node-Docs/a.txt');
+    expect(find.text('排除此文件（任务级）'), findsOneWidget);
+    expect(find.text('排除此文件（全局）'), findsOneWidget);
+    expect(find.text('排除此文件夹（任务级）'), findsNothing);
+
+    await tester.tap(find.text('排除此文件（全局）'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('排除'), findsOneWidget, reason: '全局规则要立刻作用在树上');
+    // 文件规则是「文件名+扩展名」，不是完整路径。
+    final stored = await tmpExcludes().read();
+    expect((stored['files'] as List?)?.cast<String>(), contains('a.txt'));
+    expect(service.created, isEmpty, reason: '全局规则独立落盘，不该顺手建任务');
+  });
+
+  testWidgets('移动端长按树行也能弹出排除菜单', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await _pump(tester);
+    await tester.tap(find.byKey(const Key('compress-task-source')));
+    await tester.pumpAndSettle();
+
+    await tester.longPress(find.byKey(const Key('compress-node-Docs')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('排除此文件夹（任务级）'), findsOneWidget);
+    expect(find.text('排除此文件夹（全局）'), findsOneWidget);
   });
 
   testWidgets('保存后得到压缩任务：mode=compress、默认 MD5、根目录来自文件树', (tester) async {
