@@ -48,6 +48,17 @@ class _DiffPageState extends ConsumerState<DiffPage> {
 
   @override
   Widget build(BuildContext context) {
+    // 压缩任务的预览与执行都由详情页承担（CompressTaskDetailController 那条
+    // 链路）。差异页是老管线的入口：走这里会出现「预览用 CompressPlanner、
+    // 执行用 LocalCompressRunService」两套口径，散文件复制也只有新管线有。
+    // 所以压缩任务落到这张页面时直接换成详情页，不再往下渲染差异视图。
+    if (widget.task.mode == TransferMode.compress) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        context.pushReplacement('/compress/detail', extra: widget.task);
+      });
+      return const Scaffold(body: SizedBox.shrink());
+    }
     final l10n = AppLocalizations.of(context)!;
     final isCompress = widget.task.mode == TransferMode.compress;
     // 「打开远端路径」只对能落地的目标有意义：本机文件夹交给资源管理器，

@@ -11,7 +11,7 @@ import '../../../domain/planning/compress_planner.dart';
 import '../../../domain/security/zip_password.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../compress_settings/presentation/password_prompt_dialog.dart';
-import '../../progress/application/run_controller.dart';
+import '../../compress_tasks/application/compress_task_runner.dart';
 import '../../common/go_to_progress.dart';
 import '../application/compress_diff_controller.dart';
 import '../compress_diff.dart';
@@ -30,22 +30,22 @@ class _CompressDiffBodyState extends ConsumerState<CompressDiffBody> {
   bool _onlyRebuild = true;
 
   Future<void> _start() async {
-    final config = widget.task.compress;
-    final spec = config?.password;
-    String? password;
-    // 加密任务在执行前校验口令（Argon2id 比对 + 3 次锁定），明文不落盘。
-    if (config != null && config.hasEncryption) {
-      if (spec == null || !spec.isValid) return;
-      password = await PasswordPromptDialog.show(
-        context,
-        ZipPasswordGate(spec: spec),
-      );
-      if (password == null || !mounted) return;
-    }
+    // 和任务卡片、详情页共用同一条链路（CompressTaskRunner → 详情页那套逐行
+    // 比对与执行）。走老管线（RunController → CompressRunService）会按另一份
+    // 口径重算一遍，散文件复制也只在新区有实现。
+    //
+    // 口令按需索取：扫完确认真有加密产物要重建才弹框，没变动就不打扰。
+    final runner = ref.read(compressTaskRunnerProvider.notifier);
     unawaited(
-      ref
-          .read(runControllerProvider.notifier)
-          .start(widget.task, password: password),
+      runner.run(
+        widget.task,
+        requestPassword: () async {
+          if (!mounted) return null;
+          final spec = widget.task.compress?.password;
+          if (spec == null || !spec.isValid) return null;
+          return PasswordPromptDialog.show(context, ZipPasswordGate(spec: spec));
+        },
+      ),
     );
     if (!mounted) return;
     // 与同步差异页一致：先把压在「压缩」分支上的详情页弹掉再切到进度页，
