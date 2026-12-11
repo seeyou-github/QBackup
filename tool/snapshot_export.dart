@@ -5,9 +5,10 @@
 // `<远端同步根>/.qbackup/sync.snapshot.json.gz`，应用下一轮就会按
 // 「size + mtime 命中即跳过」直接接管远端已有文件。
 //
-// 快照格式不在这里重新实现：扫描用 `LocalScanner`、摘要用 `DigestBatch`、
-// 编码用 `SyncSnapshot.encode()`，全部走应用自己的代码，保证和真正跑一次
-// 任务时写出来的文件字节级同构（排除规则、mtime 取 UTC、md5 小写十六进制）。
+// 扫描、摘要、编码全部走应用自己的代码（见 `exportSyncSnapshot`），保证与
+// 真正跑一次任务写出来的文件**格式与内容**同构（排除规则、mtime 取 UTC、
+// md5 小写十六进制）。不是字节级相同：gzip 头里带压缩时间戳，同一份内容
+// 两次导出也会有字节差异，解码结果才是可比的。
 //
 // 用法：
 //   dart run tool/snapshot_export.dart \
@@ -32,12 +33,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:qbackup/data/verify/hash.dart';
+import 'package:qbackup/data/verify/snapshot_exporter.dart';
 import 'package:qbackup/data/verify/sync_snapshot.dart';
-import 'package:qbackup/domain/models/sync_trash.dart';
-import 'package:qbackup/domain/rules/exclude_rule_engine.dart';
 import 'package:qbackup/domain/rules/rule_codec.dart';
-import 'package:qbackup/domain/scanning/local_scanner.dart';
 
 Future<void> main(List<String> argv) async {
   final args = _Args.parse(argv);
@@ -64,103 +62,52 @@ Future<void> main(List<String> argv) async {
     return;
   }
 
-  final rules = _rulesFrom(args);
-  final excludes = ExcludeRuleEngine(
-    global: rules,
-    // 与 DirectRunService 完全一致：垃圾箱目录恒定排除。
-    builtinDirs: args.excludeTrash ? const [SyncTrash.dirName] : const [],
-  );
-
   stdout.writeln('扫描 $root ...');
-  final scan = await const LocalScanner().scan(root, excludes: excludes);
-  final files = {
-    for (final entry in scan.entries.entries)
-      if (!entry.value.isDirectory) entry.key: entry.value,
-  };
-  stdout.writeln(
-    '  条目 ${scan.entries.length}（文件 ${files.length}，'
-    '被排除 ${scan.excludedFiles}）',
-  );
-
-  stdout.writeln('计算 md5（${files.length} 个文件）...');
-  var lastReport = 0;
-  final digests = await DigestBatch().run(
-    [
-      for (final entry in files.entries)
-        DigestJob(
-          id: entry.key,
-          path: _join(root, entry.key),
-          size: entry.value.size,
-        ),
-    ],
+  final result = await exportSyncSnapshot(
+    root: root,
+    outputPath: out,
+    rules: _rulesFrom(args),
+    excludeTrash: args.excludeTrash,
     onProgress: (done, total) {
-      if (done - lastReport >= 200 || done == total) {
-        lastReport = done;
-        stdout.writeln('  $done / $total');
+      // 大目录逐个报会刷屏：每 200 个或收尾时报一次。
+      if (done % 200 == 0 || done == total) {
+        stdout.writeln('  md5 $done / $total');
       }
     },
   );
 
-  final entries = <String, SyncEntry>{};
-  final skipped = <String>[];
-  final sorted = files.keys.toList()..sort();
-  var totalBytes = 0;
-  for (final path in sorted) {
-    final file = files[path]!;
-    final digest = digests[path];
-    if (digest == null || digest.isEmpty) {
-      skipped.add(path);
-      continue;
-    }
-    entries[path] = SyncEntry(
-      size: file.size,
-      mtime: file.modified?.toUtc().toIso8601String(),
-      md5: digest,
-    );
-    totalBytes += file.size;
-  }
-
-  final snapshot = SyncSnapshot(
-    generatedAt: DateTime.now().toUtc(),
-    files: entries,
-  );
-  final bytes = snapshot.encode();
-  final target = File(out);
-  await target.parent.create(recursive: true);
-  await target.writeAsBytes(bytes, flush: true);
-
-  // 回读一遍：宁可现在发现写坏了，也不要等用户传到远端才被应用报
-  // 「快照损坏」。解码失败会直接抛 FormatException。
-  final reloaded = SyncSnapshot.decode(await target.readAsBytes());
-
   stdout
     ..writeln()
     ..writeln('== 完成 ==')
-    ..writeln('  快照   ${target.path}')
-    ..writeln('  大小   ${bytes.length} 字节')
-    ..writeln('  版本   v${reloaded.version}  kind=${SyncSnapshot.kind}')
-    ..writeln('  条目   ${reloaded.length} 个文件，${_human(totalBytes)}')
-    ..writeln('  生成   ${reloaded.generatedAt.toIso8601String()}');
-  if (skipped.isNotEmpty) {
+    ..writeln('  快照   ${result.path}')
+    ..writeln('  大小   ${result.bytes} 字节')
+    ..writeln('  版本   v${result.snapshot.version}  kind=${SyncSnapshot.kind}')
+    ..writeln(
+      '  条目   ${result.snapshot.length} 个文件，${_human(result.totalBytes)}',
+    )
+    ..writeln('  生成   ${result.snapshot.generatedAt.toIso8601String()}')
+    ..writeln('  扫描   文件 ${result.fileCount}，被排除 ${result.excludedFiles}');
+  if (result.skipped.isNotEmpty) {
     stderr
       ..writeln()
       ..writeln(
-        '!! ${skipped.length} 个文件算不出 md5，未写入快照'
+        '!! ${result.skipped.length} 个文件算不出 md5，未写入快照'
         '（下一轮会被当成新内容重传一次）：',
       );
-    for (final path in skipped) {
+    for (final path in result.skipped) {
       stderr.writeln('   - $path');
     }
   }
 
   final tops = <String, ({int files, int bytes})>{};
-  for (final path in sorted) {
-    final entry = entries[path];
-    if (entry == null) continue;
-    final slash = path.indexOf('/');
-    final top = slash < 0 ? '（根目录散文件）' : path.substring(0, slash);
+  for (final entry in result.snapshot.files.entries) {
+    final slash = entry.key.indexOf('/');
+    final top = slash < 0 ? '（根目录散文件）' : entry.key.substring(0, slash);
     final current = tops[top] ?? (files: 0, bytes: 0);
-    tops[top] = (files: current.files + 1, bytes: current.bytes + entry.size);
+    tops[top] = (
+      files: current.files + 1,
+      bytes: current.bytes + entry.value.size,
+    );
   }
   final names = tops.keys.toList()..sort();
   stdout.writeln('  分布：');
@@ -207,9 +154,6 @@ ExcludeRuleSet _rulesFrom(_Args args) {
   files.addAll(args.extraFiles);
   return ExcludeRuleSet(dirs: dirs, files: files);
 }
-
-String _join(String root, String relPath) =>
-    '${root.replaceAll(RegExp(r'[\\/]+$'), '')}/$relPath';
 
 String _human(int bytes) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -260,7 +204,14 @@ class _Args {
     var trash = true;
     for (var index = 0; index < argv.length; index++) {
       final arg = argv[index];
-      String? valueOf() => index + 1 < argv.length ? argv[++index] : null;
+      // 少写一个值（`--root --out x`）时别把下一个参数当值吞掉：那样会把
+      // `--out` 当成本地目录，报错信息还会指向一个不存在的路径。
+      String? valueOf() {
+        if (index + 1 >= argv.length) return null;
+        final next = argv[index + 1];
+        if (next.startsWith('--')) return null;
+        return argv[++index];
+      }
       switch (arg) {
         case '--root':
           root = valueOf();
