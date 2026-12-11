@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:isolate';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/logging/app_logger.dart';
+import '../../../core/widgets/action_menu.dart';
 import '../../../core/widgets/app_alert.dart';
 import '../../../core/widgets/rule_list_section.dart';
 import '../../../domain/models/compress_config.dart';
@@ -651,9 +653,115 @@ class _CompressTaskEditorPageState
     _TreeRow row,
   ) => switch (row) {
     _MoreRow() => _buildMoreRow(l10n, row),
-    _LooseFileRow() => _buildLooseFileRow(context, l10n, controller, row),
-    _NodeRow() => _buildNodeRow(context, l10n, controller, row),
+    _LooseFileRow() => _withExcludeMenu(
+      controller,
+      row.node,
+      _buildLooseFileRow(context, l10n, controller, row),
+    ),
+    _NodeRow() => _withExcludeMenu(
+      controller,
+      row.node,
+      _buildNodeRow(context, l10n, controller, row),
+    ),
   };
+
+  /// 给树行挂上「排除这条」的上下文菜单。
+  ///
+  /// 桌面端右键、移动端长按，都由 [ContextMenuRegion] 统一成一次菜单调用
+  /// （桌面弹浮层、移动端弹底部面板）。已经加进对应规则集的项置灰，
+  /// 免得同一份列表里出现两条一模一样的规则。
+  Widget _withExcludeMenu(
+    CompressTaskEditorController controller,
+    SelectionNode node,
+    Widget child,
+  ) {
+    final l10n = AppLocalizations.of(context)!;
+    final dirs = node.isDirectory;
+    final rule = node.name;
+    final inTask = (dirs ? controller.exclude.dirs : controller.exclude.files)
+        .contains(rule);
+    final global = ref.watch(globalExcludesProvider).asData?.value;
+    final inGlobal =
+        global != null && (dirs ? global.dirs : global.files).contains(rule);
+
+    return ContextMenuRegion(
+      behavior: HitTestBehavior.translucent,
+      actions: [
+        MenuAction(
+          value: 'task',
+          label: dirs
+              ? l10n.compressExcludeFolderTask
+              : l10n.compressExcludeFileTask,
+          icon: dirs ? Icons.folder_off_outlined : Icons.file_present,
+          enabled: !inTask,
+        ),
+        MenuAction(
+          value: 'global',
+          label: dirs
+              ? l10n.compressExcludeFolderGlobal
+              : l10n.compressExcludeFileGlobal,
+          icon: Icons.public_off,
+          enabled: !inGlobal,
+        ),
+      ],
+      onSelected: (value) {
+        if (value == 'task') {
+          // 规则只写「名字」：文件夹是全名、文件是文件名+扩展名。引擎对不含
+          // `/` 的规则按 basename 匹配，所以其它层级里的同名项会一起被排掉，
+          // 这是这套规则的既定语义。
+          controller.addExcludeRule(dirs: dirs, rule: rule);
+          return;
+        }
+        unawaited(_addGlobalExclude(controller, rule: rule, dirs: dirs));
+      },
+      child: child,
+    );
+  }
+
+  /// 写一条全局排除规则：先落盘再让树生效，保存失败就保持原样。
+  ///
+  /// 全局规则影响所有任务，不能用「只改内存」糊过去——用户点了就得真的存下来。
+  Future<void> _addGlobalExclude(
+    CompressTaskEditorController controller, {
+    required String rule,
+    required bool dirs,
+  }) async {
+    final l10n = AppLocalizations.of(context)!;
+    final ExcludeRuleSet current;
+    try {
+      current =
+          ref.read(globalExcludesProvider).asData?.value ??
+          await ref.read(globalExcludesProvider.future);
+    } on Object {
+      if (mounted) showAppAlert(context, l10n.saveFailed('excludes.load'));
+      return;
+    }
+    final siblings = dirs ? current.dirs : current.files;
+    if (siblings.contains(rule)) return;
+    final next = dirs
+        ? ExcludeRuleSet(dirs: [...current.dirs, rule], files: current.files)
+        : ExcludeRuleSet(dirs: current.dirs, files: [...current.files, rule]);
+    try {
+      await ref.read(excludeRepositoryProvider).replaceAll(next);
+    } on AppError catch (error) {
+      AppLogger.instance.exception(
+        'ui',
+        'compressTask.globalExclude.failed',
+        error,
+        StackTrace.current,
+        {'rule': rule, 'dirs': dirs},
+      );
+      if (mounted) showAppAlert(context, l10n.saveFailed(error.code ?? ''));
+      return;
+    }
+    if (!mounted) return;
+    ref.invalidate(globalExcludesProvider);
+    controller.applyGlobalExcludes(next);
+    AppLogger.instance.info('ui', 'compressTask.globalExclude', {
+      'rule': rule,
+      'dirs': dirs,
+    });
+  }
 
   /// 勾选模式下的根目录散文件行：只有图标、名字、排除标签和最右侧的勾选框。
   ///
