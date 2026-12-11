@@ -122,6 +122,12 @@ Future<void> _saveRemote(String id, String name) =>
       ),
     );
 
+/// 当前处于「正在删」状态（收起/淡出）的行数。
+int _collapsingRows(WidgetTester tester) => tester
+    .widgetList<AnimatedCrossFade>(find.byType(AnimatedCrossFade))
+    .where((widget) => widget.crossFadeState == CrossFadeState.showSecond)
+    .length;
+
 void main() {
   late FakeRemoteService service;
   late Directory downloadDir;
@@ -310,6 +316,48 @@ void main() {
     // 删除结束后刷新的是当前目录，条目也就从列表里消失。
     expect(service.listCalls.last, (remoteId: 'r1', path: ''));
     expect(find.text('a.txt'), findsNothing);
+  });
+
+  testWidgets('多选删除按行依次收起，不会整个列表一下子消失', (tester) async {
+    await _saveRemote('r1', 'NAS');
+    final gate = Completer<void>();
+    final remover = _DeletingFakeService()..deleteGate = gate;
+    service = remover;
+    remover.seed('r1', '', [
+      const RemoteEntry(path: 'a.txt', isDirectory: false),
+      const RemoteEntry(path: 'b.txt', isDirectory: false),
+      const RemoteEntry(path: 'c.txt', isDirectory: false),
+    ]);
+    await pumpPage(tester);
+
+    await tester.longPress(find.text('a.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('多选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全选'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除选中'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+
+    // 找第一帧有行开始收起的时刻：这一刻只应该有一行在动，说明是逐行抽走，
+    // 而不是十几行同时收缩（那样看起来就是「列表瞬间空掉」）。
+    var collapsing = 0;
+    for (var frame = 0; frame < 5 && collapsing == 0; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      collapsing = _collapsingRows(tester);
+    }
+    expect(collapsing, 1, reason: '确认删除后应逐行开始收起');
+
+    // 3 行 → 间隔压在 320ms 预算内（160ms 一行）：中途仍有一行没动。
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(_collapsingRows(tester), 2);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(_collapsingRows(tester), 3);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('删除选中'), findsNothing, reason: '删完仍然要退出多选');
   });
 
   testWidgets('多选删除失败时行动画复原，仍留在多选模式', (tester) async {
