@@ -132,12 +132,11 @@ void main() {
       final camera = plan.roots.firstWhere((r) => r.relPath == 'Camera');
       expect(camera.selected, isFalse);
       expect(camera.skippedFiles, 3);
-      // 取消选中的根：其历史产物下的文件在差异视图里算删除。
+      // 移出范围不是删除：差异视图里也不该冒出「文件被删」，否则用户会
+      // 以为执行时要清包。详情页那边同样不为未勾选的根出行。
       expect(
-        plan.changes
-            .where((c) => c.status == CompressFileStatus.deleted)
-            .map((c) => c.path),
-        ['Camera/2024/a.jpg'],
+        plan.changes.where((c) => c.status == CompressFileStatus.deleted),
+        isEmpty,
       );
     });
 
