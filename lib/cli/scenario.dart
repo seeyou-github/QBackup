@@ -487,13 +487,19 @@ class ScenarioRunner {
     return {'path': dir.path, 'files': files, 'dirs': dirs, ...detail};
   }
 
-  /// 相对路径 → sha256。跳过应用自己的 `.qbackup/` 与传输中间产物。
+  /// 相对路径 → sha256。跳过应用自己的 `.qbackup/`、同步垃圾箱 `.Delete/`
+  /// 与传输中间产物。
   Future<Map<String, String>> _treeHashes(Directory dir) async {
     final result = <String, String>{};
+    final trash = '${SyncTrash.dirName}/';
     await for (final entity in dir.list(recursive: true, followLinks: false)) {
       if (entity is! File) continue;
       final rel = PathUtils.normalize(p.relative(entity.path, from: dir.path));
-      if (rel.startsWith('.qbackup/') || rel.endsWith('.partial')) continue;
+      if (rel.startsWith('.qbackup/') ||
+          rel.startsWith(trash) ||
+          rel.endsWith('.partial')) {
+        continue;
+      }
       result[rel] = await hashFile(entity.path, ChecksumPolicy.sha256);
     }
     return result;
