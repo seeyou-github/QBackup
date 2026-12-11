@@ -495,7 +495,12 @@ class CompressRunService {
       }
     }
 
-    await _persist(taskId: task.id, plan: plan, failed: failed, previous: previous);
+    await _persist(
+      taskId: task.id,
+      plan: plan,
+      failed: failed,
+      previous: previous,
+    );
 
     return CompressRunResult(
       plan: plan,

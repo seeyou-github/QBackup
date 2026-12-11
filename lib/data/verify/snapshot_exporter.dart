@@ -74,13 +74,10 @@ Future<SnapshotExportResult> exportSyncSnapshot({
 
   final sorted = files.keys.toList()..sort();
   final batch = digests ?? DigestBatch();
-  final hashes = await batch.run(
-    [
-      for (final path in sorted)
-        DigestJob(id: path, path: _join(root, path), size: files[path]!.size),
-    ],
-    onProgress: onProgress,
-  );
+  final hashes = await batch.run([
+    for (final path in sorted)
+      DigestJob(id: path, path: _join(root, path), size: files[path]!.size),
+  ], onProgress: onProgress);
 
   final entries = <String, SyncEntry>{};
   final skipped = <String>[];

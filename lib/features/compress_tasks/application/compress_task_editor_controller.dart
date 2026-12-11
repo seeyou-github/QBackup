@@ -322,13 +322,13 @@ class CompressTaskEditorController extends ChangeNotifier {
               selected: _selectedItems.contains(item.relPath),
               encrypt: scopeOf(item.relPath),
             )
-      else
-        for (final root in roots)
-          RootSelection(
-            relPath: root.relPath,
-            selected: true,
-            encrypt: scopeOf(root.relPath),
-          ),
+          else
+            for (final root in roots)
+              RootSelection(
+                relPath: root.relPath,
+                selected: true,
+                encrypt: scopeOf(root.relPath),
+              ),
     ],
     highFreq: HighFreqSpec(paths: highFreqPaths, suffix: _hotSuffix.trim()),
     normalSuffix: _normalSuffix,

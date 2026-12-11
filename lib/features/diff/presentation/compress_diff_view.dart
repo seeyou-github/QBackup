@@ -43,7 +43,10 @@ class _CompressDiffBodyState extends ConsumerState<CompressDiffBody> {
           if (!mounted) return null;
           final spec = widget.task.compress?.password;
           if (spec == null || !spec.isValid) return null;
-          return PasswordPromptDialog.show(context, ZipPasswordGate(spec: spec));
+          return PasswordPromptDialog.show(
+            context,
+            ZipPasswordGate(spec: spec),
+          );
         },
       ),
     );

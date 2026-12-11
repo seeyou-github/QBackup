@@ -212,6 +212,7 @@ class _Args {
         if (next.startsWith('--')) return null;
         return argv[++index];
       }
+
       switch (arg) {
         case '--root':
           root = valueOf();

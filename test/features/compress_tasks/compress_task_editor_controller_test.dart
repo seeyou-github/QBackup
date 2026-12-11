@@ -253,10 +253,11 @@ void main() {
       final config = controller.build();
       expect(config.onlySelected, isTrue);
       expect(config.selectedItems, {'folder-a', 'b.txt'});
-      expect(
-        config.roots.map((root) => '${root.relPath}:${root.selected}'),
-        ['empty-dir:false', 'folder-a:true', 'folder-b:false'],
-      );
+      expect(config.roots.map((root) => '${root.relPath}:${root.selected}'), [
+        'empty-dir:false',
+        'folder-a:true',
+        'folder-b:false',
+      ]);
       // 散文件不产包，所以 roots 里不该出现它。
       expect(controller.validate(), isEmpty);
     });
@@ -282,10 +283,11 @@ void main() {
 
       final config = controller.build();
       // 空目录不在文件树里，只能从清单生成——少了这条就永远压不出空文件夹。
-      expect(
-        config.roots.map((root) => '${root.relPath}:${root.selected}'),
-        ['empty-dir:true', 'folder-a:false', 'folder-b:false'],
-      );
+      expect(config.roots.map((root) => '${root.relPath}:${root.selected}'), [
+        'empty-dir:true',
+        'folder-a:false',
+        'folder-b:false',
+      ]);
       expect(controller.validate(), isEmpty);
       expect(config.validate(), isEmpty);
     });
@@ -298,7 +300,9 @@ void main() {
 
       expect(controller.needsPassword, isTrue);
       expect(
-        controller.build().roots
+        controller
+            .build()
+            .roots
             .firstWhere((root) => root.relPath == 'empty-dir')
             .encrypt,
         ZipEncryptScope.all,

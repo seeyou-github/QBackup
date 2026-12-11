@@ -850,7 +850,10 @@ void main() {
     // 既不是「空文件夹」（会拿空包顶掉正常产物），也不是「文件夹删除」
     // （会建议清掉远端的包）：这一行干脆不进表。
     expect(detail.rowOf('Docs'), isNull);
-    expect(detail.plan!.rows.map((row) => row.rootRelPath), isNot(contains('Docs')));
+    expect(
+      detail.plan!.rows.map((row) => row.rootRelPath),
+      isNot(contains('Docs')),
+    );
     expect(detail.plan!.deleteCount, 1); // 只剩 Gone 那条真删除
     detail.dispose();
   });
