@@ -365,11 +365,10 @@ void main() {
     await tester.tap(find.byKey(const Key('remote-delete-close')));
     await tester.pumpAndSettle();
     expect(find.text('删除选中'), findsNothing, reason: '关框后退出多选');
-    expect(
-      service.listCalls.last,
-      (remoteId: 'r1', path: ''),
-      reason: '关框后刷新列表，别让行停在旧状态',
-    );
+    expect(service.listCalls.last, (
+      remoteId: 'r1',
+      path: '',
+    ), reason: '关框后刷新列表，别让行停在旧状态');
   });
 
   testWidgets('删除进度框可取消：停止后续删除并说明已删项', (tester) async {

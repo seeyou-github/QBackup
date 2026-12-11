@@ -180,8 +180,7 @@ class _RemoteDeleteProgressDialogState
                   style: theme.textTheme.bodySmall,
                 ),
               ],
-              if (progress.finished)
-                ..._result(l10n, theme, progress),
+              if (progress.finished) ..._result(l10n, theme, progress),
             ],
           ),
         ),
@@ -191,9 +190,7 @@ class _RemoteDeleteProgressDialogState
               key: const Key('remote-delete-cancel'),
               onPressed: progress.cancelling ? null : progress.requestCancel,
               child: Text(
-                progress.cancelling
-                    ? l10n.remoteDeleteCancelling
-                    : l10n.cancel,
+                progress.cancelling ? l10n.remoteDeleteCancelling : l10n.cancel,
               ),
             )
           else
