@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/data/archive/archive_engine.dart';
 import 'package:qbackup/data/local/compress_task_snapshot_store.dart';
 import 'package:qbackup/data/services/local_compress_run_service.dart';
@@ -819,6 +820,38 @@ void main() {
     ]);
     expect(detail.rowOf('Docs')!.action, CompressRowAction.compress);
     expect(detail.rowOf('note.txt')!.action, CompressRowAction.copyFile);
+    detail.dispose();
+  });
+
+  test('扫描报权限错误时这一行不出结果：不能引导用户去删远端的包', () async {
+    final detail = CompressTaskDetailController(
+      task: task,
+      snapshotStore: store,
+      runService: LocalCompressRunService(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: store,
+      ),
+      globalExcludes: const ExcludeRuleSet(),
+      // 只有 Docs 读不动（权限/被占用），其余照常。
+      scan: (path) async {
+        if (path.endsWith('Docs')) {
+          throw const AppError(
+            AppErrorCategory.permission,
+            code: 'local.denied',
+          );
+        }
+        return (await const LocalScanner().scan(path)).entries;
+      },
+      hasher: hashFile,
+    );
+
+    await detail.load();
+
+    // 既不是「空文件夹」（会拿空包顶掉正常产物），也不是「文件夹删除」
+    // （会建议清掉远端的包）：这一行干脆不进表。
+    expect(detail.rowOf('Docs'), isNull);
+    expect(detail.plan!.rows.map((row) => row.rootRelPath), isNot(contains('Docs')));
+    expect(detail.plan!.deleteCount, 1); // 只剩 Gone 那条真删除
     detail.dispose();
   });
 }

@@ -916,6 +916,7 @@ class CompressTaskSession {
     required this.previous,
     this.archives = const {},
     this.existingRoots = const {},
+    this.unreadableRoots = const {},
     ExcludeRuleSet? globalExcludes,
   }) : _planner = planner,
        _entries = entries,
@@ -959,6 +960,13 @@ class CompressTaskSession {
   /// 光看 entries 分不清；详情页扫完一个根没报错就把它记进来。
   final Set<String> existingRoots;
 
+  /// 这一次没读成功的一级文件夹（权限不足、文件被占用等）。
+  ///
+  /// 既不能按「文件夹已删除」处理（会引导用户删掉远端的包），也不能按
+  /// 「空文件夹」处理（会拿一个空包顶掉正常产物）。这一行干脆不出结果，
+  /// 等下一次扫描再说。
+  final Set<String> unreadableRoots;
+
   late final bool _rebuildBaseline;
   late final Set<String> _selected;
   late final bool _respectsSelection;
@@ -987,6 +995,8 @@ class CompressTaskSession {
 
   /// 算出某个根这一行；目录与快照都不存在时返回 null（不进表格）。
   CompressRow? rowFor(String root, Map<String, String> fileChecksums) {
+    // 这一次没读成功：不动这一行，让它从表里消失比给出一个错误的动作安全。
+    if (unreadableRoots.contains(root)) return null;
     final rootFiles = _byRoot[root] ?? const <FsEntry>[];
     final previousFiles =
         previous?.filesOf(root) ?? const <String, SnapshotFile>{};

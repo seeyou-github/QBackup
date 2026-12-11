@@ -301,27 +301,31 @@ class CompressTaskDetailController extends ChangeNotifier {
         } else {
           // 逐根扫描：第 1 个根扫完就出第 1 行，第 2 个根不用等第 1 个的摘要。
           Map<String, FsEntry> rootEntries = const {};
-          // 扫描没报错 = 目录还在。空文件夹一个文件都扫不出来，与「已经删掉的
-          // 目录」在 entries 里看不出区别，只能靠这个标记告诉计划器它还在。
+          // 扫描结果要区分三种情况：目录还在（可能一个文件都没有）、目录已经
+          // 没了、这一次没读成功（权限/文件被占用）。前两种要靠这个标记把空
+          // 文件夹从「已删除」里摘出来；第三种两条路都不能走——判成删除会
+          // 引导用户删掉远端的包，判成空文件夹又会拿空包顶掉正常产物。
           var rootExists = true;
+          var readable = true;
           try {
             rootEntries = await _scanRoot(item);
           } on AppError catch (error) {
-            rootExists = false;
             // 目录已经被删、但快照里还留着包：不是错误，这一行会算成
             // 「文件夹删除」并给出清包动作。
             if (error.code == 'local.notFound') {
+              rootExists = false;
               AppLogger.instance.info('compress', 'task.rootMissing', {
                 'taskId': task.id,
                 'root': item,
               });
             } else {
+              readable = false;
               _logScanFailure(item, error, StackTrace.current);
             }
           } on Object catch (error, stack) {
-            rootExists = false;
             // 单个根扫不动（权限/文件被占用）不该让整页失败：记一笔、这一行
             // 就不出结果，其余行照常。
+            readable = false;
             _logScanFailure(item, error, stack);
           }
           _entries = {..._entries, ...rootEntries};
@@ -336,7 +340,8 @@ class CompressTaskDetailController extends ChangeNotifier {
             entries: rootEntries,
             previous: snapshot,
             archives: archives,
-            existingRoots: {if (rootExists) item},
+            existingRoots: {if (rootExists && readable) item},
+            unreadableRoots: {if (!readable) item},
             globalExcludes: globalExcludes,
           );
           final checksums = await _hashRoot(

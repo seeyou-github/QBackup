@@ -891,5 +891,28 @@ void main() {
       expect(row.status, CompressRowStatus.folderDeleted);
       expect(row.action, CompressRowAction.deleteArchive);
     });
+
+    test('这一次没读成功：不出行，既不当空文件夹也不当已删除', () {
+      final session = CompressTaskSession(
+        planner: _planner,
+        config: _config(roots: const [RootSelection(relPath: 'Locked')]),
+        checksum: ChecksumPolicy.md5,
+        entries: const {},
+        previous: const CompressTaskSnapshot(
+          archives: {
+            'Locked.zip': SnapshotArchive(
+              name: 'Locked.zip',
+              rootRelPath: 'Locked',
+              size: 120,
+              checksum: '',
+            ),
+          },
+        ),
+        unreadableRoots: const {'Locked'},
+      );
+
+      // 判成删除会引导用户清掉远端正常的包；判成空文件夹又会拿空包顶掉它。
+      expect(session.rowFor('Locked', const {}), isNull);
+    });
   });
 }
