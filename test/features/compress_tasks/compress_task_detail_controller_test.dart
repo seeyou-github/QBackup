@@ -779,7 +779,7 @@ void main() {
     detail.dispose();
   });
 
-  test('仅压缩选中的文件夹：详情页只出现勾选项', () async {
+  test('仅压缩选中的文件夹：勾中的出包，未勾的旧包列为待删除', () async {
     await File('${root.path}/src/note.txt').writeAsString('n');
     final picked = Task(
       id: 't1',
@@ -812,14 +812,19 @@ void main() {
 
     await detail.load();
 
-    // Pics / New 在磁盘上但没勾；Gone 只在快照里有包——三者都不该进表。
-    expect(detail.order, ['Docs', 'note.txt']);
+    // Pics / Gone 有历史包但没勾：按「用户主动移出 = 文件夹被删了」列出待删除；
+    // New 只在磁盘上、没勾也没有历史包，所以不进表。
+    expect(detail.order, ['Docs', 'Gone', 'Pics', 'note.txt']);
     expect(detail.plan!.rows.map((row) => row.rootRelPath), [
       'Docs',
+      'Gone',
+      'Pics',
       'note.txt',
     ]);
     expect(detail.rowOf('Docs')!.action, CompressRowAction.compress);
     expect(detail.rowOf('note.txt')!.action, CompressRowAction.copyFile);
+    expect(detail.rowOf('Pics')!.action, CompressRowAction.deleteArchive);
+    expect(detail.rowOf('Gone')!.action, CompressRowAction.deleteArchive);
     detail.dispose();
   });
 

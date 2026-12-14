@@ -91,7 +91,7 @@ void main() {
       expect(plan.totalFiles, 4);
     });
 
-    test('未选中根不压缩、不传输，旧包也不清（只是移出范围）', () {
+    test('未选中根不压缩、不传输，旧包按过期清理', () {
       final previous = CompressSnapshot(
         artifacts: {
           'Camera.zip': ArtifactState(
@@ -122,9 +122,8 @@ void main() {
       );
 
       expect(plan.artifacts, isEmpty);
-      // Camera 只是被取消勾选，不是被删掉：远端已有的包要留着，详情页那边
-      // 同样不会为它出行。真被删掉的根（不在 roots 里）仍会进待清理清单。
-      expect(plan.staleArtifacts, isEmpty);
+      // 用户主动移出 = 文件夹被删了：旧包进待清理，差异里也标成删除。
+      expect(plan.staleArtifacts, ['Camera.zip']);
       expect(
         plan.fileTargets.keys.where((p) => p.startsWith('Camera/')),
         isEmpty,
@@ -132,11 +131,11 @@ void main() {
       final camera = plan.roots.firstWhere((r) => r.relPath == 'Camera');
       expect(camera.selected, isFalse);
       expect(camera.skippedFiles, 3);
-      // 移出范围不是删除：差异视图里也不该冒出「文件被删」，否则用户会
-      // 以为执行时要清包。详情页那边同样不为未勾选的根出行。
       expect(
-        plan.changes.where((c) => c.status == CompressFileStatus.deleted),
-        isEmpty,
+        plan.changes
+            .where((c) => c.status == CompressFileStatus.deleted)
+            .map((c) => c.path),
+        contains('Camera/2024/a.jpg'),
       );
     });
 
@@ -544,7 +543,7 @@ void main() {
       expect(plan.staleArtifacts, ['Gone.zip']);
     });
 
-    test('没勾的一级文件夹整块跳过，旧包不进待清理清单', () {
+    test('没勾的一级文件夹整块跳过，旧包进待清理清单', () {
       final plan = _plan(
         config: _config(
           roots: const [
@@ -567,9 +566,9 @@ void main() {
       );
 
       expect(plan.artifacts.map((a) => a.artifactName), ['Camera.zip']);
-      // 用户只是把 Docs 移出范围：远端那个包该留着，两侧口径必须一致。
-      expect(plan.staleArtifacts, isEmpty);
-      expect(plan.deletedCount, 0);
+      // 取消勾选与删掉根同口径：Docs.zip 列为待删除。
+      expect(plan.staleArtifacts, ['Docs.zip']);
+      expect(plan.deletedCount, 1);
     });
 
     test('根目录散文件不参与压缩', () {

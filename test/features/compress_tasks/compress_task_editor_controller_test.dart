@@ -238,8 +238,8 @@ void main() {
       controller.setOnlySelected(true);
 
       expect(controller.selectedItemCount, 0);
-      // 未勾选的根仍留在配置里，只是标记成未选中：执行器靠这个标记把
-      // 「用户移出范围」和「文件夹被删了」区分开。
+      // 未勾选的根仍留在配置里，只是标记成未选中：执行器据此跳过压缩，
+      // 同时把它当成过期产物，在差异里显示待删除、执行时清掉旧包。
       expect(controller.build().roots.where((root) => root.selected), isEmpty);
       expect(controller.validate(), contains('compress.selection.empty'));
     });

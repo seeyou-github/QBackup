@@ -785,7 +785,7 @@ void main() {
       ]);
     });
 
-    test('快照里属于未勾选文件夹的旧包不再出现在表里', () {
+    test('快照里属于未勾选文件夹的旧包显示为待删除', () {
       final plan = _planner.plan(
         checksum: ChecksumPolicy.size,
         config: _config(
@@ -816,9 +816,13 @@ void main() {
         ),
       );
 
-      // Pics 被移出范围：既不该重新压，也不该冒出一行「文件夹删除」去删包。
-      expect(plan.rows.map((row) => row.rootRelPath), ['Docs']);
-      expect(plan.deleteCount, 0);
+      // 取消勾选 = 不要这个包了：Pics 出行标成「文件夹删除」，执行时清包。
+      expect(plan.rows.map((row) => row.rootRelPath), ['Docs', 'Pics']);
+      final pics = plan.rows.firstWhere((row) => row.rootRelPath == 'Pics');
+      expect(pics.status, CompressRowStatus.folderDeleted);
+      expect(pics.action, CompressRowAction.deleteArchive);
+      expect(pics.staleArchives, ['Pics.zip']);
+      expect(plan.deleteCount, 1);
     });
 
     test('排除规则在勾选项上同样生效', () {

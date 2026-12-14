@@ -442,8 +442,8 @@ class CompressTaskDetailController extends ChangeNotifier {
       for (final root in config.roots)
         if (root.selected) PathUtils.normalize(root.relPath),
     };
-    // 只有存在被取消勾选的根时才按勾选过滤，否则磁盘上新出现的一级目录会被
-    // 误判成「已移出范围」（判定口径与 CompressTaskSession 保持一致）。
+    // 只有存在被取消勾选的根时才按勾选过滤磁盘上新出现的目录，否则它们会
+    // 被误判成「已移出范围」。快照里已有的旧包不受这个过滤影响，见下方循环。
     final respectsSelection = config.roots.any((root) => !root.selected);
     bool keep(String root) {
       if (config.onlySelected && !config.selectedItems.contains(root)) {
@@ -458,13 +458,13 @@ class CompressTaskDetailController extends ChangeNotifier {
         if (item.isDirectory && !item.path.contains('/') && keep(item.path))
           item.path,
     };
-    // 目录已经被删、但快照里还有包：也要进表，好让用户看到「文件夹删除」
-    // 并顺手把旧包清掉。
+    // 快照里有包就进表：目录被删了、或用户取消勾选了它，都要显示「待删除」
+    // 并在执行时清掉。勾选状态只决定「这次压不压」，不决定「旧包留不留」。
     for (final archive
         in snapshot?.archives.values ?? const <SnapshotArchive>[]) {
       final root = archive.rootRelPath;
       if (root.isEmpty || root.contains('/')) continue;
-      if (keep(root)) result.add(root);
+      if (!engine.evaluate(root, isDir: true).excluded) result.add(root);
     }
     return result.toList()..sort();
   }

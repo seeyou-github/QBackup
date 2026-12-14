@@ -343,7 +343,7 @@ void main() {
     expect(second.failed, isEmpty);
   });
 
-  test('取消勾选的根：旧包留在远端，不进待清理清单', () async {
+  test('取消勾选的根：旧包进待清理并从远端删除', () async {
     await run(cfg: config());
     remote.uploads.clear();
 
@@ -356,10 +356,10 @@ void main() {
       ),
     );
 
-    // 内容没变，只省掉 Docs 的维护：不该判定为删包。
-    expect(result.plan.staleArtifacts, isEmpty);
-    expect(result.deleted, isEmpty);
-    expect(remote.deletes, isEmpty);
+    // 用户主动移出 = 文件夹被删了：Docs.zip 要清掉，其余产物不动。
+    expect(result.plan.staleArtifacts, ['Docs.zip']);
+    expect(result.deleted, ['Docs.zip']);
+    expect(remote.deletes, ['Docs.zip']);
     expect(result.uploaded, isEmpty);
   });
 

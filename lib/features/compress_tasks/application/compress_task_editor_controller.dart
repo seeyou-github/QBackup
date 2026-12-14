@@ -320,10 +320,9 @@ class CompressTaskEditorController extends ChangeNotifier {
   /// 的目录建节点，空目录在树里不存在，按树生成就永远压不出空文件夹的包，
   /// 它的加密范围也会一起丢。
   ///
-  /// 没勾的文件夹同样保留、只把 `selected` 置 false：执行器据此跳过压缩，同时
-  /// 还能认出「属于它的旧包不该因为移出范围而被清掉」。若干脆不写进配置，
-  /// 执行器就分不清「用户主动移出」和「文件夹被删了」，表现是「预览说不动、
-  /// 跑完包没了」。
+  /// 没勾的文件夹同样保留、只把 `selected` 置 false：执行器据此跳过压缩，
+  /// 同时把它当成过期产物——差异里显示待删除、执行时清掉旧包。两个 planner
+  /// 都按这个口径判定，不会出现「预览没说删、跑完包没了」。
   /// 拆成两个方法而不是写在 collection-if 里：Dart 的 `else` 会就近绑定到
   /// 内层的 `if (item.isDirectory)`，一不小心就让两条分支都执行。
   List<RootSelection> _selectionRoots() => [

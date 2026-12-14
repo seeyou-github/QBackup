@@ -936,22 +936,25 @@ class CompressTaskSession {
     for (final archive
         in previous?.archives.values ?? const <SnapshotArchive>[]) {
       if (archive.rootRelPath.isEmpty) continue;
-      // 勾选模式下没被勾上的一级文件夹直接消失：它的旧包既不该出现在表里，
-      // 也不该被「文件夹已删除」顺带清掉——用户只是把它移出了范围。
-      if (config.onlySelected &&
-          !config.selectedItems.contains(archive.rootRelPath)) {
-        continue;
-      }
+      // 没勾上的一级文件夹照样出行：它的旧包要显示成「待删除」，否则用户
+      // 会看到「没有待清理」却在点执行后包没了。取消勾选与文件夹被删了
+      // 按同一口径处理。
       all.add(archive.rootRelPath);
     }
     roots = all.toList()..sort();
-    _selected = {
-      for (final root in config.roots)
-        if (root.selected) PathUtils.normalize(root.relPath),
-    };
-    // 老配置里可能有被取消勾选的根：只有存在这种根时才按勾选过滤，
-    // 否则磁盘上新出现的一级目录会被误判成「已移出范围」。
-    _respectsSelection = config.roots.any((root) => !root.selected);
+    final selected = <String>{};
+    if (config.onlySelected) {
+      selected.addAll(config.selectedItems.map(PathUtils.normalize));
+    } else {
+      for (final root in config.roots) {
+        if (root.selected) selected.add(PathUtils.normalize(root.relPath));
+      }
+    }
+    _selected = selected;
+    // 勾选模式一律按白名单过滤；老配置里被取消勾选的根同样算「范围外」。
+    // 两者都不存在时不过滤，免得磁盘上新出现的一级目录被误判成已移出范围。
+    _respectsSelection =
+        config.onlySelected || config.roots.any((root) => !root.selected);
   }
 
   final CompressTaskPlanner _planner;
@@ -1035,10 +1038,12 @@ class CompressTaskSession {
             ),
         ],
         changes: const [],
+        // 摘要要说清「哪个包会被删」，别让这一行的待删除只体现在状态上。
+        staleArchives: [for (final archive in previousArchives) archive.name],
       );
     }
 
-    // 编辑时取消勾选的根（老配置才有）：不再压缩，顺手清掉旧包。
+    // 范围外 = 用户取消勾选的根：不再压缩，旧包列为待删除。
     final inScope = !_respectsSelection || _selected.contains(root);
     final baseArtifacts = inScope
         ? _planner._artifactsForRoot(
