@@ -12,6 +12,7 @@ import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
 import 'package:qbackup/domain/models/remote.dart';
+import 'package:qbackup/domain/models/remote_capabilities.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/remote_entry.dart';
 import 'package:qbackup/domain/services/remote_service.dart';
@@ -107,6 +108,16 @@ class _DeletingFakeService extends FakeRemoteService
     if (entries == null) return;
     tree[parent] = entries.where((entry) => entry.path != path).toList();
   }
+}
+
+/// 带配额的假远端：能力探测直接给出配额，用于验证地址栏的空间显示。
+class _QuotaFakeService extends FakeRemoteService {
+  _QuotaFakeService(this.caps);
+
+  final RemoteCapabilities caps;
+
+  @override
+  Future<RemoteCapabilities> capabilities(RemoteConfig cfg) async => caps;
 }
 
 Future<void> _saveRemote(String id, String name) =>
@@ -238,6 +249,30 @@ void main() {
       tester.getTopLeft(find.text('Photos')).dy,
       lessThan(tester.getTopLeft(find.text('a.txt')).dy),
     );
+  });
+
+  testWidgets('地址栏显示空间总大小与剩余空间', (tester) async {
+    await _saveRemote('r1', 'NAS');
+    const gib = 1024 * 1024 * 1024;
+    final quota = _QuotaFakeService(
+      const RemoteCapabilities(
+        quotaAvailableBytes: 60 * gib,
+        quotaUsedBytes: 40 * gib,
+      ),
+    );
+    service = quota..seed('r1', '', const []);
+    await pumpPage(tester);
+
+    expect(find.byKey(const Key('remote-quota')), findsOneWidget);
+    expect(find.text('总 100 GB · 剩余 60 GB'), findsOneWidget);
+  });
+
+  testWidgets('服务端不报配额时不显示空间信息', (tester) async {
+    await _saveRemote('r1', 'NAS');
+    service.seed('r1', '', const []);
+    await pumpPage(tester);
+
+    expect(find.byKey(const Key('remote-quota')), findsNothing);
   });
 
   testWidgets('点击文件不弹任何提示框', (tester) async {

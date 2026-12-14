@@ -661,6 +661,25 @@
   "remoteRename": "重命名",
   "remoteDelete": "删除",
   "remoteProperties": "属性",
+  "remoteQuotaTotal": "总 {total} · 剩余 {free}",
+  "@remoteQuotaTotal": {
+    "placeholders": {
+      "total": {
+        "type": "String"
+      },
+      "free": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteQuotaFree": "剩余 {free}",
+  "@remoteQuotaFree": {
+    "placeholders": {
+      "free": {
+        "type": "String"
+      }
+    }
+  },
   "propertiesSize": "大小",
   "propertiesContains": "包含",
   "propertiesCreated": "创建时间",

@@ -16,6 +16,8 @@ class PropfindParser {
       '<d:getcontentlength/>'
       '<d:getlastmodified/>'
       '<d:creationdate/>'
+      '<d:quota-available-bytes/>'
+      '<d:quota-used-bytes/>'
       '<d:getetag/>'
       '<d:displayname/>'
       '<oc:checksum/>'

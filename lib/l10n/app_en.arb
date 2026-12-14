@@ -661,6 +661,25 @@
   "remoteRename": "Rename",
   "remoteDelete": "Delete",
   "remoteProperties": "Properties",
+  "remoteQuotaTotal": "Total {total} · Free {free}",
+  "@remoteQuotaTotal": {
+    "placeholders": {
+      "total": {
+        "type": "String"
+      },
+      "free": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteQuotaFree": "Free {free}",
+  "@remoteQuotaFree": {
+    "placeholders": {
+      "free": {
+        "type": "String"
+      }
+    }
+  },
   "propertiesSize": "Size",
   "propertiesContains": "Contains",
   "propertiesCreated": "Created",

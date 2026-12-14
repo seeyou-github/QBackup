@@ -29,6 +29,7 @@ import '../../common/remote_folder_dialog.dart';
 import '../../progress/application/transfer_tasks_controller.dart';
 import '../application/download_dir_store.dart';
 import '../application/remote_browser.dart';
+import '../application/remote_quota.dart';
 import 'remote_delete_progress.dart';
 import 'remote_properties_dialog.dart';
 
@@ -147,6 +148,8 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     AppLogger.instance.debug('ui', 'remote.refresh', {'path': location.path});
     ref.read(remoteListingCacheProvider).invalidate(location);
     ref.invalidate(remoteListingProvider(location));
+    // 点刷新时顺带重取配额：刚传完大文件，剩余空间应该跟着变。
+    ref.invalidate(remoteQuotaProvider(location.remoteId));
   }
 
   /// 写操作统一入口：置忙 → 执行 → 刷新列表；失败弹提示并记日志。
@@ -401,6 +404,8 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     final theme = Theme.of(context);
     final controller = ref.read(remoteBrowserProvider.notifier);
     final segments = PathUtils.segments(browser.path);
+    // 配额挂在设备上：切目录不重取，切设备才换；服务端不报时整块不显示。
+    final quota = ref.watch(remoteQuotaProvider(current.id)).asData?.value;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       child: Row(
@@ -433,9 +438,38 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
               ),
             ),
           ),
+          if (quota != null) ...[
+            const SizedBox(width: 12),
+            Icon(
+              Icons.storage_outlined,
+              size: 14,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                _quotaText(l10n, quota),
+                key: const Key('remote-quota'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
+  }
+
+  /// 「总 100 GB · 剩余 60 GB」；服务端只报可用字节时退化成「剩余 60 GB」。
+  String _quotaText(AppLocalizations l10n, RemoteQuota quota) {
+    final free = formatBytes(quota.availableBytes);
+    final total = quota.totalBytes;
+    return total == null
+        ? l10n.remoteQuotaFree(free)
+        : l10n.remoteQuotaTotal(formatBytes(total), free);
   }
 
   // -------------------------------------------------------------- 多选栏
