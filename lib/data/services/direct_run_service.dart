@@ -339,7 +339,7 @@ class DirectRunService {
       token.throwIfCancelled();
 
       final snapshot = fastPath
-          ? loaded!
+          ? loaded
           : await _loadSnapshot(
               store: store,
               local: local.entries,

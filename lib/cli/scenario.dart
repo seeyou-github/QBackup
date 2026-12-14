@@ -1694,7 +1694,7 @@ class ScenarioRunner {
     final SyncSnapshot snapshot;
     final SyncClassification classification;
     if (fastPath) {
-      snapshot = loaded!;
+      snapshot = loaded;
       classification = SyncClassification(
         decided: const [],
         pending: const [],

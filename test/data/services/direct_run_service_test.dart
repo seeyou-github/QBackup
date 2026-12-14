@@ -457,8 +457,11 @@ void main() {
   });
 
   test('删除数超过 max_delete 触发守卫，记录留失败', () async {
-    // 远端有内容却没有快照会让运行直接报 snapshot.missing，先补上记账。
-    seedSnapshot(const {});
+    // 本地为空且快照也为空时会走「本地没变」的快路径，不拉远端列表；
+    // 这里留一条本地已不存在的记账，强制做完整三方比对。
+    seedSnapshot({
+      'gone.txt': SyncEntry(size: 1, mtime: staleMtime, md5: 'ff'),
+    });
     service.seed('r1', 'backup', [
       for (var i = 0; i < 3; i++)
         RemoteEntry(path: 'backup/old$i.txt', isDirectory: false, size: 1),
