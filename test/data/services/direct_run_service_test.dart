@@ -489,11 +489,12 @@ void main() {
     expect((paused.checkpoint['completed'] as List), hasLength(1));
     expect(service.payloads, hasLength(1));
 
-    // 继续：跳过已完成，把剩下两个传完；停在半路的那个文件不在检查点里，
-    // 会被当成没传过、从头再来一遍。
+    // 继续：journal 已经把 a.txt 记进快照，它被判成「未变」而不是「跳过」，
+    // 只补 b/c；停在半路的文件没进 journal，会从头再传一遍。
     final resumed = await runner.resume('run-pause');
     expect(resumed.status, RunStatus.success);
-    expect(resumed.skippedFiles, 1);
+    expect(resumed.skippedFiles, 0);
+    expect(resumed.doneFiles, 2);
     expect(service.payloads, ['backup/a.txt', 'backup/b.txt', 'backup/c.txt']);
   });
 
