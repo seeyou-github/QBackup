@@ -666,7 +666,7 @@ class _CompressTaskDetailPageState
               Expanded(flex: 3, child: _archivesCell(theme, l10n, row)),
               SizedBox(
                 width: statusWidth,
-                child: _statusChip(theme, l10n, row, running),
+                child: _statusChip(theme, l10n, controller, row, running),
               ),
               SizedBox(
                 width: actionWidth,
@@ -752,6 +752,7 @@ class _CompressTaskDetailPageState
   Widget _statusChip(
     ThemeData theme,
     AppLocalizations l10n,
+    CompressTaskDetailController controller,
     CompressRow row,
     bool running,
   ) {
@@ -766,6 +767,34 @@ class _CompressTaskDetailPageState
           const SizedBox(width: 6),
           Text(l10n.compressDetailRunning, style: theme.textTheme.bodySmall),
         ],
+      );
+    }
+    // 这一行上一轮执行失败了：明确标出来，别只靠一个关掉就消失的弹框。
+    // 悬停能看到具体是哪个文件、什么原因；动作按钮还在，可以直接重试。
+    final failure = controller.resultOf(row.rootRelPath);
+    if (failure != null && !failure.ok) {
+      final path = failure.errorPath;
+      final reason = failure.errorMessage?.trim();
+      final detail = [
+        if (path != null && path.isNotEmpty) l10n.compressFailFile(path),
+        l10n.compressFailReason(
+          (reason != null && reason.isNotEmpty)
+              ? reason
+              : l10n.compressFailReasonUnknown,
+        ),
+      ].join('\n');
+      return Tooltip(
+        message: detail,
+        child: Text(
+          l10n.taskResultFailed,
+          key: Key('compress-row-failed-${row.rootRelPath}'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.error,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
       );
     }
     // 散文件行没有压缩包：同一套状态换个说法（副本 / 文件而不是压缩包 / 文件夹）。

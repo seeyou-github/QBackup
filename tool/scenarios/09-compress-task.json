@@ -171,6 +171,96 @@
       "op": "compress.inspect",
       "id": "cli-compress-task",
       "expect": { "hasWork": false, "compress": 0, "delete": 0 }
+    },
+
+    { "op": "log", "message": "某个根与散文件出错：记录失败后继续，成功的立即写入快照" },
+    { "op": "fs.mkdir", "path": "${root}/src2/Blocked" },
+    { "op": "fs.write", "path": "${root}/src2/Blocked/b1.txt", "content": "blocked" },
+    { "op": "fs.write", "path": "${root}/src2/Note.txt", "content": "note" },
+    { "op": "fs.mkdir", "path": "${root}/src2/Zed" },
+    { "op": "fs.write", "path": "${root}/src2/Zed/z1.txt", "content": "zed" },
+    { "op": "log", "message": "用目录占住产物/副本路径：Blocked 压缩、Note.txt 复制都必然失败" },
+    { "op": "fs.mkdir", "path": "${root}/out2/Blocked.zip" },
+    { "op": "fs.mkdir", "path": "${root}/out2/Note.txt" },
+    {
+      "op": "task.save",
+      "task": {
+        "id": "cli-compress-fail",
+        "name": "cli-compress-fail",
+        "direction": "localToRemoteCopy",
+        "mode": "compress",
+        "checksum": "md5",
+        "local": { "kind": "path", "path": "${root}/src2" },
+        "remote": { "kind": "local", "path": "${root}/out2" },
+        "compress": {
+          "outputPath": "${root}/out2",
+          "roots": [
+            { "relPath": "Blocked", "selected": true, "encrypt": "none" },
+            { "relPath": "Zed", "selected": true, "encrypt": "none" }
+          ],
+          "level": "fast"
+        }
+      }
+    },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-fail",
+      "expect": {
+        "compress": 2,
+        "hasWork": true,
+        "rows": [
+          { "root": "Blocked", "status": "added", "action": "compress" },
+          { "root": "Note.txt", "status": "added", "action": "copyFile" },
+          { "root": "Zed", "status": "added", "action": "compress" }
+        ]
+      }
+    },
+    { "op": "log", "message": "出错不中断：Blocked 与 Note.txt 记失败，Zed 照常压好并落盘" },
+    {
+      "op": "compress.run",
+      "id": "cli-compress-fail",
+      "expect": { "ok": false, "written": 1, "deleted": 0, "failed": 2 }
+    },
+    {
+      "op": "dir.expect",
+      "path": "${root}/out2",
+      "files": ["Zed.zip"],
+      "dirs": ["Blocked.zip", "Note.txt"]
+    },
+    { "op": "zip.expect", "path": "${root}/out2/Zed.zip", "files": ["Zed/z1.txt"] },
+
+    { "op": "log", "message": "挪开挡路的目录再跑：只补失败的两项，Zed 已在快照里不再重压" },
+    { "op": "fs.delete", "path": "${root}/out2/Blocked.zip" },
+    { "op": "fs.delete", "path": "${root}/out2/Note.txt" },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-fail",
+      "expect": {
+        "compress": 1,
+        "hasWork": true,
+        "rows": [
+          { "root": "Blocked", "status": "added", "action": "compress" },
+          { "root": "Note.txt", "status": "added", "action": "copyFile" },
+          { "root": "Zed", "status": "unchanged", "action": "none" }
+        ]
+      }
+    },
+    {
+      "op": "compress.run",
+      "id": "cli-compress-fail",
+      "expect": { "ok": true, "written": 2, "deleted": 0, "failed": 0 }
+    },
+    {
+      "op": "dir.expect",
+      "path": "${root}/out2",
+      "files": ["Blocked.zip", "Note.txt", "Zed.zip"],
+      "dirs": []
+    },
+    { "op": "fs.expect", "path": "${root}/out2/Note.txt", "exists": true, "content": "note" },
+    {
+      "op": "compress.inspect",
+      "id": "cli-compress-fail",
+      "expect": { "hasWork": false, "compress": 0, "delete": 0 }
     }
   ]
 }

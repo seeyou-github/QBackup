@@ -75,8 +75,11 @@ class CompressTaskRunResult {
 
 /// 压缩任务的执行器：只压缩、只删除本地压缩包，不做任何上传。
 ///
-/// 每完成一行（压缩或删除）立刻把快照落盘——中途断电、取消、崩溃时，
-/// 已经处理过的行不会在下次被误判成「需要重做」。
+/// 每压好一组包、复制完一个散文件、删掉一批包就立刻把快照落盘——中途断电、
+/// 取消、某个文件夹压失败时，已经处理成功的行不会在下次被误判成「需要重做」。
+///
+/// 单个一级子文件夹 / 散文件出错（文件被占用、IO 错误等）只标记这一行失败，
+/// 把错误信息带进 [CompressItemResult]，然后继续处理下一个，不中断整轮执行。
 class LocalCompressRunService {
   LocalCompressRunService({required this.engine, required this.store});
 
@@ -148,11 +151,18 @@ class LocalCompressRunService {
                 cancel: cancel,
                 index: index,
                 onArchiveProgress: onArchiveProgress,
+                // 每压好一组包就落盘：同一行里后面的组失败时，已经压成的
+                // 那部分连同文件基准都已经写进库，下次比对只补没压成的那组。
+                // 只写这一行涉及的文件夹：整份重写会让 11 万条的快照每行写一次，
+                // 一次执行就是几百 MB 的磁盘写入。
+                persist: (next) async {
+                  await store.save(task.id, next, root: row.rootRelPath);
+                  // 内存里也跟上：后面几行以最新快照为基准，这一行已落盘的
+                  // 部分不会被后续写入带丢。
+                  current = next;
+                },
               );
               current = outcome.snapshot;
-              // 只写这一行涉及的文件夹：整份重写会让 11 万条的快照每行写一次，
-              // 一次执行就是几百 MB 的磁盘写入。
-              await store.save(task.id, current, root: row.rootRelPath);
               results.add(outcome.result);
               onItem?.call(index, outcome.result);
             case CompressRowAction.copyFile:
@@ -226,6 +236,7 @@ class LocalCompressRunService {
     required int index,
     required void Function(int index, ArchiveProgress progress, String name)?
     onArchiveProgress,
+    required Future<void> Function(CompressTaskSnapshot snapshot) persist,
   }) async {
     final deleted = <String>[];
     // 命名规则变过（后缀/加密范围）的旧包先删掉，避免同名残留与新包并存。
@@ -242,6 +253,9 @@ class LocalCompressRunService {
     final producedArchives = <SnapshotArchive>[];
     final archives = {...working.archives};
     final files = {...working.files};
+
+    // 有没有还没落盘的改动：每成功落盘一次清掉，收尾只在还有改动时再写一次。
+    var dirty = true;
 
     // 只重打真的变了的那一组：同一根里高频文件变了不代表普通包也要重写。
     // 没变的包既不重新压缩，也照旧留在快照与磁盘上（见下面 produced 的清理）。
@@ -310,13 +324,32 @@ class LocalCompressRunService {
           checksum: fileChecksum,
         );
       }
+
+      // 这一组已经完整成功：立刻落盘。同一行里后面的组若因文件被占用等原因
+      // 失败，这一组压好的包与文件基准不会白做，下次比对只补没压成的那组。
+      working = working.copyWith(
+        files: files,
+        archives: archives,
+        checksumPolicy: task.checksum.name,
+      );
+      await persist(working);
+      dirty = false;
     }
 
-    // 本根下的文件集合以本次压缩为准：被排除、被删除的文件不再留在快照里。
+    // 本根下的文件集合以本次计划为准：被排除、被删除的文件不再留在快照里，
+    // 否则下次比对会一直把它们算成「删除」，这个根每轮都被判成待压缩。
     final rootPrefix = '${row.rootRelPath}/';
-    for (final path in working.files.keys.toList()) {
-      if (!path.startsWith(rootPrefix)) continue;
-      if (!files.containsKey(path)) files.remove(path);
+    final plannedPaths = <String>{
+      for (final artifact in row.artifacts)
+        for (final file in artifact.files) file.path,
+    };
+    final trimmed = [
+      for (final path in files.keys)
+        if (path.startsWith(rootPrefix) && !plannedPaths.contains(path)) path,
+    ];
+    for (final path in trimmed) {
+      files.remove(path);
+      dirty = true;
     }
     // 本根应有但这次没产出的包（配置里取消的加密范围等）一并清掉。
     final produced = {for (final artifact in row.artifacts) artifact.name};
@@ -324,15 +357,19 @@ class LocalCompressRunService {
       if (archive.rootRelPath != row.rootRelPath) continue;
       if (produced.contains(archive.name)) continue;
       archives.remove(archive.name);
+      dirty = true;
       if (await _deleteArchive(config, archive.name)) deleted.add(archive.name);
     }
 
+    final saved = working.copyWith(
+      files: files,
+      archives: archives,
+      checksumPolicy: task.checksum.name,
+    );
+    if (dirty) await persist(saved);
+
     return _RowOutcome(
-      snapshot: working.copyWith(
-        files: files,
-        archives: archives,
-        checksumPolicy: task.checksum.name,
-      ),
+      snapshot: saved,
       result: CompressItemResult(
         rootRelPath: row.rootRelPath,
         action: row.action,

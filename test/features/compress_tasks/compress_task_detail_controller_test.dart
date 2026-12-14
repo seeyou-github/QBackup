@@ -277,6 +277,37 @@ void main() {
     detail.dispose();
   });
 
+  test('某个根执行失败：错误记在该行上，其余行照常完成并落盘', () async {
+    final detail = controller();
+    await detail.load();
+    // 扫描之后把 Docs 的源文件删掉：压这一个根必然失败（等价于被别的程序独占）。
+    File('${root.path}/src/Docs/a.txt').deleteSync();
+
+    final outcome = await detail.run();
+
+    expect(outcome, isNotNull);
+    expect(outcome!.ok, isFalse);
+    final failed = outcome.failed.single;
+    expect(failed.rootRelPath, 'Docs');
+    expect(failed.errorCode, 'archive.io');
+    expect(failed.errorPath, endsWith('a.txt'));
+    expect(failed.errorMessage, isNotEmpty);
+
+    // 失败的行原样留着（仍旧待压缩），其余行已经完成。
+    expect(detail.rowOf('Docs')!.action, CompressRowAction.compress);
+    expect(detail.rowOf('Pics')!.action, CompressRowAction.none);
+    expect(detail.rowOf('New')!.action, CompressRowAction.none);
+    expect(detail.plan!.compressCount, 1);
+    expect(detail.completed, 4);
+
+    // 成功的两行已经写进快照；失败的行没有改写自己的记录。
+    final saved = (await store.load('t1'))!;
+    expect(saved.archives['Pics.zip']!.size, greaterThan(3));
+    expect(saved.archives['New.zip']!.size, greaterThan(3));
+    expect(saved.archives['Docs.zip']!.size, 1);
+    detail.dispose();
+  });
+
   test('只有高频文件变动：只重打 _hot 包，普通包和快照都不动', () async {
     final dir = await Directory.systemTemp.createTemp('qbackup-hot-split');
     addTearDown(() async {

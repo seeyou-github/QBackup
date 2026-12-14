@@ -185,6 +185,151 @@ void main() {
     expect(File(outPath('Pics.zip')).existsSync(), isTrue);
   });
 
+  test('一个根压失败：记下原因后继续下一个根，成功的根立即落盘', () async {
+    // 再多造一个根，排在出错的 Docs 之后，验证「继续执行下一个」。
+    await Directory('${root.path}/src/Zed').create(recursive: true);
+    await File('${root.path}/src/Zed/z.txt').writeAsString('zed');
+
+    final entries = await scan();
+    final first = plan(entries, null);
+    expect(first.compressCount, 3);
+
+    // 扫描之后把 Docs 的源文件删掉：这一个根必然失败。
+    File('${root.path}/src/Docs/a.txt').deleteSync();
+
+    final result = await service.run(
+      task: task,
+      plan: first,
+      entries: entries,
+      snapshot: CompressTaskSnapshot.empty,
+    );
+
+    expect(result.ok, isFalse);
+    expect(result.failed.single.rootRelPath, 'Docs');
+    // 失败之后照常处理下一个一级子文件夹。
+    expect(result.items.map((item) => item.rootRelPath).toList(), [
+      'Docs',
+      'Pics',
+      'Zed',
+    ]);
+    expect(File(outPath('Pics.zip')).existsSync(), isTrue);
+    expect(File(outPath('Zed.zip')).existsSync(), isTrue);
+
+    // 成功的根已经写进快照，失败的那一行不会留下半截记录。
+    final saved = (await store.load(task.id))!;
+    expect(saved.archives.keys, containsAll(['Pics.zip', 'Zed.zip']));
+    expect(saved.archives.containsKey('Docs.zip'), isFalse);
+  });
+
+  test('散文件复制失败：记录失败后继续压后面的根', () async {
+    await File('${root.path}/src/note.txt').writeAsString('note');
+    await Directory('${root.path}/src/zed').create(recursive: true);
+    await File('${root.path}/src/zed/z.txt').writeAsString('zed');
+    // 目标位置被一个目录占住：复制这个散文件必然失败。
+    await Directory('${root.path}/out/note.txt').create(recursive: true);
+
+    final entries = await scan();
+    final first = plan(entries, null);
+
+    final result = await service.run(
+      task: task,
+      plan: first,
+      entries: entries,
+      snapshot: CompressTaskSnapshot.empty,
+    );
+
+    final failed = result.failed.single;
+    expect(failed.rootRelPath, 'note.txt');
+    expect(failed.errorCode, 'compress.copyFailed');
+    // 复制失败同样不中断后面的根。
+    expect(File(outPath('zed.zip')).existsSync(), isTrue);
+    final saved = (await store.load(task.id))!;
+    expect(saved.archives.keys, contains('zed.zip'));
+    expect(saved.copies.containsKey('note.txt'), isFalse);
+  });
+
+  test('同一行里后一组包失败：先压好的组已经落盘，下次只补没压成的那组', () async {
+    await Directory('${root.path}/src/Docs/Hot').create(recursive: true);
+    await File('${root.path}/src/Docs/Hot/h.txt').writeAsString('hot');
+    task = task.copyWith(
+      compress: CompressConfig(
+        outputPath: '${root.path}/out',
+        roots: const [RootSelection(relPath: 'Docs')],
+        highFreq: const HighFreqSpec(paths: ['Docs/Hot']),
+      ),
+    );
+
+    final entries = await scan();
+    final first = plan(entries, null);
+    final docs = first.rows.firstWhere((row) => row.rootRelPath == 'Docs');
+    // 普通包先压、高频包后压：要让「后面的组」失败才有意义。
+    expect(docs.rebuildArtifacts.map((artifact) => artifact.name).toList(), [
+      'Docs.zip',
+      'Docs_hot.zip',
+    ]);
+
+    // 扫描之后把高频文件删掉：普通包能压成，高频包打不开。
+    File('${root.path}/src/Docs/Hot/h.txt').deleteSync();
+
+    final result = await service.run(
+      task: task,
+      plan: first,
+      entries: entries,
+      snapshot: CompressTaskSnapshot.empty,
+    );
+
+    expect(result.ok, isFalse);
+    expect(result.failed.single.rootRelPath, 'Docs');
+    expect(File(outPath('Docs.zip')).existsSync(), isTrue);
+    expect(File(outPath('Docs_hot.zip')).existsSync(), isFalse);
+
+    // 先压好的普通包连同它的文件基准已经写进快照。
+    final saved = (await store.load(task.id))!;
+    expect(saved.archives.keys, contains('Docs.zip'));
+    expect(saved.archives.containsKey('Docs_hot.zip'), isFalse);
+    expect(saved.files.keys, contains('Docs/a.txt'));
+
+    // 下一次比对只补没压成的高频包，普通包不重压。
+    await File('${root.path}/src/Docs/Hot/h.txt').writeAsString('hot');
+    final next = plan(await scan(), saved);
+    final nextDocs = next.rows.firstWhere((row) => row.rootRelPath == 'Docs');
+    expect(
+      nextDocs.rebuildArtifacts.map((artifact) => artifact.name).toList(),
+      ['Docs_hot.zip'],
+    );
+  });
+
+  test('源文件被删除：压缩后快照里不再留着它，下一轮不会反复判成待压缩', () async {
+    final entries = await scan();
+    await service.run(
+      task: task,
+      plan: plan(entries, null),
+      entries: entries,
+      snapshot: CompressTaskSnapshot.empty,
+    );
+    final snapshot = (await store.load(task.id))!;
+    expect(snapshot.files.keys, contains('Docs/b.txt'));
+
+    // 删掉一个文件：Docs 变成「已变更」，重新压一次。
+    await File('${root.path}/src/Docs/b.txt').delete();
+    final next = plan(await scan(), snapshot);
+    final docs = next.rows.firstWhere((row) => row.rootRelPath == 'Docs');
+    expect(docs.status, CompressRowStatus.modified);
+    expect(docs.changes.single.status, CompressFileChangeStatus.deleted);
+
+    await service.run(
+      task: task,
+      plan: next,
+      entries: await scan(),
+      snapshot: snapshot,
+    );
+
+    // 被删掉的文件不该留在快照里：否则下一轮又会算成「有删除」，永远压不完。
+    final updated = (await store.load(task.id))!;
+    expect(updated.files.containsKey('Docs/b.txt'), isFalse);
+    expect(plan(await scan(), updated).hasWork, isFalse);
+  });
+
   test('只重压有变动的根，另一个根不动', () async {
     final entries = await scan();
     await service.run(

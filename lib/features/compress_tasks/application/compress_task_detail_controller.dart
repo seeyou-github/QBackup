@@ -141,6 +141,11 @@ class CompressTaskDetailController extends ChangeNotifier {
   /// 某一行的比对结果；为空表示这一根还在扫描/比对中，界面显示「扫描中…」。
   CompressRow? rowOf(String rootRelPath) => _rows[rootRelPath];
 
+  /// 某一行的执行结果（成功/失败都有）；为空表示这一轮还没处理到它。
+  ///
+  /// 失败的那一行界面据此标出「执行失败」，悬停能看到文件与原因。
+  CompressItemResult? resultOf(String rootRelPath) => _results[rootRelPath];
+
   /// 这个条目是不是根目录下的散文件（不压缩、直接复制到保存文件夹）。
   bool isFileItem(String name) => _fileItems.contains(name);
 
@@ -207,6 +212,8 @@ class CompressTaskDetailController extends ChangeNotifier {
     _currentRoot = null;
     _scanningRoot = null;
     _currentLabel = '';
+    // 重新检测等于从头再来：上一轮的失败标记不该继续挂在表上。
+    _results.clear();
     _notify();
     try {
       final total = Stopwatch()..start();

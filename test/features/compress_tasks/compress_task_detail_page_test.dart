@@ -203,18 +203,20 @@ class _FailingRunService extends LocalCompressRunService {
     void Function(int index, CompressItemResult result)? onItem,
     void Function(int index, ArchiveProgress progress, String name)?
     onArchiveProgress,
-  }) async => CompressTaskRunResult(
-    items: const [
-      CompressItemResult(
-        rootRelPath: 'Docs',
-        action: CompressRowAction.compress,
-        ok: false,
-        errorCode: 'archive.io',
-        errorPath: r'D:\src\Docs\busy.sqlite',
-        errorMessage: '另一个程序正在使用此文件，进程无法访问。',
-      ),
-    ],
-  );
+  }) async {
+    const failure = CompressItemResult(
+      rootRelPath: 'Docs',
+      action: CompressRowAction.compress,
+      ok: false,
+      errorCode: 'archive.io',
+      errorPath: r'D:\src\Docs\busy.sqlite',
+      errorMessage: '另一个程序正在使用此文件，进程无法访问。',
+    );
+    // 和真执行器一样逐行回调：表格里的「失败」标记靠它落下来。
+    onItemStart?.call(0, failure.rootRelPath);
+    onItem?.call(0, failure);
+    return const CompressTaskRunResult(items: [failure]);
+  }
 }
 
 /// 造一个「Docs 下 [count] 个文件全部改动过」的控制器（大目录用）。
@@ -876,6 +878,14 @@ void main() {
     // 点掉：同一时刻只留一个提示框，不关掉会挡住后面用例的弹框。
     await tester.tap(find.byKey(const Key('app-alert-ok')));
     await tester.pumpAndSettle();
+
+    // 失败的那一行在表里明确标出来，而不是只靠一个关掉就消失的弹框。
+    expect(find.byKey(const Key('compress-row-failed-Docs')), findsOneWidget);
+
+    // 重新检测后上一轮的失败标记不再挂着。
+    await tester.tap(find.byKey(const Key('compress-detail-redetect')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('compress-row-failed-Docs')), findsNothing);
     controller.dispose();
   });
 
