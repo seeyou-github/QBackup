@@ -750,11 +750,19 @@ class CompressTaskDetailController extends ChangeNotifier {
     for (final row in plan.workRows) {
       switch (row.action) {
         case CompressRowAction.deleteArchive:
-          total += row.archives.where((archive) => archive.exists).length;
-          total += row.staleArchives.length;
+          // 目录已删除的行，archives 与 staleArchives 可能记着同一个包，
+          // 按名字去重：执行时那个文件也只删一次。
+          total += <String>{
+            for (final archive in row.archives)
+              if (archive.exists) archive.name,
+            ...row.staleArchives,
+          }.length;
         case CompressRowAction.compress:
         case CompressRowAction.recompress:
-          total += row.artifacts.length + row.staleArchives.length;
+          total += <String>{
+            for (final artifact in row.artifacts) artifact.name,
+            ...row.staleArchives,
+          }.length;
         case CompressRowAction.copyFile:
           // 散文件一个一行动作：同步一个副本算一个。
           total += 1;

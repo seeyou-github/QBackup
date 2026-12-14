@@ -359,7 +359,7 @@ void main() {
     // 用户主动移出 = 文件夹被删了：Docs.zip 要清掉，其余产物不动。
     expect(result.plan.staleArtifacts, ['Docs.zip']);
     expect(result.deleted, ['Docs.zip']);
-    expect(remote.deletes, ['Docs.zip']);
+    expect(remote.deletes, ['backup/Docs.zip']);
     expect(result.uploaded, isEmpty);
   });
 
