@@ -7,8 +7,10 @@ import '../../../core/errors/app_error.dart';
 import '../../../core/errors/auto_retry.dart';
 import '../../../data/services/target_resolver.dart';
 import '../../../data/verify/hash.dart';
-import '../../../data/verify/sync_snapshot_store.dart';
+import '../../../data/verify/local_sync_snapshot_store.dart';
+import '../../../data/verify/sync_snapshot.dart';
 import '../../../data/webdav/remote_scanner.dart';
+import '../../../domain/models/fs_entry.dart';
 import '../../../domain/models/remote.dart';
 import '../../../domain/models/sync_direction.dart';
 import '../../../domain/models/sync_trash.dart';
@@ -104,10 +106,10 @@ final diffProvider = FutureProvider.autoDispose.family<DiffSnapshot, Task>((
   // 与 DirectRunService 走同一条判定链路（快照三态 + 分类 + 摘要 + 收口），
   // 否则预览与实际执行会得出相反结论：WebDAV 上传后 mtime 是服务器时间，
   // 按目标端 mtime 比会把所有文件都算成「已修改」。
-  final store = SyncSnapshotStore(
+  final store = await LocalSyncSnapshotStore.forTarget(
+    config: cfg,
+    targetPath: task.remote.path,
     service: service,
-    remote: cfg,
-    remoteRoot: task.remote.path,
   );
   final targetEntries = task.direction.isRemoteToLocal
       ? local.entries
@@ -198,6 +200,73 @@ Future<void> clearSnapshotMissingTarget(WidgetRef ref, Task task) async {
     resolved,
     task.remote.path,
   );
+}
+
+/// `snapshot.missing` 的另一条出路：把目标端现有内容**接管**为基准。
+///
+/// 只扫**源端**（上传方向扫本地、下载方向扫远端）生成 size + mtime 条目，
+/// 不传不删；随后差异页会把「目标端多出来的文件」算成待删除，用户先预览再执行。
+///
+/// 接管条目没有 md5（`adopted`），所以只有「大小与时间完全一致」才会被跳过；
+/// 时间变过的文件仍会重算摘要并重传一次——宁可多传，不可漏传。
+Future<void> adoptTargetAsSnapshot(WidgetRef ref, Task task) async {
+  final resolved = await resolveTargetConfig(
+    ref.read(remoteRepositoryProvider),
+    task.remote,
+  );
+  if (resolved == null || !isUsableTargetConfig(resolved)) {
+    throw AppError(
+      AppErrorCategory.config,
+      code: 'remote.notFound',
+      message: task.remote.path,
+    );
+  }
+  final service = ref.read(remoteServiceProvider);
+  final globalRules = await ref.read(globalExcludesProvider.future);
+  final excludes = ExcludeRuleEngine(
+    global: globalRules,
+    task: task.compress?.exclude,
+    builtinDirs: const [SyncTrash.dirName],
+  );
+
+  final Map<String, FsEntry> source;
+  if (task.direction.isRemoteToLocal) {
+    final scan = await RemoteScanner(
+      list: (path) => service.list(resolved, path),
+      excludes: excludes,
+    ).scan(task.remote.path);
+    source = {
+      for (final entry in scan.entries.entries)
+        if (!entry.value.isDirectory) entry.key: entry.value.toFsEntry(),
+    };
+  } else {
+    final scan = await const LocalScanner().scan(
+      task.local.path,
+      excludes: excludes,
+    );
+    source = {
+      for (final entry in scan.entries.entries)
+        if (!entry.value.isDirectory) entry.key: entry.value,
+    };
+  }
+
+  final snapshot = SyncSnapshot(
+    generatedAt: DateTime.now().toUtc(),
+    files: {
+      for (final entry in source.entries)
+        entry.key: SyncEntry(
+          size: entry.value.size,
+          mtime: entry.value.modified?.toUtc().toIso8601String(),
+          adopted: true,
+        ),
+    },
+  );
+  final store = await LocalSyncSnapshotStore.forTarget(
+    config: resolved,
+    targetPath: task.remote.path,
+    service: service,
+  );
+  await store.save(snapshot);
 }
 
 /// 删掉远端根目录下的顶层条目。WebDAV 的 DELETE 打在 collection 上就是递归

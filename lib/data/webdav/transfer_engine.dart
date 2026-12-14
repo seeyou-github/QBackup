@@ -89,7 +89,7 @@ class TransferEngine {
   final int concurrency;
   final RetryPolicy retry;
   final bool Function()? isCancelled;
-  final void Function(TransferOp op)? onFileDone;
+  final void Function(TransferOp op, String? digest)? onFileDone;
   final void Function(TransferOp op, AppError error)? onFileFailed;
   final void Function(TransferOp op)? onDeleteDone;
 
@@ -150,7 +150,9 @@ class TransferEngine {
           });
           succeeded++;
           if (digest != null) digests[op.path] = digest!;
-          onFileDone?.call(op);
+          // 带上本文件的摘要：调用方要「每传完一个就记账」，没有摘要的
+          // 条目下次会被当成「没有内容基准」而重传。
+          onFileDone?.call(op, digest);
         } on Object catch (error) {
           // 暂停/取消会主动断连，在途文件无论抛网络错误还是「客户端已关闭」
           // 的 StateError，都按令牌收尾，不能给这次运行记一个失败文件。

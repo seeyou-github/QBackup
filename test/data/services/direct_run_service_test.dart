@@ -2,12 +2,14 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qbackup/core/app_paths.dart';
 import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/run_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
 import 'package:qbackup/data/services/direct_run_service.dart';
 import 'package:qbackup/data/verify/sync_snapshot.dart';
+import 'package:qbackup/data/verify/sync_snapshot_locator.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/remote_entry.dart';
@@ -137,8 +139,12 @@ class _MoverService extends _TrackingService implements RemoteFileMover {
   }
 }
 
-/// 快照路径按远端目录锚定，不含 taskId。
-const snapshotPath = 'backup/.qbackup/sync.snapshot.json.gz';
+/// 快照改为本地文件：`AppData/config/Sync/远程_NAS_backup.json`。
+const snapshotTarget = SyncSnapshotTarget(
+  kind: 'webdav',
+  name: 'NAS',
+  path: 'backup',
+);
 
 /// 一个明显早于本地文件的时间，保证判定走「size 相同、mtime 不同」那一支。
 final staleMtime = DateTime.utc(2020, 1, 1).toIso8601String();
@@ -237,6 +243,7 @@ void main() {
   late List<String> deletes;
   late DirectRunService runner;
   late Directory dir;
+  late Directory syncDir;
 
   setUp(() async {
     await resetTmpConfig();
@@ -247,6 +254,11 @@ void main() {
     service = _TrackingService();
     deletes = [];
     await remotes.save(_remote);
+    syncDir = await AppPaths.syncSnapshots();
+    if (await syncDir.exists()) {
+      await syncDir.delete(recursive: true);
+      await syncDir.create(recursive: true);
+    }
     runner = DirectRunService(
       service: service,
       remotes: remotes,
@@ -277,21 +289,29 @@ void main() {
     await file.writeAsString(content);
   }
 
-  /// 预置「上次同步的记账」。
+  File snapshotFile() => SyncSnapshotLocator(syncDir).fileFor(snapshotTarget);
+
+  /// 预置「上次同步的记账」：直接写本地快照文件。
   ///
-  /// 远端有文件却没有快照时，运行会按三态判定直接报 snapshot.missing——宁可
+  /// 目标端有文件却没有快照时，运行会按三态判定直接报 snapshot.missing——宁可
   /// 停下，也不把远端文件全判成「多余」删掉。所以凡是操作「远端已有内容」的
   /// 用例，都得先摆好这份记账。
   void seedSnapshot(Map<String, SyncEntry> files) {
-    service.files[snapshotPath] = SyncSnapshot(
-      generatedAt: DateTime.utc(2026, 11, 1),
-      files: files,
-    ).encode();
+    final file = snapshotFile();
+    file.parent.createSync(recursive: true);
+    file.writeAsStringSync(
+      SyncSnapshot(
+        generatedAt: DateTime.utc(2026, 11, 1),
+        files: files,
+        target: snapshotTarget,
+      ).encodeJson(),
+    );
   }
 
   SyncSnapshot? savedSnapshot() {
-    final bytes = service.files[snapshotPath];
-    return bytes == null ? null : SyncSnapshot.decode(bytes);
+    final file = snapshotFile();
+    if (!file.existsSync()) return null;
+    return SyncSnapshot.decodeJson(file.readAsBytesSync());
   }
 
   test('本地→远端首次同步：上传全部文件并成功收尾', () async {
@@ -563,7 +583,7 @@ void main() {
       service.uploads.where((path) => path == 'backup/a.txt'),
       hasLength(1),
     );
-    expect(service.uploads.toSet(), {'backup/a.txt', snapshotPath});
+    expect(service.uploads.toSet(), {'backup/a.txt'});
 
     final saved = savedSnapshot()!;
     expect(saved.version, SyncSnapshot.currentVersion);
@@ -610,7 +630,9 @@ void main() {
 
     test('快照损坏时报错停止：不传、不删、不重建', () async {
       await write('a.txt', 'abc');
-      service.files[snapshotPath] = 'broken payload'.codeUnits;
+      final file = snapshotFile();
+      file.parent.createSync(recursive: true);
+      file.writeAsStringSync('broken payload');
 
       await expectLater(
         runner.run(_task(dir.path)),
@@ -626,15 +648,14 @@ void main() {
       expect(service.payloads, isEmpty);
       expect(deletes, isEmpty);
       // 损坏的快照不能被空快照覆盖：那会让下次运行把远端文件全判成多余。
-      expect(service.files[snapshotPath], 'broken payload'.codeUnits);
+      expect(file.readAsStringSync(), 'broken payload');
     });
 
-    test('快照读取报错时整次运行失败，绝不按空快照继续', () async {
+    test('快照版本不认识时同样报错，绝不按空快照继续', () async {
       await write('a.txt', 'abc');
-      service.downloadError = const AppError(
-        AppErrorCategory.config,
-        code: 'webdav.forbidden',
-      );
+      final file = snapshotFile();
+      file.parent.createSync(recursive: true);
+      file.writeAsStringSync('{"version": 99, "files": {}}');
 
       await expectLater(
         runner.run(_task(dir.path)),
@@ -642,7 +663,7 @@ void main() {
           isA<AppError>().having(
             (error) => error.code,
             'code',
-            'webdav.forbidden',
+            'snapshot.corrupt',
           ),
         ),
       );
@@ -675,21 +696,21 @@ void main() {
       expect(deletes, isEmpty);
     });
 
-    test('补写快照：只传快照，不动业务文件', () async {
+    test('补写快照：只重写本地文件，不动业务文件', () async {
       await write('a.txt', 'abc');
       final task = _task(dir.path);
       final record = await runner.run(task);
       expect(record.status, RunStatus.success);
 
-      // 模拟「文件都传完了，快照没写进去」：远端快照消失。
-      service.files.remove(snapshotPath);
+      // 模拟「文件都传完了，快照没写进去」：删掉本地快照文件。
+      snapshotFile().deleteSync();
       service.uploads.clear();
 
       final error = await runner.rewriteManifest(task, record.id);
 
       expect(error, isNull);
       // 只补快照，业务文件一个都不该重传。
-      expect(service.uploads, [snapshotPath]);
+      expect(service.uploads, isEmpty);
       expect(service.payloads, isEmpty);
       final saved = savedSnapshot()!;
       expect(saved.files.keys, ['a.txt']);
@@ -700,11 +721,10 @@ void main() {
       await write('a.txt', 'abc');
       final task = _task(dir.path);
       final record = await runner.run(task);
-      service.files.remove(snapshotPath);
-      service.uploadError = const AppError(
-        AppErrorCategory.network,
-        code: 'webdav.timeout',
-      );
+      snapshotFile().deleteSync();
+      // 用同名目录占住快照路径：临时文件写完后 rename 必然失败。
+      final blocker = Directory(snapshotFile().path);
+      await blocker.create(recursive: true);
 
       final error = await runner.rewriteManifest(task, record.id);
 
@@ -717,7 +737,7 @@ void main() {
       await write('b.txt', 'de');
       final task = _task(dir.path);
       final record = await runner.run(task);
-      service.files.remove(snapshotPath);
+      snapshotFile().deleteSync();
       service.uploads.clear();
 
       // 运行结束后把本地文件改掉：补写用的是运行记录里的 size（3 字节），
@@ -739,16 +759,9 @@ void main() {
       await write('a.txt', 'abc');
       final live = _LiveRemoteService();
       // 远端旧内容是 4 字节：快照记着它，本地 3 字节，触发一次替换上传
-      live.files[snapshotPath] = SyncSnapshot(
-        generatedAt: DateTime.utc(2026, 11, 1),
-        files: {
-          'a.txt': SyncEntry(
-            size: 4,
-            mtime: staleMtime,
-            md5: md5OfText('wxyz'),
-          ),
-        },
-      ).encode();
+      seedSnapshot({
+        'a.txt': SyncEntry(size: 4, mtime: staleMtime, md5: md5OfText('wxyz')),
+      });
       live.files['backup/a.txt'] = 'wxyz'.codeUnits;
       final liveRunner = DirectRunService(
         service: live,

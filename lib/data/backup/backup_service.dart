@@ -1,6 +1,9 @@
-import 'dart:io' show Platform;
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
 
 import '../../core/app_info.dart';
+import '../../core/app_paths.dart';
 import '../../core/errors/app_error.dart';
 import '../../core/logging/app_logger.dart';
 import '../../domain/backup/bundle.dart';
@@ -15,6 +18,7 @@ import '../repos/remote_repository.dart';
 import '../repos/settings_repository.dart';
 import '../repos/task_repository.dart';
 import '../repos/window_size_repository.dart';
+import '../verify/sync_snapshot.dart';
 
 /// 还原结果：写入了多少条，以及哪些远端设备缺口令需要重新输入。
 class RestoreResult {
@@ -24,6 +28,7 @@ class RestoreResult {
     this.excludeRules = 0,
     this.settings = 0,
     this.snapshots = 0,
+    this.syncSnapshots = 0,
     this.remotesMissingCredentials = const [],
   });
 
@@ -34,6 +39,9 @@ class RestoreResult {
 
   /// 覆盖了多少个压缩任务快照。
   final int snapshots;
+
+  /// 覆盖了多少个同步任务快照（按「版本 + 最后同步时间」新覆盖旧）。
+  final int syncSnapshots;
 
   /// 包里没带口令密文的 WebDAV 设备：还原后要用户补填。
   ///
@@ -82,6 +90,7 @@ class BackupService {
     BackupScope.tasks,
     BackupScope.excludes,
     BackupScope.compressSnapshot,
+    BackupScope.syncSnapshot,
   };
 
   /// 内部簿记键：不进备份包，也不参与内容摘要。
@@ -131,7 +140,41 @@ class BackupService {
           ? await excludes.load()
           : const ExcludeRuleSet(),
       snapshots: includeSnapshots ? await _snapshots(taskList) : const [],
+      syncSnapshots: scope.contains(BackupScope.syncSnapshot)
+          ? await _collectSyncSnapshots()
+          : const {},
     );
+  }
+
+  /// 收集 `config/Sync/*.json`（不含运行期的 `.journal`）。
+  ///
+  /// 同步快照不与任务绑定，所以不按 taskId 过滤：任务删了也要带着走，
+  /// 否则换个任务指回同一目标就得全量重传。
+  Future<Map<String, List<int>>> _collectSyncSnapshots() async {
+    final dir = await AppPaths.syncSnapshots();
+    final result = <String, List<int>>{};
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is! File) continue;
+      final name = entity.uri.pathSegments.last;
+      if (!name.endsWith('.json')) continue;
+      try {
+        result[name] = await entity.readAsBytes();
+      } on Object catch (error, stack) {
+        AppLogger.instance.exception(
+          'backup',
+          'syncSnapshot.readFailed',
+          error,
+          stack,
+          {'name': name},
+        );
+        // 读不出来就整包失败：宁可这次不备份，也不能产出少一段数据的包。
+        throw const AppError(
+          AppErrorCategory.config,
+          code: 'backup.syncSnapshot.failed',
+        );
+      }
+    }
+    return result;
   }
 
   /// 读出「能绑定到任务」的压缩快照。
@@ -219,6 +262,7 @@ class BackupService {
     var ruleCount = 0;
     var settingCount = 0;
     var snapshotCount = 0;
+    var syncSnapshotCount = 0;
 
     if (scope.contains(BackupScope.remotes)) {
       if (!merge) {
@@ -301,6 +345,13 @@ class BackupService {
       }
     }
 
+    if (scope.contains(BackupScope.syncSnapshot)) {
+      syncSnapshotCount = await _applySyncSnapshots(
+        bundle.syncSnapshots,
+        merge: merge,
+      );
+    }
+
     if (scope.contains(BackupScope.settings)) {
       final current = await settings.readAll();
       for (final key in current.keys) {
@@ -330,8 +381,76 @@ class BackupService {
       excludeRules: ruleCount,
       settings: settingCount,
       snapshots: snapshotCount,
+      syncSnapshots: syncSnapshotCount,
       remotesMissingCredentials: await _missingCredentials(bundle),
     );
+  }
+
+  /// 还原同步快照：同名文件只有「版本更高 / 版本相同且最后同步时间更新」才覆盖。
+  ///
+  /// 同名但 `target` 对不上（不同远端恰好同名）时不覆盖，避免把别人的账本当
+  /// 自己的基准。回滚（`merge=false`）时按覆盖写回，保证「还原失败现有数据不变」。
+  Future<int> _applySyncSnapshots(
+    Map<String, List<int>> incoming, {
+    required bool merge,
+  }) async {
+    if (incoming.isEmpty) return 0;
+    final dir = await AppPaths.syncSnapshots();
+    await dir.create(recursive: true);
+    var applied = 0;
+    for (final entry in incoming.entries) {
+      final target = File(p.join(dir.path, entry.key));
+      final writes = !merge || !await target.exists()
+          ? true
+          : _incomingIsNewer(entry.value, await target.readAsBytes());
+      if (!writes) continue;
+      await _writeSyncSnapshot(target, entry.value);
+      applied++;
+    }
+    return applied;
+  }
+
+  bool _incomingIsNewer(List<int> incomingBytes, List<int> localBytes) {
+    final incoming = _decodeSyncSnapshot(incomingBytes);
+    final local = _decodeSyncSnapshot(localBytes);
+    if (incoming == null) return false;
+    if (local == null) return true;
+    final incomingTarget = incoming.target;
+    final localTarget = local.target;
+    if (incomingTarget != null &&
+        localTarget != null &&
+        !incomingTarget.matches(localTarget)) {
+      // 同名但目标不同：不是同一份账本，不覆盖。
+      return false;
+    }
+    if (incoming.version != local.version) {
+      return incoming.version > local.version;
+    }
+    return incoming.generatedAt.isAfter(local.generatedAt);
+  }
+
+  SyncSnapshot? _decodeSyncSnapshot(List<int> bytes) {
+    try {
+      return SyncSnapshot.decodeJson(bytes);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<void> _writeSyncSnapshot(File target, List<int> bytes) async {
+    await target.parent.create(recursive: true);
+    final tmp = File('${target.path}.tmp');
+    await tmp.writeAsBytes(bytes, flush: true);
+    await tmp.rename(target.path);
+    // 旧 journal 必须一起丢掉：它属于被替换掉的那份快照，回放会污染新账本。
+    final journal = File('${target.path}.journal');
+    if (await journal.exists()) {
+      try {
+        await journal.delete();
+      } on FileSystemException {
+        // 删不掉不影响还原结果。
+      }
+    }
   }
 
   /// 包里哪些 WebDAV 远端没有口令（配置里没密文），还原后需要用户补填。

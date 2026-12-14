@@ -102,7 +102,7 @@ TransferEngine engine(
   int concurrency = 2,
   RemoteDelete? delete,
   Set<String> skipPaths = const {},
-  void Function(TransferOp op)? onFileDone,
+  void Function(TransferOp op, String? digest)? onFileDone,
   void Function(TransferOp op, AppError error)? onFileFailed,
   void Function(TransferOp op)? onDeleteDone,
   void Function(TransferOp op, int doneBytes)? onBytes,
@@ -129,7 +129,7 @@ void main() {
     final done = <String>[];
     final result = await engine(
       service,
-      onFileDone: (op) => done.add(op.path),
+      onFileDone: (op, _) => done.add(op.path),
     ).run(planOf([uploadOp('a.txt'), uploadOp('b.txt'), uploadOp('c.txt')]));
 
     expect(result.succeeded, 3);
@@ -362,7 +362,7 @@ void main() {
       engine(
         service,
         concurrency: 1,
-        onFileDone: (_) => calls++,
+        onFileDone: (_, _) => calls++,
         isCancelled: () => calls > 0,
       ).run(planOf([uploadOp('a.txt'), uploadOp('b.txt')])),
       throwsA(

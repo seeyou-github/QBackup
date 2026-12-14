@@ -1232,6 +1232,18 @@ abstract class AppLocalizations {
   /// **'将删除目标端目录下的全部文件（保留 .qbackup 快照目录），然后按首次同步重新开始。此操作不可撤销。'**
   String get snapshotMissingConfirm;
 
+  /// No description provided for @snapshotAdoptAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'接管现有内容作为基准'**
+  String get snapshotAdoptAction;
+
+  /// No description provided for @snapshotAdoptConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'以本地文件列表为基准接管目标端现有内容：不传输、不删除，只按大小与修改时间记账。随后差异页会把目标端多出来的文件列为待删除，确认后再执行。'**
+  String get snapshotAdoptConfirm;
+
   /// No description provided for @diffRemotePathTitle.
   ///
   /// In zh, this message translates to:

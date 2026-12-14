@@ -251,6 +251,33 @@ void main() {
     expect(decoded.snapshots, isEmpty);
   });
 
+  test('同步快照域：sync/<文件名> 原样读写，路径穿越被丢弃', () {
+    final bytes = utf8.encode(
+      jsonEncode({
+        'version': 3,
+        'kind': 'sync',
+        'target': {'kind': 'webdav', 'name': 'NAS', 'path': 'backup'},
+        'generatedAt': '2026-12-01T00:00:00.000Z',
+        'files': <String, Object?>{},
+      }),
+    );
+    final bundle = BackupBundle(
+      manifest: BackupManifest(
+        schemaVersion: BackupBundle.currentSchemaVersion,
+        appVersion: '0.1.0',
+        platform: 'windows',
+        exportedAt: DateTime.utc(2026, 12, 2, 8),
+        scope: const {BackupScope.syncSnapshot},
+      ),
+      syncSnapshots: {'远程_NAS_backup.json': bytes, '../evil.json': bytes},
+    );
+
+    final files = bundle.encodeFiles();
+    final restored = BackupBundle.decode(files);
+    expect(restored.syncSnapshots.keys, ['远程_NAS_backup.json']);
+    expect(restored.syncSnapshots['远程_NAS_backup.json'], bytes);
+  });
+
   test('摘要稳定，内容变化后不同', () {
     final a = _bundle();
     final b = _bundle();

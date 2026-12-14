@@ -345,9 +345,9 @@ class SyncPlanner {
     );
   }
 
-  /// 快照条目是否可用作内容基准：必须有 md5。
+  /// 快照条目是否可用作内容基准：必须有 md5，或由「接管现有内容」显式生成。
   static SyncEntry? _trusted(SyncEntry? entry) =>
-      entry != null && entry.hasDigest ? entry : null;
+      entry != null && entry.trusted ? entry : null;
 
   static String _iso(DateTime? value) =>
       (value ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true))

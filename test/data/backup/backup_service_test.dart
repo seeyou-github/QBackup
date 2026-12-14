@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qbackup/core/app_paths.dart';
 import 'package:qbackup/data/backup/backup_service.dart';
 import 'package:qbackup/data/local/compress_snapshot_database.dart';
 import 'package:qbackup/data/local/compress_task_snapshot_store.dart';
@@ -16,6 +20,7 @@ import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/models/window_size.dart';
 import 'package:qbackup/core/security/local_field_codec.dart';
+import 'package:qbackup/data/verify/sync_snapshot.dart';
 import 'package:qbackup/domain/rules/rule_codec.dart';
 
 import '../../support/tmp_config.dart';
@@ -69,6 +74,7 @@ BackupBundle _bundle({
   Map<String, String> settings = const {},
   WindowSize? window,
   List<SnapshotBackup> snapshots = const [],
+  Map<String, List<int>> syncSnapshots = const {},
 }) => BackupBundle(
   manifest: BackupManifest(
     schemaVersion: BackupBundle.currentSchemaVersion,
@@ -82,6 +88,8 @@ BackupBundle _bundle({
   remotes: remotes,
   tasks: tasks,
   excludes: excludes,
+  snapshots: snapshots,
+  syncSnapshots: syncSnapshots,
 );
 
 /// 写设置时失败一次的设置仓储：还原的最后一个域，用来验证整体回滚。
@@ -366,6 +374,59 @@ void main() {
     expect((await tasks.list()).single.id, 't1');
     expect((await remotes.list()).single.id, 'r1');
     expect((await settings.readAll())['verify.mode'], 'strict');
+  });
+
+  test('restore 同步快照：版本/时间新的覆盖旧的，旧的保留本地', () async {
+    const target = SyncSnapshotTarget(
+      kind: 'webdav',
+      name: 'NAS',
+      path: 'backup',
+    );
+    SyncSnapshot snapshot(DateTime at, String md5) => SyncSnapshot(
+      generatedAt: at,
+      target: target,
+      files: {'a.txt': SyncEntry(size: 3, md5: md5)},
+    );
+
+    final dir = await AppPaths.syncSnapshots();
+    await dir.create(recursive: true);
+    final local = File('${dir.path}/远程_NAS_backup.json');
+    await local.writeAsString(
+      snapshot(DateTime.utc(2026, 12, 1), 'local').encodeJson(),
+    );
+
+    final newer = await service.restore(
+      _bundle(
+        scope: {BackupScope.syncSnapshot},
+        syncSnapshots: {
+          '远程_NAS_backup.json': utf8.encode(
+            snapshot(DateTime.utc(2026, 12, 3), 'newer').encodeJson(),
+          ),
+        },
+      ),
+    );
+    expect(newer.syncSnapshots, 1);
+    expect(
+      SyncSnapshot.decodeJson(await local.readAsBytes()).files['a.txt']!.md5,
+      'newer',
+    );
+
+    // 包里更旧的同名快照不能把刚还原的新账本盖回去。
+    final older = await service.restore(
+      _bundle(
+        scope: {BackupScope.syncSnapshot},
+        syncSnapshots: {
+          '远程_NAS_backup.json': utf8.encode(
+            snapshot(DateTime.utc(2026, 11, 1), 'older').encodeJson(),
+          ),
+        },
+      ),
+    );
+    expect(older.syncSnapshots, 0);
+    expect(
+      SyncSnapshot.decodeJson(await local.readAsBytes()).files['a.txt']!.md5,
+      'newer',
+    );
   });
 
   test('restore 失败时整体回滚，现有数据不变', () async {

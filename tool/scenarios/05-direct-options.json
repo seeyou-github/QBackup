@@ -22,12 +22,8 @@
       }
     },
     { "op": "run", "id": "cli-opt-size", "expect": { "status": "success", "doneFiles": 1 } },
-    {
-      "op": "fs.expect",
-      "path": "${root}/dst/.qbackup/sync.snapshot.json.gz",
-      "exists": true
-    },
-    { "op": "log", "message": "size 策略下再跑一次：靠清单里的 size/mtime 判为未变" },
+    { "op": "snapshot.expect", "id": "cli-opt-size", "expect": { "exists": true } },
+    { "op": "log", "message": "size 策略下再跑一次：靠快照里的 size/mtime 判为未变" },
     { "op": "run", "id": "cli-opt-size", "expect": { "status": "success", "doneFiles": 0 } },
 
     { "op": "log", "message": "校验策略 sha256：首次上传并写出清单" },
@@ -44,11 +40,7 @@
       }
     },
     { "op": "run", "id": "cli-opt-sha", "expect": { "status": "success", "doneFiles": 1 } },
-    {
-      "op": "fs.expect",
-      "path": "${root}/dst-sha/.qbackup/sync.snapshot.json.gz",
-      "exists": true
-    },
+    { "op": "snapshot.expect", "id": "cli-opt-sha", "expect": { "exists": true } },
 
     { "op": "log", "message": "校验强度 strict：全量回读仍应成功" },
     { "op": "settings.set", "key": "verify.mode", "value": "strict" },

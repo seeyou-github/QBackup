@@ -108,39 +108,55 @@ class _DiffPageState extends ConsumerState<DiffPage> {
     );
   }
 
-  /// 快照缺失的出路：确认后清空目标端（保留 `.qbackup/`），再重新扫描一次。
+  /// 快照缺失的出路。
   ///
-  /// 「取消」就是什么都不做——用户自己去远端处理，或换个远端目录。
+  /// 两条路：接管现有内容作为基准（不传不删，随后预览再执行）；或清空目标端
+  /// （保留 `.qbackup/`）按首次同步重来。「取消」就是什么都不做。
   Future<void> _resolveSnapshotMissing() async {
     final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
+    final choice = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.snapshotMissingAction),
-        content: Text(l10n.snapshotMissingConfirm),
+        title: Text(l10n.loadFailed),
+        content: SingleChildScrollView(
+          child: Text(
+            '${l10n.snapshotMissing}\n\n'
+            '${l10n.snapshotAdoptConfirm}\n\n'
+            '${l10n.snapshotMissingConfirm}',
+          ),
+        ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
+            onPressed: () => Navigator.of(dialogContext).pop(),
             child: Text(l10n.cancel),
           ),
-          FilledButton(
+          TextButton(
             key: const Key('snapshot-missing-confirm'),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
+            onPressed: () => Navigator.of(dialogContext).pop('clear'),
             child: Text(l10n.snapshotMissingAction),
+          ),
+          FilledButton(
+            key: const Key('snapshot-missing-adopt'),
+            onPressed: () => Navigator.of(dialogContext).pop('adopt'),
+            child: Text(l10n.snapshotAdoptAction),
           ),
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (choice == null || !mounted) return;
     try {
-      await clearSnapshotMissingTarget(ref, widget.task);
+      if (choice == 'adopt') {
+        await adoptTargetAsSnapshot(ref, widget.task);
+      } else {
+        await clearSnapshotMissingTarget(ref, widget.task);
+      }
     } on Object catch (error, stack) {
       AppLogger.instance.exception(
         'ui',
-        'diff.snapshotMissing.clearFailed',
+        'diff.snapshotMissing.resolveFailed',
         error,
         stack,
-        {'taskId': widget.task.id},
+        {'taskId': widget.task.id, 'choice': choice},
       );
       if (!mounted) return;
       await showAppAlert(

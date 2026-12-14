@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import '../../core/errors/app_error.dart';
@@ -22,6 +23,7 @@ import 'target_resolver.dart';
 import '../repos/run_repository.dart';
 import '../repos/task_repository.dart';
 import '../verify/hash.dart';
+import '../verify/local_sync_snapshot_store.dart';
 import '../verify/sync_snapshot.dart';
 import '../verify/sync_snapshot_store.dart';
 import '../webdav/remote_scanner.dart';
@@ -272,6 +274,8 @@ class DirectRunService {
       onPhase?.call(next);
     }
 
+    LocalSyncSnapshotStore? snapshotStore;
+
     try {
       machine.start();
       record = record.copyWith(
@@ -300,17 +304,20 @@ class DirectRunService {
       ).scan(task.remote.path, isCancelled: () => token.isCancelled);
       token.throwIfCancelled();
 
-      // 远端目录级快照：既是增量判断的唯一基准，也在收尾时合并写回。
-      // 找不到时**不能**静默降级成「空快照」——那会让 3.4 的规则把远端文件
-      // 全判成「多余」而删光，见 [_loadSnapshot] 的三态判定。
-      final snapshotStore = SyncSnapshotStore(
+      // 目标目录级快照：本地 `AppData/config/Sync/` 下的 JSON，既是增量判断
+      // 的唯一基准，也在收尾时合并写回。找不到时**不能**静默降级成「空快照」
+      // ——那会让 3.4 的规则把目标端文件全判成「多余」而删光，见
+      // [_loadSnapshot] 的三态判定。
+      final createdStore = await LocalSyncSnapshotStore.forTarget(
+        config: cfg,
+        targetPath: task.remote.path,
         service: service,
-        remote: cfg,
-        remoteRoot: task.remote.path,
         move: move,
       );
+      snapshotStore = createdStore;
+      final store = createdStore;
       final snapshot = await _loadSnapshot(
-        store: snapshotStore,
+        store: store,
         local: local.entries,
         remote: remoteScan.entries,
         task: task,
@@ -480,9 +487,19 @@ class DirectRunService {
           isCancelled: () => token.isCancelled,
           skipPaths: cp.completedPaths,
           onBytes: onBytes,
-          onFileDone: (op) {
+          onFileDone: (op, digest) {
             final size = op.source?.size ?? 0;
             cp.complete(op.path);
+            // 每成功一个就追加一条记账：进程被杀/断电后，下一次加载会回放
+            // journal，已经传完的文件不会被重传。整份 JSON 只在收尾时写一次。
+            unawaited(
+              store.recordPut(
+                path: op.path,
+                size: size,
+                modified: op.source?.modified,
+                md5: digest,
+              ),
+            );
             recordItem(
               RunItem(
                 relPath: op.path,
@@ -539,6 +556,9 @@ class DirectRunService {
           },
           onDeleteDone: (op) {
             final entry = destinationOf(op.path);
+            // 删除也要立刻记账：否则中断后重启，快照里还认为远端有它，
+            // 下一轮又得先「发现少了」再补删。
+            unawaited(store.recordDelete(op.path));
             recordItem(
               RunItem(
                 relPath: op.path,
@@ -583,7 +603,7 @@ class DirectRunService {
       // 重新算一遍 md5。
       if (plan.needsSnapshotWrite) {
         final snapshotError = await _persistSnapshot(
-          store: snapshotStore,
+          store: store,
           previous: snapshot,
           task: task,
           // 上传与下载都要记账：下载方向如果只认上传项，快照永远不会生成，
@@ -680,6 +700,9 @@ class DirectRunService {
       report();
       rethrow;
     } finally {
+      // 暂停/取消/失败都可能跳过收尾写快照：这里把 journal 队列刷完，
+      // 下一次加载才能看到「已经传成功的文件」，不会重复上传。
+      await snapshotStore?.flush();
       _tokens.remove(id);
     }
   }
@@ -702,10 +725,10 @@ class DirectRunService {
         message: 'Remote target is not configured',
       );
     }
-    final store = SyncSnapshotStore(
+    final store = await LocalSyncSnapshotStore.forTarget(
+      config: resolved,
+      targetPath: task.remote.path,
       service: service,
-      remote: resolved,
-      remoteRoot: task.remote.path,
       move: move,
     );
     final items = await runs.listItems(runId);
@@ -757,7 +780,7 @@ class DirectRunService {
   /// 快照写入包装：快照只是派生元数据，写不进去不该把文件传输判失败，
   /// 所以收成 [AppErrorSummary] 往上抛，由运行层记录。
   Future<AppErrorSummary?> _persistSnapshot({
-    required SyncSnapshotStore store,
+    required SyncSnapshotStorage store,
     required SyncSnapshot? previous,
     required Task task,
     required List<TransferOp> writes,
@@ -814,7 +837,7 @@ class DirectRunService {
   /// 快照是后续所有增量的基准，**绝不能为了省一次读而写进一个可疑值**。
   Future<void> _writeSnapshot({
     required Task task,
-    required SyncSnapshotStore store,
+    required SyncSnapshotStorage store,
     required SyncSnapshot? previous,
     required List<TransferOp> writes,
     required Map<String, String> digests,
@@ -880,7 +903,7 @@ class DirectRunService {
   /// 的，只是还没写快照。这时按冷启动处理，否则「暂停后无法继续」——用户传了
   /// 几百个文件暂停，回来只看到一个 snapshot.missing。
   Future<SyncSnapshot> _loadSnapshot({
-    required SyncSnapshotStore store,
+    required SyncSnapshotStorage store,
     required Map<String, FsEntry> local,
     required Map<String, FsEntry> remote,
     required Task task,
@@ -924,7 +947,7 @@ class DirectRunService {
 
   /// 尽力读取快照：不存在或损坏都返回 null，用于「补写」这种不依赖旧数据
   /// 的低频路径。**只有在调用方明确接受「丢掉没写过的条目」时才能用**。
-  Future<SyncSnapshot?> _tryLoadSnapshot(SyncSnapshotStore store) async {
+  Future<SyncSnapshot?> _tryLoadSnapshot(SyncSnapshotStorage store) async {
     try {
       return await store.load();
     } on Object catch (error, stack) {

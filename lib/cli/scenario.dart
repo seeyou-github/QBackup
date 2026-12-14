@@ -17,8 +17,8 @@ import '../data/services/compress_run_coordinator.dart';
 import '../data/services/direct_run_service.dart';
 import '../data/services/target_resolver.dart';
 import '../data/verify/hash.dart';
+import '../data/verify/local_sync_snapshot_store.dart';
 import '../data/verify/sync_snapshot.dart';
-import '../data/verify/sync_snapshot_store.dart';
 import '../data/webdav/remote_scanner.dart';
 import '../domain/models/remote.dart';
 import '../domain/models/remote_entry.dart';
@@ -1530,10 +1530,10 @@ class ScenarioRunner {
     final task = await _task(step);
     final cfg = await _resolve(task);
     final service = container.read(remoteServiceProvider);
-    final store = SyncSnapshotStore(
+    final store = await LocalSyncSnapshotStore.forTarget(
+      config: cfg,
+      targetPath: task.remote.path,
       service: service,
-      remote: cfg,
-      remoteRoot: task.remote.path,
     );
     SyncSnapshot snapshot;
     try {
@@ -1549,6 +1549,7 @@ class ScenarioRunner {
     final files = snapshot.files.keys.toList()..sort();
     final detail = <String, Object?>{
       'exists': true,
+      'path': store.describe(),
       'version': snapshot.version,
       'count': files.length,
       'files': files,
@@ -1602,48 +1603,34 @@ class ScenarioRunner {
         );
       }
     }
-    final store = SyncSnapshotStore(
+    final store = await LocalSyncSnapshotStore.forTarget(
+      config: cfg,
+      targetPath: task.remote.path,
       service: service,
-      remote: cfg,
-      remoteRoot: task.remote.path,
     );
     await store.save(
       SyncSnapshot(generatedAt: DateTime.now().toUtc(), files: files),
     );
-    return {'path': store.pathFor(), 'count': files.length};
+    return {'path': store.describe(), 'count': files.length};
   }
 
-  /// 删掉远端快照，模拟「记账丢了」。
+  /// 删掉本地同步快照，模拟「记账丢了」。
   Future<Map<String, Object?>> _snapshotRemove(
     Map<String, Object?> step,
   ) async {
     final task = await _task(step);
     final cfg = await _resolve(task);
     final service = container.read(remoteServiceProvider);
-    final remover = service is RemoteFileRemover
-        ? service as RemoteFileRemover
-        : null;
-    if (remover == null) {
-      throw AppError(
-        AppErrorCategory.config,
-        code: 'cli.remote.notRemovable',
-        message: '当前目标端不支持删除，无法移除快照',
-      );
-    }
-    final store = SyncSnapshotStore(
+    final store = await LocalSyncSnapshotStore.forTarget(
+      config: cfg,
+      targetPath: task.remote.path,
       service: service,
-      remote: cfg,
-      remoteRoot: task.remote.path,
     );
-    final target = store.pathFor();
-    try {
-      await remover.delete(cfg, target);
-    } on AppError catch (error) {
-      if (error.code != 'webdav.notFound' && error.code != 'local.notFound') {
-        rethrow;
-      }
-    }
-    return {'removed': target};
+    final file = await store.resolveFile();
+    if (await file.exists()) await file.delete();
+    final journal = store.journalFile(file);
+    if (await journal.exists()) await journal.delete();
+    return {'removed': file.path};
   }
 
   Future<Map<String, Object?>> _diff(Map<String, Object?> step) async {
@@ -1682,10 +1669,10 @@ class ScenarioRunner {
       excludes: excludes,
     ).scan(task.remote.path);
 
-    final store = SyncSnapshotStore(
+    final store = await LocalSyncSnapshotStore.forTarget(
+      config: cfg,
+      targetPath: task.remote.path,
       service: service,
-      remote: cfg,
-      remoteRoot: task.remote.path,
     );
     final targetEntries = task.direction.isRemoteToLocal
         ? local.entries

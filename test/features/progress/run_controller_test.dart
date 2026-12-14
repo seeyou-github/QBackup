@@ -3,11 +3,14 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/app/providers.dart';
+import 'package:qbackup/core/app_paths.dart';
 import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/run_repository.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
+import 'package:qbackup/data/verify/sync_snapshot.dart';
+import 'package:qbackup/data/verify/sync_snapshot_locator.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/run_record.dart';
@@ -32,9 +35,6 @@ class _TrackingService extends FakeRemoteService {
 
   AppError? uploadError;
 
-  /// 只让清单写入失败，业务文件照常传：模拟「文件都传完了，清单没写进去」。
-  bool failManifest = false;
-
   /// 非 AppError 的失败：验证控制器不会因为「异常类型不认识」而卡住。
   Object? uploadFailure;
 
@@ -49,13 +49,6 @@ class _TrackingService extends FakeRemoteService {
   }) async {
     final failure = uploadFailure;
     if (failure != null) throw failure;
-    if (failManifest && remotePath.contains('/.qbackup/')) {
-      throw const AppError(
-        AppErrorCategory.network,
-        code: 'webdav.timeout',
-        message: 'manifest timeout',
-      );
-    }
     final error = uploadError;
     if (error != null) throw error;
     uploads.add(remotePath);
@@ -91,11 +84,17 @@ void main() {
   late _TrackingService service;
   late ProviderContainer container;
   late Directory dir;
+  late Directory syncDir;
 
   setUp(() async {
     await resetTmpConfig();
     service = _TrackingService();
     await RemoteRepository(tmpRemotes()).save(_remote);
+    syncDir = await AppPaths.syncSnapshots();
+    if (await syncDir.exists()) {
+      await syncDir.delete(recursive: true);
+      await syncDir.create(recursive: true);
+    }
     // 串行传输：cancel 用例断言「只完成了 a.txt」，并发会把两个文件一起传完。
     final settings = SettingsRepository(tmpSettings());
     await settings.setString(uploadConcurrencyKey, '1');
@@ -116,6 +115,11 @@ void main() {
     await file.parent.create(recursive: true);
     await file.writeAsString(content);
   }
+
+  /// 本地同步快照文件（与运行层用同一套命名规则）。
+  File snapshotFile() => SyncSnapshotLocator(syncDir).fileFor(
+    const SyncSnapshotTarget(kind: 'webdav', name: 'NAS', path: 'backup'),
+  );
 
   test('start 完成后记录成功状态与日志', () async {
     await write('a.txt', 'abc');
@@ -329,7 +333,9 @@ void main() {
       await write('a.txt', 'abc');
       final task = _task(dir.path);
       await TaskRepository(tmpTasks()).insert(task);
-      service.failManifest = true;
+      // 用同名目录占住快照路径：临时文件写完后 rename 必然失败。
+      final blocker = Directory(snapshotFile().path);
+      await blocker.create(recursive: true);
 
       final notifier = container.read(runControllerProvider.notifier);
       await notifier.start(task);
@@ -340,7 +346,7 @@ void main() {
       // 文件本身是传成功的，失败只在清单上。
       expect(state.record!.doneFiles, 1);
 
-      service.failManifest = false;
+      await blocker.delete(recursive: true);
       final ok = await notifier.retryManifest();
 
       expect(ok, isTrue);
@@ -363,7 +369,8 @@ void main() {
       await write('a.txt', 'abc');
       final task = _task(dir.path);
       await TaskRepository(tmpTasks()).insert(task);
-      service.failManifest = true;
+      final blocker = Directory(snapshotFile().path);
+      await blocker.create(recursive: true);
 
       final notifier = container.read(runControllerProvider.notifier);
       await notifier.start(task);

@@ -7,7 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qbackup/app/providers.dart';
+import 'package:qbackup/core/app_paths.dart';
 import 'package:qbackup/data/verify/sync_snapshot.dart';
+import 'package:qbackup/data/verify/sync_snapshot_locator.dart';
 import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/domain/models/remote.dart';
@@ -101,19 +103,30 @@ void _pressLoadMore(WidgetTester tester, Finder row) {
 void main() {
   late FakeRemoteService service;
   late Directory dir;
+  late Directory syncDir;
 
-  /// 预置远端目录级快照。
+  const snapshotTarget = SyncSnapshotTarget(
+    kind: 'webdav',
+    name: 'NAS',
+    path: 'backup',
+  );
+
+  File snapshotFile() => SyncSnapshotLocator(syncDir).fileFor(snapshotTarget);
+
+  /// 预置本地目标级快照。
   ///
-  /// 远端有文件却没有快照时，差异页会按三态判定抛 snapshot.missing——这是
+  /// 目标端有文件却没有快照时，差异页会按三态判定抛 snapshot.missing——这是
   /// 刻意的（宁可报错也不把远端文件全判成多余），所以「远端已有内容」的
   /// 用例都得先摆好这份记账。
   void seedSnapshot([Map<String, SyncEntry> files = const {}]) {
-    service.seedFile(
-      'backup/.qbackup/sync.snapshot.json.gz',
+    final file = snapshotFile();
+    file.parent.createSync(recursive: true);
+    file.writeAsStringSync(
       SyncSnapshot(
         generatedAt: DateTime.utc(2026, 12, 1),
         files: files,
-      ).encode(),
+        target: snapshotTarget,
+      ).encodeJson(),
     );
   }
 
@@ -123,6 +136,11 @@ void main() {
     service = FakeRemoteService();
     await RemoteRepository(tmpRemotes()).save(_remote);
     dir = await Directory.systemTemp.createTemp('diff_page');
+    syncDir = await AppPaths.syncSnapshots();
+    if (await syncDir.exists()) {
+      await syncDir.delete(recursive: true);
+      await syncDir.create(recursive: true);
+    }
   });
 
   tearDown(() async {

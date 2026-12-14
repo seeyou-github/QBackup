@@ -638,6 +638,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'All files under the target folder will be deleted (the .qbackup snapshot folder is kept), then the sync restarts as if it were the first run. This cannot be undone.';
 
   @override
+  String get snapshotAdoptAction => 'Adopt existing content as baseline';
+
+  @override
+  String get snapshotAdoptConfirm =>
+      'Treat the files already on the target as the baseline: nothing is transferred or deleted, only size and modified time are recorded. The diff page will then list extra target files for deletion; review it before running.';
+
+  @override
   String get diffRemotePathTitle => 'Remote path';
 
   @override

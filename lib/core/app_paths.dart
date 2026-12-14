@@ -15,6 +15,7 @@ import 'errors/app_error.dart';
 ///                      ——整份参与备份还原；顶层 `window` 段由 Windows runner
 ///                      与 Dart 共用，写入时通过 settings.json.lock 串行化。
 ///   config/db/         压缩任务快照库（compress.sqlite），备份时按任务导出成 JSON
+///   config/Sync/       同步任务快照（一个目标目录一份 JSON，旁挂运行期 .journal）
 ///   temp/              日志、运行记录、下载记录等不参与备份还原的中间产物
 /// ```
 ///
@@ -30,6 +31,9 @@ class AppPaths {
 
   /// 压缩任务快照库文件名（`config/db/` 下唯一的数据文件）。
   static const snapshotFileName = 'compress.sqlite';
+
+  /// 同步任务快照目录名（`config/Sync/`）：一个目标目录一份 JSON。
+  static const syncSnapshotDirName = 'Sync';
 
   static const _configName = 'config';
   static const _tempName = 'temp';
@@ -57,6 +61,13 @@ class AppPaths {
 
   /// `temp/`：日志、下载记录等不参与备份还原的内容。
   static Future<Directory> temp() => _sub(_tempName);
+
+  /// `config/Sync/`：同步任务快照（一个目标目录一份 JSON）。
+  ///
+  /// 快照与任务解耦：删任务不删文件，换本地路径/新建同目标任务仍能复用。
+  /// 目录里的 `.journal` 是运行期崩溃恢复用的便签，备份时只带 `*.json`。
+  static Future<Directory> syncSnapshots() async =>
+      _ensure(p.join((await root()).path, _configName, syncSnapshotDirName));
 
   /// 日志目录（`temp/logs`）。日志是被反复写入的，单独一层便于用户清理。
   static Future<Directory> logs() async =>

@@ -13,7 +13,16 @@ import 'snapshot_backup.dart';
 ///
 /// [compressSnapshot] 是压缩任务快照（源文件与压缩包两边的校验值），
 /// 没有它还原后所有压缩任务都会被当成「首次执行」而全量重压。
-enum BackupScope { settings, remotes, tasks, excludes, compressSnapshot }
+/// [syncSnapshot] 是同步任务快照（`config/Sync/*.json`），没有它还原后
+/// 所有同步任务都会被当成「第一次同步」而全量重传。
+enum BackupScope {
+  settings,
+  remotes,
+  tasks,
+  excludes,
+  compressSnapshot,
+  syncSnapshot,
+}
 
 /// 包内 `manifest.json`（设计文档 §6.10）：说明包是什么、谁写的、能不能被当前
 /// 版本读。
@@ -112,6 +121,7 @@ class BackupBundle {
     this.tasks = const [],
     this.excludes = const ExcludeRuleSet(),
     this.snapshots = const [],
+    this.syncSnapshots = const {},
   });
 
   /// 当前写出的包版本。
@@ -124,6 +134,9 @@ class BackupBundle {
   static const tasksFile = 'tasks.json';
   static const excludesFile = 'excludes.json';
   static const snapshotFile = 'compress_snapshot.json';
+
+  /// 同步快照在包内的目录前缀：`sync/<文件名>.json`，一个目标目录一份。
+  static const syncSnapshotPrefix = 'sync/';
 
   /// 版本 N → N+1 的迁移器。当前只有 v1，暂无迁移步骤。
   static const defaultMigrators = <int, BundleMigrator>{};
@@ -140,13 +153,20 @@ class BackupBundle {
   /// 压缩任务快照：每项都绑定一个任务（taskId + 任务名 + 快照时间）。
   final List<SnapshotBackup> snapshots;
 
+  /// 同步任务快照：文件名（含 `.json`）→ 原始 JSON 内容。
+  ///
+  /// 不解析成模型是刻意的：备份层只负责搬运，版本/时间的新旧比较在还原时
+  /// 由 `BackupService` 用 `SyncSnapshot.decodeJson` 完成。
+  final Map<String, List<int>> syncSnapshots;
+
   bool get isEmpty =>
       tasks.isEmpty &&
       remotes.isEmpty &&
       settings.isEmpty &&
       window == null &&
       excludes.isEmpty &&
-      snapshots.isEmpty;
+      snapshots.isEmpty &&
+      syncSnapshots.isEmpty;
 
   /// 内容摘要：按文件名排序后对「文件名 + 内容」做 sha256。
   ///
@@ -200,6 +220,12 @@ class BackupBundle {
         tasksFile,
         _encodeJson([for (final task in tasks) task.toJson()]),
       );
+    }
+    if (manifest.covers(BackupScope.syncSnapshot)) {
+      for (final entry in syncSnapshots.entries) {
+        if (!_isSafeSyncName(entry.key)) continue;
+        yield MapEntry('$syncSnapshotPrefix${entry.key}', entry.value);
+      }
     }
     // 没有记录（旧包 / 非 Windows）就不写这个文件；解码时缺文件也是 null。
     final size = window;
@@ -261,6 +287,9 @@ class BackupBundle {
       snapshots: manifest.covers(BackupScope.compressSnapshot)
           ? _readSnapshots(upgraded.files)
           : const [],
+      syncSnapshots: manifest.covers(BackupScope.syncSnapshot)
+          ? _readSyncSnapshots(upgraded.files)
+          : const {},
     );
   }
 
@@ -380,6 +409,29 @@ class BackupBundle {
       );
     }
   }
+
+  /// 读同步任务快照：`sync/<文件名>.json` 原样带上，按文件名存回。
+  ///
+  /// 只认单层文件名：备份包不能借 `../` 或路径分隔符写到 `Sync/` 之外。
+  static Map<String, List<int>> _readSyncSnapshots(
+    Map<String, List<int>> files,
+  ) {
+    final result = <String, List<int>>{};
+    for (final entry in files.entries) {
+      if (!entry.key.startsWith(syncSnapshotPrefix)) continue;
+      final name = entry.key.substring(syncSnapshotPrefix.length);
+      if (!_isSafeSyncName(name)) continue;
+      result[name] = entry.value;
+    }
+    return result;
+  }
+
+  /// 同步快照只允许单层文件名：不能借 `../` 或路径分隔符写到 `Sync/` 之外。
+  static bool _isSafeSyncName(String name) =>
+      name.isNotEmpty &&
+      !name.contains('/') &&
+      !name.contains('\\') &&
+      !name.contains('..');
 
   static List<int> _require(Map<String, List<int>> files, String name) {
     final bytes = files[name];
