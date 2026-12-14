@@ -152,6 +152,23 @@ void main() {
     expect(find.byKey(const Key('compress-expand-Docs')), findsOneWidget);
   });
 
+  testWidgets('根目录下的非文件夹文件也进树：只显示、不带勾选框', (tester) async {
+    await _pump(tester);
+    await tester.tap(find.byKey(const Key('compress-task-source')));
+    await tester.pumpAndSettle();
+
+    // 一级子文件夹和根目录散文件一起摆出来：只列文件夹会让用户以为这些
+    // 文件被漏掉了（它们不压缩，执行时原样复制到保存文件夹）。
+    expect(find.byKey(const Key('compress-node-Docs')), findsOneWidget);
+    expect(find.byKey(const Key('compress-node-a.txt')), findsOneWidget);
+    expect(find.byKey(const Key('compress-node-b.txt')), findsOneWidget);
+    // 散文件用文件图标，与文件夹一眼分得开。
+    expect(find.byIcon(Icons.description), findsNWidgets(2));
+    // 普通模式没有勾选框：这些文件总是会被复制，不需要单独挑。
+    expect(find.byType(Checkbox), findsNothing);
+    expect(find.byKey(const Key('compress-pick-check-a.txt')), findsNothing);
+  });
+
   testWidgets('星标标记高频后一级目录出现「高频」标签', (tester) async {
     final initial = Task(
       id: 't1',
@@ -442,14 +459,16 @@ void main() {
     testWidgets('开关默认关闭；开启后树还在，只有一级行多出勾选框', (tester) async {
       await _pump(tester, initial: task());
 
-      // 关着：树照旧，没有复选框，根目录散文件也不进树。
+      // 关着：树照旧，没有复选框；根目录散文件照样进树（它们不压缩，
+      // 执行时原样复制，只列文件夹会让人以为这些文件被漏掉了）。
       expect(
         find.byKey(const Key('compress-task-only-selected')),
         findsOneWidget,
       );
       expect(find.byType(Checkbox), findsNothing);
       expect(find.byKey(const Key('compress-node-Docs')), findsOneWidget);
-      expect(find.byKey(const Key('compress-node-a.txt')), findsNothing);
+      expect(find.byKey(const Key('compress-node-a.txt')), findsOneWidget);
+      expect(find.byKey(const Key('compress-node-b.txt')), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('compress-task-only-selected')));
       await tester.pumpAndSettle();

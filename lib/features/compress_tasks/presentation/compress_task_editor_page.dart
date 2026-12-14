@@ -583,6 +583,12 @@ class _CompressTaskEditorPageState
       for (final root in controller.roots) {
         _flatten(root, 0, true, rows);
       }
+      // 根目录下的非文件夹条目也要摆出来：它们不压缩、执行时原样复制到
+      // 保存文件夹，但用户需要在这里看到并排除它们——只列文件夹会让人
+      // 以为这些文件被漏掉了。
+      for (final item in controller.selectionItems) {
+        if (!item.isDirectory) rows.add(_LooseFileRow(node: item));
+      }
       return rows;
     }
     final byPath = {for (final root in controller.roots) root.relPath: root};
@@ -772,10 +778,11 @@ class _CompressTaskEditorPageState
     });
   }
 
-  /// 勾选模式下的根目录散文件行：只有图标、名字、排除标签和最右侧的勾选框。
+  /// 根目录下的非文件夹条目行：图标、名字、排除标签，勾选模式下再加勾选框。
   ///
-  /// 散文件不压缩，所以既没有加密下拉也没有高频星标——那两个都只对「打成
-  /// 一个包」的文件夹才有意义。
+  /// 两种模式都要显示：普通模式里它们不压缩、原样复制到保存文件夹，勾选模式
+  /// 里则按勾选决定复不复制。散文件不压缩，所以既没有加密下拉也没有高频
+  /// 星标——那两个都只对「打成一个包」的文件夹才有意义。
   Widget _buildLooseFileRow(
     BuildContext context,
     AppLocalizations l10n,
@@ -816,13 +823,16 @@ class _CompressTaskEditorPageState
           ),
           if (excluded)
             _Tag(label: l10n.compressExcludedTag, color: scheme.outline),
-          Checkbox(
-            key: Key('compress-pick-check-${node.relPath}'),
-            value: controller.isItemSelected(node.relPath),
-            onChanged: excluded
-                ? null
-                : (_) => controller.toggleItem(node.relPath),
-          ),
+          // 勾选框只在「仅压缩选中的文件夹」模式下有意义：普通模式里这些
+          // 文件总是会被复制过去，不需要单独挑；这里只负责让用户看到它们。
+          if (controller.onlySelected)
+            Checkbox(
+              key: Key('compress-pick-check-${node.relPath}'),
+              value: controller.isItemSelected(node.relPath),
+              onChanged: excluded
+                  ? null
+                  : (_) => controller.toggleItem(node.relPath),
+            ),
         ],
       ),
     );
