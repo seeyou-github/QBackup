@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/generated/app_localizations.dart';
+
 /// 文件树的一个节点：目录只有子节点，文件挂一份载荷（状态、大小等由调用方定）。
 class FileTreeNode<T> {
   FileTreeNode.dir(this.name, this.path) : data = null;
@@ -250,6 +252,51 @@ class _FileTreeTag extends StatelessWidget {
       child: Text(
         label,
         style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color),
+      ),
+    );
+  }
+}
+
+/// 文件树类列表的「加载更多」行。
+///
+/// 变动文件动辄上万条，一次摊出来既没人看得完、滚动条也失去意义；差异页、
+/// 压缩详情页的展开区都按页放行，按钮样式统一收在这里，免得三处各写一个。
+class FileTreeLoadMoreRow extends StatelessWidget {
+  const FileTreeLoadMoreRow({
+    super.key,
+    required this.remaining,
+    required this.onPressed,
+    this.indent = 12,
+    this.background,
+    this.bottomPadding = 6,
+  });
+
+  /// 还剩多少行没放出来。
+  final int remaining;
+
+  final VoidCallback onPressed;
+
+  /// 左侧缩进：跟所在块的内容对齐（树里 12、展开区 56、产物分组 42）。
+  final double indent;
+
+  /// 整行底色：展开区要跟着那一块的底色走，否则中间会露出一条白。
+  final Color? background;
+
+  final double bottomPadding;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Container(
+      color: background,
+      padding: EdgeInsets.fromLTRB(indent, 0, 12, bottomPadding),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          icon: const Icon(Icons.expand_more, size: 18),
+          label: Text(l10n.compressLoadMore(remaining)),
+          onPressed: onPressed,
+        ),
       ),
     );
   }

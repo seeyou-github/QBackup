@@ -118,6 +118,38 @@ void main() {
     await settleScan(tester);
   }
 
+  testWidgets('产物内变动过多时先放一页，点加载更多再放', (tester) async {
+    // 变动行按路径字典序排，文件名要补零才能保证 f119 排在最后一页。
+    String name(int i) => 'Camera/f${i.toString().padLeft(3, '0')}.jpg';
+    for (var i = 0; i < 120; i++) {
+      await write(tester, name(i), 'x');
+    }
+
+    await pumpPage(tester, task());
+
+    expect(find.text('新增 120'), findsOneWidget);
+    // 一页 100 行：第 101 行往后不建，只剩一个「加载更多」。
+    expect(
+      find.byKey(const Key('compress-row-Camera/f000.jpg')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('compress-row-Camera/f119.jpg')), findsNothing);
+    final more = find.byKey(const Key('compress-diff-more-Camera'));
+    expect(more, findsOneWidget);
+    expect(find.textContaining('还有 20 项'), findsOneWidget);
+
+    await tester.ensureVisible(more);
+    await tester.pumpAndSettle();
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('compress-row-Camera/f119.jpg')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('compress-diff-more-Camera')), findsNothing);
+  });
+
   testWidgets('首次运行：产物分组、首次提示与新增计数', (tester) async {
     await write(tester, 'Camera/a.jpg', 'aaaa');
     await write(tester, 'Camera/sub/b.txt', 'bb');

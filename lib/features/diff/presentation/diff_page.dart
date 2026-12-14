@@ -258,6 +258,19 @@ class _DiffBodyState extends State<_DiffBody> {
   /// 让人一下一下点开反而是负担。
   final Set<String> _collapsed = <String>{};
 
+  /// 已放出的行数：几万个变动全摊出来，滚动条会失去意义（也让人找不到头），
+  /// 先给一页，点「加载更多」再放。
+  int _revealed = _pageSize;
+
+  static const _pageSize = 100;
+
+  @override
+  void didUpdateWidget(covariant _DiffBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 重新扫描过：行集合变了，回到第一页。
+    if (!identical(oldWidget.snapshot, widget.snapshot)) _revealed = _pageSize;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -280,10 +293,19 @@ class _DiffBodyState extends State<_DiffBody> {
         onAction: widget.onRefresh,
       );
     }
+    final shown = lines.length > _revealed ? _revealed : lines.length;
+    final hasMore = lines.length > shown;
     return ListView.builder(
       padding: const EdgeInsets.only(top: 4, bottom: 12),
-      itemCount: lines.length,
+      itemCount: shown + (hasMore ? 1 : 0),
       itemBuilder: (context, index) {
+        if (index >= shown) {
+          return FileTreeLoadMoreRow(
+            key: const Key('diff-load-more'),
+            remaining: lines.length - shown,
+            onPressed: () => setState(() => _revealed += _pageSize),
+          );
+        }
         final line = lines[index];
         return _DiffRow(
           node: line.node,

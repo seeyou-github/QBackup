@@ -577,7 +577,7 @@ class _CompressTaskDetailPageState
             : _rowHeader(l10n, controller, line.row!, line.index),
       _ChangesHeaderLine() => _changesHeader(l10n, line.count),
       _ChangeLine() => _changeRow(l10n, line.node, line.depth, last: line.last),
-      _MoreChangesLine() => _moreChangesRow(l10n, line),
+      _MoreChangesLine() => _moreChangesRow(line),
       _NoteLine() => _noteLine(l10n, line.kind),
     };
     if (!endsBlock) return content;
@@ -864,23 +864,17 @@ class _CompressTaskDetailPageState
   ///
   /// 一次摊出上万个变动文件既没人看得完，也会让展开后第一次滚动的距离长得
   /// 没边；点一次再放一页，手感和编辑页的树一致。
-  Widget _moreChangesRow(AppLocalizations l10n, _MoreChangesLine line) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Container(
-      color: scheme.surfaceContainerHighest.withAlpha(40),
-      padding: const EdgeInsets.fromLTRB(56, 0, 16, 6),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          key: Key('compress-change-more-${line.root}'),
-          icon: const Icon(Icons.expand_more, size: 18),
-          label: Text(l10n.compressLoadMore(line.remaining)),
-          onPressed: () => setState(() {
-            _revealedChanges[line.root] = line.visible + _changesPageSize;
-          }),
-        ),
-      ),
+  Widget _moreChangesRow(_MoreChangesLine line) {
+    final scheme = Theme.of(context).colorScheme;
+    return FileTreeLoadMoreRow(
+      key: Key('compress-change-more-${line.root}'),
+      remaining: line.remaining,
+      onPressed: () => setState(() {
+        _revealedChanges[line.root] = line.visible + _changesPageSize;
+      }),
+      // 与展开区一致：左缩进 56，跟着那一块的底色走。
+      indent: 56,
+      background: scheme.surfaceContainerHighest.withAlpha(40),
     );
   }
 

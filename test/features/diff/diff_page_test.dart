@@ -81,6 +81,16 @@ class _RemovableService extends FakeRemoteService implements RemoteFileRemover {
   }
 }
 
+/// 差异列表当前一共几行（含末尾的「加载更多」）。
+///
+/// 直接读 ListView 的 childCount：懒建列表里屏幕外的行没有 widget 可找，
+/// 只有这里能稳定看出「一页放了多少」。
+int _listItemCount(WidgetTester tester) {
+  final list = tester.widget<ListView>(find.byType(ListView));
+  final delegate = list.childrenDelegate as SliverChildBuilderDelegate;
+  return delegate.childCount!;
+}
+
 void main() {
   late FakeRemoteService service;
   late Directory dir;
@@ -229,6 +239,29 @@ void main() {
     );
     expect(styleOf('gone.txt')?.decoration, TextDecoration.lineThrough);
     expect(styleOf('new.txt')?.decoration, isNot(TextDecoration.lineThrough));
+  });
+
+  testWidgets('变动很多时先放一页，点加载更多再放', (tester) async {
+    for (var i = 0; i < 120; i++) {
+      await write(tester, 'many/f$i.txt', 'x');
+    }
+    seedSnapshot();
+    await pumpPage(tester, _task(dir.path));
+
+    // 摊平 = 1 个目录行 + 120 个文件行；先放一页 100 行，再加一条「加载更多」。
+    expect(_listItemCount(tester), 101);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('diff-load-more')),
+      400,
+      scrollable: find.byType(Scrollable),
+    );
+    await tester.tap(find.byKey(const Key('diff-load-more')));
+    await tester.pumpAndSettle();
+
+    // 一页放完 120 行，按钮消失。
+    expect(_listItemCount(tester), 121);
+    expect(find.byKey(const Key('diff-load-more')), findsNothing);
   });
 
   testWidgets('folders nest and can be collapsed', (tester) async {
