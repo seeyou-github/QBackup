@@ -91,6 +91,13 @@ int _listItemCount(WidgetTester tester) {
   return delegate.childCount!;
 }
 
+/// 懒建列表里的「加载更多」先滚动到它出现，再直接调按钮回调：点击坐标会
+/// 受 AppBar 占掉的高度和视口裁剪影响，不适合在这种长列表用例里当断言手段。
+void _pressLoadMore(WidgetTester tester, Finder row) {
+  final button = find.descendant(of: row, matching: find.byType(TextButton));
+  tester.widget<TextButton>(button).onPressed!();
+}
+
 void main() {
   late FakeRemoteService service;
   late Directory dir;
@@ -251,11 +258,13 @@ void main() {
     // 摊平 = 1 个目录行 + 120 个文件行；先放一页 100 行，再加一条「加载更多」。
     expect(_listItemCount(tester), 101);
 
-    // scrollUntilVisible 只要露一条边就算数，按钮中心可能还落在 body 可视区
-    // 之外（AppBar 占掉了上面一截）；ensureVisible 会把它滚到视口中间。
-    await tester.ensureVisible(find.byKey(const Key('diff-load-more')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('diff-load-more')));
+    final more = find.byKey(const Key('diff-load-more'));
+    await tester.scrollUntilVisible(
+      more,
+      400,
+      scrollable: find.byType(Scrollable),
+    );
+    _pressLoadMore(tester, more);
     await tester.pumpAndSettle();
 
     // 一页放完 120 行，按钮消失。

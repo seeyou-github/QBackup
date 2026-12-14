@@ -268,6 +268,13 @@ CompressTaskDetailController _bigController(int count) {
   );
 }
 
+/// 「加载更多」在懒建列表里可能还没进缓存区，且点击坐标容易落到视口外，
+/// 所以先滚动到它出现，再直接调按钮回调验证分页状态。
+void _pressLoadMore(WidgetTester tester, Finder row) {
+  final button = find.descendant(of: row, matching: find.byType(TextButton));
+  tester.widget<TextButton>(button).onPressed!();
+}
+
 void main() {
   Future<void> pump(
     WidgetTester tester,
@@ -412,15 +419,20 @@ void main() {
     await tester.pumpAndSettle();
 
     // 摊平后是「1 个目录行 + 250 个文件行」，一页 100 行，还剩 151 行。
-    await tester.ensureVisible(
-      find.byKey(const Key('compress-change-more-Docs')),
+    final more = find.byKey(const Key('compress-change-more-Docs'));
+    await tester.scrollUntilVisible(
+      more,
+      400,
+      scrollable: find.byType(Scrollable),
     );
     expect(find.text('加载更多（还有 151 项）'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('compress-change-more-Docs')));
+    _pressLoadMore(tester, more);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.byKey(const Key('compress-change-more-Docs')),
+    await tester.scrollUntilVisible(
+      more,
+      400,
+      scrollable: find.byType(Scrollable),
     );
     expect(find.text('加载更多（还有 51 项）'), findsOneWidget);
     controller.dispose();

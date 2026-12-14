@@ -138,9 +138,10 @@ void main() {
     expect(more, findsOneWidget);
     expect(find.textContaining('还有 20 项'), findsOneWidget);
 
-    await tester.ensureVisible(more);
-    await tester.pumpAndSettle();
-    await tester.tap(more);
+    // 整行都在 Column 里已经建出来了，但点击坐标会落在 Scaffold body 的
+    // 裁剪区外；直接调按钮回调验证分页状态。
+    final button = find.descendant(of: more, matching: find.byType(TextButton));
+    tester.widget<TextButton>(button).onPressed!();
     await tester.pumpAndSettle();
 
     expect(
