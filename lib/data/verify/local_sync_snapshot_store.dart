@@ -96,6 +96,10 @@ class LocalSyncSnapshotStore implements SyncSnapshotStorage {
   }) async {
     final dir = await AppPaths.syncSnapshots();
     final local = config.kind == RemoteKind.local;
+    // 与仓库里其它地方一致：不依赖 `is` 的类型提升，显式转换。
+    final remover = service is RemoteFileRemover
+        ? service as RemoteFileRemover
+        : null;
     return LocalSyncSnapshotStore(
       target: SyncSnapshotTarget(
         kind: config.kind.name,
@@ -109,7 +113,7 @@ class LocalSyncSnapshotStore implements SyncSnapshotStorage {
         remoteRoot: targetPath,
         move: move,
       ),
-      legacyRemover: service is RemoteFileRemover ? service : null,
+      legacyRemover: remover,
     );
   }
 

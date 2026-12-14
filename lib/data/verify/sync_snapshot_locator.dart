@@ -21,7 +21,7 @@ class SyncSnapshotLocator {
   final Directory directory;
 
   /// Windows 保留名：直接当文件名会创建失败。
-  static const _reservedNames = {
+  static final Set<String> _reservedNames = {
     'CON',
     'PRN',
     'AUX',
