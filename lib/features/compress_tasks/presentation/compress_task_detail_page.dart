@@ -475,13 +475,27 @@ class _CompressTaskDetailPageState
         lines.add(const _NoteLine(_NoteKind.noChanges));
       } else {
         final changes = _changeLinesFor(row);
-        for (var i = 0; i < changes.length; i++) {
+        // 变动文件可能上万条：先给一页，剩下的点「加载更多」再放。
+        // 与编辑页的树同一套手感（一页 100 行）。
+        final revealed = _revealedChanges[root] ?? _changesPageSize;
+        final shown = changes.length > revealed ? revealed : changes.length;
+        for (var i = 0; i < shown; i++) {
           final line = changes[i];
           lines.add(
             _ChangeLine(
               node: line.node,
               depth: line.depth,
-              last: i == changes.length - 1,
+              // 只有真的到最后一行才留块底空白；后面还有「加载更多」时不留。
+              last: i == shown - 1 && shown == changes.length,
+            ),
+          );
+        }
+        if (changes.length > shown) {
+          lines.add(
+            _MoreChangesLine(
+              root: root,
+              visible: shown,
+              remaining: changes.length - shown,
             ),
           );
         }
@@ -509,6 +523,15 @@ class _CompressTaskDetailPageState
   >
   _changesCache = {};
   int _collapseVersion = 0;
+
+  /// 每个一级文件夹的变动文件已经放出多少行（分页用）。
+  ///
+  /// 不记的话「加载更多」点完立刻被下一次 build 忘掉；收起再展开时清空，
+  /// 回到第一页——和编辑页的树一致。
+  final Map<String, int> _revealedChanges = {};
+
+  /// 变动文件树一页放多少行。
+  static const _changesPageSize = 100;
 
   List<FileTreeLine<CompressFileChange>> _changeLinesFor(CompressRow row) {
     final cached = _changesCache[row.rootRelPath];
@@ -554,6 +577,7 @@ class _CompressTaskDetailPageState
             : _rowHeader(l10n, controller, line.row!, line.index),
       _ChangesHeaderLine() => _changesHeader(l10n, line.count),
       _ChangeLine() => _changeRow(l10n, line.node, line.depth, last: line.last),
+      _MoreChangesLine() => _moreChangesRow(l10n, line),
       _NoteLine() => _noteLine(l10n, line.kind),
     };
     if (!endsBlock) return content;
@@ -593,6 +617,8 @@ class _CompressTaskDetailPageState
                 if (!_expanded.remove(row.rootRelPath)) {
                   _expanded.add(row.rootRelPath);
                 }
+                // 收起再展开从第一页开始，和编辑页的树一致。
+                _revealedChanges.remove(row.rootRelPath);
               })
             : null,
         child: Padding(
@@ -834,6 +860,30 @@ class _CompressTaskDetailPageState
     );
   }
 
+  /// 「加载更多（还有 N 项）」：变动文件树按页放行。
+  ///
+  /// 一次摊出上万个变动文件既没人看得完，也会让展开后第一次滚动的距离长得
+  /// 没边；点一次再放一页，手感和编辑页的树一致。
+  Widget _moreChangesRow(AppLocalizations l10n, _MoreChangesLine line) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      color: scheme.surfaceContainerHighest.withAlpha(40),
+      padding: const EdgeInsets.fromLTRB(56, 0, 16, 6),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          key: Key('compress-change-more-${line.root}'),
+          icon: const Icon(Icons.expand_more, size: 18),
+          label: Text(l10n.compressLoadMore(line.remaining)),
+          onPressed: () => setState(() {
+            _revealedChanges[line.root] = line.visible + _changesPageSize;
+          }),
+        ),
+      ),
+    );
+  }
+
   Widget _noteLine(AppLocalizations l10n, _NoteKind kind) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -962,6 +1012,19 @@ class _ChangeLine extends _TableLine {
   final FileTreeNode<CompressFileChange> node;
   final int depth;
   final bool last;
+}
+
+/// 展开区里「加载更多」那一行。
+class _MoreChangesLine extends _TableLine {
+  const _MoreChangesLine({
+    required this.root,
+    required this.visible,
+    required this.remaining,
+  });
+
+  final String root;
+  final int visible;
+  final int remaining;
 }
 
 /// 展开区里的一句说明（没有变动 / 压缩包不在保存文件夹里）。

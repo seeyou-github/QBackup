@@ -217,6 +217,57 @@ class _FailingRunService extends LocalCompressRunService {
   );
 }
 
+/// 造一个「Docs 下 [count] 个文件全部改动过」的控制器（大目录用）。
+///
+/// 变动文件全部落在同一个目录里，摊平后就是「1 个目录行 + count 个文件行」。
+CompressTaskDetailController _bigController(int count) {
+  final when = DateTime.utc(2026, 1, 1);
+  return CompressTaskDetailController(
+    task: _task(),
+    snapshotStore: _MemoryStore(
+      CompressTaskSnapshot(
+        checksumPolicy: 'md5',
+        files: {
+          for (var i = 0; i < count; i++)
+            'Docs/f$i.txt': SnapshotFile(
+              size: 1,
+              modified: when,
+              checksum: 'old',
+            ),
+        },
+        archives: {
+          'Docs.zip': SnapshotArchive(
+            name: 'Docs.zip',
+            rootRelPath: 'Docs',
+            size: 1,
+            checksum: 'old',
+            modified: when,
+          ),
+        },
+      ),
+    ),
+    runService: LocalCompressRunService(
+      engine: DartArchiveEngine(useIsolate: false),
+      store: _MemoryStore(null),
+    ),
+    globalExcludes: const ExcludeRuleSet(),
+    topLevels: (_) async => _items(const ['Docs']),
+    scan: (_) async => {
+      for (var i = 0; i < count; i++)
+        'f$i.txt': FsEntry(
+          path: 'f$i.txt',
+          isDirectory: false,
+          size: 5,
+          modified: when,
+        ),
+    },
+    archiveStats: (_, _) async => {
+      'Docs.zip': ArchiveStat(size: 1, modified: when),
+    },
+    hasher: (_, _) async => 'new-hash',
+  );
+}
+
 void main() {
   Future<void> pump(
     WidgetTester tester,
@@ -333,51 +384,7 @@ void main() {
     // 一行里建出来，界面会直接卡死；而且「一个条目高得离谱」会让滚动条只能
     // 按估算高度定位，一拖就跳到底。
     const count = 1200;
-    final when = DateTime.utc(2026, 1, 1);
-    final controller = CompressTaskDetailController(
-      task: _task(),
-      snapshotStore: _MemoryStore(
-        CompressTaskSnapshot(
-          checksumPolicy: 'md5',
-          files: {
-            for (var i = 0; i < count; i++)
-              'Docs/f$i.txt': SnapshotFile(
-                size: 1,
-                modified: when,
-                checksum: 'old',
-              ),
-          },
-          archives: {
-            'Docs.zip': SnapshotArchive(
-              name: 'Docs.zip',
-              rootRelPath: 'Docs',
-              size: 1,
-              checksum: 'old',
-              modified: when,
-            ),
-          },
-        ),
-      ),
-      runService: LocalCompressRunService(
-        engine: DartArchiveEngine(useIsolate: false),
-        store: _MemoryStore(null),
-      ),
-      globalExcludes: const ExcludeRuleSet(),
-      topLevels: (_) async => _items(const ['Docs']),
-      scan: (_) async => {
-        for (var i = 0; i < count; i++)
-          'f$i.txt': FsEntry(
-            path: 'f$i.txt',
-            isDirectory: false,
-            size: 5,
-            modified: when,
-          ),
-      },
-      archiveStats: (_, _) async => {
-        'Docs.zip': ArchiveStat(size: 1, modified: when),
-      },
-      hasher: (_, _) async => 'new-hash',
-    );
+    final controller = _bigController(count);
     await controller.load();
     expect(controller.rowOf('Docs')!.changes.length, count);
 
@@ -393,6 +400,33 @@ void main() {
     );
     // 只有可见（含少量缓存区）的行被建出来，不是 1200 个。
     expect(find.byType(FileTreeRow).evaluate().length, lessThan(80));
+    controller.dispose();
+  });
+
+  testWidgets('变动文件树分页：先放一页，点加载更多再放一页', (tester) async {
+    const count = 250;
+    final controller = _bigController(count);
+    await controller.load();
+    await pump(tester, controller);
+    await tester.tap(find.byKey(const Key('compress-row-toggle-Docs')));
+    await tester.pumpAndSettle();
+
+    // 摊平后是「1 个目录行 + 250 个文件行」，一页 100 行，还剩 151 行。
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('compress-change-more-Docs')),
+      400,
+      scrollable: find.byType(Scrollable),
+    );
+    expect(find.text('加载更多（还有 151 项）'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('compress-change-more-Docs')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('compress-change-more-Docs')),
+      400,
+      scrollable: find.byType(Scrollable),
+    );
+    expect(find.text('加载更多（还有 51 项）'), findsOneWidget);
     controller.dispose();
   });
 
