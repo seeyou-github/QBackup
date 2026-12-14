@@ -349,6 +349,54 @@ void main() {
     expect(await runs.listForTask('t1'), hasLength(1));
   });
 
+  test('本地与快照一致：不拉远端列表也不传输（快路径）', () async {
+    await write('a.txt', 'abc');
+    await runner.run(_task(dir.path));
+    service.uploads.clear();
+    service.listCalls.clear();
+
+    final record = await runner.run(_task(dir.path));
+
+    expect(record.status, RunStatus.success);
+    expect(record.doneFiles, 0);
+    // 关键：本地没变，连远端列表都不拉。
+    expect(service.listCalls, isEmpty);
+    expect(service.payloads, isEmpty);
+  });
+
+  test('本地变了：重新拉远端列表并做三方比对', () async {
+    await write('a.txt', 'abc');
+    await runner.run(_task(dir.path));
+    service.uploads.clear();
+    service.listCalls.clear();
+
+    await write('a.txt', 'abcd');
+    final record = await runner.run(_task(dir.path));
+
+    expect(record.status, RunStatus.success);
+    expect(service.listCalls, isNotEmpty);
+    expect(service.payloads, ['backup/a.txt']);
+  });
+
+  test('下载方向不走快路径：即便本地与快照一致也要拉远端', () async {
+    await write('a.txt', 'abc');
+    await runner.run(_task(dir.path));
+    service.uploads.clear();
+    service.listCalls.clear();
+
+    final target = Directory('${dir.path}-download');
+    await target.create(recursive: true);
+    addTearDown(() async {
+      if (await target.exists()) await target.delete(recursive: true);
+    });
+    final record = await runner.run(
+      _task(target.path, direction: SyncDirection.remoteToLocalCopy),
+    );
+
+    expect(record.status, RunStatus.success);
+    expect(service.listCalls, isNotEmpty);
+  });
+
   test('换本地路径 + 换任务：复用同一份快照，不上传也不读盘', () async {
     await write('a.txt', 'abc');
     await write('sub/b.txt', 'de');

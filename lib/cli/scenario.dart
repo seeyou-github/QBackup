@@ -1664,30 +1664,63 @@ class ScenarioRunner {
       task.local.path,
       excludes: excludes,
     );
-    final remote = await RemoteScanner(
-      list: (path) => service.list(cfg, path),
-      excludes: excludes,
-    ).scan(task.remote.path);
-
     final store = await LocalSyncSnapshotStore.forTarget(
       config: cfg,
       targetPath: task.remote.path,
       service: service,
     );
-    final targetEntries = task.direction.isRemoteToLocal
-        ? local.entries
-        : remote.entries;
-    final snapshot = await store.loadOrColdStart(
-      targetHasPayload: targetEntries.values.any((entry) => !entry.isDirectory),
-      remotePath: task.remote.path,
-    );
+    SyncSnapshot? loaded;
+    try {
+      loaded = await store.load();
+    } on AppError catch (error) {
+      if (error.code != 'snapshot.notFound') rethrow;
+    }
     const planner = SyncPlanner();
-    final classification = planner.classify(
-      local: local.entries,
-      remote: remote.entries,
-      snapshot: snapshot.files,
-      direction: task.direction,
-    );
+    final localFiles = local.entries.values
+        .where((entry) => !entry.isDirectory)
+        .length;
+    // 与 App 的差异页保持一致：本地没有变化就不拉远端列表。
+    final fastPath =
+        loaded != null &&
+        !task.direction.isRemoteToLocal &&
+        localMatchesSnapshot(local: local.entries, snapshot: loaded.files);
+
+    final remote = fastPath
+        ? const RemoteScanResult(entries: {})
+        : await RemoteScanner(
+            list: (path) => service.list(cfg, path),
+            excludes: excludes,
+          ).scan(task.remote.path);
+    final SyncSnapshot snapshot;
+    final SyncClassification classification;
+    if (fastPath) {
+      snapshot = loaded!;
+      classification = SyncClassification(
+        decided: const [],
+        pending: const [],
+        unchanged: localFiles,
+        extras: 0,
+        statuses: const {},
+      );
+    } else {
+      final targetEntries = task.direction.isRemoteToLocal
+          ? local.entries
+          : remote.entries;
+      snapshot =
+          loaded ??
+          await store.loadOrColdStart(
+            targetHasPayload: targetEntries.values.any(
+              (entry) => !entry.isDirectory,
+            ),
+            remotePath: task.remote.path,
+          );
+      classification = planner.classify(
+        local: local.entries,
+        remote: remote.entries,
+        snapshot: snapshot.files,
+        direction: task.direction,
+      );
+    }
     var digests = const <String, String>{};
     if (classification.pending.isNotEmpty) {
       digests = await DigestBatch().run([

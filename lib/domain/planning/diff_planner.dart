@@ -139,6 +139,29 @@ class SyncClassification {
   bool get isEmpty => decided.isEmpty && pending.isEmpty && extras == 0;
 }
 
+/// 本地文件是否与快照完全一致。
+///
+/// 用于「本地没有变化就不必拉远端列表」的快路径：只比大小与秒级 mtime，口径
+/// 与 [SyncPlanner.classify] 的 3.1 命中一致；快照里还有本地已删掉的条目时
+/// 同样算差异（那种情况需要去目标端删文件）。
+///
+/// 只适用于「本地是源」的上传方向；下载方向的源在远端，不拉列表无法判断更新。
+bool localMatchesSnapshot({
+  required Map<String, FsEntry> local,
+  required Map<String, SyncEntry> snapshot,
+}) {
+  var files = 0;
+  for (final entry in local.values) {
+    if (entry.isDirectory) continue;
+    files++;
+    final known = snapshot[entry.path];
+    if (known == null) return false;
+    if (known.size != entry.size) return false;
+    if (!sameModifiedAtSecond(known.modified, entry.modified)) return false;
+  }
+  return files == snapshot.length;
+}
+
 /// 差异判定（设计文档 §5.6）。
 ///
 /// 判定基准是**远端目录级快照**，不是目标端条目的 mtime：WebDAV 上传后

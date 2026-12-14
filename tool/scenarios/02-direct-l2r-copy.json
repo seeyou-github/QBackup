@@ -41,7 +41,7 @@
       "dirs": []
     },
 
-    { "op": "log", "message": "远端被外部新增文件：复制模式同样保留" },
+    { "op": "log", "message": "远端被外部新增文件：本地没变直接跳过（复制模式本来也保留）" },
     { "op": "fs.write", "path": "${root}/dst/extra.txt", "content": "extra" },
     {
       "op": "run",

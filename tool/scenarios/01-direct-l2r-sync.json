@@ -78,13 +78,23 @@
     { "op": "fs.expect", "path": "${root}/dst/c.txt", "content": "ccc" },
     { "op": "fs.expect", "path": "${root}/dst/sub/b.txt", "exists": false },
 
-    { "op": "log", "message": "远端被外部新增文件：同步模式应删掉它" },
+    { "op": "log", "message": "本地未变：不拉远端列表，远端新增的 intruder 暂时不动" },
     { "op": "fs.write", "path": "${root}/dst/intruder.txt", "content": "x" },
-    { "op": "diff", "id": "cli-l2r-sync", "expect": { "added": 0, "deletes": 1 } },
+    { "op": "diff", "id": "cli-l2r-sync", "expect": { "added": 0, "deletes": 0 } },
     {
       "op": "run",
       "id": "cli-l2r-sync",
-      "expect": { "status": "success", "doneFiles": 0, "deletedFiles": 1 }
+      "expect": { "status": "success", "doneFiles": 0, "deletedFiles": 0 }
+    },
+    { "op": "fs.expect", "path": "${root}/dst/intruder.txt", "exists": true },
+
+    { "op": "log", "message": "本地一有变化就拉远端列表：intruder 被清掉，改动的文件上传" },
+    { "op": "fs.write", "path": "${root}/src/a.txt", "content": "aaa-v3" },
+    { "op": "diff", "id": "cli-l2r-sync", "expect": { "added": 0, "modified": 1, "deletes": 1 } },
+    {
+      "op": "run",
+      "id": "cli-l2r-sync",
+      "expect": { "status": "success", "doneFiles": 1, "deletedFiles": 1 }
     },
     { "op": "fs.expect", "path": "${root}/dst/intruder.txt", "exists": false },
     { "op": "snapshot.expect", "id": "cli-l2r-sync", "expect": { "exists": true } }

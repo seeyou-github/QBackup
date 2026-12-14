@@ -441,6 +441,25 @@ void main() {
     expect(find.text('已是最新'), findsOneWidget);
   });
 
+  testWidgets('本地与快照一致：不拉远端列表也直接显示「已是最新」', (tester) async {
+    await write(tester, 'a.txt', 'abcd');
+    final stat = await tester.runAsync(() => File('${dir.path}/a.txt').stat());
+    seedSnapshot({
+      'a.txt': SyncEntry(
+        size: 4,
+        mtime: stat!.modified.toUtc().toIso8601String(),
+        md5: 'ignored',
+      ),
+    });
+    service.listCalls.clear();
+
+    await pumpPage(tester, _task(dir.path));
+
+    expect(find.text('已是最新'), findsOneWidget);
+    // 关键：本地没变，连远端列表都不拉。
+    expect(service.listCalls, isEmpty);
+  });
+
   testWidgets('内容相同、只有 mtime 变 → 标「仅时间戳」，不算作修改', (tester) async {
     await write(tester, 'a.txt', 'abcd');
     // 快照记着同一份内容（摘要与磁盘一致），但 mtime 是很久以前

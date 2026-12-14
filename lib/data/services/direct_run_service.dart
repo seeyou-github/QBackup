@@ -297,11 +297,6 @@ class DirectRunService {
         excludes: scanExcludes,
         isCancelled: () => token.isCancelled,
       );
-      final remoteScan = await RemoteScanner(
-        list: (path) => service.list(cfg, path),
-        excludes: scanExcludes,
-        retry: _retryFactory(),
-      ).scan(task.remote.path, isCancelled: () => token.isCancelled);
       token.throwIfCancelled();
 
       // 目标目录级快照：本地 `AppData/config/Sync/` 下的 JSON，既是增量判断
@@ -316,15 +311,45 @@ class DirectRunService {
       );
       snapshotStore = createdStore;
       final store = createdStore;
-      final snapshot = await _loadSnapshot(
-        store: store,
-        local: local.entries,
-        remote: remoteScan.entries,
-        task: task,
-        // 续跑（暂停 / 中断 / 失败后继续）：远端那些文件正是本 run 自己传
-        // 的，只是还没来得及写快照。此时不能用「目标端非空」拦住。
-        resuming: checkpoint != null,
-      );
+      // 先只读本地快照（不联网）：本地与快照完全一致时，本轮没有任何活要干，
+      // 连远端文件列表都不必拉（见 [localMatchesSnapshot]）。
+      final loaded = await _tryLoadLocalSnapshot(store);
+      final localFiles = local.entries.values
+          .where((entry) => !entry.isDirectory)
+          .length;
+      final fastPath =
+          loaded != null &&
+          !task.direction.isRemoteToLocal &&
+          localMatchesSnapshot(local: local.entries, snapshot: loaded.files);
+      if (fastPath) {
+        AppLogger.instance.info('run', 'plan.fastPath', {
+          'runId': id,
+          'taskId': task.id,
+          'files': localFiles,
+        });
+      }
+
+      final remoteScan = fastPath
+          ? const RemoteScanResult(entries: {})
+          : await RemoteScanner(
+              list: (path) => service.list(cfg, path),
+              excludes: scanExcludes,
+              retry: _retryFactory(),
+            ).scan(task.remote.path, isCancelled: () => token.isCancelled);
+      token.throwIfCancelled();
+
+      final snapshot = fastPath
+          ? loaded!
+          : await _loadSnapshot(
+              store: store,
+              local: local.entries,
+              remote: remoteScan.entries,
+              task: task,
+              // 续跑（暂停 / 中断 / 失败后继续）：远端那些文件正是本 run 自己
+              // 传的，只是还没来得及写快照。此时不能用「目标端非空」拦住。
+              resuming: checkpoint != null,
+              loaded: loaded,
+            );
       token.throwIfCancelled();
 
       machine.scanOk();
@@ -332,13 +357,22 @@ class DirectRunService {
       await runs.update(record);
       phase(RunPhase.plan);
 
-      // 第一段：只读 size/mtime 的纯分类。
-      final classification = planner.classify(
-        local: local.entries,
-        remote: remoteScan.entries,
-        snapshot: snapshot.files,
-        direction: task.direction,
-      );
+      // 第一段：只读 size/mtime 的纯分类。快路径下本地与快照完全一致，
+      // 直接给出「全部未变」，不碰远端条目。
+      final classification = fastPath
+          ? SyncClassification(
+              decided: const [],
+              pending: const [],
+              unchanged: localFiles,
+              extras: 0,
+              statuses: const {},
+            )
+          : planner.classify(
+              local: local.entries,
+              remote: remoteScan.entries,
+              snapshot: snapshot.files,
+              direction: task.direction,
+            );
 
       // 第二段：3.3 的候选（size 没变、mtime 变了）必须读一遍内容才能定论。
       // 这段没有网络开销，但可能有大量磁盘读，所以走独立的并发批处理，并把
@@ -422,6 +456,8 @@ class DirectRunService {
         'bytes': plannedBytes,
         'hasChanges': plan.hasChanges,
         'snapshotWrite': plan.needsSnapshotWrite,
+        // 本地与快照一致，本轮没有拉远端列表。
+        'fastPath': fastPath,
       });
       machine.planOk(hasChanges: plan.hasChanges, mode: task.mode);
       record = record.copyWith(
@@ -891,9 +927,21 @@ class DirectRunService {
     );
   }
 
+  /// 只读本地快照：没有就返回 null（不触发「目标端是否为空」的判定）。
+  ///
+  /// 用于在拉远端列表之前判断「本地是否真的变了」；有旧远端快照时会顺带导入。
+  Future<SyncSnapshot?> _tryLoadLocalSnapshot(SyncSnapshotStorage store) async {
+    try {
+      return await store.load();
+    } on AppError catch (error) {
+      if (error.code == 'snapshot.notFound') return null;
+      rethrow;
+    }
+  }
+
   /// 加载快照并做三态判定。
   ///
-  /// 判定本体在 [SyncSnapshotStore.loadOrColdStart]（预览页用同一份逻辑）：
+  /// 判定本体在 [SyncSnapshotStorage.loadOrColdStart]（预览页用同一份逻辑）：
   /// - 目标端没有任何用户文件：冷启动，允许全量上传并写快照；
   /// - 目标端有文件但没有快照：**报错停止**——此时按 3.4 的规则远端文件会
   ///   全被判成「多余」而删光，必须让用户自己决定怎么处理；
@@ -908,7 +956,10 @@ class DirectRunService {
     required Map<String, FsEntry> remote,
     required Task task,
     bool resuming = false,
+    SyncSnapshot? loaded,
   }) async {
+    // 调用方已经只读加载过本地快照：直接用，不必再问一次「目标端是否为空」。
+    if (loaded != null) return loaded;
     final target = task.direction.isRemoteToLocal ? local : remote;
     final payload = target.values.where((entry) => !entry.isDirectory).length;
     try {

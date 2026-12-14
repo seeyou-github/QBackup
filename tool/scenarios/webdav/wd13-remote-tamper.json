@@ -33,7 +33,7 @@
       "expect": { "count": 3, "sizes": { "keep.txt": 4, "gone.txt": 8, "mod.txt": 8 } }
     },
 
-    { "op": "log", "message": "模拟外部工具：删掉一个远端文件，把另一个改成不同长度" },
+    { "op": "log", "message": "模拟外部工具：删掉一个远端文件，把另一个改成不同长度；本地未变时不会去校验远端，先推一下本地 mtime 触发完整比对" },
     { "op": "remote.delete", "id": "wd13", "path": "gone.txt" },
     { "op": "fs.write", "path": "${root}/tamper/mod.txt", "content": "zz" },
     {
@@ -42,6 +42,7 @@
       "local": "${root}/tamper/mod.txt",
       "remote": "mod.txt"
     },
+    { "op": "fs.touch", "path": "${root}/src/mod.txt", "seconds": 60 },
 
     { "op": "log", "message": "运行应当把两处都修回来，未被动过的文件一个字节都不传" },
     { "op": "log.mark", "name": "repair" },

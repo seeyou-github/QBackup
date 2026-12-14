@@ -98,10 +98,6 @@ final diffProvider = FutureProvider.autoDispose.family<DiffSnapshot, Task>((
     excludes: excludes,
     isCancelled: () => token.isCancelled,
   );
-  final remoteScan = await RemoteScanner(
-    list: (path) => service.list(cfg, path),
-    excludes: excludes,
-  ).scan(task.remote.path, isCancelled: () => token.isCancelled);
 
   // 与 DirectRunService 走同一条判定链路（快照三态 + 分类 + 摘要 + 收口），
   // 否则预览与实际执行会得出相反结论：WebDAV 上传后 mtime 是服务器时间，
@@ -111,16 +107,64 @@ final diffProvider = FutureProvider.autoDispose.family<DiffSnapshot, Task>((
     targetPath: task.remote.path,
     service: service,
   );
+  SyncSnapshot? loaded;
+  try {
+    loaded = await store.load();
+  } on AppError catch (error) {
+    if (error.code != 'snapshot.notFound') rethrow;
+  }
+  const planner = SyncPlanner();
+
+  // 本地没有变化就不必拉远端列表：直接返回「全部未变」。下载方向的源在远端，
+  // 不能走这条快路径（不拉列表就无法知道远端有没有更新）。
+  if (loaded != null &&
+      !task.direction.isRemoteToLocal &&
+      localMatchesSnapshot(local: local.entries, snapshot: loaded.files)) {
+    final files = local.entries.values
+        .where((entry) => !entry.isDirectory)
+        .length;
+    final plan = planner.plan(
+      classification: SyncClassification(
+        decided: const [],
+        pending: const [],
+        unchanged: files,
+        extras: 0,
+        statuses: const {},
+      ),
+      digests: const {},
+      local: local.entries,
+      remote: const {},
+      direction: task.direction,
+      maxDelete: task.maxDelete,
+    );
+    return DiffSnapshot(
+      plan: plan,
+      sizes: {
+        for (final entry in local.entries.values)
+          if (!entry.isDirectory) entry.path: entry.size,
+      },
+      excludedFiles: local.excludedFiles,
+      direction: task.direction,
+    );
+  }
+
+  final remoteScan = await RemoteScanner(
+    list: (path) => service.list(cfg, path),
+    excludes: excludes,
+  ).scan(task.remote.path, isCancelled: () => token.isCancelled);
   final targetEntries = task.direction.isRemoteToLocal
       ? local.entries
       : remoteScan.entries;
-  final snapshot = await store.loadOrColdStart(
-    targetHasPayload: targetEntries.values.any((entry) => !entry.isDirectory),
-    remotePath: task.remote.path,
-  );
+  final snapshot =
+      loaded ??
+      await store.loadOrColdStart(
+        targetHasPayload: targetEntries.values.any(
+          (entry) => !entry.isDirectory,
+        ),
+        remotePath: task.remote.path,
+      );
   token.throwIfCancelled();
 
-  const planner = SyncPlanner();
   final classification = planner.classify(
     local: local.entries,
     remote: remoteScan.entries,
