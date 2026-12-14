@@ -1704,6 +1704,24 @@ class AppLocalizationsEn extends AppLocalizations {
       'The archive is missing from the output folder';
 
   @override
+  String compressFailFile(String path) {
+    return 'File: $path';
+  }
+
+  @override
+  String compressFailReason(String reason) {
+    return 'Reason: $reason';
+  }
+
+  @override
+  String get compressFailReasonUnknown => 'Unknown reason';
+
+  @override
+  String compressFailMore(int count) {
+    return '$count more not listed';
+  }
+
+  @override
   String get compressRunCancelled => 'Cancelled';
 
   @override

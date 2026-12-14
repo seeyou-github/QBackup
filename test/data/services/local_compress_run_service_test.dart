@@ -162,6 +162,29 @@ void main() {
     );
   });
 
+  test('源文件读不了：结果带上具体文件与原因', () async {
+    final entries = await scan();
+    final first = plan(entries, null);
+    // 扫描之后把源文件删掉，压缩时打不开：等价于「被别的程序独占」。
+    File('${root.path}/src/Docs/a.txt').deleteSync();
+
+    final result = await service.run(
+      task: task,
+      plan: first,
+      entries: entries,
+      snapshot: CompressTaskSnapshot.empty,
+    );
+
+    final failed = result.failed.single;
+    expect(failed.rootRelPath, 'Docs');
+    expect(failed.ok, isFalse);
+    expect(failed.errorCode, 'archive.io');
+    expect(failed.errorPath, endsWith('a.txt'));
+    expect(failed.errorMessage, isNotEmpty);
+    // 一个包失败不影响另一个根：Pics 照常出包。
+    expect(File(outPath('Pics.zip')).existsSync(), isTrue);
+  });
+
   test('只重压有变动的根，另一个根不动', () async {
     final entries = await scan();
     await service.run(

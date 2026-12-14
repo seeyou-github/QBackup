@@ -7,6 +7,7 @@ import '../../../core/logging/app_logger.dart';
 import '../../../core/widgets/app_alert.dart';
 import '../../../core/widgets/file_tree.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../data/services/local_compress_run_service.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/compress_task_planner.dart';
 import '../../../l10n/generated/app_localizations.dart';
@@ -131,8 +132,42 @@ class _CompressTaskDetailPageState
     ref.invalidate(latestRunProvider(widget.task.id));
     // 成功静默（状态已经直接落在表格里）；失败必须让人看见。
     if (outcome == null || outcome.ok) return;
-    showAppAlert(context, l10n.compressDetailFailed(outcome.failed.length));
+    showAppAlert(context, _failureDetail(l10n, outcome));
   }
+
+  /// 失败弹框正文：先说几个失败了，再逐条给出「哪个文件夹 / 哪个文件 / 为什么」。
+  ///
+  /// 只说「1 项处理失败」等于什么都没说——用户没法知道该关掉哪个程序。
+  /// 失败项多时只列前几条，其余折算成一句，避免弹框变成一屏日志。
+  String _failureDetail(AppLocalizations l10n, CompressTaskRunResult outcome) {
+    final failed = outcome.failed;
+    final lines = <String>[l10n.compressDetailFailed(failed.length)];
+    for (final item in failed.take(_failedItemsShown)) {
+      lines.add('');
+      // 一行 = 一个一级子文件夹（或根目录散文件），名字就是用户看到的那个。
+      lines.add(item.rootRelPath);
+      final path = item.errorPath;
+      if (path != null && path.isNotEmpty) {
+        lines.add(l10n.compressFailFile(path));
+      }
+      final reason = item.errorMessage;
+      lines.add(
+        l10n.compressFailReason(
+          (reason != null && reason.trim().isNotEmpty)
+              ? reason.trim()
+              : l10n.compressFailReasonUnknown,
+        ),
+      );
+    }
+    if (failed.length > _failedItemsShown) {
+      lines.add('');
+      lines.add(l10n.compressFailMore(failed.length - _failedItemsShown));
+    }
+    return lines.join('\n');
+  }
+
+  /// 弹框里最多逐条列几项失败（再多就该去看日志了）。
+  static const _failedItemsShown = 3;
 
   /// 窄屏（手机）的紧凑布局：表格隐藏序号列，状态/操作列收窄。
   bool get _compact => MediaQuery.sizeOf(context).width < 720;

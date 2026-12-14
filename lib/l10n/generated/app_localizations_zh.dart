@@ -1659,6 +1659,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compressDetailArchiveMissingHint => '压缩包不在保存文件夹里';
 
   @override
+  String compressFailFile(String path) {
+    return '文件：$path';
+  }
+
+  @override
+  String compressFailReason(String reason) {
+    return '原因：$reason';
+  }
+
+  @override
+  String get compressFailReasonUnknown => '未知原因';
+
+  @override
+  String compressFailMore(int count) {
+    return '还有 $count 项未列出';
+  }
+
+  @override
   String get compressRunCancelled => '已取消';
 
   @override

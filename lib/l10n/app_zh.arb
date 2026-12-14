@@ -993,6 +993,31 @@
   "compressDetailEmptyBody": "点右上角「编辑」，选择要压缩的文件夹。",
   "compressDetailFirstRun": "首次压缩：还没有历史快照，全部重新压缩。",
   "compressDetailArchiveMissingHint": "压缩包不在保存文件夹里",
+  "compressFailFile": "文件：{path}",
+  "@compressFailFile": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "compressFailReason": "原因：{reason}",
+  "@compressFailReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "compressFailReasonUnknown": "未知原因",
+  "compressFailMore": "还有 {count} 项未列出",
+  "@compressFailMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "compressRunCancelled": "已取消",
   "compressOpenFailed": "打不开这个文件夹",
   "remoteNewFolder": "新建文件夹",

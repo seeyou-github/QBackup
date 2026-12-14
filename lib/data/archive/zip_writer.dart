@@ -143,7 +143,7 @@ class ZipWriter {
         var entryBytes = 0;
         var sinceCancelCheck = 0;
         final source = CountingInputStream(
-          InputFileStream(plan.srcPath),
+          _openSource(plan),
           onBytes: (delta) {
             entryBytes += delta;
             overallBytes += delta;
@@ -169,7 +169,18 @@ class ZipWriter {
           storedEntries++;
         }
 
-        encoder.add(entry, autoClose: true);
+        try {
+          encoder.add(entry, autoClose: true);
+        } on FileSystemException catch (error) {
+          // 读到一半被删/被锁（Windows 的共享冲突、文件消失）：带上源文件路径
+          // 往上抛。整包会因此作废，但用户至少要能看出是哪个文件坏了事。
+          throw AppError(
+            AppErrorCategory.disk,
+            code: 'archive.io',
+            message: error.osError?.message ?? error.message,
+            path: plan.srcPath,
+          );
+        }
 
         filesDone++;
         emit(
@@ -229,6 +240,23 @@ class ZipWriter {
       rethrow;
     } finally {
       stopwatch.stop();
+    }
+  }
+
+  /// 打开源文件；打不开就把「哪个文件、为什么」一起报上去。
+  ///
+  /// Windows 上被别的进程独占的文件会抛共享冲突（错误码 32），只报「读盘
+  /// 失败」等于什么都没说——用户需要知道是哪个文件挡住了这次压缩。
+  static InputFileStream _openSource(ZipEntryPlan plan) {
+    try {
+      return InputFileStream(plan.srcPath);
+    } on FileSystemException catch (error) {
+      throw AppError(
+        AppErrorCategory.disk,
+        code: 'archive.io',
+        message: error.osError?.message ?? error.message,
+        path: plan.srcPath,
+      );
     }
   }
 

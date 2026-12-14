@@ -43,10 +43,17 @@ AppError mapArchiveError(Object error, {String? path}) {
     final category = code == 5 || code == 13
         ? AppErrorCategory.permission
         : AppErrorCategory.disk;
+    // 出问题的文件优先：压缩读源文件失败时 `error.path` 是那个被占用的文件，
+    // 而调用方传进来的 [path] 是产物路径——拿产物路径当答案只会把人带偏。
+    final source = error.path;
+    final location = (source != null && source.isNotEmpty) ? source : path;
     return AppError(
       category,
       code: 'archive.io',
-      message: '${error.message}: ${path ?? error.path ?? ''}',
+      // osError.message 才是「另一个程序正在使用此文件」这类能读懂的原因；
+      // error.message 只是 Dart 自己的 "Cannot open file"。
+      message: error.osError?.message ?? error.message,
+      path: location,
     );
   }
   return AppError(

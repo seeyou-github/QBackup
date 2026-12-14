@@ -24,6 +24,8 @@ class CompressItemResult {
     this.deleted = const [],
     this.ok = true,
     this.errorCode,
+    this.errorPath,
+    this.errorMessage,
   });
 
   final String rootRelPath;
@@ -43,6 +45,14 @@ class CompressItemResult {
 
   final bool ok;
   final String? errorCode;
+
+  /// 失败时具体是哪个文件出的问题（被独占占用、没权限……）。
+  ///
+  /// 为空表示定位不到单个文件（缺口令、整行级别的错误）。
+  final String? errorPath;
+
+  /// 失败原因，取自 OS 或底层异常，直接给人看。
+  final String? errorMessage;
 }
 
 class CompressTaskRunResult {
@@ -166,12 +176,15 @@ class LocalCompressRunService {
             'root': row.rootRelPath,
             'code': error.code ?? '',
             'message': error.message ?? '',
+            'path': error.path ?? '',
           });
           final result = CompressItemResult(
             rootRelPath: row.rootRelPath,
             action: row.action,
             ok: false,
             errorCode: error.code ?? 'compress.itemFailed',
+            errorPath: error.path,
+            errorMessage: error.message,
           );
           results.add(result);
           onItem?.call(index, result);
@@ -188,6 +201,7 @@ class LocalCompressRunService {
             action: row.action,
             ok: false,
             errorCode: 'compress.itemFailed',
+            errorMessage: '$error',
           );
           results.add(result);
           onItem?.call(index, result);
@@ -356,7 +370,8 @@ class LocalCompressRunService {
       throw AppError(
         AppErrorCategory.disk,
         code: 'compress.copyFailed',
-        message: '${error.message}: $sourcePath',
+        message: error.osError?.message ?? error.message,
+        path: sourcePath,
       );
     }
     final targetStat = await _statOrThrow(target, target.path);
@@ -426,7 +441,8 @@ class LocalCompressRunService {
       throw AppError(
         AppErrorCategory.disk,
         code: 'compress.copyFailed',
-        message: '${error.message}: $path',
+        message: error.osError?.message ?? error.message,
+        path: path,
       );
     }
   }

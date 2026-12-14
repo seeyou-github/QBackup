@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../core/errors/app_error.dart';
+import '../../core/logging/app_logger.dart';
 import '../models/archive.dart';
 import '../models/compress_config.dart';
 import '../models/fs_entry.dart';
@@ -406,9 +407,23 @@ class CompressRunService {
         );
       } on AppError catch (error) {
         if (error.category == AppErrorCategory.cancelled) rethrow;
+        // 以前这里什么都不记，出问题只能靠猜。带上 code/message/path，
+        // 至少日志里能看出是哪个文件挡住了压缩。
+        AppLogger.instance.warn('run', 'compress.artifactFailed', {
+          'taskId': task.id,
+          'artifact': artifact.artifactName,
+          'code': error.code ?? '',
+          'message': error.message ?? '',
+          'path': error.path ?? '',
+        });
         failed.add(artifact.artifactName);
         onArtifact?.call(artifact.artifactName, false);
-      } catch (_) {
+      } catch (error) {
+        AppLogger.instance.warn('run', 'compress.artifactCrashed', {
+          'taskId': task.id,
+          'artifact': artifact.artifactName,
+          'error': '$error',
+        });
         failed.add(artifact.artifactName);
         onArtifact?.call(artifact.artifactName, false);
       }

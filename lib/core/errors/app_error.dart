@@ -15,11 +15,23 @@ enum AppErrorCategory {
 }
 
 class AppError implements Exception {
-  const AppError(this.category, {this.code, this.message, this.retryAfter});
+  const AppError(
+    this.category, {
+    this.code,
+    this.message,
+    this.retryAfter,
+    this.path,
+  });
 
   final AppErrorCategory category;
   final String? code;
   final String? message;
+
+  /// 出事的具体文件/目录（绝对或相对路径）。
+  ///
+  /// 压缩时「哪个文件读不了」只能靠它说清楚：`code` 只说得出「读盘失败」，
+  /// 用户拿这个信息完全没法行动。没有明确落点时留空。
+  final String? path;
 
   /// 服务端建议的重试等待（429 `Retry-After`）。
   final Duration? retryAfter;
@@ -47,6 +59,7 @@ class AppError implements Exception {
   String toString() {
     final suffix = code == null ? '' : ': $code';
     final detail = message == null ? '' : ' ($message)';
-    return 'AppError(${category.name})$suffix$detail';
+    final where = (path == null || path!.isEmpty) ? '' : ' @ $path';
+    return 'AppError(${category.name})$suffix$detail$where';
   }
 }

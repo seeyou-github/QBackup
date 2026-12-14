@@ -9,6 +9,7 @@ import 'package:qbackup/data/archive/archive_engine.dart';
 import 'package:qbackup/data/local/compress_snapshot_database.dart';
 import 'package:qbackup/data/local/compress_task_snapshot_store.dart';
 import 'package:qbackup/data/services/local_compress_run_service.dart';
+import 'package:qbackup/domain/models/archive.dart';
 import 'package:qbackup/domain/models/compress_config.dart';
 import 'package:qbackup/domain/models/compress_task_snapshot.dart';
 import 'package:qbackup/domain/models/fs_entry.dart';
@@ -17,6 +18,7 @@ import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/planning/compress_task_planner.dart';
 import 'package:qbackup/domain/rules/rule_codec.dart';
+import 'package:qbackup/domain/run/cancellation.dart';
 import 'package:qbackup/features/compress_tasks/application/compress_task_detail_controller.dart';
 import 'package:qbackup/features/compress_tasks/presentation/compress_task_detail_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
@@ -149,14 +151,17 @@ CompressTaskDetailController _controller({
     'Gone.zip': ArchiveStat(size: 1),
   },
   Task? task,
+  LocalCompressRunService? runService,
 }) => CompressTaskDetailController(
   task: task ?? _task(),
   snapshotStore: _MemoryStore(snapshot),
-  // 页面测试不触发执行，引擎不会被真正用上。
-  runService: LocalCompressRunService(
-    engine: DartArchiveEngine(useIsolate: false),
-    store: _MemoryStore(null),
-  ),
+  runService:
+      runService ??
+      LocalCompressRunService(
+        // 页面测试默认不触发执行，引擎不会被真正用上。
+        engine: DartArchiveEngine(useIsolate: false),
+        store: _MemoryStore(null),
+      ),
   globalExcludes: const ExcludeRuleSet(),
   // 列一级子项必须注入：默认实现走真实 dart:io，而 testWidgets 的 FakeAsync
   // 里真实 IO 不会完成，测试会一直等到 10 分钟超时。
@@ -173,6 +178,43 @@ CompressTaskDetailController _controller({
   archiveStats: (_, _) async => archives,
   hasher: (_, _) async => 'hash',
 );
+
+/// 执行必失败的 run service：模拟源文件被别的程序独占（Windows 共享冲突）。
+///
+/// 页面测试不碰真实 IO（FakeAsync 里会挂住），所以直接给出「一行失败」的结果，
+/// 只验证弹框能不能把文件夹、具体文件与原因说清楚。
+class _FailingRunService extends LocalCompressRunService {
+  _FailingRunService()
+    : super(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: _MemoryStore(null),
+      );
+
+  @override
+  Future<CompressTaskRunResult> run({
+    required Task task,
+    required CompressTaskPlan plan,
+    required Map<String, FsEntry> entries,
+    required CompressTaskSnapshot snapshot,
+    String? password,
+    CancellationToken? cancel,
+    void Function(int index, String rootRelPath)? onItemStart,
+    void Function(int index, CompressItemResult result)? onItem,
+    void Function(int index, ArchiveProgress progress, String name)?
+    onArchiveProgress,
+  }) async => CompressTaskRunResult(
+    items: const [
+      CompressItemResult(
+        rootRelPath: 'Docs',
+        action: CompressRowAction.compress,
+        ok: false,
+        errorCode: 'archive.io',
+        errorPath: r'D:\src\Docs\busy.sqlite',
+        errorMessage: '另一个程序正在使用此文件，进程无法访问。',
+      ),
+    ],
+  );
+}
 
 void main() {
   Future<void> pump(
@@ -701,6 +743,28 @@ void main() {
     await tester.tap(find.byKey(const Key('compress-row-toggle-note.txt')));
     await tester.pumpAndSettle();
     expect(find.text('没有需要处理的变动'), findsNothing);
+    controller.dispose();
+  });
+
+  testWidgets('执行失败时弹框说清哪个文件、什么原因', (tester) async {
+    final controller = _controller(
+      snapshot: _snapshot(),
+      runService: _FailingRunService(),
+    );
+    await controller.load();
+    await pump(tester, controller);
+
+    await tester.tap(find.byKey(const Key('compress-detail-run')));
+    await tester.pumpAndSettle();
+
+    // 只说「1 项处理失败」用户没法行动：必须给出文件夹、具体文件与 OS 原因。
+    expect(find.textContaining('1 项处理失败'), findsOneWidget);
+    expect(find.textContaining('Docs'), findsWidgets);
+    expect(find.textContaining(r'D:\src\Docs\busy.sqlite'), findsOneWidget);
+    expect(find.textContaining('另一个程序正在使用此文件'), findsOneWidget);
+    // 点掉：同一时刻只留一个提示框，不关掉会挡住后面用例的弹框。
+    await tester.tap(find.byKey(const Key('app-alert-ok')));
+    await tester.pumpAndSettle();
     controller.dispose();
   });
 

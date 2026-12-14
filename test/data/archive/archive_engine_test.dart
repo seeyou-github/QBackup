@@ -162,6 +162,28 @@ void main() {
       expect(File(output).existsSync(), isFalse);
     });
 
+    test('源文件读不了时错误里带上具体文件与原因', () async {
+      // 被独占占用的文件在 OS 层就是「打开失败」，用「打开前被删掉」来复现
+      // 同一条路径：报错必须说得出是哪个文件，否则用户无从下手。
+      final file = await writeSource('busy.txt', 'locked');
+      final plan = planFor(file, 'busy.txt');
+      await file.delete();
+      final output = '${root.path}/out/busy.zip';
+
+      await expectLater(
+        ZipWriter(onProgress: (_) {})
+            .write(ZipRequest(entries: [plan], outputPath: output)),
+        throwsA(
+          isA<AppError>()
+              .having((e) => e.code, 'code', 'archive.io')
+              .having((e) => e.path, 'path', file.path)
+              .having((e) => (e.message ?? '').isNotEmpty, 'message', isTrue),
+        ),
+      );
+      expect(File('$output.partial').existsSync(), isFalse);
+      expect(File(output).existsSync(), isFalse);
+    });
+
     test('password protects entries with AES-256', () async {
       final file = await writeSource('secret.txt', 'top secret payload');
       final output = '${root.path}/out/secret.zip';
@@ -275,6 +297,28 @@ void main() {
 
       expect(outcome.entryCount, 1);
       expect(await engine.test(output), isTrue);
+    });
+
+    test('isolate 里失败也要带上源文件路径', () async {
+      // 压缩默认在后台 isolate 里跑：错误对象得跨 isolate 传回来，
+      // 路径丢了的话界面又只剩「读盘失败」。
+      final file = await writeSource('iso-busy.txt', 'locked');
+      final plan = planFor(file, 'iso-busy.txt');
+      await file.delete();
+
+      await expectLater(
+        DartArchiveEngine().run(
+          ZipRequest(
+            entries: [plan],
+            outputPath: '${root.path}/out/iso-busy.zip',
+          ),
+        ),
+        throwsA(
+          isA<AppError>()
+              .having((e) => e.code, 'code', 'archive.io')
+              .having((e) => e.path, 'path', file.path),
+        ),
+      );
     });
 
     test('test() returns false for a wrong password', () async {

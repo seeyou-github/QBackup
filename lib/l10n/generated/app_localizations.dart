@@ -3104,6 +3104,30 @@ abstract class AppLocalizations {
   /// **'压缩包不在保存文件夹里'**
   String get compressDetailArchiveMissingHint;
 
+  /// No description provided for @compressFailFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件：{path}'**
+  String compressFailFile(String path);
+
+  /// No description provided for @compressFailReason.
+  ///
+  /// In zh, this message translates to:
+  /// **'原因：{reason}'**
+  String compressFailReason(String reason);
+
+  /// No description provided for @compressFailReasonUnknown.
+  ///
+  /// In zh, this message translates to:
+  /// **'未知原因'**
+  String get compressFailReasonUnknown;
+
+  /// No description provided for @compressFailMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'还有 {count} 项未列出'**
+  String compressFailMore(int count);
+
   /// No description provided for @compressRunCancelled.
   ///
   /// In zh, this message translates to:

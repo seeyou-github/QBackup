@@ -974,6 +974,31 @@
   },
   "compressDetailFirstRun": "First run: no snapshot yet, everything is compressed.",
   "compressDetailArchiveMissingHint": "The archive is missing from the output folder",
+  "compressFailFile": "File: {path}",
+  "@compressFailFile": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "compressFailReason": "Reason: {reason}",
+  "@compressFailReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "compressFailReasonUnknown": "Unknown reason",
+  "compressFailMore": "{count} more not listed",
+  "@compressFailMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "compressRunCancelled": "Cancelled",
   "compressOpenFailed": "Could not open this folder",
   "remoteNewFolder": "New folder",

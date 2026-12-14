@@ -136,6 +136,7 @@ class DartArchiveEngine implements ArchiveEngine {
               message.category,
               code: message.code,
               message: message.message,
+              path: message.path,
             ),
           );
         }
@@ -235,11 +236,14 @@ class _ZipTask {
 /// 可跨 Isolate 传递的错误描述（[AppError] 本身没有序列化约束，
 /// 这里显式拆成字段，避免依赖对象复制的实现细节）。
 class _IsolateFailure {
-  const _IsolateFailure(this.category, this.code, this.message);
+  const _IsolateFailure(this.category, this.code, this.message, this.path);
 
   final AppErrorCategory category;
   final String? code;
   final String? message;
+
+  /// 出问题的具体文件：跨 isolate 后也要能说出「哪个文件读不了」。
+  final String? path;
 }
 
 Future<void> _zipIsolateMain(_ZipTask task) async {
@@ -249,6 +253,13 @@ Future<void> _zipIsolateMain(_ZipTask task) async {
     send.send(outcome);
   } catch (error) {
     final mapped = mapArchiveError(error, path: task.request.outputPath);
-    send.send(_IsolateFailure(mapped.category, mapped.code, mapped.message));
+    send.send(
+      _IsolateFailure(
+        mapped.category,
+        mapped.code,
+        mapped.message,
+        mapped.path,
+      ),
+    );
   }
 }
