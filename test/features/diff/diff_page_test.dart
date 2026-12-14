@@ -251,11 +251,10 @@ void main() {
     // 摊平 = 1 个目录行 + 120 个文件行；先放一页 100 行，再加一条「加载更多」。
     expect(_listItemCount(tester), 101);
 
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('diff-load-more')),
-      400,
-      scrollable: find.byType(Scrollable),
-    );
+    // scrollUntilVisible 只要露一条边就算数，按钮中心可能还落在 body 可视区
+    // 之外（AppBar 占掉了上面一截）；ensureVisible 会把它滚到视口中间。
+    await tester.ensureVisible(find.byKey(const Key('diff-load-more')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('diff-load-more')));
     await tester.pumpAndSettle();
 

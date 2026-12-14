@@ -412,19 +412,15 @@ void main() {
     await tester.pumpAndSettle();
 
     // 摊平后是「1 个目录行 + 250 个文件行」，一页 100 行，还剩 151 行。
-    await tester.scrollUntilVisible(
+    await tester.ensureVisible(
       find.byKey(const Key('compress-change-more-Docs')),
-      400,
-      scrollable: find.byType(Scrollable),
     );
     expect(find.text('加载更多（还有 151 项）'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('compress-change-more-Docs')));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
+    await tester.ensureVisible(
       find.byKey(const Key('compress-change-more-Docs')),
-      400,
-      scrollable: find.byType(Scrollable),
     );
     expect(find.text('加载更多（还有 51 项）'), findsOneWidget);
     controller.dispose();

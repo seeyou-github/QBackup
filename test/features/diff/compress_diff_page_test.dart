@@ -134,7 +134,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const Key('compress-row-Camera/f119.jpg')), findsNothing);
-    final more = find.byKey(const Key('compress-diff-more-Camera'));
+    final more = find.byKey(const Key('compress-diff-more-Camera.zip'));
     expect(more, findsOneWidget);
     expect(find.textContaining('还有 20 项'), findsOneWidget);
 
@@ -147,7 +147,10 @@ void main() {
       find.byKey(const Key('compress-row-Camera/f119.jpg')),
       findsOneWidget,
     );
-    expect(find.byKey(const Key('compress-diff-more-Camera')), findsNothing);
+    expect(
+      find.byKey(const Key('compress-diff-more-Camera.zip')),
+      findsNothing,
+    );
   });
 
   testWidgets('首次运行：产物分组、首次提示与新增计数', (tester) async {

@@ -471,9 +471,8 @@ class _CompressTaskDetailPageState
       if (!_expanded.contains(root)) continue;
 
       lines.add(_ChangesHeaderLine(count: row.changes.length));
-      if (row.changes.isEmpty) {
-        lines.add(const _NoteLine(_NoteKind.noChanges));
-      } else {
+      // 空变动时表头已经写了「没有需要处理的变动」，别再加一行同样的字。
+      if (row.changes.isNotEmpty) {
         final changes = _changeLinesFor(row);
         // 变动文件可能上万条：先给一页，剩下的点「加载更多」再放。
         // 与编辑页的树同一套手感（一页 100 行）。

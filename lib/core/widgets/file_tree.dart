@@ -287,15 +287,21 @@ class FileTreeLoadMoreRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    return Container(
-      color: background,
-      padding: EdgeInsets.fromLTRB(indent, 0, 12, bottomPadding),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          icon: const Icon(Icons.expand_more, size: 18),
-          label: Text(l10n.compressLoadMore(remaining)),
-          onPressed: onPressed,
+    // 按钮靠左，但整行都是「点这里加载」的暗示；让整行都能点，点击测试与
+    // 鼠标操作才不会落在按钮右边的空白上白点一次。按钮自身仍保留，语义与
+    // 键盘焦点都不丢。
+    return GestureDetector(
+      onTap: onPressed,
+      child: Container(
+        color: background,
+        padding: EdgeInsets.fromLTRB(indent, 0, 12, bottomPadding),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            icon: const Icon(Icons.expand_more, size: 18),
+            label: Text(l10n.compressLoadMore(remaining)),
+            onPressed: onPressed,
+          ),
         ),
       ),
     );

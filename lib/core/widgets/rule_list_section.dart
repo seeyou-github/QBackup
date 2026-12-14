@@ -78,19 +78,22 @@ class RuleListSection extends StatelessWidget {
               : ListView.builder(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   itemCount: rules.length,
-                  itemBuilder: (context, index) => InkWell(
-                    key: Key('rule-$scope-$index'),
-                    onLongPress: () => onEdit(index),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 7,
-                      ),
-                      // 规则现在常是 `A/B/C` 这种路径，一行放不下时尾部被截掉
-                      // 正好截掉最关键的文件名，所以补一个悬停/长按看全文。
-                      child: Tooltip(
-                        message: rules[index],
-                        waitDuration: const Duration(milliseconds: 500),
+                  itemBuilder: (context, index) => Tooltip(
+                    // 规则现在常是 `A/B/C` 这种路径，一行放不下时尾部被截掉
+                    // 正好截掉最关键的文件名，所以补一个悬停看全文。
+                    //
+                    // Tooltip 必须包在 InkWell 外面：它自己也吃长按手势，
+                    // 放在里面会把「长按编辑规则」抢走（弹框根本出不来）。
+                    message: rules[index],
+                    waitDuration: const Duration(milliseconds: 500),
+                    child: InkWell(
+                      key: Key('rule-$scope-$index'),
+                      onLongPress: () => onEdit(index),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
                         child: Text(
                           rules[index],
                           maxLines: 1,
