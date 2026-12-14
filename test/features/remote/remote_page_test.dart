@@ -264,7 +264,8 @@ void main() {
     await pumpPage(tester);
 
     expect(find.byKey(const Key('remote-quota')), findsOneWidget);
-    expect(find.text('总 100 GB · 剩余 60 GB'), findsOneWidget);
+    // formatBytes 对小于 100 的值保留一位小数：60 GB → 60.0 GB。
+    expect(find.text('总 100 GB · 剩余 60.0 GB'), findsOneWidget);
   });
 
   testWidgets('服务端不报配额时不显示空间信息', (tester) async {
