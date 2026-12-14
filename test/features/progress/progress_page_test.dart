@@ -11,12 +11,14 @@ import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/run/progress.dart';
 import 'package:qbackup/features/progress/application/transfer_tasks_controller.dart';
 import 'package:qbackup/features/progress/application/run_controller.dart';
+import 'package:qbackup/features/progress/application/task_queue_controller.dart';
 import 'package:qbackup/features/progress/presentation/progress_page.dart';
 import 'package:qbackup/features/compress_tasks/application/compress_task_runner.dart';
 import 'package:qbackup/features/tasks/application/task_run_result.dart';
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
+import '../../support/fake_task_queue.dart';
 import '../../support/localization_delegates.dart';
 import '../../support/memory_run_repository.dart';
 import '../../support/tmp_config.dart';
@@ -137,6 +139,7 @@ void main() {
     _FakeRunController fake, {
     _FakeTransferTasksController? transfers,
     _FakeCompressRunner? compressRunner,
+    FakeTaskQueueController? queue,
   }) async {
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1;
@@ -159,6 +162,9 @@ void main() {
                 _FakeTransferTasksController(
                   const TransferTasksState(loaded: true),
                 ),
+          ),
+          taskQueueProvider.overrideWith(
+            () => queue ?? FakeTaskQueueController(),
           ),
         ],
         child: MaterialApp(
@@ -216,7 +222,8 @@ void main() {
       ],
     );
     final fake = _FakeRunController(controllerState);
-    await pumpPage(tester, fake);
+    final queue = FakeTaskQueueController();
+    await pumpPage(tester, fake, queue: queue);
 
     expect(find.text('照片备份 · 传输'), findsOneWidget);
     expect(find.text('2/4 个文件'), findsOneWidget);
@@ -234,7 +241,7 @@ void main() {
     expect(find.text('失败：b.txt'), findsOneWidget);
 
     await tester.tap(find.text('取消运行'));
-    expect(fake.cancelCalls, 1);
+    expect(queue.cancelCalls, 1);
   });
 
   testWidgets('同步任务不摆日志下拉框', (tester) async {
@@ -276,10 +283,12 @@ void main() {
         doneBytes: 2048,
       ),
     );
+    final queue = FakeTaskQueueController();
     await pumpPage(
       tester,
       _FakeRunController(const RunViewState()),
       compressRunner: runner,
+      queue: queue,
     );
 
     // 标题 = 任务名 · 阶段；下面是整条任务的百分比、已处理项数与已产出字节。
@@ -290,7 +299,7 @@ void main() {
     expect(find.byKey(const Key('progress-compress-bar')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('progress-compress-cancel')));
-    expect(runner.cancelCalls, 1);
+    expect(queue.cancelCalls, 1);
   });
 
   testWidgets('压缩任务比对阶段报「扫描」，进度按已比对项走', (tester) async {
@@ -702,15 +711,16 @@ void main() {
       ),
     );
     final fake = _FakeRunController(state);
-    await pumpPage(tester, fake);
+    final queue = FakeTaskQueueController();
+    await pumpPage(tester, fake, queue: queue);
 
     // 暂停和取消并排：两个都是「停」，但暂停能接着跑。
     expect(find.byKey(const Key('progress-pause')), findsOneWidget);
     expect(find.byKey(const Key('progress-cancel')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('progress-pause')));
-    expect(fake.pauseCalls, 1);
-    expect(fake.cancelCalls, 0);
+    expect(queue.pauseCalls, 1);
+    expect(queue.cancelCalls, 0);
   });
 
   testWidgets('暂停进行中显示「正在暂停…」，不再给暂停按钮', (tester) async {
@@ -761,7 +771,8 @@ void main() {
       ),
     );
     final fake = _FakeRunController(state);
-    await pumpPage(tester, fake);
+    final queue = FakeTaskQueueController();
+    await pumpPage(tester, fake, queue: queue);
 
     // 暂停的运行不写错误码：卡片上不能出现红色报错，也不该有「取消运行」。
     expect(find.byKey(const Key('progress-resume')), findsOneWidget);
@@ -771,7 +782,12 @@ void main() {
 
     await tester.tap(find.byKey(const Key('progress-resume')));
     await tester.pumpAndSettle();
-    expect(fake.resumeCalls, 1);
+    expect(queue.resumeCalls, 1);
+
+    // 暂停占住队列：还能直接丢掉这一项，让后面的任务接着跑。
+    await tester.tap(find.byKey(const Key('progress-discard')));
+    await tester.pumpAndSettle();
+    expect(queue.cancelCalls, 1);
   });
 
   testWidgets('压缩任务跑着能点「暂停」，点了就走暂停而不是取消', (tester) async {
@@ -786,18 +802,20 @@ void main() {
         total: 5,
       ),
     );
+    final queue = FakeTaskQueueController();
     await pumpPage(
       tester,
       _FakeRunController(const RunViewState()),
       compressRunner: running,
+      queue: queue,
     );
 
     await tester.tap(find.byKey(const Key('progress-compress-pause')));
-    expect(running.pauseCalls, 1);
-    expect(running.cancelCalls, 0);
+    expect(queue.pauseCalls, 1);
+    expect(queue.cancelCalls, 0);
   });
 
-  testWidgets('压缩任务暂停后卡片留着：进度停住，只给「继续」', (tester) async {
+  testWidgets('压缩任务暂停后卡片留着：进度停住，给「继续」与「取消」', (tester) async {
     final paused = _FakeCompressRunner(
       CompressTaskRunState(
         task: _task(id: 'c1', name: '压缩任务', mode: TransferMode.compress),
@@ -809,10 +827,12 @@ void main() {
         total: 5,
       ),
     );
+    final queue = FakeTaskQueueController();
     await pumpPage(
       tester,
       _FakeRunController(const RunViewState()),
       compressRunner: paused,
+      queue: queue,
     );
 
     // 卡片不能消失（「继续」就在这张卡上），进度条与计数停在暂停那一刻。
@@ -823,7 +843,11 @@ void main() {
 
     await tester.tap(find.byKey(const Key('progress-compress-resume')));
     await tester.pumpAndSettle();
-    expect(paused.resumeCalls, 1);
+    expect(queue.resumeCalls, 1);
+
+    await tester.tap(find.byKey(const Key('progress-compress-discard')));
+    await tester.pumpAndSettle();
+    expect(queue.cancelCalls, 1);
   });
 
   testWidgets('传输任务暂停后给「继续」，进度停在原处', (tester) async {
@@ -940,53 +964,35 @@ void main() {
     expect(find.text('正在取消…'), findsNothing);
   });
 
-  testWidgets('压缩任务在跑时，暂停的同步运行点「继续」会被挡住', (tester) async {
-    final state = RunViewState(
-      task: _task(),
-      record: RunRecord(
-        id: 'run-paused',
-        taskId: 't1',
-        status: RunStatus.paused,
-        phase: RunPhase.transfer,
-        startedAt: DateTime.utc(2026, 12, 8, 10),
-      ),
-      progress: const RunProgress(
-        phase: RunPhase.transfer,
-        totalFiles: 2,
-        doneFiles: 1,
-        failedFiles: 0,
-        totalBytes: 200,
-        doneBytes: 100,
-        speed: 0,
-      ),
-    );
-    final fake = _FakeRunController(state);
-    final busy = _FakeCompressRunner(
-      CompressTaskRunState(
-        task: _task(id: 'c1', name: '压缩任务', mode: TransferMode.compress),
-        taskName: '压缩任务',
-        running: true,
-        phase: CompressRunPhase.executing,
-        progress: 0.4,
-        done: 2,
-        total: 5,
+  testWidgets('等待执行的任务列在队首下方，并能逐条取消', (tester) async {
+    final queue = FakeTaskQueueController(
+      initial: const TaskQueueState(
+        items: [
+          TaskQueueItem(
+            id: 'q0',
+            taskId: 't1',
+            taskName: '照片备份',
+            mode: TransferMode.direct,
+            direction: SyncDirection.localToRemoteSync,
+            status: TaskQueueStatus.running,
+          ),
+          TaskQueueItem(
+            id: 'q1',
+            taskId: 'c1',
+            taskName: '压缩任务',
+            mode: TransferMode.compress,
+            direction: SyncDirection.localToRemoteCopy,
+          ),
+          TaskQueueItem(
+            id: 'q2',
+            taskId: 't2',
+            taskName: '文档同步',
+            mode: TransferMode.direct,
+            direction: SyncDirection.remoteToLocalSync,
+          ),
+        ],
       ),
     );
-    await pumpPage(tester, fake, compressRunner: busy);
-
-    await tester.tap(find.byKey(const Key('progress-resume')));
-    await tester.pumpAndSettle();
-
-    // 暂停态对 ensureRunIdle 不可见；「继续」必须自己再挡一次跨链并发，
-    // 否则两条运行会同时写历史、抢同一个前台通知。
-    expect(fake.resumeCalls, 0);
-    expect(find.text('已有任务正在运行，请等待完成或先取消'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('app-alert-ok')));
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('同步任务在跑时，暂停的压缩任务点「继续」会被挡住', (tester) async {
     final running = RunViewState(
       task: _task(),
       running: true,
@@ -1000,27 +1006,46 @@ void main() {
         speed: 0,
       ),
     );
-    final paused = _FakeCompressRunner(
-      CompressTaskRunState(
-        task: _task(id: 'c1', name: '压缩任务', mode: TransferMode.compress),
-        taskName: '压缩任务',
-        paused: true,
-        phase: CompressRunPhase.executing,
-        progress: 0.4,
-        done: 2,
-        total: 5,
+    await pumpPage(tester, _FakeRunController(running), queue: queue);
+
+    expect(find.text('任务队列'), findsOneWidget);
+    expect(find.text('等待执行'), findsNWidgets(2));
+    expect(find.byKey(const Key('queue-waiting-q1')), findsOneWidget);
+    expect(find.byKey(const Key('queue-waiting-q2')), findsOneWidget);
+    // 等待区里压缩任务排在同步任务前面（下面的任务更晚执行）。
+    expect(
+      tester.getTopLeft(find.text('压缩任务')).dy,
+      lessThan(tester.getTopLeft(find.text('文档同步')).dy),
+    );
+
+    await tester.tap(find.byKey(const Key('queue-cancel-q1')));
+    await tester.pumpAndSettle();
+    expect(queue.waitingCancelled, ['q1']);
+  });
+
+  testWidgets('只有排队任务时进度页也不留白', (tester) async {
+    final queue = FakeTaskQueueController(
+      initial: const TaskQueueState(
+        items: [
+          TaskQueueItem(
+            id: 'q0',
+            taskId: 't1',
+            taskName: '照片备份',
+            mode: TransferMode.direct,
+            direction: SyncDirection.localToRemoteSync,
+          ),
+        ],
       ),
     );
-    await pumpPage(tester, _FakeRunController(running), compressRunner: paused);
+    await pumpPage(
+      tester,
+      _FakeRunController(const RunViewState()),
+      queue: queue,
+    );
 
-    await tester.tap(find.byKey(const Key('progress-compress-resume')));
-    await tester.pumpAndSettle();
-
-    expect(paused.resumeCalls, 0);
-    expect(find.text('已有任务正在运行，请等待完成或先取消'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('app-alert-ok')));
-    await tester.pumpAndSettle();
+    expect(find.text('任务队列'), findsOneWidget);
+    expect(find.text('照片备份'), findsOneWidget);
+    expect(find.text('等待执行'), findsOneWidget);
   });
 
   testWidgets('传输任务在跑时能点「暂停」，点了就走暂停而不是取消', (tester) async {

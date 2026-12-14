@@ -205,6 +205,12 @@ class CompressTaskRunner extends Notifier<CompressTaskRunState> {
     return run(task, requestPassword: requestPassword);
   }
 
+  /// 丢弃已暂停的运行：清掉进度页的暂停卡片（运行记录由队列标记取消）。
+  void dismissPaused() {
+    if (state.running) return;
+    state = const CompressTaskRunState();
+  }
+
   /// 暂停这一轮：正在压的那个包会中断（下次从头再压），已压好的不重做。
   void pause() {
     final token = _token;

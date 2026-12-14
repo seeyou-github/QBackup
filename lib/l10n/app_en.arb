@@ -653,6 +653,8 @@
   "taskStop": "Stop",
   "taskStopping": "Stopping…",
   "taskRunning": "Running…",
+  "queueTitle": "Task queue",
+  "queueWaiting": "Waiting",
   "taskMore": "More actions",
   "remoteHome": "Root",
   "remoteDownload": "Download",

@@ -1958,6 +1958,18 @@ abstract class AppLocalizations {
   /// **'执行中…'**
   String get taskRunning;
 
+  /// No description provided for @queueTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务队列'**
+  String get queueTitle;
+
+  /// No description provided for @queueWaiting.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待执行'**
+  String get queueWaiting;
+
   /// No description provided for @taskMore.
   ///
   /// In zh, this message translates to:

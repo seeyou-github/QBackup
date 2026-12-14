@@ -20,10 +20,12 @@ import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/services/remote_service.dart';
 import 'package:qbackup/features/diff/presentation/diff_page.dart';
 import 'package:qbackup/features/progress/application/run_controller.dart';
+import 'package:qbackup/features/progress/application/task_queue_controller.dart';
 import 'package:qbackup/features/remote/application/remote_browser.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
 import '../../support/fake_remote_service.dart';
+import '../../support/fake_task_queue.dart';
 import '../../support/localization_delegates.dart';
 import '../../support/tmp_config.dart';
 
@@ -646,6 +648,15 @@ void main() {
           configStoreProvider.overrideWithValue(tmpConfigStore()),
           remoteServiceProvider.overrideWithValue(service),
           runControllerProvider.overrideWith(() => run),
+          // 「开始执行」= 入队；队列替身把入队直接转给被替身的运行控制器。
+          taskQueueProvider.overrideWith(
+            () => FakeTaskQueueController(
+              onEnqueue: (task) async {
+                await run.start(task);
+                return null;
+              },
+            ),
+          ),
         ],
         child: MaterialApp.router(
           routerConfig: router,

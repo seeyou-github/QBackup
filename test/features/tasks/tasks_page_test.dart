@@ -12,9 +12,12 @@ import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/services/task_service.dart';
 import 'package:qbackup/features/progress/application/run_controller.dart';
+import 'package:qbackup/features/progress/application/task_queue_controller.dart';
+import 'package:qbackup/features/tasks/application/task_run_result.dart';
 import 'package:qbackup/features/tasks/presentation/tasks_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
+import '../../support/fake_task_queue.dart';
 import '../../support/fakes.dart';
 import '../../support/localization_delegates.dart';
 import '../../support/memory_run_repository.dart';
@@ -48,23 +51,16 @@ Widget _app({
   );
 }
 
-/// 只记录 start 调用、不真的跑一次同步的运行控制器。
+/// 只提供一份「界面上看到」的运行态、不真的跑一次同步的运行控制器。
 class _FakeRunController extends RunController {
   _FakeRunController({this.view = const RunViewState()});
 
   /// 执行结束后「界面上看到」的状态；用来模拟各种收尾结果。
   final RunViewState view;
-  final started = <String>[];
   int retriedManifest = 0;
 
   @override
   RunViewState build() => view;
-
-  @override
-  Future<void> start(Task task, {String? password}) async {
-    // 故意不置 running：运行中的按钮是无限动画，pumpAndSettle 会一直等下去。
-    started.add(task.id);
-  }
 
   @override
   Future<bool> retryManifest() async {
@@ -78,6 +74,7 @@ Widget _routerApp({
   List<RemoteConfig> remotes = const [],
   RunController? runController,
   RunRepository? runs,
+  FakeTaskQueueController? queue,
 }) {
   final router = GoRouter(
     initialLocation: '/tasks',
@@ -104,6 +101,16 @@ Widget _routerApp({
       if (runs != null) runRepositoryProvider.overrideWithValue(runs),
       if (runController != null)
         runControllerProvider.overrideWith(() => runController),
+      taskQueueProvider.overrideWith(
+        () =>
+            queue ??
+            // 队列替身默认给一个「已跑完」的结论：页面拿到非空结果后才会去
+            // 读运行态、弹清单补写框——这些正是下面几个用例要验证的东西。
+            FakeTaskQueueController(
+              onEnqueue: (_) async =>
+                  const TaskRunResult(outcome: TaskRunOutcome.success),
+            ),
+      ),
     ],
     child: MaterialApp.router(
       routerConfig: router,
@@ -235,16 +242,20 @@ void main() {
   });
 
   testWidgets('点击执行后不自动跳到进度页', (tester) async {
-    final run = _FakeRunController();
+    final queue = FakeTaskQueueController(
+      onEnqueue: (_) async =>
+          const TaskRunResult(outcome: TaskRunOutcome.success),
+    );
     await tester.pumpWidget(
-      _routerApp(service: FakeTaskService([_task('a')]), runController: run),
+      _routerApp(service: FakeTaskService([_task('a')]), queue: queue),
     );
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('执行'));
     await tester.pumpAndSettle();
 
-    expect(run.started, ['a']);
+    // 执行 = 入队，由队列决定什么时候真正跑。
+    expect(queue.enqueued, ['a']);
     expect(find.text('progress-page'), findsNothing);
     expect(find.text('diff-page'), findsNothing);
     expect(find.text('执行'), findsOneWidget);

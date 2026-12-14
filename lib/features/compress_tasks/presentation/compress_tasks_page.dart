@@ -11,7 +11,7 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../domain/models/task.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../common/task_run.dart';
-import '../../common/zip_password_gate.dart';
+import '../../progress/application/task_queue_controller.dart';
 import '../../tasks/application/task_run_result.dart';
 import '../application/compress_task_runner.dart';
 
@@ -83,27 +83,13 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
 
   Task get task => widget.task;
 
-  /// 执行整条压缩任务：挡并发 → 比对 → 只在真有加密变动时过口令 → 压变动的行。
+  /// 执行整条压缩任务：口令门禁 → 入队；由队列保证同一时刻只跑一个任务。
   ///
-  /// 这里刻意和详情页顶部「执行」用同一条链路（[CompressTaskRunner]），
-  /// 不走老压缩管线：老管线按自己的口径把一级子文件夹全压一遍，写的是另一
-  /// 份产物清单，压完再进详情页看到的还是「已变更」。
+  /// 这里刻意和详情页顶部「执行」用同一条链路（[runTaskFromCard] →
+  /// [CompressTaskRunner]），不走老压缩管线：老管线按自己的口径把一级子文件夹
+  /// 全压一遍，写的是另一份产物清单，压完再进详情页看到的还是「已变更」。
   Future<void> _run() async {
-    // 并发检查统一在 [ensureRunIdle] 里做：同步/直连在跑、或另一个压缩任务
-    // 在跑，都挡下来。
-    if (!ensureRunIdle(context, ref, task)) return;
-    await ref
-        .read(compressTaskRunnerProvider.notifier)
-        .run(
-          task,
-          // 口令框不在开跑时弹：执行器扫完、确认有加密产物要重建才会调这个回调。
-          requestPassword: () async {
-            if (!mounted) return null;
-            final grant = await requestZipPassword(context, task);
-            if (!grant.granted || !mounted) return null;
-            return grant.password;
-          },
-        );
+    await runTaskFromCard(context, ref, task);
   }
 
   Future<void> _delete() async {
@@ -248,11 +234,12 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
                             style: _runButtonStyle,
                             // 点过停止就禁用：压缩包要等当前这个写完才停得下来，
                             // 再点一次不会有额外效果，只会让人以为没反应。
+                            // 停止交给队列：它会停掉当前任务并接着跑下一个。
                             onPressed: runInfo.cancelling
                                 ? null
                                 : () => ref
-                                      .read(compressTaskRunnerProvider.notifier)
-                                      .cancel(),
+                                      .read(taskQueueProvider.notifier)
+                                      .cancelActive(),
                             child: Text(
                               runInfo.cancelling
                                   ? l10n.taskStopping

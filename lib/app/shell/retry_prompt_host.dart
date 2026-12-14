@@ -7,6 +7,7 @@ import '../../domain/models/run_record.dart';
 import '../../domain/models/task.dart';
 import '../../domain/models/transfer_task.dart';
 import '../../features/progress/application/run_controller.dart';
+import '../../features/progress/application/task_queue_controller.dart';
 import '../../features/progress/application/transfer_tasks_controller.dart';
 import '../../l10n/generated/app_localizations.dart';
 
@@ -82,11 +83,21 @@ class _RetryPromptHostState extends ConsumerState<RetryPromptHost> {
       return;
     }
     if (!_promptedRuns.add('$id:${finishedAt.microsecondsSinceEpoch}')) return;
+    // 重试要入队：队列保证同一时刻只跑一个任务。任务与记录在这里就取下来，
+    // 等用户点「重试」时队列可能已经在跑下一条，那时的运行态已经换了人。
+    final state = ref.read(runControllerProvider);
+    final task = state.task;
+    final record = state.record;
     _enqueue(
       _RetryPrompt(
         code: code,
         detail: view.recordErrorMessage,
-        onRetry: () => ref.read(runControllerProvider.notifier).retryRun(),
+        onRetry: () async {
+          if (task == null || record == null) return;
+          await ref
+              .read(taskQueueProvider.notifier)
+              .enqueueResume(task, record);
+        },
       ),
     );
   }

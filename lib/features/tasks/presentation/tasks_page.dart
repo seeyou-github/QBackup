@@ -13,6 +13,7 @@ import '../../../domain/models/task.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../common/task_run.dart';
 import '../../progress/application/run_controller.dart';
+import '../../progress/application/task_queue_controller.dart';
 import '../../progress/presentation/manifest_retry_dialog.dart';
 import '../application/task_run_result.dart';
 
@@ -207,6 +208,9 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
         allowResume: interrupted,
       );
       if (outcome == null || !context.mounted) return;
+      // 队列可能已经接着跑下一条任务了：运行态不是这条任务的就不要拿它做
+      // 清单补救（否则会把别人的错误码弹到这张卡片上）。
+      if (ref.read(runControllerProvider).record?.taskId != task.id) return;
       // 「文件都传完了、只有校验清单没写进去」要当场问一句：用户看到的是
       // 「部分成功」，不解释清楚会以为文件没备份上，重跑一次又要重传一遍。
       await ManifestRetryDialog.showIfNeeded(context, ref);
@@ -286,8 +290,8 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
                                   'runId': runInfo.recordId ?? '',
                                 });
                                 ref
-                                    .read(runControllerProvider.notifier)
-                                    .cancel();
+                                    .read(taskQueueProvider.notifier)
+                                    .cancelActive();
                               },
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,

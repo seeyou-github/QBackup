@@ -18,7 +18,7 @@ import '../../../domain/rules/path_utils.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../common/go_to_progress.dart';
 import '../../common/reveal_folder.dart';
-import '../../progress/application/run_controller.dart';
+import '../../common/task_run.dart';
 import '../../remote/application/remote_browser.dart';
 import '../application/compress_diff_controller.dart';
 import '../application/diff_controller.dart';
@@ -40,7 +40,8 @@ class _DiffPageState extends ConsumerState<DiffPage> {
       'name': widget.task.name,
       'mode': widget.task.mode.name,
     });
-    unawaited(ref.read(runControllerProvider.notifier).start(widget.task));
+    // 交给任务队列：同一时刻只跑一个任务，排在后面等前一个结束。
+    unawaited(runTaskFromCard(context, ref, widget.task));
     // 详情页是压在「同步」分支上的子路由：先弹掉它再切到进度页，否则切回
     // 「同步」时又回到这张详情页（时序细节见 goToProgress）。
     unawaited(goToProgress(context));

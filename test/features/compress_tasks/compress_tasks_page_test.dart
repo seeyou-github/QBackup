@@ -12,9 +12,11 @@ import 'package:qbackup/domain/models/task.dart';
 import 'package:qbackup/domain/services/task_service.dart';
 import 'package:qbackup/features/compress_tasks/application/compress_task_runner.dart';
 import 'package:qbackup/features/compress_tasks/presentation/compress_tasks_page.dart';
+import 'package:qbackup/features/progress/application/task_queue_controller.dart';
 import 'package:qbackup/features/tasks/application/task_run_result.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
+import '../../support/fake_task_queue.dart';
 import '../../support/fakes.dart';
 import '../../support/localization_delegates.dart';
 
@@ -81,6 +83,7 @@ Future<GoRouter> _pump(
   WidgetTester tester, {
   required TaskService service,
   CompressTaskRunner? runs,
+  FakeTaskQueueController? queue,
 }) async {
   final router = GoRouter(
     initialLocation: '/compress',
@@ -116,6 +119,9 @@ Future<GoRouter> _pump(
       overrides: [
         taskServiceProvider.overrideWithValue(service),
         if (runs != null) compressTaskRunnerProvider.overrideWith(() => runs),
+        taskQueueProvider.overrideWith(
+          () => queue ?? FakeTaskQueueController(),
+        ),
       ],
       child: MaterialApp.router(
         routerConfig: router,
@@ -161,11 +167,17 @@ void main() {
       );
       return null;
     });
-    await _pump(tester, service: service, runs: runs);
+    // 卡片只负责入队；队列替身把「入队」转交给压缩执行器，并接住停止。
+    final queue = FakeTaskQueueController(
+      onEnqueue: (task) => runs.run(task),
+      onCancel: runs.cancel,
+    );
+    await _pump(tester, service: service, runs: runs, queue: queue);
 
     await tester.tap(find.byKey(const Key('compress-task-run-c1')));
     await tester.pumpAndSettle();
 
+    expect(queue.enqueued, ['c1']);
     expect(runs.runCalls, 1);
     // 运行中：按钮变成「停止」，下面只写一句「执行中…」。
     expect(find.byKey(const Key('compress-task-stop-c1')), findsOneWidget);
@@ -178,6 +190,7 @@ void main() {
     expect(find.byKey(const Key('compress-task-result-c1')), findsNothing);
 
     await tester.tap(find.byKey(const Key('compress-task-stop-c1')));
+    expect(queue.cancelCalls, 1);
     expect(runs.cancelCalls, 1);
   });
 
@@ -187,7 +200,11 @@ void main() {
       // 结论由执行器写进 taskRunResults；卡片只负责显示。
       return const TaskRunResult(outcome: TaskRunOutcome.success, bytes: 300);
     });
-    await _pump(tester, service: service, runs: runs);
+    final queue = FakeTaskQueueController(
+      onEnqueue: (task) => runs.run(task),
+      onCancel: runs.cancel,
+    );
+    await _pump(tester, service: service, runs: runs, queue: queue);
 
     await tester.tap(find.byKey(const Key('compress-task-run-c1')));
     await tester.pumpAndSettle();

@@ -13,9 +13,8 @@ import '../../../domain/models/task.dart';
 import '../../../domain/models/transfer_task.dart';
 import '../../../domain/run/progress.dart';
 import '../../../l10n/generated/app_localizations.dart';
-import '../../common/task_run.dart';
-import '../../common/zip_password_gate.dart';
 import '../application/run_controller.dart';
+import '../application/task_queue_controller.dart';
 import '../application/transfer_tasks_controller.dart';
 import '../../compress_tasks/application/compress_task_runner.dart';
 import 'run_detail_dialog.dart';
@@ -27,13 +26,19 @@ enum _TaskType { compress, sync, upload, download }
 
 _TaskType _taskTypeOf(Task task) {
   if (task.isCompress) return _TaskType.compress;
-  return switch (task.direction) {
-    SyncDirection.localToRemoteSync ||
-    SyncDirection.remoteToLocalSync => _TaskType.sync,
-    SyncDirection.localToRemoteCopy => _TaskType.upload,
-    SyncDirection.remoteToLocalCopy => _TaskType.download,
-  };
+  return _taskTypeOfDirection(task.direction);
 }
+
+/// 队列项还没有 Task 在手（只记了模式与方向），按同样口径分类型。
+_TaskType _taskTypeOfItem(TaskQueueItem item) =>
+    item.isCompress ? _TaskType.compress : _taskTypeOfDirection(item.direction);
+
+_TaskType _taskTypeOfDirection(SyncDirection direction) => switch (direction) {
+  SyncDirection.localToRemoteSync ||
+  SyncDirection.remoteToLocalSync => _TaskType.sync,
+  SyncDirection.localToRemoteCopy => _TaskType.upload,
+  SyncDirection.remoteToLocalCopy => _TaskType.download,
+};
 
 class ProgressPage extends ConsumerStatefulWidget {
   const ProgressPage({super.key});
@@ -87,6 +92,10 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
     );
     final history = ref.watch(runHistoryProvider);
     final tasks = ref.watch(tasksProvider);
+    // 排队中的任务：队首是正在跑（或已暂停）的那一个，其余按执行顺序排在
+    // 下面——越靠后越晚执行。
+    final queue = ref.watch(taskQueueProvider);
+    final waiting = queue.waiting;
     // 压缩任务走自己的执行器（本地产出 zip），不占 runController；这里单独订阅
     // 它的运行态，好在进度页顶部也给它一张「正在跑」的卡片。
     final compressActive = ref.watch(
@@ -155,8 +164,8 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
     final compressCardVisible = compressActive.running || compressActive.paused;
     final hasActive = runCardVisible || compressCardVisible;
 
-    // 没有正在进行的任务、也没有历史记录时整页留白：空状态不摆文字提示。
-    if (!hasActive && records.isEmpty && transfers.isEmpty) {
+    // 没有正在进行的任务、也没有排队与历史记录时整页留白：空状态不摆文字提示。
+    if (!hasActive && waiting.isEmpty && records.isEmpty && transfers.isEmpty) {
       return const Scaffold(backgroundColor: Colors.transparent);
     }
 
@@ -180,9 +189,76 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
               child: Padding(padding: EdgeInsets.all(16), child: _ActiveRun()),
             ),
           if (runCardVisible) const SizedBox(height: 24),
+          if (waiting.isNotEmpty)
+            const Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: _WaitingQueue(),
+              ),
+            ),
+          if (waiting.isNotEmpty) const SizedBox(height: 24),
           for (final entry in entries) entry.widget,
         ],
       ),
+    );
+  }
+}
+
+/// 排队中的任务：按执行顺序从上到下排，最上面那条最先跑。
+///
+/// 每条只给名称、类型与「等待执行」；等不及了可以点「取消」把它从队列里摘掉
+/// （还没开始跑，不产生运行记录）。
+class _WaitingQueue extends ConsumerWidget {
+  const _WaitingQueue();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final items = ref.watch(taskQueueProvider).waiting;
+    if (items.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(l10n.queueTitle, style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        for (final item in items)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                _TaskTypeTag(type: _taskTypeOfItem(item)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    item.taskName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  l10n.queueWaiting,
+                  key: Key('queue-waiting-${item.id}'),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                TextButton(
+                  key: Key('queue-cancel-${item.id}'),
+                  style: _tileButtonStyle,
+                  onPressed: () => ref
+                      .read(taskQueueProvider.notifier)
+                      .cancelWaiting(item.id),
+                  child: Text(l10n.cancel),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
@@ -209,7 +285,7 @@ class _ActiveCompressRun extends ConsumerWidget {
     final percent = state.progress == null
         ? null
         : (state.progress! * 100).round();
-    final runner = ref.read(compressTaskRunnerProvider.notifier);
+    final queue = ref.read(taskQueueProvider.notifier);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -243,21 +319,27 @@ class _ActiveCompressRun extends ConsumerWidget {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               )
-            else if (state.paused)
+            else if (state.paused) ...[
               TextButton(
                 key: const Key('progress-compress-resume'),
-                onPressed: () => _resumeCompress(context, ref),
+                onPressed: () => unawaited(queue.resumeActive()),
                 child: Text(l10n.progressResume),
-              )
-            else ...[
+              ),
+              // 暂停会占住队列、挡住后面的任务：不想继续时得能直接丢掉这一项。
+              TextButton(
+                key: const Key('progress-compress-discard'),
+                onPressed: () => unawaited(queue.cancelActive()),
+                child: Text(l10n.cancel),
+              ),
+            ] else ...[
               TextButton(
                 key: const Key('progress-compress-pause'),
-                onPressed: runner.pause,
+                onPressed: queue.pauseActive,
                 child: Text(l10n.progressPause),
               ),
               TextButton(
                 key: const Key('progress-compress-cancel'),
-                onPressed: runner.cancel,
+                onPressed: () => unawaited(queue.cancelActive()),
                 child: Text(l10n.progressCancel),
               ),
             ],
@@ -703,58 +785,34 @@ class _ActiveHeader extends ConsumerWidget {
         else if (info.running) ...[
           TextButton(
             key: const Key('progress-pause'),
-            onPressed: () => ref.read(runControllerProvider.notifier).pause(),
+            onPressed: () => ref.read(taskQueueProvider.notifier).pauseActive(),
             child: Text(l10n.progressPause),
           ),
           TextButton(
             key: const Key('progress-cancel'),
-            onPressed: () => ref.read(runControllerProvider.notifier).cancel(),
+            onPressed: () =>
+                unawaited(ref.read(taskQueueProvider.notifier).cancelActive()),
             child: Text(l10n.progressCancel),
           ),
-        ] else if (status == RunStatus.paused)
+        ] else if (status == RunStatus.paused) ...[
           TextButton(
             key: const Key('progress-resume'),
-            onPressed: () => _resumeRun(context, ref),
+            onPressed: () =>
+                unawaited(ref.read(taskQueueProvider.notifier).resumeActive()),
             child: Text(l10n.progressResume),
-          )
-        else if (status != null)
+          ),
+          // 暂停占住队列：不想继续就丢掉这一项，让后面的任务接着跑。
+          TextButton(
+            key: const Key('progress-discard'),
+            onPressed: () =>
+                unawaited(ref.read(taskQueueProvider.notifier).cancelActive()),
+            child: Text(l10n.cancel),
+          ),
+        ] else if (status != null)
           _StatusBadge(status: status),
       ],
     );
   }
-}
-
-/// 继续被暂停的直连/压缩运行；压缩任务按需再问一次口令。
-Future<void> _resumeRun(BuildContext context, WidgetRef ref) async {
-  final state = ref.read(runControllerProvider);
-  final task = state.task;
-  final record = state.record;
-  if (task == null || record == null) return;
-  // 和任务页的「执行」一样要挡跨链并发：另一条链路正在跑时，继续这条会让
-  // 两条运行同时写运行历史、抢同一个前台通知。
-  if (!ensureRunIdle(context, ref, task)) return;
-  final grant = await requestZipPassword(context, task);
-  if (!grant.granted || !context.mounted) return;
-  await ref
-      .read(runControllerProvider.notifier)
-      .resume(task, record, password: grant.password);
-}
-
-/// 继续被暂停的压缩任务（压缩列表卡片那条链路）。
-Future<void> _resumeCompress(BuildContext context, WidgetRef ref) async {
-  final task = ref.read(compressTaskRunnerProvider).task;
-  if (task == null) return;
-  // 同上：暂停态对 ensureRunIdle 不可见，继续前必须补上这道跨链检查。
-  if (!ensureRunIdle(context, ref, task)) return;
-  await ref
-      .read(compressTaskRunnerProvider.notifier)
-      .resume(
-        requestPassword: () async {
-          if (!context.mounted) return null;
-          final grant = await requestZipPassword(context, task);
-          return grant.granted ? grant.password : null;
-        },
-      );
 }
 
 /// 进度条 + 传输指标。
@@ -929,7 +987,8 @@ class _ActiveError extends ConsumerWidget {
             label: Text(l10n.manifestRetryAction),
           ),
         ],
-        // 网络等异常：重试复用原记录与检查点，已完成文件不重做。
+        // 网络等异常：重试复用原记录与检查点，已完成文件不重做。入队执行，
+        // 仍受「同一时刻只跑一个」约束。
         if (!state.running &&
             !state.compress &&
             errorCode != manifestErrorCode &&
@@ -937,8 +996,17 @@ class _ActiveError extends ConsumerWidget {
           const SizedBox(height: 8),
           OutlinedButton.icon(
             key: const Key('progress-retry-run'),
-            onPressed: () =>
-                ref.read(runControllerProvider.notifier).retryRun(),
+            onPressed: () {
+              final view = ref.read(runControllerProvider);
+              final task = view.task;
+              final record = view.record;
+              if (task == null || record == null) return;
+              unawaited(
+                ref
+                    .read(taskQueueProvider.notifier)
+                    .enqueueResume(task, record),
+              );
+            },
             icon: const Icon(Icons.refresh, size: 16),
             label: Text(l10n.retry),
           ),
