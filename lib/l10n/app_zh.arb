@@ -660,6 +660,35 @@
   "remoteDownload": "下载",
   "remoteRename": "重命名",
   "remoteDelete": "删除",
+  "remoteProperties": "属性",
+  "propertiesSize": "大小",
+  "propertiesContains": "包含",
+  "propertiesCreated": "创建时间",
+  "propertiesModified": "修改时间",
+  "propertiesCalculating": "正在统计…",
+  "propertiesStatsFailed": "文件夹统计失败",
+  "propertiesContainsValue": "{files} 个文件，{folders} 个文件夹",
+  "@propertiesContainsValue": {
+    "placeholders": {
+      "files": {
+        "type": "int"
+      },
+      "folders": {
+        "type": "int"
+      }
+    }
+  },
+  "propertiesSizeValue": "{size} ({bytes} 字节)",
+  "@propertiesSizeValue": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "bytes": {
+        "type": "String"
+      }
+    }
+  },
   "remoteMultiSelect": "多选",
   "remoteCopy": "复制",
   "remoteCut": "剪切",

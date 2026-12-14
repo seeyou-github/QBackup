@@ -282,6 +282,102 @@ void main() {
     expect(tester.getTopLeft(find.text('下载')).dy, greaterThan(rowBottom - 1));
   });
 
+  testWidgets('菜单最后一项是「属性」，在删除下方', (tester) async {
+    await _saveRemote('r1', 'NAS');
+    service.seed('r1', '', [
+      const RemoteEntry(path: 'a.txt', isDirectory: false),
+    ]);
+    await pumpPage(tester);
+
+    await tester.longPress(find.text('a.txt'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('属性'), findsOneWidget);
+    expect(find.text('删除'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('属性')).dy,
+      greaterThan(tester.getTopLeft(find.text('删除')).dy),
+    );
+  });
+
+  testWidgets('属性弹框显示文件大小与创建/修改时间', (tester) async {
+    await _saveRemote('r1', 'NAS');
+    service.seed('r1', '', [
+      RemoteEntry(
+        path: 'a.txt',
+        isDirectory: false,
+        size: 2048,
+        created: DateTime(2026, 1, 2, 3, 4, 5),
+        modified: DateTime(2026, 12, 1, 9, 30),
+      ),
+    ]);
+    await pumpPage(tester);
+
+    await tester.longPress(find.text('a.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('属性'));
+    await tester.pumpAndSettle();
+
+    final dialog = find.byType(AlertDialog);
+    expect(dialog, findsOneWidget);
+    expect(
+      find.descendant(of: dialog, matching: find.text('大小')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.textContaining('2.0 KB')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('2026-01-02 03:04:05')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('2026-12-01 09:30:00')),
+      findsOneWidget,
+    );
+    // 文件没有「包含」这一行。
+    expect(
+      find.descendant(of: dialog, matching: find.text('包含')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('属性弹框统计文件夹的递归大小与包含数量', (tester) async {
+    await _saveRemote('r1', 'NAS');
+    service.seed('r1', '', [
+      const RemoteEntry(path: 'Photos', isDirectory: true),
+    ]);
+    service.seed('r1', 'Photos', [
+      const RemoteEntry(path: 'Photos/a.txt', isDirectory: false, size: 1024),
+      const RemoteEntry(path: 'Photos/sub', isDirectory: true),
+    ]);
+    service.seed('r1', 'Photos/sub', [
+      const RemoteEntry(
+        path: 'Photos/sub/b.bin',
+        isDirectory: false,
+        size: 2048,
+      ),
+    ]);
+    await pumpPage(tester);
+
+    await tester.longPress(find.text('Photos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('属性'));
+    await tester.pumpAndSettle();
+
+    final dialog = find.byType(AlertDialog);
+    // 1024 + 2048 = 3072 字节；统计要递归到 sub 里。
+    expect(
+      find.descendant(of: dialog, matching: find.textContaining('3.0 KB')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('2 个文件，1 个文件夹')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('多选删除弹出进度框，删完自动关闭并收起工具栏', (tester) async {
     await _saveRemote('r1', 'NAS');
     final gate = Completer<void>();

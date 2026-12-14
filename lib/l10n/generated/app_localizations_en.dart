@@ -1083,6 +1083,37 @@ class AppLocalizationsEn extends AppLocalizations {
   String get remoteDelete => 'Delete';
 
   @override
+  String get remoteProperties => 'Properties';
+
+  @override
+  String get propertiesSize => 'Size';
+
+  @override
+  String get propertiesContains => 'Contains';
+
+  @override
+  String get propertiesCreated => 'Created';
+
+  @override
+  String get propertiesModified => 'Modified';
+
+  @override
+  String get propertiesCalculating => 'Calculating…';
+
+  @override
+  String get propertiesStatsFailed => 'Failed to calculate folder size';
+
+  @override
+  String propertiesContainsValue(int files, int folders) {
+    return '$files files, $folders folders';
+  }
+
+  @override
+  String propertiesSizeValue(String size, String bytes) {
+    return '$size ($bytes bytes)';
+  }
+
+  @override
   String get remoteMultiSelect => 'Select';
 
   @override

@@ -2000,6 +2000,60 @@ abstract class AppLocalizations {
   /// **'删除'**
   String get remoteDelete;
 
+  /// No description provided for @remoteProperties.
+  ///
+  /// In zh, this message translates to:
+  /// **'属性'**
+  String get remoteProperties;
+
+  /// No description provided for @propertiesSize.
+  ///
+  /// In zh, this message translates to:
+  /// **'大小'**
+  String get propertiesSize;
+
+  /// No description provided for @propertiesContains.
+  ///
+  /// In zh, this message translates to:
+  /// **'包含'**
+  String get propertiesContains;
+
+  /// No description provided for @propertiesCreated.
+  ///
+  /// In zh, this message translates to:
+  /// **'创建时间'**
+  String get propertiesCreated;
+
+  /// No description provided for @propertiesModified.
+  ///
+  /// In zh, this message translates to:
+  /// **'修改时间'**
+  String get propertiesModified;
+
+  /// No description provided for @propertiesCalculating.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在统计…'**
+  String get propertiesCalculating;
+
+  /// No description provided for @propertiesStatsFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件夹统计失败'**
+  String get propertiesStatsFailed;
+
+  /// No description provided for @propertiesContainsValue.
+  ///
+  /// In zh, this message translates to:
+  /// **'{files} 个文件，{folders} 个文件夹'**
+  String propertiesContainsValue(int files, int folders);
+
+  /// No description provided for @propertiesSizeValue.
+  ///
+  /// In zh, this message translates to:
+  /// **'{size} ({bytes} 字节)'**
+  String propertiesSizeValue(String size, String bytes);
+
   /// No description provided for @remoteMultiSelect.
   ///
   /// In zh, this message translates to:

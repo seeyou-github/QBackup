@@ -1058,6 +1058,37 @@ class AppLocalizationsZh extends AppLocalizations {
   String get remoteDelete => '删除';
 
   @override
+  String get remoteProperties => '属性';
+
+  @override
+  String get propertiesSize => '大小';
+
+  @override
+  String get propertiesContains => '包含';
+
+  @override
+  String get propertiesCreated => '创建时间';
+
+  @override
+  String get propertiesModified => '修改时间';
+
+  @override
+  String get propertiesCalculating => '正在统计…';
+
+  @override
+  String get propertiesStatsFailed => '文件夹统计失败';
+
+  @override
+  String propertiesContainsValue(int files, int folders) {
+    return '$files 个文件，$folders 个文件夹';
+  }
+
+  @override
+  String propertiesSizeValue(String size, String bytes) {
+    return '$size ($bytes 字节)';
+  }
+
+  @override
   String get remoteMultiSelect => '多选';
 
   @override

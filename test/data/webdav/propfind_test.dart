@@ -25,6 +25,7 @@ const _multistatus = '''
         <d:resourcetype/>
         <d:getcontentlength>12</d:getcontentlength>
         <d:getlastmodified>Mon, 01 Dec 2026 08:00:00 GMT</d:getlastmodified>
+        <d:creationdate>2026-01-02T03:04:05Z</d:creationdate>
         <d:getetag>"abc-123"</d:getetag>
         <oc:checksum>SHA1:DEADBEEF</oc:checksum>
       </d:prop>
@@ -54,6 +55,7 @@ void main() {
       expect(file.isDirectory, isFalse);
       expect(file.size, 12);
       expect(file.modified, DateTime.utc(2026, 12, 1, 8));
+      expect(file.created, DateTime.utc(2026, 1, 2, 3, 4, 5));
       expect(file.etag, 'abc-123');
       expect(file.serverChecksums, {'sha1': 'DEADBEEF'});
     });

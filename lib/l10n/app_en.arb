@@ -660,6 +660,35 @@
   "remoteDownload": "Download",
   "remoteRename": "Rename",
   "remoteDelete": "Delete",
+  "remoteProperties": "Properties",
+  "propertiesSize": "Size",
+  "propertiesContains": "Contains",
+  "propertiesCreated": "Created",
+  "propertiesModified": "Modified",
+  "propertiesCalculating": "Calculating…",
+  "propertiesStatsFailed": "Failed to calculate folder size",
+  "propertiesContainsValue": "{files} files, {folders} folders",
+  "@propertiesContainsValue": {
+    "placeholders": {
+      "files": {
+        "type": "int"
+      },
+      "folders": {
+        "type": "int"
+      }
+    }
+  },
+  "propertiesSizeValue": "{size} ({bytes} bytes)",
+  "@propertiesSizeValue": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "bytes": {
+        "type": "String"
+      }
+    }
+  },
   "remoteMultiSelect": "Select",
   "remoteCopy": "Copy",
   "remoteCut": "Cut",

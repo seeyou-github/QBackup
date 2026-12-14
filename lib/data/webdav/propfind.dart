@@ -15,6 +15,7 @@ class PropfindParser {
       '<d:resourcetype/>'
       '<d:getcontentlength/>'
       '<d:getlastmodified/>'
+      '<d:creationdate/>'
       '<d:getetag/>'
       '<d:displayname/>'
       '<oc:checksum/>'
@@ -51,6 +52,7 @@ class PropfindParser {
 
       final sizeText = _first(prop, 'getcontentlength')?.innerText.trim();
       final modifiedText = _first(prop, 'getlastmodified')?.innerText.trim();
+      final createdText = _first(prop, 'creationdate')?.innerText.trim();
       final checksums = <String, String>{};
       for (final element in _elements(prop, 'checksum')) {
         final value = element.innerText.trim();
@@ -68,6 +70,7 @@ class PropfindParser {
           isDirectory: isDirectory,
           size: int.tryParse(sizeText ?? '') ?? 0,
           modified: _parseDate(modifiedText),
+          created: _parseDate(createdText),
           etag: _first(prop, 'getetag')?.innerText.trim().replaceAll('"', ''),
           serverChecksums: checksums,
         ),
@@ -118,10 +121,16 @@ class PropfindParser {
 
   static DateTime? _parseDate(String? value) {
     if (value == null || value.isEmpty) return null;
+    // creationdate 是 ISO8601，getlastmodified 是 HTTP 日期；两种都可能出现。
+    final iso = DateTime.tryParse(value);
+    if (iso != null) return iso;
     try {
       return HttpDate.parse(value);
+    } on HttpException {
+      // 服务端给了无法识别的日期：当作没提供，别让整次列表解析失败。
+      return null;
     } on FormatException {
-      return DateTime.tryParse(value);
+      return null;
     }
   }
 }

@@ -30,6 +30,7 @@ import '../../progress/application/transfer_tasks_controller.dart';
 import '../application/download_dir_store.dart';
 import '../application/remote_browser.dart';
 import 'remote_delete_progress.dart';
+import 'remote_properties_dialog.dart';
 
 class RemotePage extends ConsumerWidget {
   const RemotePage({super.key});
@@ -579,6 +580,11 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
         icon: Icons.delete_outline,
         destructive: true,
       ),
+      MenuAction(
+        value: 'properties',
+        label: l10n.remoteProperties,
+        icon: Icons.info_outline,
+      ),
     ];
   }
 
@@ -603,6 +609,12 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
         await _copyOrMoveTo(current, [entry.path], move: true);
       case 'delete':
         await _delete(current, [entry.path]);
+      case 'properties':
+        await RemotePropertiesDialog.show(
+          context,
+          remote: current,
+          entry: entry,
+        );
     }
   }
 

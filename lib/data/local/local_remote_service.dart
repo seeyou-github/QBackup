@@ -112,6 +112,9 @@ class LocalRemoteService
           isDirectory: stat.type == FileSystemEntityType.directory,
           size: stat.type == FileSystemEntityType.file ? stat.size : 0,
           modified: stat.modified,
+          // Windows 上就是创建时间；其它平台是 inode 变更时间，作为「创建时间」
+          // 的近似值显示，不影响任何基于 modified 的增量判断。
+          created: stat.changed,
         ),
       );
     }
