@@ -220,8 +220,33 @@ void main() {
     await tester.pumpAndSettle();
 
     final task = service.created.single;
-    // 规则只写文件夹全名，不写完整相对路径。
+    // 一级文件夹的相对路径就是名字本身：没有更小的范围可写。
     expect(task.compress!.exclude.dirs, ['Docs']);
+  });
+
+  testWidgets('右键嵌套文件夹：规则写相对路径，只排这一个', (tester) async {
+    final service = await _pump(tester);
+    await tester.tap(find.byKey(const Key('compress-task-source')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('compress-expand-Docs')));
+    await tester.pumpAndSettle();
+
+    await _secondaryTap(tester, 'compress-node-Docs/Hot');
+    await tester.tap(find.text('排除此文件夹（任务级）'));
+    await tester.pumpAndSettle();
+
+    // 只有 Hot 被标排除，同级的 a.txt 还得留着——规则是路径不是名字，
+    // 引擎按整条相对路径匹配，不会波及其它层级里的同名文件夹。
+    expect(find.text('排除'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('compress-task-name')), '压缩');
+    await tester.tap(find.byKey(const Key('compress-task-output')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('compress-task-save')));
+    await tester.pumpAndSettle();
+
+    final task = service.created.single;
+    expect(task.compress!.exclude.dirs, ['Docs/Hot']);
   });
 
   testWidgets('右键文件可加全局排除规则，落盘并立刻置灰', (tester) async {
@@ -245,9 +270,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('排除'), findsOneWidget, reason: '全局规则要立刻作用在树上');
-    // 文件规则是「文件名+扩展名」，不是完整路径。
+    // 文件规则是「相对路径」，最后一段才是文件名+扩展名。
     final stored = await tmpExcludes().read();
-    expect((stored['files'] as List?)?.cast<String>(), contains('a.txt'));
+    expect((stored['files'] as List?)?.cast<String>(), contains('Docs/a.txt'));
     expect(service.created, isEmpty, reason: '全局规则独立落盘，不该顺手建任务');
   });
 

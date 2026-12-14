@@ -86,13 +86,19 @@ class RuleListSection extends StatelessWidget {
                         horizontal: 10,
                         vertical: 7,
                       ),
-                      child: Text(
-                        rules[index],
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 13,
+                      // 规则现在常是 `A/B/C` 这种路径，一行放不下时尾部被截掉
+                      // 正好截掉最关键的文件名，所以补一个悬停/长按看全文。
+                      child: Tooltip(
+                        message: rules[index],
+                        waitDuration: const Duration(milliseconds: 500),
+                        child: Text(
+                          rules[index],
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 13,
+                          ),
                         ),
                       ),
                     ),

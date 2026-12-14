@@ -50,6 +50,19 @@ void main() {
       expect(globEngine.evaluate('x/cache', isDir: true).excluded, isTrue);
       expect(globEngine.evaluate('x/y/cache', isDir: true).excluded, isFalse);
     });
+
+    test('带路径的目录规则只排这一个（树上右键写的最小范围规则）', () {
+      final engine = ExcludeRuleEngine(
+        task: const ExcludeRuleSet(dirs: ['a/b/c']),
+      );
+      expect(engine.evaluate('a/b/c', isDir: true).excluded, isTrue);
+      expect(engine.evaluate('a/b/c/x.txt', isDir: false).excluded, isTrue);
+      // 别的层级里的同名目录、名字只是前缀相同的目录都不受影响。
+      expect(engine.evaluate('x/a/b/c', isDir: true).excluded, isFalse);
+      expect(engine.evaluate('x/a/b/c/y.txt', isDir: false).excluded, isFalse);
+      expect(engine.evaluate('a/b/c2', isDir: true).excluded, isFalse);
+      expect(engine.evaluate('a/b', isDir: true).excluded, isFalse);
+    });
   });
 
   group('ExcludeRuleEngine 文件规则', () {
@@ -82,6 +95,18 @@ void main() {
       expect(engine.evaluate('a.bin', isDir: false).excluded, isTrue);
       expect(engine.evaluate('x/b.bin', isDir: false).excluded, isTrue);
       expect(engine.evaluate('c.bin', isDir: false).excluded, isFalse);
+    });
+
+    test('带路径的文件规则只排这一个文件', () {
+      final engine = ExcludeRuleEngine(
+        task: const ExcludeRuleSet(files: ['a/b/c.txt']),
+      );
+      final decision = engine.evaluate('a/b/c.txt', isDir: false);
+      expect(decision.excluded, isTrue);
+      expect(decision.matchedRule, 'a/b/c.txt');
+      // 同名文件在别的目录里照旧参与压缩。
+      expect(engine.evaluate('a/c.txt', isDir: false).excluded, isFalse);
+      expect(engine.evaluate('x/a/b/c.txt', isDir: false).excluded, isFalse);
     });
 
     test('正则规则匹配完整相对路径且区分大小写', () {

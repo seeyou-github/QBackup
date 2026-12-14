@@ -17,6 +17,7 @@ import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/sync_direction.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/selection_tree.dart';
+import '../../../domain/rules/path_utils.dart';
 import '../../../domain/rules/rule_codec.dart';
 import '../../../domain/scanning/local_scanner.dart';
 import '../../../l10n/generated/app_localizations.dart';
@@ -677,12 +678,21 @@ class _CompressTaskEditorPageState
   ) {
     final l10n = AppLocalizations.of(context)!;
     final dirs = node.isDirectory;
-    final rule = node.name;
-    final inTask = (dirs ? controller.exclude.dirs : controller.exclude.files)
-        .contains(rule);
+    // 规则写「最小范围」：从任务源目录算起的相对路径，形如 `A/B/C`（文件夹）
+    // 或 `A/B/c.txt`（文件），最后一段是文件夹全名 / 文件名+扩展名。
+    //
+    // 只写名字的话，引擎按 basename 匹配，其它层级里的同名项会一起被排掉；
+    // 带上路径后引擎按整条相对路径精确匹配，只排这一个。一级项的相对路径
+    // 就是名字本身，没有更小的范围可写。
+    final rule = PathUtils.normalize(node.relPath);
+    bool hasRule(List<String> rules) =>
+        rules.any((candidate) => PathUtils.samePath(candidate, rule));
+    final inTask = hasRule(
+      dirs ? controller.exclude.dirs : controller.exclude.files,
+    );
     final global = ref.watch(globalExcludesProvider).asData?.value;
     final inGlobal =
-        global != null && (dirs ? global.dirs : global.files).contains(rule);
+        global != null && hasRule(dirs ? global.dirs : global.files);
 
     return ContextMenuRegion(
       behavior: HitTestBehavior.translucent,
@@ -706,9 +716,6 @@ class _CompressTaskEditorPageState
       ],
       onSelected: (value) {
         if (value == 'task') {
-          // 规则只写「名字」：文件夹是全名、文件是文件名+扩展名。引擎对不含
-          // `/` 的规则按 basename 匹配，所以其它层级里的同名项会一起被排掉，
-          // 这是这套规则的既定语义。
           controller.addExcludeRule(dirs: dirs, rule: rule);
           return;
         }
@@ -737,7 +744,9 @@ class _CompressTaskEditorPageState
       return;
     }
     final siblings = dirs ? current.dirs : current.files;
-    if (siblings.contains(rule)) return;
+    if (siblings.any((candidate) => PathUtils.samePath(candidate, rule))) {
+      return;
+    }
     final next = dirs
         ? ExcludeRuleSet(dirs: [...current.dirs, rule], files: current.files)
         : ExcludeRuleSet(dirs: current.dirs, files: [...current.files, rule]);
