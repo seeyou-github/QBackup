@@ -274,6 +274,9 @@ class _CompressTaskDetailPageState
     }
     final plan = controller.plan;
     final empty = plan != null && plan.rows.isEmpty && !controller.loading;
+    // 表格内容摊成一维条目：一级行 + 展开后的变动文件行，交给下面的
+    // ListView.builder 逐行懒建（见 [_tableLines]）。
+    final lines = _tableLines(controller);
 
     return Stack(
       children: [
@@ -311,21 +314,9 @@ class _CompressTaskDetailPageState
                         padding: const EdgeInsets.only(bottom: 96),
                         // 行序来自控制器：还没比对完的根也在里面，先占位显示
                         // 「扫描中…」，等它自己的结果出来再就地替换这一行。
-                        itemCount: controller.order.length,
-                        itemBuilder: (context, index) {
-                          final root = controller.order[index];
-                          final row = controller.rowOf(root);
-                          if (row == null) {
-                            return _pendingRow(
-                              l10n,
-                              root,
-                              index,
-                              scanning: controller.scanningRoot == root,
-                              isFile: controller.isFileItem(root),
-                            );
-                          }
-                          return _buildRow(l10n, controller, row, index);
-                        },
+                        itemCount: lines.length,
+                        itemBuilder: (context, index) =>
+                            _buildLine(l10n, controller, lines, index),
                       ),
                     ),
                   ],
@@ -359,79 +350,75 @@ class _CompressTaskDetailPageState
     final statusWidth = compact ? 92.0 : 116.0;
     final actionWidth = compact ? 88.0 : 112.0;
 
-    return Column(
+    return KeyedSubtree(
       key: Key('compress-row-$root'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              SizedBox(
-                width: compact ? 28 : 44,
-                child: Row(
-                  children: [
-                    // 散文件行的文件图标挪到文件名前面（紧贴名称）：序号列只留
-                    // 序号，才能和文件夹行的序号对齐；文件行也就不摆箭头。
-                    if (!isFile)
-                      Icon(
-                        Icons.chevron_right,
-                        size: 16,
-                        color: scheme.onSurfaceVariant.withAlpha(90),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            SizedBox(
+              width: compact ? 28 : 44,
+              child: Row(
+                children: [
+                  // 散文件行的文件图标挪到文件名前面（紧贴名称）：序号列只留
+                  // 序号，才能和文件夹行的序号对齐；文件行也就不摆箭头。
+                  if (!isFile)
+                    Icon(
+                      Icons.chevron_right,
+                      size: 16,
+                      color: scheme.onSurfaceVariant.withAlpha(90),
+                    ),
+                  if (!compact) ...[
+                    if (!isFile) const SizedBox(width: 2),
+                    Text(
+                      '${index + 1}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
                       ),
-                    if (!compact) ...[
-                      if (!isFile) const SizedBox(width: 2),
-                      Text(
-                        '${index + 1}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+                    ),
                   ],
-                ),
+                ],
               ),
-              Expanded(
-                flex: 3,
-                child: _nameCell(
-                  theme,
-                  root,
-                  isFile: isFile,
-                  style: theme.textTheme.bodyMedium,
-                  iconColor: scheme.onSurfaceVariant.withAlpha(90),
-                ),
+            ),
+            Expanded(
+              flex: 3,
+              child: _nameCell(
+                theme,
+                root,
+                isFile: isFile,
+                style: theme.textTheme.bodyMedium,
+                iconColor: scheme.onSurfaceVariant.withAlpha(90),
               ),
-              const Expanded(flex: 3, child: SizedBox.shrink()),
-              SizedBox(width: statusWidth, child: const SizedBox.shrink()),
-              SizedBox(
-                width: actionWidth,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    // 只有正在扫的那一行写「扫描中…」，排在后面的写「待扫描」：
-                    // 否则一整列「扫描中…」会让人以为同时在扫 6 个文件夹。
+            ),
+            const Expanded(flex: 3, child: SizedBox.shrink()),
+            SizedBox(width: statusWidth, child: const SizedBox.shrink()),
+            SizedBox(
+              width: actionWidth,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  // 只有正在扫的那一行写「扫描中…」，排在后面的写「待扫描」：
+                  // 否则一整列「扫描中…」会让人以为同时在扫 6 个文件夹。
+                  scanning
+                      ? l10n.compressDetailRowScanning
+                      : l10n.compressDetailRowPending,
+                  key: Key(
                     scanning
-                        ? l10n.compressDetailRowScanning
-                        : l10n.compressDetailRowPending,
-                    key: Key(
-                      scanning
-                          ? 'compress-row-scanning-$root'
-                          : 'compress-row-pending-$root',
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
+                        ? 'compress-row-scanning-$root'
+                        : 'compress-row-pending-$root',
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-        const Divider(height: 1),
-      ],
+      ),
     );
   }
 
@@ -467,7 +454,118 @@ class _CompressTaskDetailPageState
     );
   }
 
-  Widget _buildRow(
+  /// 表格内容摊成一维条目：一级行 + 展开区里的变动文件行。
+  ///
+  /// 以前展开是「在这一行里塞一个 Column」，3740 个变动文件会在同一帧里全部
+  /// 建出来，界面直接卡住（用户看到的 ANR）；滚动条也因为「有一个条目高得
+  /// 离谱」只能按估算高度定位，一拖就跳到底。摊平后每一行都是独立条目，
+  /// ListView.builder 只建可见的那十几个，两个问题一起解决。
+  List<_TableLine> _tableLines(CompressTaskDetailController controller) {
+    final lines = <_TableLine>[];
+    final order = controller.order;
+    for (var index = 0; index < order.length; index++) {
+      final root = order[index];
+      final row = controller.rowOf(root);
+      lines.add(_RowLine(index: index, root: root, row: row));
+      if (row == null || !_hasExpandableContent(row)) continue;
+      if (!_expanded.contains(root)) continue;
+
+      lines.add(_ChangesHeaderLine(count: row.changes.length));
+      if (row.changes.isEmpty) {
+        lines.add(const _NoteLine(_NoteKind.noChanges));
+      } else {
+        final changes = _changeLinesFor(row);
+        for (var i = 0; i < changes.length; i++) {
+          final line = changes[i];
+          lines.add(
+            _ChangeLine(
+              node: line.node,
+              depth: line.depth,
+              last: i == changes.length - 1,
+            ),
+          );
+        }
+      }
+      if (row.status == CompressRowStatus.archiveMissing &&
+          row.changes.isEmpty) {
+        lines.add(const _NoteLine(_NoteKind.archiveMissing));
+      }
+    }
+    return lines;
+  }
+
+  /// 变动文件树的摊平结果缓存。
+  ///
+  /// 一次执行里控制器会不停 notify（每个包、每 250ms 一次进度），3740 个文件
+  /// 的树每次都重新摊平并不便宜。缓存按「行对象 + 折叠版本号」失效：行对象
+  /// 一变（重新比对过）或用户折叠过，就重算。
+  final Map<
+    String,
+    ({
+      CompressRow row,
+      int version,
+      List<FileTreeLine<CompressFileChange>> lines,
+    })
+  >
+  _changesCache = {};
+  int _collapseVersion = 0;
+
+  List<FileTreeLine<CompressFileChange>> _changeLinesFor(CompressRow row) {
+    final cached = _changesCache[row.rootRelPath];
+    if (cached != null &&
+        identical(cached.row, row) &&
+        cached.version == _collapseVersion) {
+      return cached.lines;
+    }
+    final lines = flattenFileTree(
+      buildFileTree<CompressFileChange>({
+        for (final change in row.changes) change.path: change,
+      }),
+      _collapsedChanges,
+    );
+    _changesCache[row.rootRelPath] = (
+      row: row,
+      version: _collapseVersion,
+      lines: lines,
+    );
+    return lines;
+  }
+
+  /// 画一个条目。块的最后一行才带分隔线：展开区里几十上百个变动文件不该
+  /// 每个都画一条。
+  Widget _buildLine(
+    AppLocalizations l10n,
+    CompressTaskDetailController controller,
+    List<_TableLine> lines,
+    int index,
+  ) {
+    final line = lines[index];
+    final endsBlock = index == lines.length - 1 || lines[index + 1] is _RowLine;
+    final content = switch (line) {
+      _RowLine() =>
+        line.row == null
+            ? _pendingRow(
+                l10n,
+                line.root,
+                line.index,
+                scanning: controller.scanningRoot == line.root,
+                isFile: controller.isFileItem(line.root),
+              )
+            : _rowHeader(l10n, controller, line.row!, line.index),
+      _ChangesHeaderLine() => _changesHeader(l10n, line.count),
+      _ChangeLine() => _changeRow(l10n, line.node, line.depth, last: line.last),
+      _NoteLine() => _noteLine(l10n, line.kind),
+    };
+    if (!endsBlock) return content;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [content, const Divider(height: 1)],
+    );
+  }
+
+  /// 一级行本身（不含展开区，展开区是它后面的独立条目）。
+  Widget _rowHeader(
     AppLocalizations l10n,
     CompressTaskDetailController controller,
     CompressRow row,
@@ -482,86 +580,80 @@ class _CompressTaskDetailPageState
     // 白白占一整行，还让人以为漏看了什么。
     final expandable = _hasExpandableContent(row);
     final expanded = expandable && _expanded.contains(row.rootRelPath);
-    final result = controller.results[row.rootRelPath];
     // 只有正在处理的那一行显示「进行中」，其余待办行保持原状态。
     final running =
         controller.running && controller.currentRoot == row.rootRelPath;
 
-    return Column(
+    return KeyedSubtree(
       key: Key('compress-row-${row.rootRelPath}'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        InkWell(
-          key: Key('compress-row-toggle-${row.rootRelPath}'),
-          onTap: expandable
-              ? () => setState(() {
-                  if (!_expanded.remove(row.rootRelPath)) {
-                    _expanded.add(row.rootRelPath);
-                  }
-                })
-              : null,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                SizedBox(
-                  width: compact ? 28 : 44,
-                  child: Row(
-                    children: [
-                      // 散文件的图标在文件名前面（见 _nameCell）；序号列只给可
-                      // 展开的文件夹摆箭头，不可展开的文件夹同样不摆（免得看
-                      // 着像能点）。
-                      if (!row.isFile && expandable)
-                        Icon(
-                          expanded ? Icons.expand_more : Icons.chevron_right,
-                          size: 16,
+      child: InkWell(
+        key: Key('compress-row-toggle-${row.rootRelPath}'),
+        onTap: expandable
+            ? () => setState(() {
+                if (!_expanded.remove(row.rootRelPath)) {
+                  _expanded.add(row.rootRelPath);
+                }
+              })
+            : null,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SizedBox(
+                width: compact ? 28 : 44,
+                child: Row(
+                  children: [
+                    // 散文件的图标在文件名前面（见 _nameCell）；序号列只给可
+                    // 展开的文件夹摆箭头，不可展开的文件夹同样不摆（免得看
+                    // 着像能点）。
+                    if (!row.isFile && expandable)
+                      Icon(
+                        expanded ? Icons.expand_more : Icons.chevron_right,
+                        size: 16,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    if (!compact) ...[
+                      if (!row.isFile && expandable) const SizedBox(width: 2),
+                      Text(
+                        '${index + 1}',
+                        style: theme.textTheme.bodySmall?.copyWith(
                           color: scheme.onSurfaceVariant,
                         ),
-                      if (!compact) ...[
-                        if (!row.isFile && expandable) const SizedBox(width: 2),
-                        Text(
-                          '${index + 1}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
+                      ),
                     ],
+                  ],
+                ),
+              ),
+              Expanded(
+                flex: 3,
+                child: _nameCell(
+                  theme,
+                  row.rootRelPath,
+                  isFile: row.isFile,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    decoration: row.status == CompressRowStatus.folderDeleted
+                        ? TextDecoration.lineThrough
+                        : null,
                   ),
                 ),
-                Expanded(
-                  flex: 3,
-                  child: _nameCell(
-                    theme,
-                    row.rootRelPath,
-                    isFile: row.isFile,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      decoration: row.status == CompressRowStatus.folderDeleted
-                          ? TextDecoration.lineThrough
-                          : null,
-                    ),
-                  ),
+              ),
+              Expanded(flex: 3, child: _archivesCell(theme, l10n, row)),
+              SizedBox(
+                width: statusWidth,
+                child: _statusChip(theme, l10n, row, running),
+              ),
+              SizedBox(
+                width: actionWidth,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _actionButton(l10n, controller, row),
                 ),
-                Expanded(flex: 3, child: _archivesCell(theme, l10n, row)),
-                SizedBox(
-                  width: statusWidth,
-                  child: _statusChip(theme, l10n, row, running),
-                ),
-                SizedBox(
-                  width: actionWidth,
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: _actionButton(l10n, controller, row),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
-        if (expanded) _changesList(l10n, theme, row, result),
-        const Divider(height: 1),
-      ],
+      ),
     );
   }
 
@@ -721,73 +813,89 @@ class _CompressTaskDetailPageState
     );
   }
 
-  Widget _changesList(
-    AppLocalizations l10n,
-    ThemeData theme,
-    CompressRow row,
-    Object? result,
-  ) {
+  /// 展开区的第一行：「变动文件 N 个」。
+  ///
+  /// 展开区现在是独立条目（见 [_tableLines]），所以底色、左右缩进都摊到每
+  /// 一行自己身上，看起来仍是一整块。
+  Widget _changesHeader(AppLocalizations l10n, int count) {
+    final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    // 变动文件按目录收成树，行样式与同步任务差异页共用 [FileTreeRow]：
-    // 增删改各有图标、颜色与标签，目录可折叠。
-    final root = buildFileTree<CompressFileChange>({
-      for (final change in row.changes) change.path: change,
-    });
-    final lines = flattenFileTree(root, _collapsedChanges);
     return Container(
       color: scheme.surfaceContainerHighest.withAlpha(40),
-      padding: const EdgeInsets.fromLTRB(56, 8, 16, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            row.changes.isEmpty
-                ? l10n.compressDetailNoChanges
-                : l10n.compressDetailChangedFiles(row.changes.length),
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 4),
-          for (final line in lines)
-            _changeRow(l10n, theme, line.node, line.depth),
-          if (row.status == CompressRowStatus.archiveMissing &&
-              row.changes.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
-                l10n.compressDetailArchiveMissingHint,
-                style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
-              ),
-            ),
-        ],
+      padding: const EdgeInsets.fromLTRB(56, 8, 16, 4),
+      child: Text(
+        count == 0
+            ? l10n.compressDetailNoChanges
+            : l10n.compressDetailChangedFiles(count),
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: scheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+
+  Widget _noteLine(AppLocalizations l10n, _NoteKind kind) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      color: scheme.surfaceContainerHighest.withAlpha(40),
+      padding: const EdgeInsets.fromLTRB(56, 2, 16, 10),
+      child: Text(
+        switch (kind) {
+          _NoteKind.noChanges => l10n.compressDetailNoChanges,
+          _NoteKind.archiveMissing => l10n.compressDetailArchiveMissingHint,
+        },
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: kind == _NoteKind.archiveMissing
+              ? scheme.error
+              : scheme.onSurfaceVariant,
+        ),
       ),
     );
   }
 
   Widget _changeRow(
     AppLocalizations l10n,
+    FileTreeNode<CompressFileChange> node,
+    int depth, {
+    required bool last,
+  }) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final key = Key('compress-change-${node.path}');
+    final row = !node.isFile
+        ? FileTreeRow(
+            key: key,
+            name: node.name,
+            depth: depth,
+            isDirectory: true,
+            collapsed: _collapsedChanges.contains(node.path),
+            onTap: () => setState(() {
+              if (!_collapsedChanges.remove(node.path)) {
+                _collapsedChanges.add(node.path);
+              }
+              // 折叠状态变了，缓存的摊平结果作废。
+              _collapseVersion++;
+            }),
+          )
+        : _fileChangeRow(l10n, theme, key, node, depth);
+
+    return Container(
+      color: scheme.surfaceContainerHighest.withAlpha(40),
+      // 块底留 10：最后一行与下面的分隔线之间不要贴死。
+      padding: EdgeInsets.only(left: 56, right: 16, bottom: last ? 10 : 0),
+      child: row,
+    );
+  }
+
+  Widget _fileChangeRow(
+    AppLocalizations l10n,
     ThemeData theme,
+    Key key,
     FileTreeNode<CompressFileChange> node,
     int depth,
   ) {
     final scheme = theme.colorScheme;
-    final key = Key('compress-change-${node.path}');
-    if (!node.isFile) {
-      return FileTreeRow(
-        key: key,
-        name: node.name,
-        depth: depth,
-        isDirectory: true,
-        collapsed: _collapsedChanges.contains(node.path),
-        onTap: () => setState(() {
-          if (!_collapsedChanges.remove(node.path)) {
-            _collapsedChanges.add(node.path);
-          }
-        }),
-      );
-    }
-
     // 与差异页同款：新增绿 / 修改红 / 删除灰 + 删除线。
     final (icon, color, tag) = switch (node.data!.status) {
       CompressFileChangeStatus.added => (
@@ -818,6 +926,52 @@ class _CompressTaskDetailPageState
     );
   }
 }
+
+/// 表格里的一维条目：一级行 / 展开区表头 / 变动文件行 / 说明行。
+///
+/// 展开区不再塞在「一级行」内部，而是紧跟其后的一批独立条目——这样
+/// ListView.builder 才能逐行懒建，几千个变动文件也不会一次性建出来。
+sealed class _TableLine {
+  const _TableLine();
+}
+
+/// 一级行；[row] 为空表示这一行还没比对完（占位显示「扫描中…」）。
+class _RowLine extends _TableLine {
+  const _RowLine({required this.index, required this.root, this.row});
+
+  final int index;
+  final String root;
+  final CompressRow? row;
+}
+
+/// 展开区表头：「变动文件 N 个」。
+class _ChangesHeaderLine extends _TableLine {
+  const _ChangesHeaderLine({required this.count});
+
+  final int count;
+}
+
+/// 变动文件树的一行；[last] 为真表示它是这一块的最后一行（底部留白）。
+class _ChangeLine extends _TableLine {
+  const _ChangeLine({
+    required this.node,
+    required this.depth,
+    required this.last,
+  });
+
+  final FileTreeNode<CompressFileChange> node;
+  final int depth;
+  final bool last;
+}
+
+/// 展开区里的一句说明（没有变动 / 压缩包不在保存文件夹里）。
+class _NoteLine extends _TableLine {
+  const _NoteLine(this.kind);
+
+  final _NoteKind kind;
+}
+
+enum _NoteKind { noChanges, archiveMissing }
 
 /// 这一行有没有可展开的内容。
 ///

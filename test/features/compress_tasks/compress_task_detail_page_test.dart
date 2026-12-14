@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:qbackup/core/errors/app_error.dart';
+import 'package:qbackup/core/widgets/file_tree.dart';
 import 'package:qbackup/data/archive/archive_engine.dart';
 import 'package:qbackup/data/local/compress_snapshot_database.dart';
 import 'package:qbackup/data/local/compress_task_snapshot_store.dart';
@@ -324,6 +325,74 @@ void main() {
     await tester.tap(find.byKey(const Key('compress-row-toggle-Docs')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('compress-change-Docs')), findsNothing);
+    controller.dispose();
+  });
+
+  testWidgets('展开上千个变动文件只建可见的那几行', (tester) async {
+    // 真实场景：一个 AppData 目录 3740 个变动文件。展开时如果把整棵树塞进
+    // 一行里建出来，界面会直接卡死；而且「一个条目高得离谱」会让滚动条只能
+    // 按估算高度定位，一拖就跳到底。
+    const count = 1200;
+    final when = DateTime.utc(2026, 1, 1);
+    final controller = CompressTaskDetailController(
+      task: _task(),
+      snapshotStore: _MemoryStore(
+        CompressTaskSnapshot(
+          checksumPolicy: 'md5',
+          files: {
+            for (var i = 0; i < count; i++)
+              'Docs/f$i.txt': SnapshotFile(
+                size: 1,
+                modified: when,
+                checksum: 'old',
+              ),
+          },
+          archives: {
+            'Docs.zip': SnapshotArchive(
+              name: 'Docs.zip',
+              rootRelPath: 'Docs',
+              size: 1,
+              checksum: 'old',
+              modified: when,
+            ),
+          },
+        ),
+      ),
+      runService: LocalCompressRunService(
+        engine: DartArchiveEngine(useIsolate: false),
+        store: _MemoryStore(null),
+      ),
+      globalExcludes: const ExcludeRuleSet(),
+      topLevels: (_) async => _items(const ['Docs']),
+      scan: (_) async => {
+        for (var i = 0; i < count; i++)
+          'f$i.txt': FsEntry(
+            path: 'f$i.txt',
+            isDirectory: false,
+            size: 5,
+            modified: when,
+          ),
+      },
+      archiveStats: (_, _) async => {
+        'Docs.zip': ArchiveStat(size: 1, modified: when),
+      },
+      hasher: (_, _) async => 'new-hash',
+    );
+    await controller.load();
+    expect(controller.rowOf('Docs')!.changes.length, count);
+
+    await pump(tester, controller);
+    await tester.tap(find.byKey(const Key('compress-row-toggle-Docs')));
+    await tester.pumpAndSettle();
+
+    // 展开后一级行本身还是原来那么高：展开区是它后面的独立条目，不是一个
+    // 巨大的 item，滚动条才能按真实高度定位。
+    expect(
+      tester.getSize(find.byKey(const Key('compress-row-Docs'))).height,
+      lessThan(80),
+    );
+    // 只有可见（含少量缓存区）的行被建出来，不是 1200 个。
+    expect(find.byType(FileTreeRow).evaluate().length, lessThan(80));
     controller.dispose();
   });
 
