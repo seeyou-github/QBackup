@@ -9,6 +9,7 @@ import '../../../core/errors/app_error.dart';
 import '../../../core/format/byte_format.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/widgets/app_alert.dart';
+import '../../../core/widgets/button_spinner.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/file_tree.dart';
 import '../../../domain/models/remote_config.dart';
@@ -64,6 +65,13 @@ class _DiffPageState extends ConsumerState<DiffPage> {
         diffAsync != null &&
         !diffAsync.isLoading &&
         (diffAsync.value?.plan.hasChanges ?? false);
+    // 压缩分支的扫描状态由它自己的 provider 管；顶栏刷新按钮与主体一起打转。
+    final scanning = isCompress
+        ? ref.watch(
+            compressDiffProvider(widget.task)
+                .select((value) => value.isLoading),
+          )
+        : (diffAsync?.isLoading ?? false);
 
     return Scaffold(
       appBar: AppBar(
@@ -83,10 +91,14 @@ class _DiffPageState extends ConsumerState<DiffPage> {
           ],
           IconButton(
             tooltip: l10n.refresh,
-            icon: const Icon(Icons.refresh),
-            onPressed: () => isCompress
-                ? ref.invalidate(compressDiffProvider(widget.task))
-                : ref.invalidate(diffProvider(widget.task)),
+            icon: scanning
+                ? const ButtonSpinner(size: 18)
+                : const Icon(Icons.refresh),
+            onPressed: scanning
+                ? null
+                : () => isCompress
+                      ? ref.invalidate(compressDiffProvider(widget.task))
+                      : ref.invalidate(diffProvider(widget.task)),
           ),
           if (canRun)
             Padding(

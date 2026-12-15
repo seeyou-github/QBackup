@@ -5,6 +5,7 @@ import '../../../app/providers.dart';
 import '../../../core/format/byte_format.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/widgets/app_alert.dart';
+import '../../../core/widgets/button_spinner.dart';
 import '../../../core/widgets/file_tree.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../data/services/local_compress_run_service.dart';
@@ -178,11 +179,12 @@ class _CompressTaskDetailPageState
     required IconData icon,
     required String label,
     required VoidCallback? onPressed,
+    bool loading = false,
   }) {
     return IconButton(
       key: key,
       tooltip: label,
-      icon: Icon(icon, size: 20),
+      icon: loading ? const ButtonSpinner(size: 18) : Icon(icon, size: 20),
       onPressed: onPressed,
     );
   }
@@ -216,6 +218,7 @@ class _CompressTaskDetailPageState
             key: const Key('compress-detail-redetect'),
             icon: Icons.refresh,
             label: l10n.compressDetailRedetect,
+            loading: controller == null || controller.loading,
             onPressed:
                 controller == null || controller.loading || controller.running
                 ? null

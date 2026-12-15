@@ -124,6 +124,20 @@ class _QuotaFakeService extends FakeRemoteService implements RemoteQuotaReader {
   }
 }
 
+/// 列表请求可被闸门卡住的容量假远端：观察刷新按钮在刷新期间的转圈动画。
+class _GatedListService extends _QuotaFakeService {
+  _GatedListService(super.quota);
+
+  Completer<void>? listGate;
+
+  @override
+  Future<List<RemoteEntry>> list(RemoteConfig cfg, String path) async {
+    final gate = listGate;
+    if (gate != null) await gate.future;
+    return super.list(cfg, path);
+  }
+}
+
 Future<void> _saveRemote(String id, String name) =>
     RemoteRepository(tmpRemotes()).save(
       RemoteConfig(
@@ -334,6 +348,43 @@ void main() {
 
     expect(quota.quotaCalls, 2);
     expect(find.text('总容量：100.00 GB，剩余：80.00 GB，使用率：20.00%'), findsOneWidget);
+  });
+
+  testWidgets('点刷新按钮：刷新期间转圈，刷新成功后停止', (tester) async {
+    await _saveRemote('r1', 'NAS');
+    const gib = 1024 * 1024 * 1024;
+    final quota = _GatedListService(
+      const RemoteStorageQuota(totalBytes: 100 * gib, usedBytes: 40 * gib),
+    );
+    service = quota..seed('r1', '', const []);
+    await pumpPage(tester);
+
+    Finder spinner() => find.descendant(
+      of: find.byKey(const Key('remote-refresh')),
+      matching: find.byType(CircularProgressIndicator),
+    );
+    expect(spinner(), findsNothing);
+    expect(quota.listCalls, hasLength(1));
+
+    final gate = Completer<void>();
+    quota.listGate = gate;
+    await tester.tap(find.byKey(const Key('remote-refresh')));
+    await tester.pump();
+    expect(spinner(), findsOneWidget);
+
+    // 转圈期间再点不会重复发请求。
+    await tester.tap(find.byKey(const Key('remote-refresh')));
+    await tester.pump();
+    expect(quota.listCalls, hasLength(1));
+    expect(quota.quotaCalls, 1);
+
+    gate.complete();
+    quota.listGate = null;
+    await tester.pumpAndSettle();
+
+    expect(spinner(), findsNothing);
+    expect(quota.listCalls, hasLength(2));
+    expect(quota.quotaCalls, 2);
   });
 
   testWidgets('点击文件不弹任何提示框', (tester) async {

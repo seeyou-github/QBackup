@@ -10,6 +10,7 @@ import '../../../core/errors/app_error.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/widgets/action_menu.dart';
 import '../../../core/widgets/app_alert.dart';
+import '../../../core/widgets/button_spinner.dart';
 import '../../../core/widgets/rule_list_section.dart';
 import '../../../domain/models/compress_config.dart';
 import '../../../domain/models/fs_entry.dart';
@@ -381,7 +382,16 @@ class _CompressTaskEditorPageState
           TextButton(
             key: const Key('compress-task-save'),
             onPressed: _saving ? null : _save,
-            child: Text(l10n.save),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_saving) ...[
+                  const ButtonSpinner(size: 14),
+                  const SizedBox(width: 6),
+                ],
+                Text(l10n.save),
+              ],
+            ),
           ),
         ],
       ),

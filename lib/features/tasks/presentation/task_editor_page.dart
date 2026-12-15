@@ -6,6 +6,7 @@ import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../core/widgets/app_alert.dart';
+import '../../../core/widgets/button_spinner.dart';
 import '../../../data/services/target_resolver.dart';
 import '../../../domain/models/remote.dart';
 import '../../../domain/models/remote_config.dart';
@@ -73,7 +74,19 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
       appBar: AppBar(
         title: Text(_initial == null ? l10n.newSyncTask : l10n.editSyncTask),
         actions: [
-          TextButton(onPressed: _saving ? null : _save, child: Text(l10n.save)),
+          TextButton(
+            onPressed: _saving ? null : _save,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_saving) ...[
+                  const ButtonSpinner(size: 14),
+                  const SizedBox(width: 6),
+                ],
+                Text(l10n.save),
+              ],
+            ),
+          ),
         ],
       ),
       body: Form(
@@ -202,7 +215,19 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
             // 同一个远端不该被十个任务用十种并发去压。
             FilledButton(
               onPressed: _saving ? null : _save,
-              child: Text(l10n.save),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_saving) ...[
+                    ButtonSpinner(
+                      size: 16,
+                      color: Theme.of(context).colorScheme.onPrimary,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Text(l10n.save),
+                ],
+              ),
             ),
           ],
         ),

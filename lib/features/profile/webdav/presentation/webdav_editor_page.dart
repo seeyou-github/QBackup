@@ -7,6 +7,7 @@ import '../../../../core/errors/app_error.dart';
 import '../../../../core/logging/app_logger.dart';
 import '../../../../core/security/local_field_codec.dart';
 import '../../../../core/widgets/app_alert.dart';
+import '../../../../core/widgets/button_spinner.dart';
 import '../../../../data/webdav/webdav_client.dart';
 import '../../../../domain/models/remote.dart';
 import '../../../../domain/models/remote_capabilities.dart';
@@ -35,6 +36,10 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
   late final TextEditingController _password;
   bool _obscurePassword = true;
   bool _busy = false;
+
+  /// 当前在跑哪一个动作：按钮上各自的转圈互不串场。
+  bool _testing = false;
+  bool _saving = false;
   RemoteCapabilities? _caps;
 
   @override
@@ -101,7 +106,10 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
     });
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final l10n = AppLocalizations.of(context)!;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _saving = true;
+    });
     try {
       await ref
           .read(remoteRepositoryProvider)
@@ -116,7 +124,12 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
       });
       if (mounted) showAppAlert(context, l10n.saveFailed(error.code ?? ''));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _saving = false;
+        });
+      }
     }
   }
 
@@ -125,6 +138,7 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
     final l10n = AppLocalizations.of(context)!;
     setState(() {
       _busy = true;
+      _testing = true;
       _caps = null;
     });
     try {
@@ -168,7 +182,12 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _testing = false;
+        });
+      }
     }
   }
 
@@ -186,7 +205,19 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
       appBar: AppBar(
         title: Text(widget.initial == null ? l10n.addRemote : l10n.editRemote),
         actions: [
-          TextButton(onPressed: _busy ? null : _save, child: Text(l10n.save)),
+          TextButton(
+            onPressed: _busy ? null : _save,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_saving) ...[
+                  const ButtonSpinner(size: 14),
+                  const SizedBox(width: 6),
+                ],
+                Text(l10n.save),
+              ],
+            ),
+          ),
         ],
       ),
       body: Form(
@@ -259,7 +290,9 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
             const SizedBox(height: 20),
             OutlinedButton.icon(
               onPressed: _busy ? null : _testConnection,
-              icon: const Icon(Icons.cloud_done_outlined),
+              icon: _testing
+                  ? const ButtonSpinner(size: 16)
+                  : const Icon(Icons.cloud_done_outlined),
               label: Text(l10n.testConnection),
             ),
             if (caps != null) ...[
@@ -278,7 +311,19 @@ class _WebDavEditorPageState extends ConsumerState<WebDavEditorPage> {
         minimum: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         child: FilledButton(
           onPressed: _busy ? null : _save,
-          child: Text(l10n.save),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_saving) ...[
+                ButtonSpinner(
+                  size: 16,
+                  color: Theme.of(context).colorScheme.onPrimary,
+                ),
+                const SizedBox(width: 8),
+              ],
+              Text(l10n.save),
+            ],
+          ),
         ),
       ),
     );

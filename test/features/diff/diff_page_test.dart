@@ -575,7 +575,8 @@ void main() {
     await tester.pump();
     // 刷新期间不能沿用旧的「已是最新」画面，必须给出扫描动画。
     expect(find.text('正在扫描差异…'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    // 顶栏刷新按钮也转圈，加上主体扫描动画至少两个进度圈。
+    expect(find.byType(CircularProgressIndicator), findsWidgets);
     await settleScan(
       tester,
       until: () => find.text('new.txt').evaluate().isNotEmpty,

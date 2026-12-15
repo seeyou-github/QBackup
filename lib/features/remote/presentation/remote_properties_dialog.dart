@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../core/widgets/button_spinner.dart';
 import '../../../core/format/byte_format.dart';
 import '../../../core/logging/app_logger.dart';
 import '../../../domain/models/remote.dart';
@@ -95,6 +96,8 @@ class _RemotePropertiesDialogState
     final theme = Theme.of(context);
     final entry = widget.entry;
     final stats = _stats;
+    // 文件夹要等递归统计结束：结果没出来也没报错时在两个汇总行前显示转圈。
+    final calculating = _isFolder && stats == null && _statsError == null;
 
     return AlertDialog(
       title: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -107,6 +110,7 @@ class _RemotePropertiesDialogState
             _PropertyRow(
               label: l10n.propertiesSize,
               value: _sizeText(l10n, stats),
+              loading: calculating,
             ),
             if (_isFolder)
               _PropertyRow(
@@ -194,11 +198,15 @@ class _PropertyRow extends StatelessWidget {
     required this.label,
     required this.value,
     this.error = false,
+    this.loading = false,
   });
 
   final String label;
   final String value;
   final bool error;
+
+  /// 该行数值仍在计算中：在文字前显示小转圈。
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
@@ -219,11 +227,25 @@ class _PropertyRow extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              value,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: error ? theme.colorScheme.error : null,
-              ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (loading) ...[
+                  const Padding(
+                    padding: EdgeInsets.only(top: 2),
+                    child: ButtonSpinner(size: 12),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Expanded(
+                  child: Text(
+                    value,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: error ? theme.colorScheme.error : null,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],

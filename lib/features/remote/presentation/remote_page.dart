@@ -138,6 +138,9 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   /// 有远端写操作在进行：按钮置灰，避免同一个目录被并发改两次。
   bool _busy = false;
 
+  /// 正在执行「刷新」：列表与容量都重新拉完（成功或失败）后复位，按钮据此播放/停止转圈。
+  bool _refreshing = false;
+
   RemoteConfig _current(RemoteBrowserState browser) {
     for (final remote in widget.remotes) {
       if (remote.id == browser.remoteId) return remote;
@@ -145,12 +148,32 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     return widget.remotes.first;
   }
 
-  void _refresh(RemoteLocation location) {
+  Future<void> _refresh(RemoteLocation location) async {
+    // 转圈期间忽略重复点击：已经在拉的同一份列表与容量没必要再发一遍。
+    if (_refreshing) return;
     AppLogger.instance.debug('ui', 'remote.refresh', {'path': location.path});
     ref.read(remoteListingCacheProvider).invalidate(location);
-    ref.invalidate(remoteListingProvider(location));
-    // 点刷新时重新获取容量信息：刚传完大文件，剩余空间应该跟着变。
-    ref.invalidate(remoteQuotaProvider(location.remoteId));
+    setState(() => _refreshing = true);
+    // 两个 provider 的失败态分别由页面错误区与容量条隐藏逻辑展示；这里把
+    // 错误吞掉只是为了「刷新动作」能等到两边都出结果，转圈不会永远转下去。
+    Future<void> settle(Future<Object?> future) => future.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stack) {
+        AppLogger.instance.debug('ui', 'remote.refresh.failed', {
+          'path': location.path,
+          'error': '$error',
+        });
+      },
+    );
+    try {
+      await Future.wait([
+        settle(ref.refresh(remoteListingProvider(location).future)),
+        // 点刷新时重新获取容量信息：刚传完大文件，剩余空间应该跟着变。
+        settle(ref.refresh(remoteQuotaProvider(location.remoteId).future)),
+      ]);
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
   }
 
   /// 写操作统一入口：置忙 → 执行 → 刷新列表；失败弹提示并记日志。
@@ -396,6 +419,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
           icon: Icons.refresh,
           label: l10n.refresh,
           iconOnly: !roomy,
+          loading: _refreshing,
           onPressed: () => _refresh(location),
         ),
       ],
