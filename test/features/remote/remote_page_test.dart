@@ -372,11 +372,14 @@ void main() {
     await tester.pump();
     expect(spinner(), findsOneWidget);
 
+    // 容量和列表并行刷新：列表还卡着时容量已经好了。
+    expect(quota.quotaCalls, 2);
+
     // 转圈期间再点不会重复发请求。
     await tester.tap(find.byKey(const Key('remote-refresh')));
     await tester.pump();
     expect(quota.listCalls, hasLength(1));
-    expect(quota.quotaCalls, 1);
+    expect(quota.quotaCalls, 2);
 
     gate.complete();
     quota.listGate = null;
