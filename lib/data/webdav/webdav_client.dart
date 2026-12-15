@@ -26,7 +26,7 @@ class WebDavConfig {
     // 5 秒）：TeraCloud 这类服务端几秒就主动关掉空闲连接，客户端却当它还活着，
     // 下一次大文件 PUT 一写就吃 RST（webdav.network / webdav.http）。
     this.idleTimeout = const Duration(seconds: 3),
-    this.userAgent = 'QBackup/0.1.0',
+    this.userAgent = 'Backup/0.1.0',
   }) : baseUrl = _parseBase(baseUrl) {
     if (this.baseUrl.scheme != 'https' && !allowInsecureHttp) {
       throw const AppError(

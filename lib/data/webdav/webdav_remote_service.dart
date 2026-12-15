@@ -265,7 +265,7 @@ class WebDavRemoteService
         username: webdav.username,
         password: password,
         allowInsecureHttp: webdav.allowInsecureHttp || allowInsecureHttp,
-        userAgent: 'QBackup/${AppInfo.version}',
+        userAgent: 'Backup/${AppInfo.version}',
       ),
       httpClient: httpClientFactory?.call(),
     );
