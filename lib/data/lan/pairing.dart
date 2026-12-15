@@ -178,7 +178,7 @@ class LanPairingLimiter {
   Duration? retryAfter(String senderFingerprint) {
     final now = _clock();
     final senderBlocked = _blockedUntil(
-      _senderFailures[senderFingerprint] ?? const [],
+      _senderFailures[senderFingerprint],
       now,
       window,
       maxPerSender,
@@ -198,11 +198,13 @@ class LanPairingLimiter {
   }
 
   Duration? _blockedUntil(
-    List<DateTime> failures,
+    List<DateTime>? failures,
     DateTime now,
     Duration span,
     int max,
   ) {
+    // 未失败过的来源不是锁定对象，也不能对空/只读列表做 removeWhere。
+    if (failures == null || failures.isEmpty) return null;
     failures.removeWhere((time) => now.difference(time) >= span);
     if (failures.length < max) return null;
     final oldest = failures.first;
