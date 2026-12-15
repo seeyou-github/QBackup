@@ -3637,6 +3637,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'目标文件夹不存在或路径不合法，请重新选择。'**
   String get lanPathNotFound;
+
+  /// No description provided for @remoteFolderLoading.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在读取远端路径'**
+  String get remoteFolderLoading;
 }
 
 class _AppLocalizationsDelegate

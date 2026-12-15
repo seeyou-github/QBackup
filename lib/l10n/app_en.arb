@@ -1231,5 +1231,6 @@
   "lanTargetBusy": "The folder on the receiver is being written by another task. Try again later.",
   "lanDiskFull": "The receiver is out of storage; the file was not written.",
   "lanVerifyFailed": "File MD5 verification failed; the sync snapshot was not updated.",
-  "lanPathNotFound": "The target folder does not exist or the path is invalid. Pick it again."
+  "lanPathNotFound": "The target folder does not exist or the path is invalid. Pick it again.",
+  "remoteFolderLoading": "Loading remote folders…"
 }

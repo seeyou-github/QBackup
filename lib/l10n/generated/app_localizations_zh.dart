@@ -1959,4 +1959,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lanPathNotFound => '目标文件夹不存在或路径不合法，请重新选择。';
+
+  @override
+  String get remoteFolderLoading => '正在读取远端路径';
 }

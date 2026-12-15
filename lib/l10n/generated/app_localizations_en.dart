@@ -2025,4 +2025,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get lanPathNotFound =>
       'The target folder does not exist or the path is invalid. Pick it again.';
+
+  @override
+  String get remoteFolderLoading => 'Loading remote folders…';
 }
