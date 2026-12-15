@@ -9,6 +9,7 @@ import 'package:qbackup/domain/models/compress_config.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/sync_direction.dart';
 import 'package:qbackup/domain/models/task.dart';
+import 'package:qbackup/domain/security/zip_password.dart';
 import 'package:qbackup/domain/services/task_service.dart';
 import 'package:qbackup/features/compress_tasks/application/compress_task_runner.dart';
 import 'package:qbackup/features/compress_tasks/presentation/compress_tasks_page.dart';
@@ -45,6 +46,15 @@ Task _compressTask(String id, {String name = '压缩任务'}) => Task(
   remote: const LocalTarget(path: '/data/out'),
   createdAt: DateTime.utc(2026, 1, 1),
   updatedAt: DateTime.utc(2026, 1, 1),
+);
+
+/// 配了压缩密码的压缩任务：入队前必须先过口令框。
+Task _encryptedCompressTask(String id) => _compressTask(id).copyWith(
+  compress: CompressConfig(
+    outputPath: '/data/out',
+    roots: const [RootSelection(relPath: 'Docs', encrypt: ZipEncryptScope.all)],
+    password: ZipPasswordService().create('secret'),
+  ),
 );
 
 /// 假的压缩执行器：只验证「点了执行会启动」，以及卡片上「执行中…」/结论怎么显示。
@@ -211,6 +221,63 @@ void main() {
 
     expect(find.byKey(const Key('compress-task-result-c1')), findsOneWidget);
     expect(find.textContaining('执行成功'), findsOneWidget);
+  });
+
+  testWidgets('配置压缩密码：入队前一律弹口令框，取消就不入队', (tester) async {
+    final service = FakeTaskService([_encryptedCompressTask('c1')]);
+    final queue = FakeTaskQueueController(onEnqueue: (_) async => null);
+    await _pump(tester, service: service, queue: queue);
+
+    await tester.tap(find.byKey(const Key('compress-task-run-c1')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('输入压缩密码'), findsOneWidget);
+    expect(queue.enqueued, isEmpty);
+
+    await tester.tap(find.widgetWithText(TextButton, '取消'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('输入压缩密码'), findsNothing);
+    expect(queue.enqueued, isEmpty);
+    // 取消之后按钮恢复可点（没卡在入队状态）。
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('compress-task-run-c1')))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('配置压缩密码：口令正确才入队，并把口令带进队列项', (tester) async {
+    final service = FakeTaskService([_encryptedCompressTask('c1')]);
+    final queue = FakeTaskQueueController(onEnqueue: (_) async => null);
+    await _pump(tester, service: service, queue: queue);
+
+    await tester.tap(find.byKey(const Key('compress-task-run-c1')));
+    await tester.pumpAndSettle();
+    expect(find.text('输入压缩密码'), findsOneWidget);
+
+    // 错口令不关闭弹框、不入队。
+    await tester.enterText(
+      find.byKey(const Key('password-prompt-field')),
+      'wrong',
+    );
+    await tester.tap(find.byKey(const Key('password-prompt-submit')));
+    await tester.pumpAndSettle();
+    expect(find.text('输入压缩密码'), findsOneWidget);
+    expect(queue.enqueued, isEmpty);
+
+    await tester.enterText(
+      find.byKey(const Key('password-prompt-field')),
+      'secret',
+    );
+    await tester.tap(find.byKey(const Key('password-prompt-submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('输入压缩密码'), findsNothing);
+    expect(queue.enqueued, ['c1']);
+    expect(queue.passwordRequests, hasLength(1));
+    expect(await queue.passwordRequests.single!(), 'secret');
   });
 
   testWidgets('已在等待队列：压缩卡片执行按钮显示「已在队列」且不能再点', (tester) async {

@@ -36,15 +36,20 @@ class DiffPage extends ConsumerStatefulWidget {
 }
 
 class _DiffPageState extends ConsumerState<DiffPage> {
-  void _start() {
+  Future<void> _start() async {
     AppLogger.instance.info('ui', 'diff.start', {
       'taskId': widget.task.id,
       'name': widget.task.name,
       'mode': widget.task.mode.name,
     });
     // 交给任务队列：同一时刻只跑一个任务，排在后面等前一个结束。
-    // 入队是同步的：先入队再跳进度页，不会出现「页面切走了任务还没交出去」。
-    enqueueTaskFromCard(ref, widget.task);
+    // 加密任务先过口令框，确认真的入队了再切页；用户取消就留在差异页。
+    final submitted = await enqueueTaskFromCard(
+      ref,
+      widget.task,
+      context: context,
+    );
+    if (!mounted || !submitted) return;
     // 详情页是压在「同步」分支上的子路由：先弹掉它再切到进度页，否则切回
     // 「同步」时又回到这张详情页（时序细节见 goToProgress）。
     unawaited(goToProgress(context));

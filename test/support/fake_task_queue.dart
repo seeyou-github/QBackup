@@ -31,6 +31,9 @@ class FakeTaskQueueController extends TaskQueueController {
   /// 入队过的任务 id（按调用顺序）。
   final List<String> enqueued = [];
 
+  /// 入队时带上的按需口令回调：页面测试用来确认口令已在入队前拿到并传入队列。
+  final List<Future<String?> Function()?> passwordRequests = [];
+
   /// 续跑入队过的任务 id。
   final List<String> resumedTasks = [];
 
@@ -50,6 +53,7 @@ class FakeTaskQueueController extends TaskQueueController {
     Future<String?> Function()? requestPassword,
   }) async {
     enqueued.add(task.id);
+    passwordRequests.add(requestPassword);
     return onEnqueue?.call(task);
   }
 
@@ -60,6 +64,7 @@ class FakeTaskQueueController extends TaskQueueController {
     Future<String?> Function()? requestPassword,
   }) async {
     resumedTasks.add(task.id);
+    passwordRequests.add(requestPassword);
     return onEnqueue?.call(task);
   }
 

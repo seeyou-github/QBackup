@@ -29,12 +29,16 @@ class CompressDiffBody extends ConsumerStatefulWidget {
 class _CompressDiffBodyState extends ConsumerState<CompressDiffBody> {
   bool _onlyRebuild = true;
 
-  void _start() {
+  Future<void> _start() async {
     // 和任务卡片、详情页共用同一条链路：入队由队列保证同一时刻只跑一个任务。
-    // 入队是同步的（口令改为任务真正需要时由执行器经根导航器按需弹出），
-    // 所以先入队再跳进度页，不会出现口令框被页面切换顶掉、任务没入队的窗口。
-    enqueueTaskFromCard(ref, widget.task);
-    if (!mounted) return;
+    // 加密任务入队前会先弹口令框；等确认真的入队（而不是取消）才切进度页，
+    // 避免像以前那样页面先跳走把口令框顶掉、任务根本没入队。
+    final submitted = await enqueueTaskFromCard(
+      ref,
+      widget.task,
+      context: context,
+    );
+    if (!mounted || !submitted) return;
     // 与同步差异页一致：先把压在「压缩」分支上的详情页弹掉再切到进度页，
     // 否则切回「压缩」时又回到这张详情页（时序细节见 goToProgress）。
     unawaited(goToProgress(context));

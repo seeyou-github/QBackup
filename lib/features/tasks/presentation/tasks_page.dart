@@ -211,6 +211,7 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
       final outcome = await runTaskFromCard(
         ref,
         task,
+        context: context,
         latest: latest,
         allowResume: interrupted,
       );
