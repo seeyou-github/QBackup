@@ -190,12 +190,23 @@ class MainActivity : FlutterActivity() {
         RunForegroundService.cancelHandler = {
             channel.invokeMethod("cancel", null)
         }
-        // 局域网：读取设备名称、获取/释放 Wi-Fi 多播锁（UDP 发现需要）。
+        // 局域网：读取设备名称、公共下载目录、获取/释放 Wi-Fi 多播锁（UDP 发现需要）。
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "app.qbackup/lan"
         ).setMethodCallHandler { call, result ->
             when (call.method) {
+                "downloadDirectory" -> {
+                    try {
+                        result.success(
+                            Environment.getExternalStoragePublicDirectory(
+                                Environment.DIRECTORY_DOWNLOADS
+                            ).absolutePath
+                        )
+                    } catch (e: Exception) {
+                        result.success(null)
+                    }
+                }
                 "deviceName" -> {
                     val name = try {
                         Settings.Global.getString(

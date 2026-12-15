@@ -45,6 +45,13 @@ class LanSettingsController extends AsyncNotifier<LanSettings> {
     if (root.isEmpty) {
       root = await defaultLanReceiveRoot();
       dirtyRoot = true;
+    } else if (await isLegacyLanReceiveRoot(root)) {
+      // 旧版本自动写入的默认目录：跟随新默认值迁移；用户改过的路径不动。
+      final next = await defaultLanReceiveRoot();
+      if (next != root) {
+        root = next;
+        dirtyRoot = true;
+      }
     }
     try {
       if (dirtyName) await repo.setString(lanDeviceNameKey, name);
