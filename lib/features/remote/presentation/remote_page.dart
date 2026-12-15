@@ -21,6 +21,7 @@ import '../../../core/widgets/labeled_action_button.dart';
 import '../../../domain/models/remote.dart';
 import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/remote_entry.dart';
+import '../../../domain/models/remote_storage_quota.dart';
 import '../../../domain/rules/path_utils.dart';
 import '../../../domain/services/remote_service.dart';
 import '../../../l10n/generated/app_localizations.dart';
@@ -148,7 +149,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     AppLogger.instance.debug('ui', 'remote.refresh', {'path': location.path});
     ref.read(remoteListingCacheProvider).invalidate(location);
     ref.invalidate(remoteListingProvider(location));
-    // 点刷新时顺带重取配额：刚传完大文件，剩余空间应该跟着变。
+    // 点刷新时重新获取容量信息：刚传完大文件，剩余空间应该跟着变。
     ref.invalidate(remoteQuotaProvider(location.remoteId));
   }
 
@@ -171,6 +172,8 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       final location = refresh ?? _location(ref.read(remoteBrowserProvider));
       ref.read(remoteListingCacheProvider).invalidate(location);
       ref.invalidate(remoteListingProvider(location));
+      // 新建/复制/移动/改名都可能改变已用容量，顺便重取一次。
+      ref.invalidate(remoteQuotaProvider(location.remoteId));
       return true;
     } on AppError catch (error, stack) {
       AppLogger.instance.exception(
@@ -214,6 +217,11 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     final location = (remoteId: current.id, path: browser.path);
     final listingAsync = ref.watch(remoteListingProvider(location));
     final entries = listingAsync.asData?.value ?? const <RemoteEntry>[];
+    // 容量信息只在根目录底部显示；拿不到（非 TeraCloud 且服务端不报配额、
+    // 或请求失败）时整块隐藏。
+    final quota = browser.path.isEmpty
+        ? ref.watch(remoteQuotaProvider(current.id)).asData?.value
+        : null;
     final sorted = [...entries]
       ..sort((a, b) {
         if (a.isDirectory != b.isDirectory) {
@@ -231,7 +239,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _header(browser, current, location, entries),
-            _addressBar(l10n, browser, current, entries),
+            _addressBar(l10n, browser),
             const Divider(height: 1),
             Expanded(
               child: listingAsync.when(
@@ -287,6 +295,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
                       ),
               ),
             ),
+            if (quota != null) _quotaFooter(l10n, quota),
             if (browser.selecting)
               _selectionBar(l10n, browser, current, sorted),
           ],
@@ -395,17 +404,10 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
 
   // -------------------------------------------------------------- 地址栏
 
-  Widget _addressBar(
-    AppLocalizations l10n,
-    RemoteBrowserState browser,
-    RemoteConfig current,
-    List<RemoteEntry> entries,
-  ) {
+  Widget _addressBar(AppLocalizations l10n, RemoteBrowserState browser) {
     final theme = Theme.of(context);
     final controller = ref.read(remoteBrowserProvider.notifier);
     final segments = PathUtils.segments(browser.path);
-    // 配额挂在设备上：切目录不重取，切设备才换；服务端不报时整块不显示。
-    final quota = ref.watch(remoteQuotaProvider(current.id)).asData?.value;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       child: Row(
@@ -438,38 +440,37 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
               ),
             ),
           ),
-          if (quota != null) ...[
-            const SizedBox(width: 12),
-            Icon(
-              Icons.storage_outlined,
-              size: 14,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 4),
-            Flexible(
-              child: Text(
-                _quotaText(l10n, quota),
-                key: const Key('remote-quota'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-          ],
         ],
       ),
     );
   }
 
-  /// 「总 100 GB · 剩余 60 GB」；服务端只报可用字节时退化成「剩余 60 GB」。
-  String _quotaText(AppLocalizations l10n, RemoteQuota quota) {
-    final free = formatBytes(quota.availableBytes);
-    final total = quota.totalBytes;
-    return total == null
-        ? l10n.remoteQuotaFree(free)
-        : l10n.remoteQuotaTotal(formatBytes(total), free);
+  /// 根目录底部的容量信息条：总容量 / 剩余 / 使用率。
+  Widget _quotaFooter(AppLocalizations l10n, RemoteStorageQuota quota) {
+    final theme = Theme.of(context);
+    return Container(
+      key: const Key('remote-quota'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withAlpha(40),
+        border: Border(
+          top: BorderSide(color: theme.colorScheme.outlineVariant),
+        ),
+      ),
+      child: Text(
+        l10n.remoteQuotaSummary(
+          formatQuotaBytes(quota.totalBytes),
+          formatQuotaBytes(quota.freeBytes),
+          quota.usedPercent.toStringAsFixed(2),
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
   }
 
   // -------------------------------------------------------------- 多选栏
@@ -797,6 +798,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     final location = _location(ref.read(remoteBrowserProvider));
     ref.read(remoteListingCacheProvider).invalidate(location);
     ref.invalidate(remoteListingProvider(location));
+    ref.invalidate(remoteQuotaProvider(location.remoteId));
     // 删完就退出多选：底部工具栏跟着收起，选中项也一并清掉。
     ref.read(remoteBrowserProvider.notifier).setSelecting(false);
   }

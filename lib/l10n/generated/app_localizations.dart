@@ -2006,17 +2006,11 @@ abstract class AppLocalizations {
   /// **'属性'**
   String get remoteProperties;
 
-  /// No description provided for @remoteQuotaTotal.
+  /// No description provided for @remoteQuotaSummary.
   ///
   /// In zh, this message translates to:
-  /// **'总 {total} · 剩余 {free}'**
-  String remoteQuotaTotal(String total, String free);
-
-  /// No description provided for @remoteQuotaFree.
-  ///
-  /// In zh, this message translates to:
-  /// **'剩余 {free}'**
-  String remoteQuotaFree(String free);
+  /// **'总容量：{total}，剩余：{free}，使用率：{percent}%'**
+  String remoteQuotaSummary(String total, String free, String percent);
 
   /// No description provided for @propertiesSize.
   ///

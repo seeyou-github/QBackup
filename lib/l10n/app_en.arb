@@ -661,21 +661,16 @@
   "remoteRename": "Rename",
   "remoteDelete": "Delete",
   "remoteProperties": "Properties",
-  "remoteQuotaTotal": "Total {total} · Free {free}",
-  "@remoteQuotaTotal": {
+  "remoteQuotaSummary": "Total: {total}, Free: {free}, Used: {percent}%",
+  "@remoteQuotaSummary": {
     "placeholders": {
       "total": {
         "type": "String"
       },
       "free": {
         "type": "String"
-      }
-    }
-  },
-  "remoteQuotaFree": "Free {free}",
-  "@remoteQuotaFree": {
-    "placeholders": {
-      "free": {
+      },
+      "percent": {
         "type": "String"
       }
     }

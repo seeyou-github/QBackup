@@ -7,6 +7,7 @@ import '../../domain/models/remote.dart';
 import '../../domain/models/remote_capabilities.dart';
 import '../../domain/models/remote_config.dart';
 import '../../domain/models/remote_entry.dart';
+import '../../domain/models/remote_storage_quota.dart';
 import '../../domain/models/transfer_settings.dart';
 import '../../domain/services/remote_service.dart';
 import 'range_download.dart';
@@ -19,7 +20,8 @@ class WebDavRemoteService
         RemoteFileMover,
         RemoteFileCopier,
         RemoteRangeReader,
-        RemoteTransferAbort {
+        RemoteTransferAbort,
+        RemoteQuotaReader {
   WebDavRemoteService({
     this.allowInsecureHttp = false,
     this.httpClientFactory,
@@ -52,6 +54,10 @@ class WebDavRemoteService
   @override
   Future<RemoteCapabilities> capabilities(RemoteConfig cfg) async =>
       (await _clientFor(cfg)).probeCapabilities();
+
+  @override
+  Future<RemoteStorageQuota?> readQuota(RemoteConfig cfg) async =>
+      (await _clientFor(cfg)).fetchStorageQuota();
 
   /// 临时探测：直接使用给定配置构建一次性客户端，不缓存、不落盘。
   Future<RemoteCapabilities> probeDirect(WebDavConfig config) async {

@@ -12,9 +12,9 @@ import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/settings_repository.dart';
 import 'package:qbackup/domain/models/remote.dart';
-import 'package:qbackup/domain/models/remote_capabilities.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/remote_entry.dart';
+import 'package:qbackup/domain/models/remote_storage_quota.dart';
 import 'package:qbackup/domain/services/remote_service.dart';
 import 'package:qbackup/data/local/transfer_task_store.dart';
 import 'package:qbackup/domain/models/transfer_task.dart';
@@ -110,14 +110,18 @@ class _DeletingFakeService extends FakeRemoteService
   }
 }
 
-/// 带配额的假远端：能力探测直接给出配额，用于验证地址栏的空间显示。
-class _QuotaFakeService extends FakeRemoteService {
-  _QuotaFakeService(this.caps);
+/// 带容量接口的假远端：用于验证根目录底部的容量信息显示与刷新重取。
+class _QuotaFakeService extends FakeRemoteService implements RemoteQuotaReader {
+  _QuotaFakeService(this.quota);
 
-  final RemoteCapabilities caps;
+  RemoteStorageQuota? quota;
+  int quotaCalls = 0;
 
   @override
-  Future<RemoteCapabilities> capabilities(RemoteConfig cfg) async => caps;
+  Future<RemoteStorageQuota?> readQuota(RemoteConfig cfg) async {
+    quotaCalls++;
+    return quota;
+  }
 }
 
 Future<void> _saveRemote(String id, String name) =>
@@ -251,21 +255,55 @@ void main() {
     );
   });
 
-  testWidgets('地址栏显示空间总大小与剩余空间', (tester) async {
+  testWidgets('根目录底部显示总容量、剩余空间与使用率', (tester) async {
     await _saveRemote('r1', 'NAS');
     const gib = 1024 * 1024 * 1024;
     final quota = _QuotaFakeService(
-      const RemoteCapabilities(
-        quotaAvailableBytes: 60 * gib,
-        quotaUsedBytes: 40 * gib,
-      ),
+      const RemoteStorageQuota(totalBytes: 100 * gib, usedBytes: 40 * gib),
     );
     service = quota..seed('r1', '', const []);
     await pumpPage(tester);
 
     expect(find.byKey(const Key('remote-quota')), findsOneWidget);
-    // formatBytes 对小于 100 的值保留一位小数：60 GB → 60.0 GB。
-    expect(find.text('总 100 GB · 剩余 60.0 GB'), findsOneWidget);
+    expect(find.text('总容量：100.00 GB，剩余：60.00 GB，使用率：40.00%'), findsOneWidget);
+    expect(quota.quotaCalls, 1);
+    // 必须在根目录底部区域，而不是地址栏里。
+    expect(
+      tester.getTopLeft(find.byKey(const Key('remote-quota'))).dy,
+      greaterThan(tester.getCenter(find.byType(RemotePage)).dy),
+    );
+  });
+
+  testWidgets('只在根目录显示容量信息，进入子目录隐藏', (tester) async {
+    await _saveRemote('r1', 'NAS');
+    const gib = 1024 * 1024 * 1024;
+    final quota = _QuotaFakeService(
+      const RemoteStorageQuota(totalBytes: 100 * gib, usedBytes: 40 * gib),
+    );
+    service = quota
+      ..seed('r1', '', const [RemoteEntry(path: 'Photos', isDirectory: true)])
+      ..seed('r1', 'Photos', const []);
+    await pumpPage(tester);
+    expect(find.byKey(const Key('remote-quota')), findsOneWidget);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(RemotePage)),
+    );
+    final browser = container.read(remoteBrowserProvider.notifier);
+    browser.selectRemote('r1');
+    browser.enter('Photos');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('remote-quota')), findsNothing);
+  });
+
+  testWidgets('拿不到容量信息时隐藏', (tester) async {
+    await _saveRemote('r1', 'NAS');
+    final quota = _QuotaFakeService(null);
+    service = quota..seed('r1', '', const []);
+    await pumpPage(tester);
+
+    expect(find.byKey(const Key('remote-quota')), findsNothing);
   });
 
   testWidgets('服务端不报配额时不显示空间信息', (tester) async {
@@ -274,6 +312,28 @@ void main() {
     await pumpPage(tester);
 
     expect(find.byKey(const Key('remote-quota')), findsNothing);
+  });
+
+  testWidgets('点刷新按钮重新获取容量信息', (tester) async {
+    await _saveRemote('r1', 'NAS');
+    const gib = 1024 * 1024 * 1024;
+    final quota = _QuotaFakeService(
+      const RemoteStorageQuota(totalBytes: 100 * gib, usedBytes: 40 * gib),
+    );
+    service = quota..seed('r1', '', const []);
+    await pumpPage(tester);
+    expect(quota.quotaCalls, 1);
+    expect(find.text('总容量：100.00 GB，剩余：60.00 GB，使用率：40.00%'), findsOneWidget);
+
+    quota.quota = const RemoteStorageQuota(
+      totalBytes: 100 * gib,
+      usedBytes: 20 * gib,
+    );
+    await tester.tap(find.byKey(const Key('remote-refresh')));
+    await tester.pumpAndSettle();
+
+    expect(quota.quotaCalls, 2);
+    expect(find.text('总容量：100.00 GB，剩余：80.00 GB，使用率：20.00%'), findsOneWidget);
   });
 
   testWidgets('点击文件不弹任何提示框', (tester) async {

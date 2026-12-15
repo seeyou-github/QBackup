@@ -7,10 +7,12 @@ import '../../core/errors/app_error.dart';
 import '../../core/logging/app_logger.dart';
 import '../../domain/models/remote_capabilities.dart';
 import '../../domain/models/remote_entry.dart';
+import '../../domain/models/remote_storage_quota.dart';
 import '../../platform/system_proxy.dart';
 import 'capability.dart';
 import 'propfind.dart';
 import 'range_download.dart';
+import 'tera_cloud.dart';
 import 'webdav_path.dart';
 
 class WebDavConfig {
@@ -132,6 +134,10 @@ class WebDavClient implements RangeSource {
     );
     request.headers.set(HttpHeaders.authorizationHeader, 'Basic $credentials');
     request.headers.set(HttpHeaders.userAgentHeader, config.userAgent);
+    // 不让 HttpClient 自己跟随重定向：GET 自动跟随会丢掉我们额外加的头
+    // （TeraCloud 容量接口的 API Key），而且跨主机时鉴权头也不可控。
+    // 所有 3xx 统一交给 _sendOnce 手动跟随，每跳都会重新带上完整头。
+    request.followRedirects = false;
     return request;
   }
 
@@ -365,6 +371,49 @@ class WebDavClient implements RangeSource {
       _capabilities = capabilities;
       return capabilities;
     });
+  }
+
+  /// 查询 TeraCloud 的存储容量；非 TeraCloud 节点或询问失败返回 null。
+  ///
+  /// 不走 PROPFIND 的 RFC 4331 配额属性：TeraCloud 不返回那些字段，实测只能
+  /// 通过它自己的 `/v2/api/ba/dataset/(capacity)` 接口拿到。其它服务商没有
+  /// 这个接口，这里按域名直接拒绝，不发请求。
+  Future<RemoteStorageQuota?> fetchStorageQuota() async {
+    final host = config.baseUrl.host;
+    if (!TeraCloudQuota.supportsHost(host)) return null;
+    try {
+      final response = await _send(
+        'GET',
+        TeraCloudQuota.endpointFor(config.baseUrl),
+        headers: {'X-TeraCLOUD-API-KEY': TeraCloudQuota.apiKey},
+      );
+      final body = await utf8.decoder.bind(response).join();
+      if (response.statusCode != HttpStatus.ok) {
+        AppLogger.instance.warn('webdav', 'quota.httpFailed', {
+          'host': host,
+          'status': response.statusCode,
+        });
+        return null;
+      }
+      final quota = TeraCloudQuota.parse(body);
+      if (quota == null) {
+        AppLogger.instance.warn('webdav', 'quota.invalidResponse', {
+          'host': host,
+          'bytes': body.length,
+        });
+      }
+      return quota;
+    } on Object catch (error, stack) {
+      // 容量拿不到只影响底部那一行信息，不能把远端页的列表/操作带崩。
+      AppLogger.instance.exception(
+        'webdav',
+        'quota.fetchFailed',
+        error,
+        stack,
+        {'host': host},
+      );
+      return null;
+    }
   }
 
   /// 建目录：父级缺失时先补齐，与本地后端 `create(recursive: true)` 行为一致。

@@ -1086,13 +1086,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get remoteProperties => 'Properties';
 
   @override
-  String remoteQuotaTotal(String total, String free) {
-    return 'Total $total · Free $free';
-  }
-
-  @override
-  String remoteQuotaFree(String free) {
-    return 'Free $free';
+  String remoteQuotaSummary(String total, String free, String percent) {
+    return 'Total: $total, Free: $free, Used: $percent%';
   }
 
   @override

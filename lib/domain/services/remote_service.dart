@@ -1,6 +1,7 @@
 import '../models/remote.dart';
 import '../models/remote_capabilities.dart';
 import '../models/remote_entry.dart';
+import '../models/remote_storage_quota.dart';
 
 /// 远端操作的统一接口（设计文档 §8.1）。
 abstract class RemoteService {
@@ -40,6 +41,14 @@ abstract class RemoteService {
     String localPath, {
     void Function(int doneBytes)? onProgress,
   });
+}
+
+/// 可选能力：查询远端设备的存储容量（总容量 / 已用）。
+///
+/// 目前只有 TeraCloud 提供专用接口；其它 WebDAV 服务端不实现它，调用方按
+/// 「拿不到容量」处理并隐藏展示。返回 null 表示本次没拿到（不支持或失败）。
+abstract class RemoteQuotaReader {
+  Future<RemoteStorageQuota?> readQuota(RemoteConfig cfg);
 }
 
 /// 可选能力：支持删除远端文件的实现（WebDAV 的 `DELETE`）。

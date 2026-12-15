@@ -661,21 +661,16 @@
   "remoteRename": "重命名",
   "remoteDelete": "删除",
   "remoteProperties": "属性",
-  "remoteQuotaTotal": "总 {total} · 剩余 {free}",
-  "@remoteQuotaTotal": {
+  "remoteQuotaSummary": "总容量：{total}，剩余：{free}，使用率：{percent}%",
+  "@remoteQuotaSummary": {
     "placeholders": {
       "total": {
         "type": "String"
       },
       "free": {
         "type": "String"
-      }
-    }
-  },
-  "remoteQuotaFree": "剩余 {free}",
-  "@remoteQuotaFree": {
-    "placeholders": {
-      "free": {
+      },
+      "percent": {
         "type": "String"
       }
     }

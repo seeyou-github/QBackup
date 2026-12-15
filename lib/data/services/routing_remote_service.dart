@@ -2,6 +2,7 @@ import '../../domain/models/remote.dart';
 import '../../domain/models/remote_capabilities.dart';
 import '../../domain/models/remote_config.dart';
 import '../../domain/models/remote_entry.dart';
+import '../../domain/models/remote_storage_quota.dart';
 import '../../domain/services/remote_service.dart';
 import '../local/local_remote_service.dart';
 
@@ -17,7 +18,8 @@ class RoutingRemoteService
         RemoteFileMover,
         RemoteFileCopier,
         RemoteRangeReader,
-        RemoteTransferAbort {
+        RemoteTransferAbort,
+        RemoteQuotaReader {
   RoutingRemoteService({required this.webdav, required this.local});
 
   final RemoteService webdav;
@@ -29,6 +31,16 @@ class RoutingRemoteService
   @override
   Future<RemoteCapabilities> capabilities(RemoteConfig cfg) =>
       _for(cfg).capabilities(cfg);
+
+  @override
+  Future<RemoteStorageQuota?> readQuota(RemoteConfig cfg) {
+    final backend = _for(cfg);
+    final reader = backend is RemoteQuotaReader
+        ? backend as RemoteQuotaReader
+        : null;
+    if (reader == null) return Future.value(null);
+    return reader.readQuota(cfg);
+  }
 
   @override
   Future<List<RemoteEntry>> list(RemoteConfig cfg, String path) =>

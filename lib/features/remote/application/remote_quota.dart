@@ -2,24 +2,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/errors/auto_retry.dart';
+import '../../../domain/models/remote_storage_quota.dart';
 import '../../../domain/models/remote.dart';
+import '../../../domain/services/remote_service.dart';
 
-/// 当前远端设备的空间配额。
-class RemoteQuota {
-  const RemoteQuota({required this.availableBytes, this.totalBytes});
-
-  /// 剩余可用字节。
-  final int availableBytes;
-
-  /// 总容量 = 已用 + 可用；服务端只报其中一个时为空。
-  final int? totalBytes;
-}
-
-/// 远端设备的空间配额（WebDAV 的 `quota-available-bytes` / `quota-used-bytes`）。
+/// 远端设备的空间配额。
 ///
-/// 服务端不实现配额（不少网盘如此）时返回 null，界面整块不显示，而不是摆一个
-/// 看不清含义的「-」。配额挂在设备上而不是目录上：切目录不用重取，切设备才换。
-final remoteQuotaProvider = FutureProvider.family<RemoteQuota?, String>((
+/// 优先走专用容量接口（目前只有 TeraCloud 的 [RemoteQuotaReader] 实现）；
+/// 其它通用 WebDAV 服务端若在根目录 PROPFIND 里返回了 RFC 4331 的配额属性，
+/// 则用 available + used 兜底。两边都拿不到就返回 null，界面整块不显示。
+final remoteQuotaProvider = FutureProvider.family<RemoteStorageQuota?, String>((
   ref,
   remoteId,
 ) async {
@@ -33,13 +25,33 @@ final remoteQuotaProvider = FutureProvider.family<RemoteQuota?, String>((
   }
   if (remote == null) return null;
 
-  final caps = await ref.watch(remoteServiceProvider).capabilities(remote);
+  final service = ref.watch(remoteServiceProvider);
+  // RemoteService 与 RemoteQuotaReader 没有继承关系，Dart 不做类型提升，
+  // 必须显式转换。
+  final reader = service is RemoteQuotaReader
+      ? service as RemoteQuotaReader
+      : null;
+  if (reader != null) {
+    final quota = await reader.readQuota(remote);
+    if (quota != null) return quota;
+  }
+  final caps = await service.capabilities(remote);
   final available = caps.quotaAvailableBytes;
-  if (available == null) return null;
   final used = caps.quotaUsedBytes;
-  return RemoteQuota(
-    availableBytes: available,
-    // 只有一个值时不去猜总数：少报一个不如不报。
-    totalBytes: used == null ? null : used + available,
-  );
+  if (available == null || used == null) return null;
+  final total = available + used;
+  if (total <= 0) return null;
+  return RemoteStorageQuota(totalBytes: total, usedBytes: used);
 }, retry: noAutoRetry);
+
+/// 容量显示格式：与参考脚本一致固定两位小数，单位到 PB。
+String formatQuotaBytes(int bytes) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  var value = bytes < 0 ? 0.0 : bytes.toDouble();
+  var unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return '${value.toStringAsFixed(2)} ${units[unit]}';
+}

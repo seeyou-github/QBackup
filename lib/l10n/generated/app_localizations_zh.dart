@@ -1061,13 +1061,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get remoteProperties => '属性';
 
   @override
-  String remoteQuotaTotal(String total, String free) {
-    return '总 $total · 剩余 $free';
-  }
-
-  @override
-  String remoteQuotaFree(String free) {
-    return '剩余 $free';
+  String remoteQuotaSummary(String total, String free, String percent) {
+    return '总容量：$total，剩余：$free，使用率：$percent%';
   }
 
   @override
