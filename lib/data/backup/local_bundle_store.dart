@@ -12,7 +12,7 @@ import 'webdav_backup.dart';
 ///
 /// **没有默认导出目录**：位置一律由用户在系统对话框里选（「另存为」/「打开
 /// 文件」）。应用不扫描任何目录、不创建任何用户目录，也不会在「下载」里建
-/// `QBackup` 文件夹——除了自己的 `AppData` 和用户选定的路径，哪都不写。
+/// `Backup` 文件夹——除了自己的 `AppData` 和用户选定的路径，哪都不写。
 class LocalBundleStore {
   const LocalBundleStore();
 
