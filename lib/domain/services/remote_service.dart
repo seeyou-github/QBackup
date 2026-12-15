@@ -11,9 +11,12 @@ enum LanStage { searching, found, pairing, ready }
 /// 局域网任务必须在扫描之前完成「寻找设备 → 配对」，否则接收端没打开时
 /// 空变化的快路径会直接报成功，用户收不到任何提示。
 abstract class RemotePreflight {
+  /// [forcePair] 为真时跳过「复用有效会话」的快路径，重新寻找+配对
+  /// （添加设备页的「测试连接」用它真正验证接收端配对码）。
   Future<void> prepare(
     RemoteConfig cfg, {
     void Function(LanStage stage)? onStage,
+    bool forcePair = false,
   });
 }
 

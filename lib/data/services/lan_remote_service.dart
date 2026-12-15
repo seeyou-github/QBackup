@@ -13,6 +13,7 @@ class LanRemoteService
         RemoteService,
         RemoteFileRemover,
         RemoteFileMover,
+        RemoteFileCopier,
         RemoteTransferAbort,
         RemotePreflight {
   LanRemoteService({required this.client});
@@ -66,10 +67,15 @@ class LanRemoteService
       client.move(cfg, from, to);
 
   @override
+  Future<void> copy(RemoteConfig cfg, String from, String to) =>
+      client.copy(cfg, from, to);
+
+  @override
   Future<void> prepare(
     RemoteConfig cfg, {
     void Function(LanStage stage)? onStage,
-  }) => client.prepare(cfg, onStage: onStage);
+    bool forcePair = false,
+  }) => client.prepare(cfg, onStage: onStage, forcePair: forcePair);
 
   @override
   void abortTransfers() => client.abortAll();

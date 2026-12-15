@@ -18,7 +18,7 @@ import 'protocol.dart';
 ///
 /// 与设计文档的对应：
 /// - 发现/配对/会话：`/info`、`/pair/start`、`/pair/finish`；
-/// - 共享根目录沙箱内的文件操作：`/fs/list`、`/fs/mkdir`、`/fs/delete`、`/fs/move`；
+/// - 共享根目录沙箱内的文件操作：`/fs/list`、`/fs/mkdir`、`/fs/delete`、`/fs/move`、`/fs/copy`；
 /// - 上传：`/fs/upload/begin` → `/fs/upload`（可分段/续传）→ `/fs/upload/complete`
 ///   （校验总大小与发送端声明的 MD5，**通过才原子发布正式文件**）；
 /// - 下载：`/fs/file`（支持 `Range` 续传）。
@@ -194,6 +194,9 @@ class LanServer {
           case ('POST', '/fs/move'):
             await _handleMove(request, response);
             return;
+          case ('POST', '/fs/copy'):
+            await _handleCopy(request, response);
+            return;
           case ('POST', '/fs/upload/begin'):
             await _handleUploadBegin(request, response);
             return;
@@ -241,6 +244,7 @@ class LanServer {
       'mkdir': true,
       'delete': true,
       'move': true,
+      'copy': true,
       'rangeDownload': true,
       'resumeUpload': true,
     },
@@ -519,6 +523,99 @@ class LanServer {
     }
     await File(source).rename(destination);
     await _json(response, 200, {'ok': true});
+  }
+
+  /// 远端页的「复制到」：在接收端根目录内直接复制文件/目录（同名覆盖）。
+  Future<void> _handleCopy(HttpRequest request, HttpResponse response) async {
+    final body = await _readJson(request);
+    final from = LanPathGuard.normalize(
+      body['from'] as String? ?? '',
+      allowEmpty: false,
+    );
+    final to = LanPathGuard.normalize(
+      body['to'] as String? ?? '',
+      allowEmpty: false,
+    );
+    final root = _requireRoot();
+    if (from == to) {
+      await _json(response, 200, {'ok': true});
+      return;
+    }
+    final source = await LanPathGuard.existingUnderRoot(
+      root,
+      from,
+      allowRoot: false,
+    );
+    final sourceAbs = p.normalize(p.absolute(source));
+    final destAbs = p.normalize(
+      p.absolute(p.joinAll([root, ...to.split('/')])),
+    );
+    // 源与目标相同、目标在源目录内（自我递归）、或目标是源的祖先目录
+    // （覆盖目标会连同源一起删掉）都拒绝。
+    if (p.equals(sourceAbs, destAbs) ||
+        p.isWithin(sourceAbs, destAbs) ||
+        p.isWithin(destAbs, sourceAbs)) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: lanErrPathConflict,
+        message: to,
+      );
+    }
+    final sourceType = await FileSystemEntity.type(source, followLinks: false);
+    if (sourceType == FileSystemEntityType.link) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: lanErrPathOutsideRoot,
+        message: lanDefaultErrorMessage(lanErrPathOutsideRoot),
+      );
+    }
+    if (sourceType != FileSystemEntityType.file &&
+        sourceType != FileSystemEntityType.directory) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: lanErrPathNotFound,
+        message: from,
+      );
+    }
+    final destination = await LanPathGuard.targetEntryUnderRoot(root, to);
+    final destType = await FileSystemEntity.type(
+      destination,
+      followLinks: false,
+    );
+    if (destType == FileSystemEntityType.directory) {
+      await Directory(destination).delete(recursive: true);
+    } else if (destType != FileSystemEntityType.notFound) {
+      await File(destination).delete();
+    }
+    await _copyEntity(source, destination);
+    await _json(response, 200, {'ok': true});
+  }
+
+  Future<void> _copyEntity(String source, String destination) async {
+    final type = await FileSystemEntity.type(source, followLinks: false);
+    if (type == FileSystemEntityType.file) {
+      await File(destination).parent.create(recursive: true);
+      await File(source).copy(destination);
+      return;
+    }
+    if (type != FileSystemEntityType.directory) return;
+    await Directory(destination).create(recursive: true);
+    await for (final entity in Directory(source).list(followLinks: false)) {
+      final childType = await FileSystemEntity.type(
+        entity.path,
+        followLinks: false,
+      );
+      // 不跟随符号链接/联接点：避免把共享根外的内容复制/暴露进来。
+      if (childType == FileSystemEntityType.link) continue;
+      if (childType != FileSystemEntityType.file &&
+          childType != FileSystemEntityType.directory) {
+        continue;
+      }
+      await _copyEntity(
+        entity.path,
+        p.join(destination, p.basename(entity.path)),
+      );
+    }
   }
 
   // -------------------------------------------------------------------------

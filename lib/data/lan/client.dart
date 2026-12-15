@@ -98,11 +98,12 @@ class LanClient {
   Future<void> prepare(
     RemoteConfig cfg, {
     void Function(LanStage stage)? onStage,
+    bool forcePair = false,
   }) async {
     onStage?.call(LanStage.searching);
     final lan = cfg.lan;
     final fingerprint = lan?.fingerprint.trim() ?? '';
-    if (lan != null && fingerprint.isNotEmpty) {
+    if (!forcePair && lan != null && fingerprint.isNotEmpty) {
       final existing = _sessions[_sessionKey(cfg)];
       if (existing != null && existing.expiresAt.isAfter(_clock())) {
         try {
@@ -525,6 +526,24 @@ class LanClient {
             '/fs/move',
             body: {'from': from, 'to': to},
             token: session.token,
+          );
+        });
+      });
+
+  /// 远端页的「复制到」：服务端根内复制，不经过本机中转。
+  Future<void> copy(RemoteConfig cfg, String from, String to) =>
+      _mapErrors(() async {
+        await _withSession(cfg, (pinned, session) async {
+          await _jsonCall(
+            pinned,
+            session.host,
+            session.port,
+            'POST',
+            '/fs/copy',
+            body: {'from': from, 'to': to},
+            token: session.token,
+            // 目录复制在接收端可能耗时较长（大目录/慢盘）。
+            timeout: const Duration(minutes: 5),
           );
         });
       });

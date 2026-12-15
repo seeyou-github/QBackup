@@ -148,11 +148,16 @@ class RoutingRemoteService
   Future<void> prepare(
     RemoteConfig cfg, {
     void Function(LanStage stage)? onStage,
+    bool forcePair = false,
   }) async {
     if (cfg.kind != RemoteKind.lan) return;
     final backend = _for(cfg);
     if (backend is RemotePreflight) {
-      await (backend as RemotePreflight).prepare(cfg, onStage: onStage);
+      await (backend as RemotePreflight).prepare(
+        cfg,
+        onStage: onStage,
+        forcePair: forcePair,
+      );
     }
   }
 
