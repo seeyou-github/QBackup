@@ -3491,7 +3491,7 @@ abstract class AppLocalizations {
   /// No description provided for @lanReceiveRootTitle.
   ///
   /// In zh, this message translates to:
-  /// **'接收根目录'**
+  /// **'对外开放的接收目录'**
   String get lanReceiveRootTitle;
 
   /// No description provided for @lanReceiveRootHint.
@@ -3503,7 +3503,7 @@ abstract class AppLocalizations {
   /// No description provided for @lanReceiveRootPickTitle.
   ///
   /// In zh, this message translates to:
-  /// **'选择接收根目录'**
+  /// **'选择对外开放的接收目录'**
   String get lanReceiveRootPickTitle;
 
   /// No description provided for @lanReceiveRootEmpty.

@@ -1932,14 +1932,14 @@ class AppLocalizationsEn extends AppLocalizations {
       '8 letters or digits, case-insensitive';
 
   @override
-  String get lanReceiveRootTitle => 'Receive root folder';
+  String get lanReceiveRootTitle => 'Shared receive folder';
 
   @override
   String get lanReceiveRootHint =>
       'Peers can only browse and write inside this folder';
 
   @override
-  String get lanReceiveRootPickTitle => 'Select receive root folder';
+  String get lanReceiveRootPickTitle => 'Select shared receive folder';
 
   @override
   String get lanReceiveRootEmpty => 'Receive folder is required';

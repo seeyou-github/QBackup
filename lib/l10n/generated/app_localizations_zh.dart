@@ -1876,13 +1876,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanPairingCodeCustomHint => '8 位字母或数字，不区分大小写';
 
   @override
-  String get lanReceiveRootTitle => '接收根目录';
+  String get lanReceiveRootTitle => '对外开放的接收目录';
 
   @override
   String get lanReceiveRootHint => '对方只能浏览和写入这个文件夹内的内容';
 
   @override
-  String get lanReceiveRootPickTitle => '选择接收根目录';
+  String get lanReceiveRootPickTitle => '选择对外开放的接收目录';
 
   @override
   String get lanReceiveRootEmpty => '接收目录不能为空';
