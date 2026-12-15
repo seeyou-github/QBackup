@@ -581,15 +581,21 @@ void main() {
     expect(find.text('需要确保远端和本地文件一致。'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('snapshot-create-local-confirm')));
-    await settleScan(
-      tester,
-      until: () =>
-          snapshotFile().existsSync() &&
-          find.text('创建本地同步快照').evaluate().isEmpty,
-      reason: '确认后没有创建本地同步快照并重新扫描',
-    );
+    // 确认后的快照写入与重新扫描都含真实文件 IO，用带时长的 pump 推进。
+    for (
+      var i = 0;
+      i < 200 &&
+          !(snapshotFile().existsSync() &&
+              find.text('创建本地同步快照').evaluate().isEmpty);
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
 
-    expect(snapshotFile().existsSync(), isTrue);
+    expect(snapshotFile().existsSync(), isTrue, reason: '确认后没有创建本地同步快照');
     expect(snapshotFile().readAsStringSync(), contains('a.txt'));
     expect(find.text('创建本地同步快照'), findsNothing);
   });

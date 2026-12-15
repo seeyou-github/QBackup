@@ -251,7 +251,7 @@ void main() {
         .read(autoBackupConfigProvider.notifier)
         .save(const AutoBackupConfig(remoteId: 'r1', path: 'QBackup'));
     final name = WebDavBackupStore.fileNameFor(
-      platform: 'windows',
+      platform: Platform.operatingSystem,
       at: DateTime.utc(2026, 12, 3, 7, 0, 0),
     );
     remote.files['QBackup/$name'] = List<int>.filled(16, 0);
