@@ -1,6 +1,6 @@
 {
   "@@locale": "zh",
-  "appTitle": "Backup",
+  "appTitle": "Sync",
   "navTasks": "同步",
   "navProgress": "进度",
   "navRemote": "远端",

@@ -466,7 +466,7 @@ void ReportSaveFailure(const std::wstring& path) {
       L"Could not save the window size. Make sure the application folder is "
       L"writable:\n" +
       target;
-  ::MessageBoxW(nullptr, message.c_str(), L"Backup",
+  ::MessageBoxW(nullptr, message.c_str(), L"Sync",
                 MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
 }
 

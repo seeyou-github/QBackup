@@ -10,7 +10,7 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
-  String get appTitle => 'Backup';
+  String get appTitle => 'Sync';
 
   @override
   String get navTasks => 'Sync';

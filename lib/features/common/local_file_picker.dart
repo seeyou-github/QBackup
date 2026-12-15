@@ -22,7 +22,7 @@ abstract class LocalFilePicker {
 class SystemLocalFilePicker implements LocalFilePicker {
   const SystemLocalFilePicker();
 
-  static const _zip = XTypeGroup(label: 'Backup', extensions: ['zip']);
+  static const _zip = XTypeGroup(label: 'Sync', extensions: ['zip']);
 
   @override
   Future<String?> pickSaveFile({

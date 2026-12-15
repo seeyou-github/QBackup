@@ -60,7 +60,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                              static_cast<unsigned int>(logical_height));
   }
 
-  if (!window.Create(L"Backup", origin, size)) {
+  if (!window.Create(L"Sync", origin, size)) {
     return EXIT_FAILURE;
   }
   // 启动时居中到当前显示器工作区（窗口此时还没显示，移动不会闪）。
