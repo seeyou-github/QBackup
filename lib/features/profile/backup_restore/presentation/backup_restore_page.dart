@@ -315,7 +315,11 @@ class _BodyState extends ConsumerState<_Body> {
       _report();
       return;
     }
-    final entries = state?.remoteEntries ?? const <BackupEntry>[];
+    final currentPlatform = Platform.operatingSystem;
+    final entries = [
+      for (final entry in state?.remoteEntries ?? const <BackupEntry>[])
+        if (entry.platform == currentPlatform) entry,
+    ];
     final chosen = await _showEntrySheet(
       l10n,
       entries,

@@ -264,6 +264,32 @@ void main() {
     expect(remote.deletes, contains('QBackup/$name'));
   });
 
+  testWidgets('从 WebDAV 还原只列出当前平台的备份', (tester) async {
+    await container
+        .read(autoBackupConfigProvider.notifier)
+        .save(const AutoBackupConfig(remoteId: 'r1', path: 'QBackup'));
+    final current = Platform.operatingSystem;
+    final other = current == 'android' ? 'windows' : 'android';
+    final mine = WebDavBackupStore.fileNameFor(
+      platform: current,
+      at: DateTime.utc(2026, 12, 3, 7, 0, 0),
+    );
+    final otherName = WebDavBackupStore.fileNameFor(
+      platform: other,
+      at: DateTime.utc(2026, 12, 3, 8, 0, 0),
+    );
+    remote.files['QBackup/$mine'] = List<int>.filled(16, 0);
+    remote.files['QBackup/$otherName'] = List<int>.filled(16, 0);
+    await pump(tester);
+
+    await tester.tap(find.byKey(const Key('backup-restore')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('远端备份文件'), findsOneWidget);
+    expect(find.byKey(Key('backup-entry-$mine')), findsOneWidget);
+    expect(find.byKey(Key('backup-entry-$otherName')), findsNothing);
+  });
+
   testWidgets('一键导出与一键导入都先弹系统文件对话框', (tester) async {
     await pump(tester);
 
