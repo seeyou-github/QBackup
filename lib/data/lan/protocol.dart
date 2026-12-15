@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import '../../core/errors/app_error.dart';
 
-/// 局域网协议标识与参数（Backup LAN v1）。
+/// 局域网协议标识与参数（Sync LAN v1）。
 const String lanAppId = 'backup';
 const int lanProtocolVersion = 1;
 const int lanDefaultPort = 53317;

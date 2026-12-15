@@ -1015,7 +1015,7 @@ class LanClient {
       ..findProxy = ((_) => 'DIRECT')
       ..connectionTimeout = connectionTimeout
       ..idleTimeout = const Duration(seconds: 30)
-      ..userAgent = 'Backup-LAN/1';
+      ..userAgent = 'Sync-LAN/1';
     final pinned = _PinnedClient(client, expectedFingerprint);
     client.badCertificateCallback = (certificate, host, port) {
       try {

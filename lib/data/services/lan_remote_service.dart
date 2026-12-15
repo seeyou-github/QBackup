@@ -23,7 +23,7 @@ class LanRemoteService
   @override
   Future<RemoteCapabilities> capabilities(RemoteConfig cfg) async {
     await client.prepare(cfg);
-    return const RemoteCapabilities(canWrite: true, server: 'Backup LAN');
+    return const RemoteCapabilities(canWrite: true, server: 'Sync LAN');
   }
 
   @override

@@ -102,7 +102,7 @@ Map<String, String> _generateIdentityPemMap() {
   final privateKey = pair.privateKey as RSAPrivateKey;
   final publicKey = pair.publicKey as RSAPublicKey;
   final csr = X509Utils.generateRsaCsrPem(
-    {'CN': 'Backup LAN Device', 'O': 'Backup'},
+    {'CN': 'Sync LAN Device', 'O': 'Sync'},
     privateKey,
     publicKey,
   );

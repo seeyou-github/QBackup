@@ -265,7 +265,7 @@ class WebDavRemoteService
         username: webdav.username,
         password: password,
         allowInsecureHttp: webdav.allowInsecureHttp || allowInsecureHttp,
-        userAgent: 'Backup/${AppInfo.version}',
+        userAgent: 'Sync/${AppInfo.version}',
       ),
       httpClient: httpClientFactory?.call(),
     );

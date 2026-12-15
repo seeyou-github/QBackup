@@ -14,7 +14,7 @@ import 'pairing.dart';
 import 'path_guard.dart';
 import 'protocol.dart';
 
-/// 局域网接收端 HTTPS 服务（Backup LAN v1）。
+/// 局域网接收端 HTTPS 服务（Sync LAN v1）。
 ///
 /// 与设计文档的对应：
 /// - 发现/配对/会话：`/info`、`/pair/start`、`/pair/finish`；
