@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 
 import '../../core/errors/app_error.dart';
 import '../../domain/backup/bundle.dart';
+import '../../platform/android_document.dart';
 import 'bundle_zip.dart';
 import 'webdav_backup.dart';
 
@@ -25,6 +26,20 @@ class LocalBundleStore {
     String? password,
   }) async {
     final bytes = BundleZip.encode(bundle.encodeEntries(), password: password);
+    // Android SAF 返回的是 content:// URI，不能直接用 dart:io File 写。
+    if (path.startsWith('content://')) {
+      await writeAndroidDocument(path, bytes);
+      final decoded = Uri.decodeComponent(path.split('/').last);
+      final name = decoded.split('/').last.split(':').last;
+      return BackupEntry(
+        name: name.isEmpty ? 'backup.zip' : name,
+        path: path,
+        size: bytes.length,
+        modified: DateTime.now().toUtc(),
+        platform: bundle.manifest.platform,
+        exportedAt: bundle.manifest.exportedAt,
+      );
+    }
     final file = File(path);
     await file.writeAsBytes(bytes, flush: true);
     return BackupEntry(

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:qbackup/core/errors/app_error.dart';
@@ -94,6 +95,35 @@ void main() {
       throwsA(isA<FileSystemException>()),
     );
     expect(await Directory(p.join(dir.path, 'not-created')).exists(), isFalse);
+  });
+
+  test('导出到 Android content:// 文档时通过平台通道写入', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('app.qbackup/document');
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+
+    const uri =
+        'content://com.android.externalstorage.documents/document/'
+        'primary%3ADownload%2FQBackup_android_2026-12-02_09-30-15.zip';
+    final entry = await store.export(_bundle(platform: 'android'), path: uri);
+
+    expect(entry.path, uri);
+    expect(entry.name, 'QBackup_android_2026-12-02_09-30-15.zip');
+    expect(entry.platform, 'android');
+    expect(calls.single.method, 'writeFile');
+    final args = calls.single.arguments as Map<Object?, Object?>;
+    expect(args['uri'], uri);
+    expect(args['bytes'], isA<Uint8List>());
+    expect((args['bytes']! as Uint8List), isNotEmpty);
   });
 
   test('本地名与远端名可以互相解析，导入不受短横影响', () {

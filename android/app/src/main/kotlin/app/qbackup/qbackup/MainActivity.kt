@@ -1,6 +1,7 @@
 package app.qbackup.qbackup
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -15,6 +16,7 @@ import java.io.File
 class MainActivity : FlutterActivity() {
 
     private var channel: MethodChannel? = null
+    private var pendingSaveResult: MethodChannel.Result? = null
 
     /**
      * 应用是不是被任务栏通知点开的。
@@ -108,9 +110,84 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        // 备份导出：file_selector 在 Android 上没有「另存为」，这里用 SAF
+        // ACTION_CREATE_DOCUMENT 选目标文档，再按返回的 content:// URI 写字节。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "app.qbackup/document"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "pickSaveFile" -> {
+                    if (pendingSaveResult != null) {
+                        result.error("busy", "save dialog already open", null)
+                        return@setMethodCallHandler
+                    }
+                    val suggestedName =
+                        call.argument<String>("suggestedName")?.trim().orEmpty()
+                    val mimeType =
+                        call.argument<String>("mimeType") ?: "application/zip"
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = mimeType
+                        if (suggestedName.isNotEmpty()) {
+                            putExtra(Intent.EXTRA_TITLE, suggestedName)
+                        }
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    }
+                    try {
+                        pendingSaveResult = result
+                        startActivityForResult(intent, REQUEST_SAVE_DOCUMENT)
+                    } catch (e: Exception) {
+                        pendingSaveResult = null
+                        result.error("pickSaveFile", e.message, null)
+                    }
+                }
+                "writeFile" -> {
+                    val uri = call.argument<String>("uri")
+                    val bytes = call.argument<ByteArray>("bytes")
+                    if (uri.isNullOrEmpty() || bytes == null) {
+                        result.error("writeFile", "missing uri or bytes", null)
+                        return@setMethodCallHandler
+                    }
+                    Thread {
+                        try {
+                            val stream = contentResolver.openOutputStream(Uri.parse(uri))
+                            if (stream == null) {
+                                throw IllegalStateException("cannot open output stream")
+                            }
+                            stream.use {
+                                it.write(bytes)
+                                it.flush()
+                            }
+                            runOnUiThread { result.success(null) }
+                        } catch (e: Exception) {
+                            runOnUiThread { result.error("writeFile", e.message, null) }
+                        }
+                    }.start()
+                }
+                else -> result.notImplemented()
+            }
+        }
         RunForegroundService.cancelHandler = {
             channel.invokeMethod("cancel", null)
         }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_SAVE_DOCUMENT) {
+            val pending = pendingSaveResult
+            pendingSaveResult = null
+            if (pending != null) {
+                if (resultCode == Activity.RESULT_OK) {
+                    pending.success(data?.data?.toString())
+                } else {
+                    pending.success(null)
+                }
+            }
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -132,5 +209,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         /** 通知里带这个 extra，表示「点了通知，请打开任务页」。 */
         const val EXTRA_OPEN_TASKS = "app.qbackup.OPEN_TASKS"
+
+        private const val REQUEST_SAVE_DOCUMENT = 4301
     }
 }
