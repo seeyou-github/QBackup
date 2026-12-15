@@ -133,7 +133,7 @@ void main() {
     );
     final local = WebDavBackupStore.localNameFor(remote);
 
-    expect(remote, 'QBackup_android_2026-12-02_09-30-15.zip');
+    expect(remote, 'Backup_android_2026-12-02_09-30-15.zip');
     expect(local, remote);
     // 两种名字都能被识别成本应用的备份包，时间一致。
     for (final name in [remote, local]) {

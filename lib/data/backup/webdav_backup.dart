@@ -46,7 +46,7 @@ class BackupEntry {
 /// WebDAV 上的备份包存储：命名、上传、列表、下载、删除、保留 N 份。
 ///
 /// 目录由调用方指定（用户在「我的 → 备份还原」里选的设备 + 路径），本类
-/// 只负责该目录下的 `QBackup_*.zip`。
+/// 只负责该目录下的 `Backup_*.zip`（旧版 `QBackup_*.zip` 仍可解析）。
 class WebDavBackupStore {
   WebDavBackupStore({
     required this.service,
@@ -71,26 +71,28 @@ class WebDavBackupStore {
 
   /// 自动备份固定名的前缀（覆盖写，不参与「保留 N 份」计数）。
   ///
-  /// 文件名以 `QBackup_AutoBackup_` 开头、平台收尾
-  /// （`QBackup_AutoBackup_windows.zip`），一台设备上多个平台轮流自动备份时
+  /// 文件名以 `Backup_AutoBackup_` 开头、平台收尾
+  /// （`Backup_AutoBackup_windows.zip`），一台设备上多个平台轮流自动备份时
   /// 不会互相覆盖。
-  static const autoPrefix = 'QBackup_AutoBackup_';
+  static const autoPrefix = 'Backup_AutoBackup_';
 
   /// 更旧版本使用的固定名，保留解析以便老备份还能被列出来还原。
   static const legacyAutoFileName = 'QBackup_Auto.zip';
 
-  /// 新版自动备份：`QBackup_AutoBackup_<平台>.zip`。
-  static final _autoPattern = RegExp(r'^QBackup_AutoBackup_([A-Za-z]+)\.zip$');
+  /// 自动备份：`Backup_AutoBackup_<平台>.zip`（旧版 `QBackup_` 前缀兼容解析）。
+  static final _autoPattern = RegExp(
+    r'^(?:Backup|QBackup)_AutoBackup_([A-Za-z]+)\.zip$',
+  );
 
   /// 旧版自动备份：`<平台>_QBackup_AutoBackup.zip`。
   static final _legacyAutoPattern = RegExp(
     r'^([A-Za-z]+)_QBackup_AutoBackup\.zip$',
   );
 
-  /// 新版手动备份：`QBackup_<平台>_<yyyy-MM-dd_HH-mm-ss>.zip`
-  /// （时间按本机时区书写）。
+  /// 新版手动备份：`Backup_<平台>_<yyyy-MM-dd_HH-mm-ss>.zip`
+  /// （时间按本机时区书写；旧版 `QBackup_` 前缀兼容解析）。
   static final _timestampPattern = RegExp(
-    r'^QBackup_([A-Za-z]+)_(\d{4})-(\d{2})-(\d{2})_(\d{2})[:\-](\d{2})[:\-](\d{2})\.zip$',
+    r'^(?:Backup|QBackup)_([A-Za-z]+)_(\d{4})-(\d{2})-(\d{2})_(\d{2})[:\-](\d{2})[:\-](\d{2})\.zip$',
   );
 
   /// 旧版手动备份：`<平台>_<yyyy-MM-dd_HH:mm:ss>.zip`。
@@ -100,14 +102,14 @@ class WebDavBackupStore {
 
   /// 更旧版命名 `QBackup_<平台>_<yyyy.MM.dd-HH.mm.ss>.zip`（时间按 UTC 书写）。
   static final _legacyUtcPattern = RegExp(
-    r'^QBackup_([A-Za-z]+)_(\d{4})\.(\d{2})\.(\d{2})-(\d{2})\.(\d{2})\.(\d{2})\.zip$',
+    r'^(?:Backup|QBackup)_([A-Za-z]+)_(\d{4})\.(\d{2})\.(\d{2})-(\d{2})\.(\d{2})\.(\d{2})\.zip$',
   );
 
-  /// `QBackup_<平台>_<年-月-日_时-分-秒>.zip`
+  /// `Backup_<平台>_<年-月-日_时-分-秒>.zip`
   static String fileNameFor({required String platform, required DateTime at}) =>
-      'QBackup_${platform}_${DateFormat('yyyy-MM-dd_HH-mm-ss').format(at.toLocal())}.zip';
+      'Backup_${platform}_${DateFormat('yyyy-MM-dd_HH-mm-ss').format(at.toLocal())}.zip';
 
-  /// 自动备份的固定名：`QBackup_AutoBackup_<平台>.zip`。
+  /// 自动备份的固定名：`Backup_AutoBackup_<平台>.zip`。
   static String autoFileNameFor(String platform) => '$autoPrefix$platform.zip';
 
   /// 本地落盘用的文件名：旧版远端名带 `:`，Windows 不允许，换成 `-`。
