@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +19,7 @@ import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/remote_entry.dart';
 import 'package:qbackup/domain/services/remote_service.dart';
 import 'package:qbackup/features/common/local_file_picker.dart';
+import 'package:qbackup/features/profile/backup_restore/application/backup_local_dir_store.dart';
 import 'package:qbackup/features/profile/backup_restore/presentation/backup_restore_page.dart';
 import 'package:qbackup/l10n/generated/app_localizations.dart';
 
@@ -48,6 +50,8 @@ class _FakeLocalStore extends LocalBundleStore {
 class _FakeFilePicker implements LocalFilePicker {
   int saveCalls = 0;
   int openCalls = 0;
+  final List<String?> saveInitials = [];
+  final List<String?> openInitials = [];
 
   @override
   Future<String?> pickSaveFile({
@@ -55,12 +59,14 @@ class _FakeFilePicker implements LocalFilePicker {
     String? suggestedName,
   }) async {
     saveCalls++;
+    saveInitials.add(initialDirectory);
     return null;
   }
 
   @override
   Future<String?> pickOpenFile({String? initialDirectory}) async {
     openCalls++;
+    openInitials.add(initialDirectory);
     return null;
   }
 }
@@ -288,6 +294,22 @@ void main() {
     expect(find.text('远端备份文件'), findsOneWidget);
     expect(find.byKey(Key('backup-entry-$mine')), findsOneWidget);
     expect(find.byKey(Key('backup-entry-$otherName')), findsNothing);
+  });
+
+  testWidgets('Windows 端导入导出会带上上次记住的目录', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await SettingsRepository(tmpSettings())
+        .setString(BackupLocalDirStore.settingKey, r'D:\BackupDir');
+    await pump(tester);
+
+    await tester.tap(find.byKey(const Key('backup-export')));
+    await tester.pumpAndSettle();
+    expect(picker.saveInitials.last, r'D:\BackupDir');
+
+    await tester.tap(find.byKey(const Key('backup-import')));
+    await tester.pumpAndSettle();
+    expect(picker.openInitials.last, r'D:\BackupDir');
   });
 
   testWidgets('一键导出与一键导入都先弹系统文件对话框', (tester) async {

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,6 +17,7 @@ import '../../../../l10n/generated/app_localizations.dart';
 import '../../../common/local_file_picker.dart';
 import '../../../common/remote_folder_dialog.dart';
 import '../application/backup_controller.dart';
+import '../application/backup_local_dir_store.dart';
 
 /// 备份还原页（设计文档 §9.9）。
 ///
@@ -292,10 +294,16 @@ class _BodyState extends ConsumerState<_Body> {
         at: DateTime.now(),
       ),
     );
+    final rememberDir = defaultTargetPlatform == TargetPlatform.windows;
+    final dirStore = ref.read(backupLocalDirStoreProvider);
+    final initial = rememberDir ? await dirStore.last() : null;
+    if (!mounted) return;
     final path = await ref
         .read(localFilePickerProvider)
-        .pickSaveFile(suggestedName: suggested);
+        .pickSaveFile(initialDirectory: initial, suggestedName: suggested);
     if (path == null || !mounted) return;
+    if (rememberDir) await dirStore.rememberFromFile(path);
+    if (!mounted) return;
     final controller = ref.read(backupControllerProvider.notifier);
     await controller.exportLocal(path: path);
     if (!mounted) return;
@@ -337,8 +345,16 @@ class _BodyState extends ConsumerState<_Body> {
   /// 一键还原：用系统「打开文件」对话框选任意位置的备份包。
   Future<void> _importLocal() async {
     final l10n = AppLocalizations.of(context)!;
-    final path = await ref.read(localFilePickerProvider).pickOpenFile();
+    final rememberDir = defaultTargetPlatform == TargetPlatform.windows;
+    final dirStore = ref.read(backupLocalDirStoreProvider);
+    final initial = rememberDir ? await dirStore.last() : null;
+    if (!mounted) return;
+    final path = await ref
+        .read(localFilePickerProvider)
+        .pickOpenFile(initialDirectory: initial);
     if (path == null || !mounted) return;
+    if (rememberDir) await dirStore.rememberFromFile(path);
+    if (!mounted) return;
     if (!await _confirmRestore(l10n)) return;
     await ref.read(backupControllerProvider.notifier).importLocalPath(path);
     if (!mounted) return;
