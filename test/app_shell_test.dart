@@ -47,7 +47,7 @@ void main() {
 
     // 「我的」现在只有四个入口，主题设置挪进了「设置」页
     expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('WebDAV configuration'), findsOneWidget);
+    expect(find.text('Remote devices'), findsOneWidget);
 
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();

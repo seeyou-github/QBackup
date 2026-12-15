@@ -206,6 +206,38 @@ void main() {
     );
   });
 
+  testWidgets(
+    'lists a saved LAN device and keeps its pairing code when editing',
+    (tester) async {
+      await RemoteRepository(tmpRemotes()).save(
+        RemoteConfig(
+          id: 'lan1',
+          name: '客厅电脑',
+          kind: RemoteKind.lan,
+          lan: LanRemoteConfig(
+            fingerprint: 'fp-abc',
+            alias: 'Windows_客厅',
+            host: '192.168.1.9',
+            port: 53317,
+            pairingCodeSealed: sealField('AbC12345'),
+          ),
+        ),
+      );
+      await pumpList(tester);
+
+      expect(find.text('客厅电脑'), findsOneWidget);
+      expect(find.text('局域网设备 · Windows_客厅'), findsOneWidget);
+
+      await tester.tap(find.text('客厅电脑'));
+      await tester.pumpAndSettle();
+
+      final codeField = tester.widget<TextFormField>(
+        find.byKey(const Key('remote-editor-lan-code')),
+      );
+      expect(codeField.controller?.text, 'AbC12345');
+    },
+  );
+
   testWidgets('deletes a device with its secret and health marker', (
     tester,
   ) async {
