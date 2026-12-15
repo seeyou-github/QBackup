@@ -18,6 +18,8 @@ import '../../../core/widgets/action_menu.dart';
 import '../../../core/widgets/app_alert.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/labeled_action_button.dart';
+import '../../../data/services/target_resolver.dart';
+import '../../../domain/models/lan_device.dart';
 import '../../../domain/models/remote.dart';
 import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/remote_entry.dart';
@@ -27,6 +29,7 @@ import '../../../domain/services/remote_service.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../common/path_picker.dart';
 import '../../common/remote_folder_dialog.dart';
+import '../../profile/webdav/presentation/webdav_editor_page.dart';
 import '../../progress/application/transfer_tasks_controller.dart';
 import '../application/download_dir_store.dart';
 import '../application/remote_browser.dart';
@@ -93,9 +96,16 @@ class RemotePage extends ConsumerWidget {
         data: (all) {
           final remotes = [
             for (final remote in all)
-              if (remote.kind == RemoteKind.webdav) remote,
+              if (remote.kind == RemoteKind.webdav ||
+                  (remote.kind == RemoteKind.lan &&
+                      isUsableTargetConfig(remote)))
+                remote,
           ];
-          if (remotes.isEmpty) {
+          final liveDevices =
+              ref.watch(lanDevicesProvider).asData?.value ??
+              const <LanDevice>[];
+          final choices = _buildRemoteChoices(remotes, liveDevices);
+          if (choices.isEmpty) {
             return _withTitle(
               context,
               l10n,
@@ -108,11 +118,57 @@ class RemotePage extends ConsumerWidget {
               ),
             );
           }
-          return _BrowserView(remotes: remotes);
+          return _BrowserView(choices: choices);
         },
       ),
     );
   }
+}
+
+/// 远端页下拉里的一项：已保存的 WebDAV/局域网设备，或刚发现但还没添加的
+/// 在线局域网设备（选中它时先进入添加设备页面配置接收码）。
+class _RemoteChoice {
+  const _RemoteChoice({
+    required this.id,
+    required this.label,
+    this.saved,
+    this.live,
+  });
+
+  final String id;
+  final String label;
+  final RemoteConfig? saved;
+  final LanDevice? live;
+
+  bool get isUnaddedLan => saved == null && live != null;
+}
+
+List<_RemoteChoice> _buildRemoteChoices(
+  List<RemoteConfig> savedRemotes,
+  List<LanDevice> liveDevices,
+) {
+  final choices = <_RemoteChoice>[
+    for (final remote in savedRemotes)
+      _RemoteChoice(id: remote.id, label: remote.name, saved: remote),
+  ];
+  final seen = <String>{
+    for (final remote in savedRemotes)
+      if (remote.kind == RemoteKind.lan &&
+          (remote.lan?.fingerprint.trim().isNotEmpty ?? false))
+        remote.lan!.fingerprint.trim(),
+  };
+  for (final device in liveDevices) {
+    final fp = device.fingerprint.trim();
+    if (fp.isEmpty || !seen.add(fp)) continue;
+    choices.add(
+      _RemoteChoice(
+        id: 'lan:$fp',
+        label: device.alias.trim().isEmpty ? fp : device.alias.trim(),
+        live: device,
+      ),
+    );
+  }
+  return choices;
 }
 
 /// 远端页顶栏外框：56 高 + 底部分隔线，与外壳其它页面的标题栏同高。
@@ -132,9 +188,9 @@ Widget _remoteBar(BuildContext context, {required List<Widget> children}) {
 }
 
 class _BrowserView extends ConsumerStatefulWidget {
-  const _BrowserView({required this.remotes});
+  const _BrowserView({required this.choices});
 
-  final List<RemoteConfig> remotes;
+  final List<_RemoteChoice> choices;
 
   @override
   ConsumerState<_BrowserView> createState() => _BrowserViewState();
@@ -147,11 +203,51 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   /// 正在执行「刷新」：列表与容量都重新拉完（成功或失败）后复位，按钮据此播放/停止转圈。
   bool _refreshing = false;
 
-  RemoteConfig _current(RemoteBrowserState browser) {
-    for (final remote in widget.remotes) {
-      if (remote.id == browser.remoteId) return remote;
+  _RemoteChoice? _currentChoice(RemoteBrowserState browser) {
+    for (final choice in widget.choices) {
+      if (choice.saved != null && choice.saved!.id == browser.remoteId) {
+        return choice;
+      }
     }
-    return widget.remotes.first;
+    for (final choice in widget.choices) {
+      if (choice.saved != null) return choice;
+    }
+    return null;
+  }
+
+  RemoteConfig? _current(RemoteBrowserState browser) =>
+      _currentChoice(browser)?.saved;
+
+  /// 下拉选择：已添加设备直接切换；未添加的在线局域网设备先打开添加设备页
+  /// （默认选中该设备并要求输入接收码），保存后再切到新保存的设备。
+  Future<void> _selectChoice(String id) async {
+    _RemoteChoice? choice;
+    for (final item in widget.choices) {
+      if (item.id == id) {
+        choice = item;
+        break;
+      }
+    }
+    if (choice == null) return;
+    if (!choice.isUnaddedLan) {
+      ref.read(remoteBrowserProvider.notifier).selectRemote(id);
+      return;
+    }
+    final saved = await Navigator.of(context, rootNavigator: true)
+        .push<RemoteConfig>(
+          MaterialPageRoute(
+            builder: (_) => WebDavEditorPage(
+              initialKind: RemoteKind.lan,
+              initialLanDevice: choice!.live,
+            ),
+          ),
+        );
+    if (saved == null || !mounted) return;
+    final refreshed = await ref.refresh(remotesProvider.future);
+    if (!mounted) return;
+    if (refreshed.any((remote) => remote.id == saved.id)) {
+      ref.read(remoteBrowserProvider.notifier).selectRemote(saved.id);
+    }
   }
 
   Future<void> _refresh(RemoteLocation location) async {
@@ -226,7 +322,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   }
 
   RemoteLocation _location(RemoteBrowserState browser) =>
-      (remoteId: _current(browser).id, path: browser.path);
+      (remoteId: _current(browser)!.id, path: browser.path);
 
   /// 鼠标侧键「后退」：远端页回到上一层目录，而不是退回上一页。
   void _onMouseBack(PointerDownEvent event) {
@@ -243,12 +339,16 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     final l10n = AppLocalizations.of(context)!;
     final browser = ref.watch(remoteBrowserProvider);
     final current = _current(browser);
-    final location = (remoteId: current.id, path: browser.path);
-    final listingAsync = ref.watch(remoteListingProvider(location));
-    final entries = listingAsync.asData?.value ?? const <RemoteEntry>[];
+    final location = current == null
+        ? null
+        : (remoteId: current.id, path: browser.path);
+    final listingAsync = location == null
+        ? null
+        : ref.watch(remoteListingProvider(location));
+    final entries = listingAsync?.asData?.value ?? const <RemoteEntry>[];
     // 容量信息只在根目录底部显示；拿不到（非 TeraCloud 且服务端不报配额、
     // 或请求失败）时整块隐藏。
-    final quota = browser.path.isEmpty
+    final quota = current != null && browser.path.isEmpty
         ? ref.watch(remoteQuotaProvider(current.id)).asData?.value
         : null;
     final sorted = [...entries]
@@ -268,64 +368,81 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _header(browser, current, location, entries),
-            _addressBar(l10n, browser),
-            const Divider(height: 1),
+            if (current != null) ...[
+              _addressBar(l10n, browser),
+              const Divider(height: 1),
+            ],
             Expanded(
-              child: listingAsync.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (error, _) => EmptyState(
-                  icon: Icons.error_outline,
-                  title: l10n.loadFailed,
-                  body: switch (error) {
-                    AppError(:final summary) => summary,
-                    _ => error.toString(),
-                  },
-                  actionLabel: l10n.retry,
-                  onAction: () => _refresh(location),
-                ),
-                data: (_) => sorted.isEmpty
-                    ? Center(
-                        child: Text(
-                          l10n.remoteDirEmpty,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(
+              child: current == null || listingAsync == null
+                  ? EmptyState(
+                      icon: Icons.devices_outlined,
+                      title: l10n.remoteSelectDeviceTitle,
+                      body: l10n.remoteSelectDeviceHint,
+                      actionLabel: l10n.addRemote,
+                      onAction: () => context.push('/remote/edit'),
+                    )
+                  : listingAsync.when(
+                      loading: () =>
+                          const Center(child: CircularProgressIndicator()),
+                      error: (error, _) => EmptyState(
+                        icon: Icons.error_outline,
+                        title: l10n.loadFailed,
+                        body: switch (error) {
+                          AppError(:final summary) => summary,
+                          _ => error.toString(),
+                        },
+                        actionLabel: l10n.retry,
+                        onAction: () => _refresh((
+                          remoteId: current.id,
+                          path: browser.path,
+                        )),
+                      ),
+                      data: (_) => sorted.isEmpty
+                          ? Center(
+                              child: Text(
+                                l10n.remoteDirEmpty,
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                    ),
+                              ),
+                            )
+                          : ListView.separated(
+                              itemCount: sorted.length,
+                              separatorBuilder: (_, _) => Divider(
+                                height: 1,
+                                thickness: 1,
                                 color: Theme.of(context)
                                     .colorScheme
-                                    .onSurfaceVariant,
+                                    .outlineVariant
+                                    .withAlpha(90),
                               ),
-                        ),
-                      )
-                    : ListView.separated(
-                        itemCount: sorted.length,
-                        separatorBuilder: (_, _) => Divider(
-                          height: 1,
-                          thickness: 1,
-                          color: Theme.of(context).colorScheme.outlineVariant
-                              .withAlpha(90),
-                        ),
-                        itemBuilder: (context, index) => _EntryRow(
-                          entry: sorted[index],
-                          selecting: browser.selecting,
-                          selected: browser.selection.contains(
-                            sorted[index].path,
-                          ),
-                          onTap: () => _onTap(browser, sorted[index]),
-                          onToggle: () => ref
-                              .read(remoteBrowserProvider.notifier)
-                              .toggle(sorted[index].path),
-                          onDownload: () => _download(current, sorted[index]),
-                          onRename: () => _rename(current, sorted[index]),
-                          onDelete: () =>
-                              _delete(current, [sorted[index].path]),
-                          menu: _menuFor(l10n, current),
-                          onMenuSelected: (value) =>
-                              _onMenu(value, current, [sorted[index]]),
-                        ),
-                      ),
-              ),
+                              itemBuilder: (context, index) => _EntryRow(
+                                entry: sorted[index],
+                                selecting: browser.selecting,
+                                selected: browser.selection.contains(
+                                  sorted[index].path,
+                                ),
+                                onTap: () => _onTap(browser, sorted[index]),
+                                onToggle: () => ref
+                                    .read(remoteBrowserProvider.notifier)
+                                    .toggle(sorted[index].path),
+                                onDownload: () =>
+                                    _download(current, sorted[index]),
+                                onRename: () => _rename(current, sorted[index]),
+                                onDelete: () =>
+                                    _delete(current, [sorted[index].path]),
+                                menu: _menuFor(l10n, current),
+                                onMenuSelected: (value) =>
+                                    _onMenu(value, current, [sorted[index]]),
+                              ),
+                            ),
+                    ),
             ),
             if (quota != null) _quotaFooter(l10n, quota),
-            if (browser.selecting)
+            if (current != null && browser.selecting)
               _selectionBar(l10n, browser, current, sorted),
           ],
         ),
@@ -337,8 +454,8 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
 
   Widget _header(
     RemoteBrowserState browser,
-    RemoteConfig current,
-    RemoteLocation location,
+    RemoteConfig? current,
+    RemoteLocation? location,
     List<RemoteEntry> entries,
   ) {
     final l10n = AppLocalizations.of(context)!;
@@ -366,7 +483,12 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
             ),
             child: DropdownButtonHideUnderline(
               child: DropdownButton<String>(
-                value: current.id,
+                value: current?.id,
+                hint: Text(
+                  l10n.remoteSelectDevice,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 isExpanded: true,
                 isDense: true,
                 borderRadius: BorderRadius.circular(6),
@@ -377,20 +499,20 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
                 ),
                 style: theme.textTheme.bodyMedium,
                 items: [
-                  for (final remote in widget.remotes)
+                  for (final choice in widget.choices)
                     DropdownMenuItem(
-                      value: remote.id,
+                      value: choice.id,
                       child: Text(
-                        remote.name,
+                        choice.isUnaddedLan
+                            ? '${choice.label} · ${l10n.remoteLanUnadded}'
+                            : choice.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                 ],
                 onChanged: (id) {
-                  if (id != null) {
-                    ref.read(remoteBrowserProvider.notifier).selectRemote(id);
-                  }
+                  if (id != null) unawaited(_selectChoice(id));
                 },
               ),
             ),
@@ -403,7 +525,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
           label: l10n.newFolder,
           primary: true,
           iconOnly: !roomy,
-          onPressed: _busy
+          onPressed: _busy || current == null || location == null
               ? null
               : () => _createFolder(current, location, entries),
         ),
@@ -416,7 +538,9 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
             icon: Icons.upload_file_outlined,
             label: l10n.remoteUpload,
             iconOnly: !roomy,
-            onPressed: _busy ? null : () => _upload(current, buttonContext),
+            onPressed: _busy || current == null
+                ? null
+                : () => _upload(current, buttonContext),
           ),
         ),
         const SizedBox(width: 6),
@@ -426,7 +550,9 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
           label: l10n.refresh,
           iconOnly: !roomy,
           loading: _refreshing,
-          onPressed: () => _refresh(location),
+          onPressed: current == null || location == null
+              ? null
+              : () => _refresh(location),
         ),
       ],
     );

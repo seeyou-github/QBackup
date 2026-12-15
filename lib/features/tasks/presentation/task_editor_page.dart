@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,10 +7,8 @@ import 'package:go_router/go_router.dart';
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/logging/app_logger.dart';
-import '../../../core/security/local_field_codec.dart';
 import '../../../core/widgets/app_alert.dart';
 import '../../../core/widgets/button_spinner.dart';
-import '../../../data/lan/pairing.dart';
 import '../../../data/lan/protocol.dart';
 import '../../../data/services/target_resolver.dart';
 import '../../../domain/models/lan_device.dart';
@@ -23,6 +20,7 @@ import '../../../domain/rules/path_utils.dart';
 import '../../../domain/services/remote_service.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../common/path_picker.dart';
+import '../../profile/webdav/presentation/webdav_editor_page.dart';
 import 'task_labels.dart';
 
 class TaskEditorPage extends ConsumerStatefulWidget {
@@ -40,18 +38,16 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
   late final TextEditingController _description;
   late final TextEditingController _localPath;
   late final TextEditingController _remotePath;
-  late final TextEditingController _pairingCode;
 
   late SyncDirection _direction;
   String? _remoteId;
   bool _saving = false;
-  bool _pairingObscure = true;
+
+  /// 下拉重建计数：弹出添加设备页后取消/保存失败时强制把下拉恢复成原选中项。
+  int _deviceFieldNonce = 0;
 
   /// 本次编辑中从在线发现列表选中的设备快照（设备随后离线时仍能显示在下拉里）。
   _LanOption? _selectedLanOption;
-
-  /// 本次编辑里用当前配对码成功浏览过的设备指纹（用于 trusted 标记）。
-  String? _lanVerifiedFingerprint;
 
   Task? get _initial => widget.initial;
 
@@ -63,7 +59,6 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     _description = TextEditingController(text: initial?.description ?? '');
     _localPath = TextEditingController(text: initial?.local.path ?? '');
     _remotePath = TextEditingController(text: initial?.remote.path ?? '');
-    _pairingCode = TextEditingController();
     _direction = initial?.direction ?? SyncDirection.localToRemoteSync;
     _remoteId = switch (initial?.remote) {
       WebDavTarget(:final remoteId) => remoteId,
@@ -71,26 +66,6 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
       LocalTarget() => localRemoteId,
       null => null,
     };
-    if (initial?.remote is LanTarget) {
-      // 编辑局域网任务：设备档案里保存过配对码就回填（仍以圆点遮挡）。
-      Future.microtask(() async {
-        List<RemoteConfig> remotes;
-        try {
-          remotes = await ref.read(remotesProvider.future);
-        } on Object {
-          remotes = const <RemoteConfig>[];
-        }
-        if (!mounted) return;
-        final saved = _findSavedLan(remotes, _remoteId);
-        final code = saved?.lan?.pairingCode ?? '';
-        if (code.isNotEmpty && _pairingCode.text.isEmpty) {
-          _pairingCode.text = code;
-          if (saved?.lan?.trusted == true) {
-            _lanVerifiedFingerprint = saved?.lan?.fingerprint;
-          }
-        }
-      });
-    }
   }
 
   @override
@@ -99,7 +74,6 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     _description.dispose();
     _localPath.dispose();
     _remotePath.dispose();
-    _pairingCode.dispose();
     super.dispose();
   }
 
@@ -253,7 +227,7 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DropdownButtonFormField<String>(
-          key: const Key('task-device'),
+          key: ValueKey('task-device-${_remoteId ?? ''}-$_deviceFieldNonce'),
           initialValue: _remoteId != null && validIds.contains(_remoteId)
               ? _remoteId
               : null,
@@ -315,76 +289,10 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
                 ),
               ),
           ],
-          onChanged: (value) {
-            if (value == null) return;
-            final previousId = _remoteId;
-            final previous = _selectedRemoteKind(remotes, options, previousId);
-            final nextLan = options.where((o) => o.id == value).firstOrNull;
-            final RemoteKind nextKind;
-            if (value == localRemoteId) {
-              nextKind = RemoteKind.local;
-            } else if (nextLan != null) {
-              nextKind = RemoteKind.lan;
-            } else {
-              nextKind = RemoteKind.webdav;
-            }
-            setState(() {
-              _remoteId = value;
-              if (nextKind == RemoteKind.lan && nextLan != null) {
-                _selectedLanOption = nextLan;
-                _pairingCode.text = nextLan.saved?.lan?.pairingCode ?? '';
-                _lanVerifiedFingerprint = nextLan.saved?.lan?.trusted == true
-                    ? nextLan.fingerprint
-                    : null;
-              } else {
-                _selectedLanOption = null;
-                _pairingCode.clear();
-                _lanVerifiedFingerprint = null;
-              }
-              // 相对路径与绝对路径不通用；换设备类型或换局域网设备时清掉旧值。
-              final deviceChanged =
-                  nextKind == RemoteKind.lan && value != previousId;
-              if (nextKind != previous || deviceChanged) _remotePath.clear();
-            });
-          },
+          onChanged: (value) => _onRemoteSelected(value, remotes, options),
           validator: (value) => value == null ? l10n.remoteRequired : null,
         ),
         const SizedBox(height: 12),
-        if (isLan) ...[
-          TextFormField(
-            key: const Key('task-lan-pairing-code'),
-            controller: _pairingCode,
-            obscureText: _pairingObscure,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: InputDecoration(
-              labelText: l10n.lanPairingCodeLabel,
-              helperText: l10n.lanPairingCodeHelper,
-              suffixIcon: IconButton(
-                key: const Key('task-lan-pairing-toggle'),
-                icon: Icon(
-                  _pairingObscure
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                ),
-                tooltip: _pairingObscure
-                    ? l10n.lanShowPairingCode
-                    : l10n.lanHidePairingCode,
-                onPressed: () =>
-                    setState(() => _pairingObscure = !_pairingObscure),
-              ),
-            ),
-            validator: (value) {
-              final text = (value ?? '').trim();
-              if (text.isEmpty) return l10n.lanPairingCodeRequired;
-              if (!isValidPairingCode(text)) {
-                return l10n.lanPairingCodeInvalid;
-              }
-              return null;
-            },
-          ),
-          const SizedBox(height: 12),
-        ],
         TextFormField(
           key: const Key('task-remote-path'),
           controller: _remotePath,
@@ -455,6 +363,65 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     return _pickFolderInto(_localPath);
   }
 
+  /// 下拉选择远端设备。
+  ///
+  /// 选中「未添加过的在线局域网设备」时，先打开添加设备页面（默认选中该设备，
+  /// 必须输入接收端配对码）；保存成功后再把任务远端切到这个新设备。
+  Future<void> _onRemoteSelected(
+    String? value,
+    List<RemoteConfig> remotes,
+    List<_LanOption> options,
+  ) async {
+    if (value == null) return;
+    final previousId = _remoteId;
+    final previous = _selectedRemoteKind(remotes, options, previousId);
+    final nextLan = options.where((o) => o.id == value).firstOrNull;
+    if (nextLan != null && nextLan.saved == null && nextLan.live != null) {
+      final saved = await Navigator.of(context, rootNavigator: true)
+          .push<RemoteConfig>(
+            MaterialPageRoute(
+              builder: (_) => WebDavEditorPage(
+                initialKind: RemoteKind.lan,
+                initialLanDevice: nextLan.live,
+              ),
+            ),
+          );
+      if (!mounted) return;
+      if (saved == null) {
+        // 取消添加：下拉的 FormField 内部已切到未添加项，重建回原选中项。
+        setState(() => _deviceFieldNonce++);
+        return;
+      }
+      final refreshed = await ref.refresh(remotesProvider.future);
+      if (!mounted) return;
+      if (!refreshed.any((row) => row.id == saved.id)) {
+        setState(() => _deviceFieldNonce++);
+        return;
+      }
+      setState(() {
+        _remoteId = saved.id;
+        _selectedLanOption = null;
+        _remotePath.clear();
+      });
+      return;
+    }
+    final RemoteKind nextKind;
+    if (value == localRemoteId) {
+      nextKind = RemoteKind.local;
+    } else if (nextLan != null) {
+      nextKind = RemoteKind.lan;
+    } else {
+      nextKind = RemoteKind.webdav;
+    }
+    setState(() {
+      _remoteId = value;
+      _selectedLanOption = nextKind == RemoteKind.lan ? nextLan : null;
+      // 相对路径与绝对路径不通用；换设备类型或换局域网设备时清掉旧值。
+      final deviceChanged = nextKind == RemoteKind.lan && value != previousId;
+      if (nextKind != previous || deviceChanged) _remotePath.clear();
+    });
+  }
+
   Future<void> _pickRemotePath(
     List<RemoteConfig> remotes,
     List<_LanOption> options,
@@ -495,17 +462,11 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
   }
 
   Future<void> _pickLanPath(_LanOption option, AppLocalizations l10n) async {
-    // 保留用户输入原大小写；只有协议派生时才做大写/去分隔符归一化。
-    final code = _pairingCode.text.trim();
-    if (code.isEmpty) {
-      _notify(l10n.lanPairingCodeRequired);
+    final remote = option.saved;
+    if (remote == null || !isUsableTargetConfig(remote)) {
+      _notify(l10n.lanDeviceNotConfigured);
       return;
     }
-    if (!isValidPairingCode(code)) {
-      _notify(l10n.lanPairingCodeInvalid);
-      return;
-    }
-    final remote = _lanRemoteConfig(option, code);
     final service = ref.read(remoteServiceProvider);
     final preflight = service is RemotePreflight
         ? service as RemotePreflight
@@ -530,7 +491,6 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
         setState(() {
           _remotePath.text = picked;
           _selectedLanOption = option;
-          _lanVerifiedFingerprint = option.fingerprint;
         });
       }
     } on AppError catch (error, stack) {
@@ -577,38 +537,6 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     } finally {
       if (navigator.mounted) navigator.pop();
     }
-  }
-
-  RemoteConfig _lanRemoteConfig(
-    _LanOption option,
-    String code, {
-    bool forceReseal = false,
-  }) {
-    final saved = option.saved;
-    final live = option.live;
-    final sameCode =
-        saved?.lan?.hasPairingCode == true &&
-        normalizePairingCode(saved!.lan!.pairingCode) ==
-            normalizePairingCode(code);
-    final sealed = !forceReseal && sameCode
-        ? saved.lan!.pairingCodeSealed
-        : sealField(code);
-    return RemoteConfig(
-      id: option.id,
-      name: option.stableName,
-      kind: RemoteKind.lan,
-      lan: LanRemoteConfig(
-        fingerprint: option.fingerprint,
-        alias: live?.alias ?? saved?.lan?.alias ?? option.label,
-        host: live?.host ?? saved?.lan?.host,
-        port: live?.port ?? saved?.lan?.port,
-        trusted:
-            (saved?.lan?.trusted ?? false) ||
-            _lanVerifiedFingerprint == option.fingerprint,
-        protocol: live?.protocol ?? saved?.lan?.protocol ?? 1,
-        pairingCodeSealed: sealed,
-      ),
-    );
   }
 
   void _showLanError(AppError error, _LanOption option, AppLocalizations l10n) {
@@ -680,67 +608,20 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     }
     final path = _remotePath.text.trim();
     final RemoteTarget remote;
-    var savedLanRow = false;
     if (_remoteId == localRemoteId) {
       // 本地设备没有设备行，目标目录就写在目标路径里。
       remote = LocalTarget(path: path);
     } else {
       final lanOption = _resolveSelectedLan(options, _remoteId);
       if (lanOption != null) {
-        final code = _pairingCode.text.trim();
-        if (code.isEmpty) {
-          _notify(l10n.lanPairingCodeRequired);
-          return;
-        }
-        if (!isValidPairingCode(code)) {
-          _notify(l10n.lanPairingCodeInvalid);
-          return;
-        }
         final saved =
             lanOption.saved ??
             _findSavedLanByFingerprint(remotes, lanOption.fingerprint);
-        final remoteId = saved?.id ?? 'lan:${lanOption.fingerprint}';
-        final stableName = (saved?.name.trim().isNotEmpty ?? false)
-            ? saved!.name.trim()
-            : lanOption.stableName;
-        final nextRow = _lanRemoteConfig(lanOption, code);
-        final deviceRow = RemoteConfig(
-          id: remoteId,
-          name: stableName,
-          kind: RemoteKind.lan,
-          lan: nextRow.lan,
-        );
-        final errors = deviceRow.validate();
-        if (errors.isNotEmpty) {
-          throw AppError(
-            AppErrorCategory.config,
-            code: errors.first,
-            message: errors.join(', '),
-          );
-        }
-        try {
-          if (saved == null ||
-              jsonEncode(saved.toJson()) != jsonEncode(deviceRow.toJson())) {
-            await ref.read(remoteRepositoryProvider).save(deviceRow);
-            savedLanRow = true;
-          }
-        } on AppError catch (error, stack) {
-          AppLogger.instance.exception(
-            'ui',
-            'task.lanDevice.saveFailed',
-            error,
-            stack,
-            {'code': error.code ?? ''},
-          );
-          if (mounted) {
-            _notify(
-              l10n.saveFailed(error.code ?? ''),
-              kind: AppAlertKind.error,
-            );
-          }
+        if (saved == null || !isUsableTargetConfig(saved)) {
+          _notify(l10n.lanDeviceNotConfigured, kind: AppAlertKind.warning);
           return;
         }
-        remote = LanTarget(deviceId: remoteId, path: path);
+        remote = LanTarget(deviceId: saved.id, path: path);
       } else {
         RemoteConfig? selected;
         for (final candidate in remotes) {
@@ -786,7 +667,6 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
         await service.update(draft);
       }
       ref.invalidate(tasksProvider);
-      if (savedLanRow) ref.invalidate(remotesProvider);
       if (mounted) {
         context.pop();
       }
@@ -893,14 +773,6 @@ _LanOption? _resolveSelectedLan(List<_LanOption> options, String? id) {
   if (id == null) return null;
   for (final option in options) {
     if (option.id == id) return option;
-  }
-  return null;
-}
-
-RemoteConfig? _findSavedLan(List<RemoteConfig> remotes, String? id) {
-  if (id == null) return null;
-  for (final remote in remotes) {
-    if (remote.kind == RemoteKind.lan && remote.id == id) return remote;
   }
   return null;
 }
