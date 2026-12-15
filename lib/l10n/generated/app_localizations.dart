@@ -167,7 +167,7 @@ abstract class AppLocalizations {
   /// No description provided for @remoteEmptyBody.
   ///
   /// In zh, this message translates to:
-  /// **'在「我的 → WebDAV 配置」中添加一个设备。'**
+  /// **'在「我的 → 远端设备配置」中添加一个设备。'**
   String get remoteEmptyBody;
 
   /// No description provided for @themeTitle.
@@ -299,7 +299,7 @@ abstract class AppLocalizations {
   /// No description provided for @webdavConfig.
   ///
   /// In zh, this message translates to:
-  /// **'WebDAV 配置'**
+  /// **'远端设备配置'**
   String get webdavConfig;
 
   /// No description provided for @backupRestore.
@@ -749,7 +749,7 @@ abstract class AppLocalizations {
   /// No description provided for @remoteEmptyHint.
   ///
   /// In zh, this message translates to:
-  /// **'还没有远端设备，请先在「我的 → WebDAV 配置」中添加'**
+  /// **'还没有远端设备，请先在「我的 → 远端设备配置」中添加'**
   String get remoteEmptyHint;
 
   /// No description provided for @remoteRequired.
@@ -3587,13 +3587,13 @@ abstract class AppLocalizations {
   /// No description provided for @lanDeviceIdentityChanged.
   ///
   /// In zh, this message translates to:
-  /// **'发现同名设备“{name}”，但设备身份已变化（可能重装或更换设备）。请到任务编辑里重新选择目标设备。'**
+  /// **'发现同名设备“{name}”，但设备身份已变化（可能重装或更换设备）。请到「远端设备配置」中重新添加该设备。'**
   String lanDeviceIdentityChanged(String name);
 
   /// No description provided for @lanPairingFailed.
   ///
   /// In zh, this message translates to:
-  /// **'接收端配对码不正确，或接收端已重新生成配对码。请在任务编辑中更新“接收端配对码”。'**
+  /// **'接收端配对码不正确，或接收端已重新生成配对码。请到「远端设备配置」中更新该设备的接收码。'**
   String get lanPairingFailed;
 
   /// No description provided for @lanPairingLocked.
@@ -3643,6 +3643,78 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'正在读取远端路径'**
   String get remoteFolderLoading;
+
+  /// No description provided for @remoteKindLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'设备类型'**
+  String get remoteKindLabel;
+
+  /// No description provided for @remoteKindWebdav.
+  ///
+  /// In zh, this message translates to:
+  /// **'WebDAV'**
+  String get remoteKindWebdav;
+
+  /// No description provided for @remoteKindLan.
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网设备'**
+  String get remoteKindLan;
+
+  /// No description provided for @lanSelectDeviceLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网设备'**
+  String get lanSelectDeviceLabel;
+
+  /// No description provided for @lanDeviceRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请选择局域网设备'**
+  String get lanDeviceRequired;
+
+  /// No description provided for @lanDeviceEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'未发现局域网设备，请确认接收端已打开本应用并与本机在同一网络'**
+  String get lanDeviceEmpty;
+
+  /// No description provided for @remoteLanUnadded.
+  ///
+  /// In zh, this message translates to:
+  /// **'未添加'**
+  String get remoteLanUnadded;
+
+  /// No description provided for @remoteSelectDevice.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择远端设备'**
+  String get remoteSelectDevice;
+
+  /// No description provided for @remoteSelectDeviceTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择远端设备'**
+  String get remoteSelectDeviceTitle;
+
+  /// No description provided for @remoteSelectDeviceHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'从顶部下拉选择已保存的远端设备；选择未添加的局域网设备会先打开添加设备页面。'**
+  String get remoteSelectDeviceHint;
+
+  /// No description provided for @remoteLanSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网设备 · {alias}'**
+  String remoteLanSubtitle(String alias);
+
+  /// No description provided for @lanDeviceNotConfigured.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先添加并保存该局域网设备，并配置接收端配对码'**
+  String get lanDeviceNotConfigured;
 }
 
 class _AppLocalizationsDelegate

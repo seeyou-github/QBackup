@@ -45,8 +45,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get remoteEmptyTitle => 'No remotes yet';
 
   @override
-  String get remoteEmptyBody =>
-      'Add a device in Profile → WebDAV configuration.';
+  String get remoteEmptyBody => 'Add a device in Profile → Remote devices.';
 
   @override
   String get themeTitle => 'Theme';
@@ -115,7 +114,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Supports wildcards *, **, ? and brace alternatives; /.../ denotes a regex';
 
   @override
-  String get webdavConfig => 'WebDAV configuration';
+  String get webdavConfig => 'Remote devices';
 
   @override
   String get backupRestore => 'Backup & restore';
@@ -360,7 +359,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get remoteEmptyHint =>
-      'No remote devices yet. Add one under Profile → WebDAV.';
+      'No remote devices yet. Add one under Profile → Remote devices.';
 
   @override
   String get remoteRequired => 'Choose a remote device';
@@ -1990,12 +1989,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String lanDeviceIdentityChanged(String name) {
-    return 'A device named “$name” was found, but its identity changed (possibly reinstalled or replaced). Please pick the target device again in the task editor.';
+    return 'A device named “$name” was found, but its identity changed (possibly reinstalled or replaced). Add the device again in Profile → Remote devices.';
   }
 
   @override
   String get lanPairingFailed =>
-      'The receiver pairing code is incorrect or was regenerated. Update the receiver pairing code in the task editor.';
+      'The receiver pairing code is incorrect or was regenerated. Update it for this device in Profile → Remote devices.';
 
   @override
   String lanPairingLocked(int seconds) {
@@ -2028,4 +2027,45 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get remoteFolderLoading => 'Loading remote folders…';
+
+  @override
+  String get remoteKindLabel => 'Device type';
+
+  @override
+  String get remoteKindWebdav => 'WebDAV';
+
+  @override
+  String get remoteKindLan => 'LAN device';
+
+  @override
+  String get lanSelectDeviceLabel => 'LAN device';
+
+  @override
+  String get lanDeviceRequired => 'Select a LAN device';
+
+  @override
+  String get lanDeviceEmpty =>
+      'No LAN devices found. Make sure the receiver app is open on the same network.';
+
+  @override
+  String get remoteLanUnadded => 'Not added';
+
+  @override
+  String get remoteSelectDevice => 'Select a remote device';
+
+  @override
+  String get remoteSelectDeviceTitle => 'Select a remote device';
+
+  @override
+  String get remoteSelectDeviceHint =>
+      'Pick a saved remote device above; choosing an unadded LAN device opens the add-device page first.';
+
+  @override
+  String remoteLanSubtitle(String alias) {
+    return 'LAN device · $alias';
+  }
+
+  @override
+  String get lanDeviceNotConfigured =>
+      'Add and save this LAN device with its receiver pairing code first';
 }

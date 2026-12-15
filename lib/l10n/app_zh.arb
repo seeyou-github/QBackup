@@ -11,7 +11,7 @@
   "progressEmptyTitle": "暂无运行记录",
   "progressEmptyBody": "执行任务后，这里显示实时进度与历史记录。",
   "remoteEmptyTitle": "还没有远端设备",
-  "remoteEmptyBody": "在「我的 → WebDAV 配置」中添加一个设备。",
+  "remoteEmptyBody": "在「我的 → 远端设备配置」中添加一个设备。",
   "themeTitle": "主题",
   "themeSystem": "跟随系统",
   "themeLight": "浅色",
@@ -33,7 +33,7 @@
   "ruleRegexInvalid": "正则表达式无效",
   "ruleDuplicate": "规则已存在",
   "ruleSyntaxHint": "支持通配符 *、**、? 与花括号逗号组合；以 /.../ 表示正则",
-  "webdavConfig": "WebDAV 配置",
+  "webdavConfig": "远端设备配置",
   "backupRestore": "备份还原",
   "exportLogs": "导出日志",
   "logSwitchTitle": "启用日志",
@@ -150,7 +150,7 @@
   "compressOutputRequired": "请填写压缩输出路径",
   "remoteLabel": "远端存储",
   "remotePathLabel": "远端路径",
-  "remoteEmptyHint": "还没有远端设备，请先在「我的 → WebDAV 配置」中添加",
+  "remoteEmptyHint": "还没有远端设备，请先在「我的 → 远端设备配置」中添加",
   "remoteRequired": "请选择远端设备",
   "save": "保存",
   "close": "关闭",
@@ -1236,7 +1236,7 @@
       }
     }
   },
-  "lanDeviceIdentityChanged": "发现同名设备“{name}”，但设备身份已变化（可能重装或更换设备）。请到任务编辑里重新选择目标设备。",
+  "lanDeviceIdentityChanged": "发现同名设备“{name}”，但设备身份已变化（可能重装或更换设备）。请到「远端设备配置」中重新添加该设备。",
   "@lanDeviceIdentityChanged": {
     "placeholders": {
       "name": {
@@ -1244,7 +1244,7 @@
       }
     }
   },
-  "lanPairingFailed": "接收端配对码不正确，或接收端已重新生成配对码。请在任务编辑中更新“接收端配对码”。",
+  "lanPairingFailed": "接收端配对码不正确，或接收端已重新生成配对码。请到「远端设备配置」中更新该设备的接收码。",
   "lanPairingLocked": "配对尝试次数过多，请 {seconds} 秒后再试。",
   "@lanPairingLocked": {
     "placeholders": {
@@ -1259,5 +1259,24 @@
   "lanDiskFull": "接收端存储空间不足，文件未写入。",
   "lanVerifyFailed": "文件 MD5 校验未通过，未写入同步快照。",
   "lanPathNotFound": "目标文件夹不存在或路径不合法，请重新选择。",
-  "remoteFolderLoading": "正在读取远端路径"
+  "remoteFolderLoading": "正在读取远端路径",
+  "remoteKindLabel": "设备类型",
+  "remoteKindWebdav": "WebDAV",
+  "remoteKindLan": "局域网设备",
+  "lanSelectDeviceLabel": "局域网设备",
+  "lanDeviceRequired": "请选择局域网设备",
+  "lanDeviceEmpty": "未发现局域网设备，请确认接收端已打开本应用并与本机在同一网络",
+  "remoteLanUnadded": "未添加",
+  "remoteSelectDevice": "选择远端设备",
+  "remoteSelectDeviceTitle": "选择远端设备",
+  "remoteSelectDeviceHint": "从顶部下拉选择已保存的远端设备；选择未添加的局域网设备会先打开添加设备页面。",
+  "remoteLanSubtitle": "局域网设备 · {alias}",
+  "@remoteLanSubtitle": {
+    "placeholders": {
+      "alias": {
+        "type": "String"
+      }
+    }
+  },
+  "lanDeviceNotConfigured": "请先添加并保存该局域网设备，并配置接收端配对码"
 }

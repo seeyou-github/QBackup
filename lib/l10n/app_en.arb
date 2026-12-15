@@ -11,7 +11,7 @@
   "progressEmptyTitle": "No runs yet",
   "progressEmptyBody": "Live progress and history will appear here after a task runs.",
   "remoteEmptyTitle": "No remotes yet",
-  "remoteEmptyBody": "Add a device in Profile → WebDAV configuration.",
+  "remoteEmptyBody": "Add a device in Profile → Remote devices.",
   "themeTitle": "Theme",
   "themeSystem": "System",
   "themeLight": "Light",
@@ -33,7 +33,7 @@
   "ruleRegexInvalid": "Invalid regular expression",
   "ruleDuplicate": "Rule already exists",
   "ruleSyntaxHint": "Supports wildcards *, **, ? and brace alternatives; /.../ denotes a regex",
-  "webdavConfig": "WebDAV configuration",
+  "webdavConfig": "Remote devices",
   "backupRestore": "Backup & restore",
   "exportLogs": "Export logs",
   "logSwitchTitle": "Enable logging",
@@ -150,7 +150,7 @@
   "compressOutputRequired": "Enter the compress output path",
   "remoteLabel": "Remote storage",
   "remotePathLabel": "Remote path",
-  "remoteEmptyHint": "No remote devices yet. Add one under Profile → WebDAV.",
+  "remoteEmptyHint": "No remote devices yet. Add one under Profile → Remote devices.",
   "remoteRequired": "Choose a remote device",
   "save": "Save",
   "close": "Close",
@@ -1209,7 +1209,7 @@
       }
     }
   },
-  "lanDeviceIdentityChanged": "A device named “{name}” was found, but its identity changed (possibly reinstalled or replaced). Please pick the target device again in the task editor.",
+  "lanDeviceIdentityChanged": "A device named “{name}” was found, but its identity changed (possibly reinstalled or replaced). Add the device again in Profile → Remote devices.",
   "@lanDeviceIdentityChanged": {
     "placeholders": {
       "name": {
@@ -1217,7 +1217,7 @@
       }
     }
   },
-  "lanPairingFailed": "The receiver pairing code is incorrect or was regenerated. Update the receiver pairing code in the task editor.",
+  "lanPairingFailed": "The receiver pairing code is incorrect or was regenerated. Update it for this device in Profile → Remote devices.",
   "lanPairingLocked": "Too many pairing attempts. Try again in {seconds} seconds.",
   "@lanPairingLocked": {
     "placeholders": {
@@ -1232,5 +1232,24 @@
   "lanDiskFull": "The receiver is out of storage; the file was not written.",
   "lanVerifyFailed": "File MD5 verification failed; the sync snapshot was not updated.",
   "lanPathNotFound": "The target folder does not exist or the path is invalid. Pick it again.",
-  "remoteFolderLoading": "Loading remote folders…"
+  "remoteFolderLoading": "Loading remote folders…",
+  "remoteKindLabel": "Device type",
+  "remoteKindWebdav": "WebDAV",
+  "remoteKindLan": "LAN device",
+  "lanSelectDeviceLabel": "LAN device",
+  "lanDeviceRequired": "Select a LAN device",
+  "lanDeviceEmpty": "No LAN devices found. Make sure the receiver app is open on the same network.",
+  "remoteLanUnadded": "Not added",
+  "remoteSelectDevice": "Select a remote device",
+  "remoteSelectDeviceTitle": "Select a remote device",
+  "remoteSelectDeviceHint": "Pick a saved remote device above; choosing an unadded LAN device opens the add-device page first.",
+  "remoteLanSubtitle": "LAN device · {alias}",
+  "@remoteLanSubtitle": {
+    "placeholders": {
+      "alias": {
+        "type": "String"
+      }
+    }
+  },
+  "lanDeviceNotConfigured": "Add and save this LAN device with its receiver pairing code first"
 }

@@ -43,7 +43,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get remoteEmptyTitle => '还没有远端设备';
 
   @override
-  String get remoteEmptyBody => '在「我的 → WebDAV 配置」中添加一个设备。';
+  String get remoteEmptyBody => '在「我的 → 远端设备配置」中添加一个设备。';
 
   @override
   String get themeTitle => '主题';
@@ -109,7 +109,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ruleSyntaxHint => '支持通配符 *、**、? 与花括号逗号组合；以 /.../ 表示正则';
 
   @override
-  String get webdavConfig => 'WebDAV 配置';
+  String get webdavConfig => '远端设备配置';
 
   @override
   String get backupRestore => '备份还原';
@@ -347,7 +347,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get remotePathLabel => '远端路径';
 
   @override
-  String get remoteEmptyHint => '还没有远端设备，请先在「我的 → WebDAV 配置」中添加';
+  String get remoteEmptyHint => '还没有远端设备，请先在「我的 → 远端设备配置」中添加';
 
   @override
   String get remoteRequired => '请选择远端设备';
@@ -1931,11 +1931,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String lanDeviceIdentityChanged(String name) {
-    return '发现同名设备“$name”，但设备身份已变化（可能重装或更换设备）。请到任务编辑里重新选择目标设备。';
+    return '发现同名设备“$name”，但设备身份已变化（可能重装或更换设备）。请到「远端设备配置」中重新添加该设备。';
   }
 
   @override
-  String get lanPairingFailed => '接收端配对码不正确，或接收端已重新生成配对码。请在任务编辑中更新“接收端配对码”。';
+  String get lanPairingFailed => '接收端配对码不正确，或接收端已重新生成配对码。请到「远端设备配置」中更新该设备的接收码。';
 
   @override
   String lanPairingLocked(int seconds) {
@@ -1962,4 +1962,42 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get remoteFolderLoading => '正在读取远端路径';
+
+  @override
+  String get remoteKindLabel => '设备类型';
+
+  @override
+  String get remoteKindWebdav => 'WebDAV';
+
+  @override
+  String get remoteKindLan => '局域网设备';
+
+  @override
+  String get lanSelectDeviceLabel => '局域网设备';
+
+  @override
+  String get lanDeviceRequired => '请选择局域网设备';
+
+  @override
+  String get lanDeviceEmpty => '未发现局域网设备，请确认接收端已打开本应用并与本机在同一网络';
+
+  @override
+  String get remoteLanUnadded => '未添加';
+
+  @override
+  String get remoteSelectDevice => '选择远端设备';
+
+  @override
+  String get remoteSelectDeviceTitle => '选择远端设备';
+
+  @override
+  String get remoteSelectDeviceHint => '从顶部下拉选择已保存的远端设备；选择未添加的局域网设备会先打开添加设备页面。';
+
+  @override
+  String remoteLanSubtitle(String alias) {
+    return '局域网设备 · $alias';
+  }
+
+  @override
+  String get lanDeviceNotConfigured => '请先添加并保存该局域网设备，并配置接收端配对码';
 }
