@@ -228,13 +228,13 @@ class AppShell extends ConsumerWidget {
     final position = order.indexOf(index);
     final addButton = _addButton(context, ref, l10n, index, mobile: true);
     final location = GoRouter.of(context).state.uri.path;
-    // 远端页移动端不显示「远端」标题栏，顶栏由页面自己画，
-    // 让设备下拉框和操作按钮直接占据顶部一行。
+    // 与桌面端一致：只有根页面由外壳渲染顶栏；二级页面自带 AppBar，
+    // 远端页的顶栏由页面自己画（移动端隐藏「远端」标题，给下拉框留宽度）。
+    final isRoot = _rootPaths.contains(location);
     final selfTopBar = _selfTopBarPaths.contains(location);
     return Scaffold(
-      appBar: selfTopBar
-          ? null
-          : AppBar(
+      appBar: isRoot && !selfTopBar
+          ? AppBar(
               title: Text(labels[index]),
               actions: [
                 // 移动端没有右侧面板顶栏，新建入口放在 AppBar 右侧，
@@ -242,7 +242,8 @@ class AppShell extends ConsumerWidget {
                 ?addButton,
                 const SizedBox(width: 12),
               ],
-            ),
+            )
+          : null,
       body: navigationShell,
       bottomNavigationBar: NavigationBar(
         height: 64,

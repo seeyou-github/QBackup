@@ -111,6 +111,26 @@ void main() {
     expect(find.byKey(const Key('shell-add-compress-mobile')), findsOneWidget);
   });
 
+  testWidgets('Android 二级页面不显示外壳顶栏的新建按钮', (tester) async {
+    final container = _container();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(_app(container));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Sync').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('shell-add-task-mobile')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('shell-add-task-mobile')));
+    await tester.pumpAndSettle();
+
+    // 创建任务页自带 AppBar，外壳顶栏及其新建按钮不再出现。
+    expect(find.byKey(const Key('shell-add-task-mobile')), findsNothing);
+    expect(find.byKey(const Key('shell-add-compress-mobile')), findsNothing);
+    expect(find.byType(AppBar), findsOneWidget);
+  });
+
   testWidgets('桌面端顶栏承载标题与新建入口，二级页面不遮挡左侧栏', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
