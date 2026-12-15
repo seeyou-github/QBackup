@@ -2015,7 +2015,7 @@ abstract class AppLocalizations {
   /// No description provided for @remoteQuotaSummary.
   ///
   /// In zh, this message translates to:
-  /// **'总容量：{total}，剩余：{free}，使用率：{percent}%'**
+  /// **'总：{total}，剩：{free}，使用率：{percent}%'**
   String remoteQuotaSummary(String total, String free, String percent);
 
   /// No description provided for @propertiesSize.

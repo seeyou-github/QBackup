@@ -665,7 +665,7 @@
   "remoteRename": "重命名",
   "remoteDelete": "删除",
   "remoteProperties": "属性",
-  "remoteQuotaSummary": "总容量：{total}，剩余：{free}，使用率：{percent}%",
+  "remoteQuotaSummary": "总：{total}，剩：{free}，使用率：{percent}%",
   "@remoteQuotaSummary": {
     "placeholders": {
       "total": {

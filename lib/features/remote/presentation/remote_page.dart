@@ -65,46 +65,52 @@ class RemotePage extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final remotesAsync = ref.watch(remotesProvider);
 
-    return remotesAsync.when(
-      loading: () => _withTitle(
-        context,
-        l10n,
-        const Center(child: CircularProgressIndicator()),
-      ),
-      error: (error, _) => _withTitle(
-        context,
-        l10n,
-        EmptyState(
-          icon: Icons.error_outline,
-          title: l10n.loadFailed,
-          body: switch (error) {
-            AppError(:final summary) => summary,
-            _ => error.toString(),
-          },
-          actionLabel: l10n.retry,
-          onAction: () => ref.invalidate(remotesProvider),
+    // 移动端远端页没有外壳 AppBar（页面自绘顶栏），需要自己避开状态栏；
+    // 桌面端 MediaQuery 顶部 padding 为 0，不影响布局。
+    return SafeArea(
+      top: true,
+      bottom: false,
+      child: remotesAsync.when(
+        loading: () => _withTitle(
+          context,
+          l10n,
+          const Center(child: CircularProgressIndicator()),
         ),
+        error: (error, _) => _withTitle(
+          context,
+          l10n,
+          EmptyState(
+            icon: Icons.error_outline,
+            title: l10n.loadFailed,
+            body: switch (error) {
+              AppError(:final summary) => summary,
+              _ => error.toString(),
+            },
+            actionLabel: l10n.retry,
+            onAction: () => ref.invalidate(remotesProvider),
+          ),
+        ),
+        data: (all) {
+          final remotes = [
+            for (final remote in all)
+              if (remote.kind == RemoteKind.webdav) remote,
+          ];
+          if (remotes.isEmpty) {
+            return _withTitle(
+              context,
+              l10n,
+              EmptyState(
+                icon: Icons.cloud_outlined,
+                title: l10n.remoteEmptyTitle,
+                body: l10n.remoteEmptyBody,
+                actionLabel: l10n.addRemote,
+                onAction: () => context.push('/remote/edit'),
+              ),
+            );
+          }
+          return _BrowserView(remotes: remotes);
+        },
       ),
-      data: (all) {
-        final remotes = [
-          for (final remote in all)
-            if (remote.kind == RemoteKind.webdav) remote,
-        ];
-        if (remotes.isEmpty) {
-          return _withTitle(
-            context,
-            l10n,
-            EmptyState(
-              icon: Icons.cloud_outlined,
-              title: l10n.remoteEmptyTitle,
-              body: l10n.remoteEmptyBody,
-              actionLabel: l10n.addRemote,
-              onAction: () => context.push('/remote/edit'),
-            ),
-          );
-        }
-        return _BrowserView(remotes: remotes);
-      },
     );
   }
 }
@@ -482,16 +488,22 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
           top: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
       ),
-      child: Text(
-        l10n.remoteQuotaSummary(
-          formatQuotaBytes(quota.totalBytes),
-          formatQuotaBytes(quota.freeBytes),
-          quota.usedPercent.toStringAsFixed(2),
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.bodyMedium?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            l10n.remoteQuotaSummary(
+              formatQuotaBytes(quota.totalBytes),
+              formatQuotaBytes(quota.freeBytes),
+              quota.usedPercent.toStringAsFixed(2),
+            ),
+            maxLines: 1,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
         ),
       ),
     );

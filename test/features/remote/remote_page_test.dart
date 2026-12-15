@@ -279,7 +279,7 @@ void main() {
     await pumpPage(tester);
 
     expect(find.byKey(const Key('remote-quota')), findsOneWidget);
-    expect(find.text('总容量：100.00 GB，剩余：60.00 GB，使用率：40.00%'), findsOneWidget);
+    expect(find.text('总：100.00 GB，剩：60.00 GB，使用率：40.00%'), findsOneWidget);
     expect(quota.quotaCalls, 1);
     // 必须在根目录底部区域，而不是地址栏里。
     expect(
@@ -337,7 +337,7 @@ void main() {
     service = quota..seed('r1', '', const []);
     await pumpPage(tester);
     expect(quota.quotaCalls, 1);
-    expect(find.text('总容量：100.00 GB，剩余：60.00 GB，使用率：40.00%'), findsOneWidget);
+    expect(find.text('总：100.00 GB，剩：60.00 GB，使用率：40.00%'), findsOneWidget);
 
     quota.quota = const RemoteStorageQuota(
       totalBytes: 100 * gib,
@@ -347,7 +347,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(quota.quotaCalls, 2);
-    expect(find.text('总容量：100.00 GB，剩余：80.00 GB，使用率：20.00%'), findsOneWidget);
+    expect(find.text('总：100.00 GB，剩：80.00 GB，使用率：20.00%'), findsOneWidget);
   });
 
   testWidgets('点刷新按钮：刷新期间转圈，刷新成功后停止', (tester) async {

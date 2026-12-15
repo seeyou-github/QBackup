@@ -56,7 +56,8 @@ class AppShell extends ConsumerWidget {
   };
 
   /// 这些根页面自带顶栏（标题 + 页面级操作同处一行），外壳不再重复渲染。
-  /// 远端页需要把设备下拉与三个操作按钮和标题排在同一行，交给页面自己画。
+  /// 远端页需要把设备下拉与三个操作按钮和标题排在同一行，交给页面自己画；
+  /// 移动端同样交给页面自己画（只是隐藏「远端」标题，给下拉框留出更多宽度）。
   static const _selfTopBarPaths = {'/remote'};
 
   bool get _isDesktop =>
@@ -226,16 +227,22 @@ class AppShell extends ConsumerWidget {
     final order = compressHidden ? _mobileOrderWithoutCompress : _mobileOrder;
     final position = order.indexOf(index);
     final addButton = _addButton(context, ref, l10n, index, mobile: true);
+    final location = GoRouter.of(context).state.uri.path;
+    // 远端页移动端不显示「远端」标题栏，顶栏由页面自己画，
+    // 让设备下拉框和操作按钮直接占据顶部一行。
+    final selfTopBar = _selfTopBarPaths.contains(location);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(labels[index]),
-        actions: [
-          // 移动端没有右侧面板顶栏，新建入口放在 AppBar 右侧，
-          // 与桌面端的圆角方形按钮保持一致。
-          ?addButton,
-          const SizedBox(width: 12),
-        ],
-      ),
+      appBar: selfTopBar
+          ? null
+          : AppBar(
+              title: Text(labels[index]),
+              actions: [
+                // 移动端没有右侧面板顶栏，新建入口放在 AppBar 右侧，
+                // 与桌面端的圆角方形按钮保持一致。
+                ?addButton,
+                const SizedBox(width: 12),
+              ],
+            ),
       body: navigationShell,
       bottomNavigationBar: NavigationBar(
         height: 64,
