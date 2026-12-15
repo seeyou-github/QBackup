@@ -32,10 +32,8 @@ class LanRuntimeStatus {
 /// 启动发现（即使关闭接收也保持监听，作为发送端仍能发现别的设备）。
 /// 设置页改动后调用 [reloadSettings] 即时生效。
 class LanRuntime implements LanDeviceLocator {
-  LanRuntime({
-    required this._loadSettings,
-    DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+  LanRuntime({required this._loadSettings, DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
 
   final Future<LanSettings> Function() _loadSettings;
   final DateTime Function() _clock;
@@ -147,7 +145,12 @@ class LanRuntime implements LanDeviceLocator {
         try {
           await _startServer(identity, settings);
         } on Object catch (error, stack) {
-          AppLogger.instance.exception('lan', 'server.startFailed', error, stack);
+          AppLogger.instance.exception(
+            'lan',
+            'server.startFailed',
+            error,
+            stack,
+          );
           _error = '$error';
         }
       }
@@ -207,7 +210,12 @@ class LanRuntime implements LanDeviceLocator {
     try {
       next = await _loadSettings();
     } on Object catch (error, stack) {
-      AppLogger.instance.exception('lan', 'settings.reloadFailed', error, stack);
+      AppLogger.instance.exception(
+        'lan',
+        'settings.reloadFailed',
+        error,
+        stack,
+      );
       return;
     }
     _settings = next;

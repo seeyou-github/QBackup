@@ -22,11 +22,7 @@ class RoutingRemoteService
         RemoteTransferAbort,
         RemoteQuotaReader,
         RemotePreflight {
-  RoutingRemoteService({
-    required this.webdav,
-    required this.local,
-    this.lan,
-  });
+  RoutingRemoteService({required this.webdav, required this.local, this.lan});
 
   final RemoteService webdav;
   final LocalRemoteService local;

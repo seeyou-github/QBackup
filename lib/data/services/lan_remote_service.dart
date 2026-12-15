@@ -55,12 +55,7 @@ class LanRemoteService
     String remotePath,
     String localPath, {
     void Function(int doneBytes)? onProgress,
-  }) => client.download(
-    cfg,
-    remotePath,
-    localPath,
-    onProgress: onProgress,
-  );
+  }) => client.download(cfg, remotePath, localPath, onProgress: onProgress);
 
   @override
   Future<void> delete(RemoteConfig cfg, String path) =>

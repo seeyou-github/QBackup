@@ -54,10 +54,7 @@ void main() {
         LanDiscoveryPacket.tryParse(encode(base()..['fingerprint'] = ' ')),
         isNull,
       );
-      expect(
-        LanDiscoveryPacket.tryParse(encode(base()..['port'] = 0)),
-        isNull,
-      );
+      expect(LanDiscoveryPacket.tryParse(encode(base()..['port'] = 0)), isNull);
       expect(
         LanDiscoveryPacket.tryParse(encode(base()..['port'] = 70000)),
         isNull,
@@ -84,12 +81,12 @@ void main() {
   });
 
   group('错误响应映射', () {
-    Map<String, dynamic> body(String code, {int? retryAfter, String? message}) => {
-      'error': {
-        'code': code,
-        'message': ?message,
-        'retryAfter': ?retryAfter,
-      },
+    Map<String, dynamic> body(
+      String code, {
+      int? retryAfter,
+      String? message,
+    }) => {
+      'error': {'code': code, 'message': ?message, 'retryAfter': ?retryAfter},
     };
 
     test('配对失败与锁定映射到 auth，并保留重试等待', () {

@@ -107,7 +107,9 @@ class LanSettingsController extends AsyncNotifier<LanSettings> {
     }
     final next = current.copyWith(deviceName: name);
     state = AsyncData(next);
-    await ref.read(settingsRepositoryProvider).setString(lanDeviceNameKey, name);
+    await ref
+        .read(settingsRepositoryProvider)
+        .setString(lanDeviceNameKey, name);
   }
 
   /// 设置自定义配对码：必须是 8 位字母或数字（大小写不敏感）。

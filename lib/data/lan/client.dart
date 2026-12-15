@@ -606,20 +606,22 @@ class LanClient {
           request.headers.contentType = ContentType.binary;
           request.contentLength = size - offset;
           var sent = offset;
-          final source = File(localPath).openRead(offset).transform(
-            StreamTransformer<List<int>, List<int>>.fromHandlers(
-              handleData: (chunk, sink) {
-                final bytes = chunk is Uint8List
-                    ? chunk
-                    : Uint8List.fromList(chunk);
-                if (offset == 0) digest.update(bytes, 0, bytes.length);
-                onSourceChunk?.call(bytes);
-                sent += bytes.length;
-                onProgress?.call(sent);
-                sink.add(bytes);
-              },
-            ),
-          );
+          final source = File(localPath)
+              .openRead(offset)
+              .transform(
+                StreamTransformer<List<int>, List<int>>.fromHandlers(
+                  handleData: (chunk, sink) {
+                    final bytes = chunk is Uint8List
+                        ? chunk
+                        : Uint8List.fromList(chunk);
+                    if (offset == 0) digest.update(bytes, 0, bytes.length);
+                    onSourceChunk?.call(bytes);
+                    sent += bytes.length;
+                    onProgress?.call(sent);
+                    sink.add(bytes);
+                  },
+                ),
+              );
           await request.addStream(source);
           final response = await request.close();
           final text = await utf8.decoder.bind(response).join();
@@ -645,8 +647,7 @@ class LanClient {
         );
         final returnedMd5 = (complete['md5'] as String? ?? '').toLowerCase();
         final returnedSize = (complete['size'] as num?)?.toInt();
-        if (!constantTimeEquals(returnedMd5, fullMd5) ||
-            returnedSize != size) {
+        if (!constantTimeEquals(returnedMd5, fullMd5) || returnedSize != size) {
           throw AppError(
             AppErrorCategory.integrity,
             code: lanErrVerifyMismatch,
@@ -688,12 +689,7 @@ class LanClient {
     String localPath, {
     void Function(int doneBytes)? onProgress,
   }) async {
-    final done = _download(
-      cfg,
-      remotePath,
-      localPath,
-      onProgress: onProgress,
-    );
+    final done = _download(cfg, remotePath, localPath, onProgress: onProgress);
     _trackProject(done);
     return TransferHandle(
       remotePath: remotePath,
@@ -785,7 +781,9 @@ class LanClient {
           );
           var written = startOffset;
           await for (final chunk in response) {
-            final bytes = chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
+            final bytes = chunk is Uint8List
+                ? chunk
+                : Uint8List.fromList(chunk);
             if (bytes.isEmpty) continue;
             await handle.writeFrom(bytes);
             digest.update(bytes, 0, bytes.length);
@@ -918,9 +916,7 @@ class LanClient {
       queryParameters: query == null || query.isEmpty ? null : query,
     );
     try {
-      final request = await pinned.client
-          .openUrl(method, uri)
-          .timeout(timeout);
+      final request = await pinned.client.openUrl(method, uri).timeout(timeout);
       if (token != null) {
         request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       }
@@ -1086,10 +1082,7 @@ class LanClient {
     return _finishMd5(digest);
   }
 
-  static Future<void> _updateDigestFromFile(
-    MD5Digest digest,
-    File file,
-  ) async {
+  static Future<void> _updateDigestFromFile(MD5Digest digest, File file) async {
     await for (final chunk in file.openRead()) {
       final bytes = chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
       digest.update(bytes, 0, bytes.length);

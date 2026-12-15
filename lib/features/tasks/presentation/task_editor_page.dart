@@ -185,12 +185,8 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
                 l10n.loadFailed,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
-              data: (remotes) => _buildRemoteSection(
-                context,
-                l10n,
-                remotes,
-                liveDevices,
-              ),
+              data: (remotes) =>
+                  _buildRemoteSection(context, l10n, remotes, liveDevices),
             ),
             const SizedBox(height: 16),
             // 并发/分段已按需求迁到「我的 → 设置 → 传输」，与任务解绑：
@@ -336,8 +332,7 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
               if (nextKind == RemoteKind.lan && nextLan != null) {
                 _selectedLanOption = nextLan;
                 _pairingCode.text = nextLan.saved?.lan?.pairingCode ?? '';
-                _lanVerifiedFingerprint =
-                    nextLan.saved?.lan?.trusted == true
+                _lanVerifiedFingerprint = nextLan.saved?.lan?.trusted == true
                     ? nextLan.fingerprint
                     : null;
               } else {
@@ -414,9 +409,8 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
         enabled: false,
         child: Text(
           text,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
+          style: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
       );
 
@@ -572,18 +566,13 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     );
   }
 
-  void _showLanError(
-    AppError error,
-    _LanOption option,
-    AppLocalizations l10n,
-  ) {
+  void _showLanError(AppError error, _LanOption option, AppLocalizations l10n) {
     final code = error.code ?? '';
     final name = option.label;
     final message = switch (code) {
       lanErrDeviceNotFound => l10n.lanDeviceNotFound(name),
       lanErrIdentityChanged => l10n.lanDeviceIdentityChanged(name),
-      lanErrPairingInvalid ||
-      lanErrTokenInvalid => l10n.lanPairingFailed,
+      lanErrPairingInvalid || lanErrTokenInvalid => l10n.lanPairingFailed,
       lanErrPairingLocked => l10n.lanPairingLocked(
         error.retryAfter?.inSeconds ?? 60,
       ),

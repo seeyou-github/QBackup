@@ -21,14 +21,11 @@ class LanDevice {
   final DateTime lastSeenAt;
   final int protocol;
 
-  String get shortFingerprint => fingerprint.length <= 8
-      ? fingerprint
-      : fingerprint.substring(0, 8);
+  String get shortFingerprint =>
+      fingerprint.length <= 8 ? fingerprint : fingerprint.substring(0, 8);
 
-  bool isOnlineAt(
-    DateTime now, {
-    Duration ttl = const Duration(seconds: 15),
-  }) => now.difference(lastSeenAt) < ttl;
+  bool isOnlineAt(DateTime now, {Duration ttl = const Duration(seconds: 15)}) =>
+      now.difference(lastSeenAt) < ttl;
 
   LanDevice copyWith({
     String? alias,

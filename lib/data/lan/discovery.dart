@@ -310,9 +310,7 @@ class LanDiscovery implements LanDeviceLocator {
         final item = _DiscoverySocket(
           socket: socket,
           interfaceName: 'default',
-          addresses: [
-            for (final i in interfaces) ...i.addresses,
-          ],
+          addresses: [for (final i in interfaces) ...i.addresses],
         );
         _sockets.add(item);
         socket.listen((event) => _onSocketEvent(item, event));
@@ -408,8 +406,7 @@ class LanDiscovery implements LanDeviceLocator {
     final multicast = InternetAddress(lanMulticastGroup);
     final targets = <InternetAddress>[
       if (includeBroadcast) ...[
-        for (final target in _broadcastTargets())
-          InternetAddress(target),
+        for (final target in _broadcastTargets()) InternetAddress(target),
         if (includeGlobalBroadcast) InternetAddress('255.255.255.255'),
       ],
     ];

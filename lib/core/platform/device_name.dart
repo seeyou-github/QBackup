@@ -14,17 +14,19 @@ const MethodChannel _lanChannel = MethodChannel('app.qbackup/lan');
 /// 名称只是昵称：改了不影响设备指纹与已配对任务。
 Future<String> defaultLanDeviceName() async {
   if (Platform.isWindows) {
-    final computer = (Platform.environment['COMPUTERNAME'] ??
-            Platform.environment['COMPUTERNAME'] ??
-            '')
-        .trim();
+    final computer =
+        (Platform.environment['COMPUTERNAME'] ??
+                Platform.environment['COMPUTERNAME'] ??
+                '')
+            .trim();
     final host = computer.isNotEmpty ? computer : _safeHostname();
     return 'Windows_${host.isEmpty ? 'PC' : host}';
   }
   if (Platform.isAndroid) {
     var model = '';
     try {
-      model = (await _lanChannel.invokeMethod<String>('deviceName'))?.trim() ?? '';
+      model =
+          (await _lanChannel.invokeMethod<String>('deviceName'))?.trim() ?? '';
     } on Object {
       // 原生通道不可用（测试/宿主未注册）：退回主机名。
     }
@@ -50,9 +52,13 @@ String _safeHostname() {
 Future<String> defaultLanReceiveRoot() async {
   if (Platform.isWindows) {
     final home =
-        (Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? '')
+        (Platform.environment['USERPROFILE'] ??
+                Platform.environment['HOME'] ??
+                '')
             .trim();
-    final base = home.isNotEmpty ? p.join(home, 'Documents') : Directory.systemTemp.path;
+    final base = home.isNotEmpty
+        ? p.join(home, 'Documents')
+        : Directory.systemTemp.path;
     return p.join(base, 'Backup共享');
   }
   try {

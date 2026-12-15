@@ -98,17 +98,11 @@ class LanPathGuard {
     message: lanDefaultErrorMessage(lanErrPathOutsideRoot),
   );
 
-  static AppError _notFound(String rel) => AppError(
-    AppErrorCategory.config,
-    code: lanErrPathNotFound,
-    message: rel,
-  );
+  static AppError _notFound(String rel) =>
+      AppError(AppErrorCategory.config, code: lanErrPathNotFound, message: rel);
 
-  static AppError _conflict(String rel) => AppError(
-    AppErrorCategory.config,
-    code: lanErrPathConflict,
-    message: rel,
-  );
+  static AppError _conflict(String rel) =>
+      AppError(AppErrorCategory.config, code: lanErrPathConflict, message: rel);
 
   /// 已存在路径的解析（列目录、下载、删除、移动源）：不能有缺失段。
   static Future<String> existingUnderRoot(
@@ -176,7 +170,10 @@ class LanPathGuard {
   }
 
   /// 目标可以是文件或目录（移动的目标名）：同样逐段校验并创建父目录。
-  static Future<String> targetEntryUnderRoot(String rootPath, String rel) async {
+  static Future<String> targetEntryUnderRoot(
+    String rootPath,
+    String rel,
+  ) async {
     final normalized = normalize(rel, allowEmpty: false);
     final root = await _ensureRoot(rootPath);
     final segments = normalized.split('/');

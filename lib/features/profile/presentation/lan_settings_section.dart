@@ -223,7 +223,9 @@ class _LanSettingsSectionState extends ConsumerState<LanSettingsSection> {
           trailing: IconButton(
             key: const Key('settings-lan-pairing-reveal'),
             icon: Icon(
-              _revealCode ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+              _revealCode
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined,
             ),
             tooltip: _revealCode
                 ? l10n.lanHidePairingCode
@@ -448,7 +450,8 @@ class _LanPairingCodeDialogState extends State<_LanPairingCodeDialog> {
   }
 
   void _onChanged() {
-    final weak = isValidPairingCode(_controller.text) &&
+    final weak =
+        isValidPairingCode(_controller.text) &&
         isWeakPairingCode(_controller.text);
     if (weak != _weak) setState(() => _weak = weak);
   }
@@ -480,9 +483,8 @@ class _LanPairingCodeDialogState extends State<_LanPairingCodeDialog> {
                 labelText: widget.label,
                 helperText: widget.hint,
               ),
-              validator: (value) => isValidPairingCode(value ?? '')
-                  ? null
-                  : widget.invalidText,
+              validator: (value) =>
+                  isValidPairingCode(value ?? '') ? null : widget.invalidText,
               onFieldSubmitted: (_) => _submit(),
             ),
             if (_weak)

@@ -20,7 +20,10 @@ void main() {
       );
       expect(a.matches(a), isTrue);
       expect(a.matches(b), isFalse);
-      expect(a.matches(SyncSnapshotTarget(kind: 'lan', name: a.name, path: a.path)), isFalse);
+      expect(
+        a.matches(SyncSnapshotTarget(kind: 'lan', name: a.name, path: a.path)),
+        isFalse,
+      );
     });
 
     test('WebDAV / 本地目标不要求 id，保持原有语义', () {
@@ -57,7 +60,8 @@ void main() {
         path: 'Backup',
         id: 'fp-a',
       );
-      final lanJson = jsonDecode(jsonEncode(lan.toJson())) as Map<String, dynamic>;
+      final lanJson =
+          jsonDecode(jsonEncode(lan.toJson())) as Map<String, dynamic>;
       expect(lanJson['id'], 'fp-a');
       final restored = SyncSnapshotTarget.fromJson(lanJson);
       expect(restored.id, 'fp-a');

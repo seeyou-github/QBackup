@@ -51,8 +51,7 @@ const String lanErrNotFound = 'lan.notFound';
 String lanDefaultErrorMessage(String code) => switch (code) {
   lanErrDeviceNotFound => '未找到局域网设备，请确认接收端已打开本应用并允许局域网连接',
   lanErrIdentityChanged => '发现同名设备，但设备身份已变化（可能重装或更换设备）',
-  lanErrPairingInvalid ||
-  lanErrTokenInvalid => '接收端配对码不正确，或接收端已重新生成配对码',
+  lanErrPairingInvalid || lanErrTokenInvalid => '接收端配对码不正确，或接收端已重新生成配对码',
   lanErrPairingLocked => '配对尝试次数过多，请稍后再试',
   lanErrPairingCodeMissing => '任务缺少接收端配对码，请到任务编辑里填写',
   lanErrTlsFingerprintMismatch => '设备证书与记录不一致，已停止连接',
@@ -99,17 +98,19 @@ AppError lanErrorFromResponse(int status, Map<String, dynamic>? body) {
     lanErrPathConflict ||
     lanErrUploadNotFound => AppErrorCategory.config,
     lanErrTargetBusy || lanErrUploadOffset => AppErrorCategory.conflict,
-    lanErrUploadIncomplete || lanErrVerifyMismatch => AppErrorCategory.integrity,
+    lanErrUploadIncomplete ||
+    lanErrVerifyMismatch => AppErrorCategory.integrity,
     lanErrDiskFull => AppErrorCategory.disk,
     lanErrPermission => AppErrorCategory.permission,
     lanErrTlsFingerprintMismatch || lanErrTlsFailed => AppErrorCategory.tls,
     lanErrNetworkFailed => AppErrorCategory.network,
     lanErrServerUnavailable => AppErrorCategory.server,
-    _ => status == 429
-        ? AppErrorCategory.server
-        : status >= 500
-        ? AppErrorCategory.server
-        : AppErrorCategory.config,
+    _ =>
+      status == 429
+          ? AppErrorCategory.server
+          : status >= 500
+          ? AppErrorCategory.server
+          : AppErrorCategory.config,
   };
   final detail = (message ?? '').trim();
   final fallback = lanDefaultErrorMessage(effective);

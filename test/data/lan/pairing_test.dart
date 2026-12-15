@@ -39,11 +39,7 @@ void main() {
 
   group('配对证明', () {
     test('同一配对码与指纹派生相同密钥（与输入大小写/分隔无关）', () {
-      final a = deriveLanPairingKey(
-        'ABCD23EF',
-        'receiver-fp',
-        iterations: 100,
-      );
+      final a = deriveLanPairingKey('ABCD23EF', 'receiver-fp', iterations: 100);
       final b = deriveLanPairingKey(
         'abcd-23ef',
         'receiver-fp',

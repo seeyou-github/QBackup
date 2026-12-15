@@ -101,10 +101,7 @@ String _pairProofBase64(
 ) {
   final message =
       '$role|$receiverFingerprint|$senderFingerprint|$nonceS|$nonceR';
-  final digest = crypto.Hmac(
-    crypto.sha256,
-    key,
-  ).convert(utf8.encode(message));
+  final digest = crypto.Hmac(crypto.sha256, key).convert(utf8.encode(message));
   return base64Url.encode(digest.bytes).replaceAll('=', '');
 }
 
@@ -136,10 +133,7 @@ String lanPairProofSender({
 }) {
   final message =
       '$lanPairRoleSender|$senderFingerprint|$receiverFingerprint|$nonceS|$nonceR';
-  final digest = crypto.Hmac(
-    crypto.sha256,
-    key,
-  ).convert(utf8.encode(message));
+  final digest = crypto.Hmac(crypto.sha256, key).convert(utf8.encode(message));
   return base64Url.encode(digest.bytes).replaceAll('=', '');
 }
 

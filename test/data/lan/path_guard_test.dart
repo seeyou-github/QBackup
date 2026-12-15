@@ -6,15 +6,17 @@ import 'package:qbackup/core/errors/app_error.dart';
 import 'package:qbackup/data/lan/path_guard.dart';
 import 'package:qbackup/data/lan/protocol.dart';
 
-Matcher _throwsLanCode(String code) => throwsA(
-  isA<AppError>().having((error) => error.code, 'code', code),
-);
+Matcher _throwsLanCode(String code) =>
+    throwsA(isA<AppError>().having((error) => error.code, 'code', code));
 
 void main() {
   group('相对路径规范化', () {
     test('允许空串（根目录）与正常相对路径', () {
       expect(LanPathGuard.tryNormalize(''), '');
-      expect(LanPathGuard.tryNormalize('Backup/Photos/2026'), 'Backup/Photos/2026');
+      expect(
+        LanPathGuard.tryNormalize('Backup/Photos/2026'),
+        'Backup/Photos/2026',
+      );
       expect(LanPathGuard.tryNormalize('中文 目录/a.txt'), '中文 目录/a.txt');
       expect(LanPathGuard.tryNormalize('.Delete/old.txt'), '.Delete/old.txt');
       expect(LanPathGuard.tryNormalize(''), '');
@@ -74,9 +76,8 @@ void main() {
     });
 
     test('已存在路径可以解析，缺失路径报 lan.path.notFound', () async {
-      await Directory(p.join(root.path, 'Backup', 'Photos')).create(
-        recursive: true,
-      );
+      await Directory(p.join(root.path, 'Backup', 'Photos'))
+          .create(recursive: true);
       final resolved = await LanPathGuard.existingUnderRoot(
         root.path,
         'Backup/Photos',
@@ -135,11 +136,17 @@ void main() {
         if (await outside.exists()) await outside.delete(recursive: true);
       });
       await expectLater(
-        LanPathGuard.targetFileUnderRoot(root.path, '../${p.basename(outside.path)}/x'),
+        LanPathGuard.targetFileUnderRoot(
+          root.path,
+          '../${p.basename(outside.path)}/x',
+        ),
         _throwsLanCode(lanErrPathOutsideRoot),
       );
       await expectLater(
-        LanPathGuard.existingUnderRoot(root.path, '../${p.basename(outside.path)}'),
+        LanPathGuard.existingUnderRoot(
+          root.path,
+          '../${p.basename(outside.path)}',
+        ),
         _throwsLanCode(lanErrPathOutsideRoot),
       );
     });

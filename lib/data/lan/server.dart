@@ -190,10 +190,13 @@ class LanServer {
     } on AppError catch (error) {
       await _respondError(response, error);
     } on Object catch (error, stack) {
-      AppLogger.instance.exception('lan', 'server.requestFailed', error, stack, {
-        'method': request.method,
-        'path': request.uri.path,
-      });
+      AppLogger.instance.exception(
+        'lan',
+        'server.requestFailed',
+        error,
+        stack,
+        {'method': request.method, 'path': request.uri.path},
+      );
       await _respondError(
         response,
         AppError(
@@ -536,11 +539,10 @@ class LanServer {
     });
   }
 
-  String _uploadIdFor(String rel, int size) =>
-      crypto.sha256.convert(utf8.encode('$rel|$size')).toString().substring(
-        0,
-        24,
-      );
+  String _uploadIdFor(String rel, int size) => crypto.sha256
+      .convert(utf8.encode('$rel|$size'))
+      .toString()
+      .substring(0, 24);
 
   Future<_UploadSession> _openUpload(
     String uploadId,
@@ -549,9 +551,7 @@ class LanServer {
     Directory tempDir,
   ) async {
     final existing = _uploads[uploadId];
-    if (existing != null &&
-        existing.relPath == rel &&
-        existing.size == size) {
+    if (existing != null && existing.relPath == rel && existing.size == size) {
       return existing;
     }
     final part = File(p.join(tempDir.path, '$uploadId.part'));
@@ -797,9 +797,8 @@ class LanServer {
     var partial = false;
     final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
     if (rangeHeader != null && rangeHeader.trim().isNotEmpty) {
-      final match = RegExp(r'^bytes=(\d+)-(\d*)$').firstMatch(
-        rangeHeader.trim(),
-      );
+      final match = RegExp(r'^bytes=(\d+)-(\d*)$')
+          .firstMatch(rangeHeader.trim());
       if (match == null) {
         response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
         response.headers.set(HttpHeaders.contentRangeHeader, 'bytes */$total');
@@ -877,7 +876,11 @@ class LanServer {
     );
   }
 
-  Map<String, dynamic> _errorBody(String code, {String? message, int? retryAfter}) => {
+  Map<String, dynamic> _errorBody(
+    String code, {
+    String? message,
+    int? retryAfter,
+  }) => {
     'error': {
       'code': code,
       if (message != null && message.trim().isNotEmpty) 'message': message,
