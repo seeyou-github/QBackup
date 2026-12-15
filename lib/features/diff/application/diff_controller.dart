@@ -292,6 +292,23 @@ Future<void> adoptTargetAsSnapshot(WidgetRef ref, Task task) async {
       for (final entry in scan.entries.entries)
         if (!entry.value.isDirectory) entry.key: entry.value,
     };
+    // 本地扫出空表、远端却还有文件：多半是本地目录没权限或选错了目录。
+    // 此时落一份空快照，下一次同步会把远端文件当成「多余」删掉，所以直接拦下。
+    if (source.isEmpty) {
+      final remoteScan = await RemoteScanner(
+        list: (path) => service.list(resolved, path),
+        excludes: excludes,
+      ).scan(task.remote.path);
+      final remoteHasFiles = remoteScan.entries.values.any(
+        (entry) => !entry.isDirectory,
+      );
+      if (remoteHasFiles) {
+        throw const AppError(
+          AppErrorCategory.integrity,
+          code: 'snapshot.adoptLocalEmpty',
+        );
+      }
+    }
   }
 
   final snapshot = SyncSnapshot(

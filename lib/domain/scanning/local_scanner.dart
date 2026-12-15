@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import '../../core/errors/app_error.dart';
+import '../../platform/android_storage.dart';
 import '../models/fs_entry.dart';
 import '../rules/exclude_rule_engine.dart';
 import '../rules/path_utils.dart';
@@ -25,6 +26,7 @@ class LocalScanner {
     ExcludeRuleEngine? excludes,
     bool Function()? isCancelled,
   }) async {
+    await _ensureAndroidStorageAccess();
     final directory = Directory(root);
     if (!await directory.exists()) {
       throw AppError(
@@ -105,6 +107,7 @@ class LocalScanner {
   /// 0.6s）。排除规则不在这里剪枝：树的 [SelectionTree.build] 会把命中规则的
   /// 节点标灰，剪枝只会省下扫描时间，不影响正确性。
   Future<Map<String, FsEntry>> scanTree(String root) async {
+    await _ensureAndroidStorageAccess();
     final directory = Directory(root);
     if (!await directory.exists()) {
       throw AppError(
@@ -142,6 +145,7 @@ class LocalScanner {
   /// 不存在/没权限）时返回空——真正的错误交给 [scanParallel] 抛，别在这里
   /// 把「拿不到占位行」升级成页面错误。
   Future<List<String>> listTopLevels(String root) async {
+    await _ensureAndroidStorageAccess();
     final directory = Directory(root);
     if (!await directory.exists()) return const [];
     final rootPrefix = root.replaceAll(RegExp(r'[\\/]+$'), '');
@@ -167,6 +171,7 @@ class LocalScanner {
   /// 免得调用方为了判断类型再逐个 stat。一级子项通常只有几十个，stat 这点开销
   /// 可以忽略；[listTopLevels] 那种不 stat 的版本留给只关心名字的场景。
   Future<List<FsEntry>> listTopLevelItems(String root) async {
+    await _ensureAndroidStorageAccess();
     final directory = Directory(root);
     if (!await directory.exists()) return const [];
     final rootPrefix = root.replaceAll(RegExp(r'[\\/]+$'), '');
@@ -214,6 +219,7 @@ class LocalScanner {
   /// 不应用排除规则：规则引擎带闭包/引用，不保证能跨 isolate 传递，调用方
   /// 本来也是把规则交给计划器判断。
   Future<LocalScanResult> scanParallel(String root, {int? workers}) async {
+    await _ensureAndroidStorageAccess();
     final directory = Directory(root);
     if (!await directory.exists()) {
       throw AppError(
@@ -273,6 +279,17 @@ class LocalScanner {
 
   AppError _ioError(FileSystemException error, String path) =>
       _ioErrorFor(error, path);
+}
+
+/// Android 上扫描共享存储前确保已拿到存储权限。
+///
+/// 未授权时部分系统会返回空目录而不是抛权限错误，导致快照被写成空表、
+/// 差异页误判「没有变化」；这里在缺失时拉起系统授权页，拒绝则明确报错。
+Future<void> _ensureAndroidStorageAccess() async {
+  if (!Platform.isAndroid) return;
+  if (await hasAndroidStorageAccess()) return;
+  if (await requestAndroidStorageAccess()) return;
+  throw const AppError(AppErrorCategory.permission, code: 'storage.permission');
 }
 
 /// [LocalScanner.scanParallel] 的 worker：同步遍历若干子树。
