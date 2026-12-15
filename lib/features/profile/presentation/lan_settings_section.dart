@@ -107,13 +107,13 @@ class _LanSettingsSectionState extends ConsumerState<LanSettingsSection> {
   }
 
   String? _validPairingText() {
-    final code = normalizePairingCode(_pairingCode.text);
+    final code = _pairingCode.text.trim();
     return isValidPairingCode(code) ? code : null;
   }
 
   void _onPairingChanged(String value) {
     _pairingDebounce?.cancel();
-    final code = normalizePairingCode(value);
+    final code = value.trim();
     if (!isValidPairingCode(code) || code == _savedPairingCode) return;
     _pairingDebounce = Timer(const Duration(milliseconds: 600), () {
       if (mounted) unawaited(_savePairingCode(code));
@@ -230,7 +230,6 @@ class _LanSettingsSectionState extends ConsumerState<LanSettingsSection> {
             focusNode: _pairingFocus,
             autocorrect: false,
             enableSuggestions: false,
-            textCapitalization: TextCapitalization.characters,
             maxLength: lanPairingCodeMaxLength,
             onChanged: _onPairingChanged,
             decoration: InputDecoration(

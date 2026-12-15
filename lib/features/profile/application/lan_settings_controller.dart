@@ -33,9 +33,8 @@ class LanSettingsController extends AsyncNotifier<LanSettings> {
       dirtyName = true;
     }
     var dirtyCode = false;
-    var code = normalizePairingCode(
-      unsealField(values[lanPairingCodeSealedKey] ?? ''),
-    );
+    // 界面展示/存储保留用户输入原大小写；协议侧归一化时仍忽略大小写与分隔符。
+    var code = unsealField(values[lanPairingCodeSealedKey] ?? '').trim();
     if (!isValidPairingCode(code)) {
       code = generatePairingCode();
       dirtyCode = true;
@@ -119,9 +118,10 @@ class LanSettingsController extends AsyncNotifier<LanSettings> {
         .setString(lanDeviceNameKey, name);
   }
 
-  /// 设置自定义配对码：归一化后非空且不超过 64 个字符（大小写不敏感）。
+  /// 设置自定义配对码：非空且不超过 64 个字符；保留输入原大小写，仅在协议
+  /// 派生密钥时按归一化形式（大写/去分隔符）比对。
   Future<void> setPairingCode(String raw) async {
-    final code = normalizePairingCode(raw);
+    final code = raw.trim();
     if (!isValidPairingCode(code)) {
       throw const AppError(
         AppErrorCategory.config,

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -494,7 +495,8 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
   }
 
   Future<void> _pickLanPath(_LanOption option, AppLocalizations l10n) async {
-    final code = normalizePairingCode(_pairingCode.text);
+    // 保留用户输入原大小写；只有协议派生时才做大写/去分隔符归一化。
+    final code = _pairingCode.text.trim();
     if (code.isEmpty) {
       _notify(l10n.lanPairingCodeRequired);
       return;
@@ -509,9 +511,13 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
         ? service as RemotePreflight
         : null;
     try {
-      // 先用刚填的配对码寻找+配对；成功后才打开文件夹列表，
-      // 这样"没开接收端/配对码错/不在线"都能就地给出明确提示。
-      if (preflight != null) await preflight.prepare(remote);
+      // 先用刚填的配对码寻找+配对；期间弹出不可关闭的加载界面。
+      if (preflight != null) {
+        await _runWithPathLoading(
+          l10n.remoteFolderLoading,
+          () => preflight.prepare(remote),
+        );
+      }
       if (!mounted) return;
       final picked = await ref
           .read(pathPickerProvider)
@@ -535,19 +541,58 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     }
   }
 
+  /// 连接/配对期间显示不可关闭的加载弹窗，结束后自动关闭。
+  Future<T> _runWithPathLoading<T>(
+    String message,
+    Future<T> Function() action,
+  ) async {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        useRootNavigator: true,
+        builder: (_) => PopScope(
+          canPop: false,
+          child: AlertDialog(
+            key: const Key('task-lan-path-loading'),
+            content: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2.5),
+                ),
+                const SizedBox(width: 16),
+                Flexible(child: Text(message)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    try {
+      return await action();
+    } finally {
+      if (navigator.mounted) navigator.pop();
+    }
+  }
+
   RemoteConfig _lanRemoteConfig(
     _LanOption option,
-    String normalizedCode, {
+    String code, {
     bool forceReseal = false,
   }) {
     final saved = option.saved;
     final live = option.live;
-    final sealed =
-        !forceReseal &&
-            saved?.lan?.hasPairingCode == true &&
-            normalizePairingCode(saved!.lan!.pairingCode) == normalizedCode
+    final sameCode =
+        saved?.lan?.hasPairingCode == true &&
+        normalizePairingCode(saved!.lan!.pairingCode) ==
+            normalizePairingCode(code);
+    final sealed = !forceReseal && sameCode
         ? saved.lan!.pairingCodeSealed
-        : sealField(normalizedCode);
+        : sealField(code);
     return RemoteConfig(
       id: option.id,
       name: option.stableName,
@@ -642,7 +687,7 @@ class _TaskEditorPageState extends ConsumerState<TaskEditorPage> {
     } else {
       final lanOption = _resolveSelectedLan(options, _remoteId);
       if (lanOption != null) {
-        final code = normalizePairingCode(_pairingCode.text);
+        final code = _pairingCode.text.trim();
         if (code.isEmpty) {
           _notify(l10n.lanPairingCodeRequired);
           return;
