@@ -660,6 +660,17 @@ class DirectRunService {
         if (snapshotError != null && record.error == null) {
           record = record.copyWith(error: snapshotError);
         }
+      } else if (await store.hasPendingJournal()) {
+        // 本轮没有东西要写（快路径无变更 / 下载方向无变更），但上次崩溃留下
+        // 了 journal：读的时候虽然已经回放到内存，磁盘上的 JSON 与最后同步
+        // 时间还停在旧状态，`.journal` 也永远删不掉。这里顺手合并写回一次，
+        // 让快照收敛成单份 JSON。
+        await store.save(snapshot);
+        AppLogger.instance.info('run', 'snapshot.compacted', {
+          'runId': id,
+          'taskId': task.id,
+          'files': snapshot.length,
+        });
       }
 
       final partial = record.error != null;

@@ -30,14 +30,24 @@ class SyncSnapshotTarget {
         path: json['path'] as String? ?? '',
       );
 
-  /// 两个目标是不是同一个：类型、名字、路径（按 `\` / `/` 与大小写归一）。
-  bool matches(SyncSnapshotTarget other) =>
-      kind.toLowerCase() == other.kind.toLowerCase() &&
-      _norm(name) == _norm(other.name) &&
-      _norm(path) == _norm(other.path);
+  /// 两个目标是不是同一个：类型、名字、路径（按 `\` / `/` 归一）。
+  ///
+  /// 只有本地磁盘目标忽略路径大小写：远端（WebDAV / 局域网）路径可能大小写
+  /// 敏感，`/Backup` 与 `/backup` 是两个不同的目录，不能当成同一份账本。
+  bool matches(SyncSnapshotTarget other) {
+    final sameKind = kind.toLowerCase() == other.kind.toLowerCase();
+    if (!sameKind) return false;
+    if (_norm(name).toLowerCase() != _norm(other.name).toLowerCase()) {
+      return false;
+    }
+    final left = _norm(path);
+    final right = _norm(other.path);
+    return kind.toLowerCase() == 'local'
+        ? left.toLowerCase() == right.toLowerCase()
+        : left == right;
+  }
 
-  static String _norm(String value) =>
-      value.trim().replaceAll('\\', '/').toLowerCase();
+  static String _norm(String value) => value.trim().replaceAll('\\', '/');
 
   @override
   String toString() => 'SyncSnapshotTarget($kind, $name, $path)';

@@ -439,18 +439,24 @@ class BackupService {
 
   Future<void> _writeSyncSnapshot(File target, List<int> bytes) async {
     await target.parent.create(recursive: true);
-    final tmp = File('${target.path}.tmp');
-    await tmp.writeAsBytes(bytes, flush: true);
-    await tmp.rename(target.path);
-    // 旧 journal 必须一起丢掉：它属于被替换掉的那份快照，回放会污染新账本。
+    // 旧 journal 属于被替换掉的那份快照，必须先删掉再换 JSON：留在旁边时
+    // 下次 load 会把它回放到刚还原的新账本上（基准变了，回放不再幂等，
+    // 会把还原结果污染掉）。顺序反过来或删失败吞掉都会留下这个窗口。
     final journal = File('${target.path}.journal');
     if (await journal.exists()) {
       try {
         await journal.delete();
-      } on FileSystemException {
-        // 删不掉不影响还原结果。
+      } on FileSystemException catch (error) {
+        throw AppError(
+          AppErrorCategory.config,
+          code: 'backup.syncSnapshot.failed',
+          message: '${error.message}: ${journal.path}',
+        );
       }
     }
+    final tmp = File('${target.path}.tmp');
+    await tmp.writeAsBytes(bytes, flush: true);
+    await tmp.rename(target.path);
   }
 
   /// 包里哪些 WebDAV 远端没有口令（配置里没密文），还原后需要用户补填。

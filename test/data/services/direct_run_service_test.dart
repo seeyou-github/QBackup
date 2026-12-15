@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -362,6 +363,49 @@ void main() {
     // 关键：本地没变，连远端列表都不拉。
     expect(service.listCalls, isEmpty);
     expect(service.payloads, isEmpty);
+  });
+
+  test('快照条目没有摘要且非接管：不走快路径，保守重传补摘要', () async {
+    await write('a.txt', 'abc');
+    final mtime = File('${dir.path}/a.txt')
+        .lastModifiedSync()
+        .toUtc()
+        .toIso8601String();
+    seedSnapshot({'a.txt': SyncEntry(size: 3, mtime: mtime)});
+    service.uploads.clear();
+    service.listCalls.clear();
+
+    final record = await runner.run(_task(dir.path));
+
+    expect(record.status, RunStatus.success);
+    // 不可信条目不能当「未变」：必须拉远端列表并重新上传一次。
+    expect(service.listCalls, isNotEmpty);
+    expect(service.payloads, ['backup/a.txt']);
+    expect(savedSnapshot()!.files['a.txt']!.hasDigest, isTrue);
+  });
+
+  test('快路径发现遗留 journal：顺手合并写回并删掉便签', () async {
+    await write('a.txt', 'abc');
+    final mtime = File('${dir.path}/a.txt')
+        .lastModifiedSync()
+        .toUtc()
+        .toIso8601String();
+    final file = snapshotFile();
+    file.parent.createSync(recursive: true);
+    final journal = File('${file.path}.journal');
+    journal.writeAsStringSync(
+      '${jsonEncode({'t': 'put', 'path': 'a.txt', 'size': 3, 'mtime': mtime, 'md5': md5OfText('abc'), 'ts': DateTime.utc(2026, 12, 1).toIso8601String()})}\n',
+    );
+    service.uploads.clear();
+    service.listCalls.clear();
+
+    final record = await runner.run(_task(dir.path));
+
+    expect(record.status, RunStatus.success);
+    expect(service.listCalls, isEmpty);
+    expect(service.payloads, isEmpty);
+    expect(journal.existsSync(), isFalse);
+    expect(savedSnapshot()!.files['a.txt']!.md5, md5OfText('abc'));
   });
 
   test('本地变了：重新拉远端列表并做三方比对', () async {

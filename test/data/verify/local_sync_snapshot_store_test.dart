@@ -103,6 +103,32 @@ void main() {
       );
     });
 
+    test('远端路径区分大小写，本地路径忽略大小写', () {
+      const remoteA = SyncSnapshotTarget(
+        kind: 'webdav',
+        name: 'NAS',
+        path: 'Backup/Photos',
+      );
+      const remoteB = SyncSnapshotTarget(
+        kind: 'webdav',
+        name: 'NAS',
+        path: 'backup/Photos',
+      );
+      expect(remoteA.matches(remoteB), isFalse);
+
+      const localA = SyncSnapshotTarget(
+        kind: 'local',
+        name: '本地',
+        path: r'D://Backup//Phone',
+      );
+      const localB = SyncSnapshotTarget(
+        kind: 'local',
+        name: '本地',
+        path: 'd:/backup/phone',
+      );
+      expect(localA.matches(localB), isTrue);
+    });
+
     test('非法字符统一换成短横，连续短横合并', () {
       expect(SyncSnapshotLocator.sanitize(r'a\\b/c:d*e'), 'a-b-c-d-e');
       expect(SyncSnapshotLocator.sanitize('---x---'), 'x');

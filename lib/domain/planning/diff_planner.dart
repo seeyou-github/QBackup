@@ -145,6 +145,10 @@ class SyncClassification {
 /// 与 [SyncPlanner.classify] 的 3.1 命中一致；快照里还有本地已删掉的条目时
 /// 同样算差异（那种情况需要去目标端删文件）。
 ///
+/// 入口必须与 classify 同口径：快照条目不可信（无 md5 且不是接管基准）时，
+/// 完整比对会保守重传一遍来补内容基准，快路径不能把它当成「未变」——
+/// 否则这类文件永远补不上摘要，也永远传不上去。
+///
 /// 只适用于「本地是源」的上传方向；下载方向的源在远端，不拉列表无法判断更新。
 bool localMatchesSnapshot({
   required Map<String, FsEntry> local,
@@ -156,6 +160,7 @@ bool localMatchesSnapshot({
     files++;
     final known = snapshot[entry.path];
     if (known == null) return false;
+    if (!known.trusted) return false;
     if (known.size != entry.size) return false;
     if (!sameModifiedAtSecond(known.modified, entry.modified)) return false;
   }

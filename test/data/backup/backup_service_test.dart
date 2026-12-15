@@ -427,6 +427,26 @@ void main() {
       SyncSnapshot.decodeJson(await local.readAsBytes()).files['a.txt']!.md5,
       'newer',
     );
+
+    // 还原替换快照时会把旁边的旧 journal 一起清掉，避免下次加载回放到新账本上。
+    final journal = File('${local.path}.journal');
+    await journal.writeAsString('{"t":"del","path":"a.txt"}\n');
+    final again = await service.restore(
+      _bundle(
+        scope: {BackupScope.syncSnapshot},
+        syncSnapshots: {
+          '远程_NAS_backup.json': utf8.encode(
+            snapshot(DateTime.utc(2026, 12, 4), 'latest').encodeJson(),
+          ),
+        },
+      ),
+    );
+    expect(again.syncSnapshots, 1);
+    expect(await journal.exists(), isFalse);
+    expect(
+      SyncSnapshot.decodeJson(await local.readAsBytes()).files['a.txt']!.md5,
+      'latest',
+    );
   });
 
   test('restore 失败时整体回滚，现有数据不变', () async {

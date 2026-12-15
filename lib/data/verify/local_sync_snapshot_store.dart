@@ -53,6 +53,12 @@ abstract class SyncSnapshotStorage {
 
   /// 等待已排队的 journal 追加全部落盘（暂停/取消时收尾用）。
   Future<void> flush();
+
+  /// 是否还留着未合并回 JSON 的 journal（上次崩溃/强杀的遗留）。
+  ///
+  /// 本轮没有传输、不需要重写快照时，调用方靠它决定要不要顺手整理一次：
+  /// 否则 `.journal` 会一直残留，每次加载都重放，快照里的最后同步时间也不更新。
+  Future<bool> hasPendingJournal();
 }
 
 /// 本地同步快照：`AppData/config/Sync/<目标>.json`。
@@ -234,6 +240,12 @@ class LocalSyncSnapshotStore implements SyncSnapshotStorage {
 
   @override
   Future<void> flush() => _enqueue(() async {});
+
+  @override
+  Future<bool> hasPendingJournal() async {
+    final file = await resolveFile();
+    return journalFile(file).exists();
+  }
 
   Future<void> _append(Map<String, Object?> record) => _enqueue(() async {
     try {
