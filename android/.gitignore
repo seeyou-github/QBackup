@@ -12,3 +12,5 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+# 固定签名文件需要随仓库进入 CI
+!Test.jks

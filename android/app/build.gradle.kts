@@ -28,11 +28,22 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        // 固定签名：debug / release 统一使用仓库内的 Test.jks。
+        create("fixed") {
+            storeFile = rootProject.file("Test.jks")
+            storePassword = "123456"
+            keyAlias = "Test"
+            keyPassword = "123456"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("fixed")
+        }
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("fixed")
         }
     }
 }

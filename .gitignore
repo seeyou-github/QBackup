@@ -21,6 +21,8 @@ android/app/profile/
 android/app/release/
 *.jks
 *.keystore
+# Android 固定签名文件需要随仓库进入 CI
+!android/Test.jks
 
 # Windows
 windows/flutter/ephemeral/
