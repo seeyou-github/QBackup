@@ -29,6 +29,9 @@ Future<RemoteConfig?> resolveTargetConfig(
 bool isUsableTargetConfig(RemoteConfig? cfg) => switch (cfg?.kind) {
   null => false,
   RemoteKind.webdav => cfg!.webdav != null,
-  RemoteKind.lan => cfg!.lan != null,
+  RemoteKind.lan =>
+    cfg!.lan != null &&
+        cfg.lan!.fingerprint.trim().isNotEmpty &&
+        cfg.lan!.hasPairingCode,
   RemoteKind.local => (cfg!.local?.rootPath ?? '').trim().isNotEmpty,
 };

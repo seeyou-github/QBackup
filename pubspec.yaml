@@ -61,6 +61,7 @@ dependencies:
 
   # 系统文件夹选择器（任务编辑页的「本地路径」）。
   file_selector: ^1.0.3
+  basic_utils: ^5.7.0
 
 dev_dependencies:
   flutter_test:

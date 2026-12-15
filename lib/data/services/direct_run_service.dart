@@ -287,6 +287,35 @@ class DirectRunService {
       phase(RunPhase.preflight);
       token.throwIfCancelled();
 
+      // 局域网目标：扫描之前先完成「寻找设备 → 配对」。这一步必须在快路径
+      // 之前：否则本地没变化时直接报成功，接收端没打开用户也收不到提示。
+      final preflight = service is RemotePreflight
+          ? service as RemotePreflight
+          : null;
+      if (preflight != null) {
+        try {
+          await preflight.prepare(
+            cfg,
+            onStage: (stage) {
+              AppLogger.instance.info('lan', 'preflight.stage', {
+                'runId': id,
+                'taskId': task.id,
+                'stage': stage.name,
+              });
+            },
+          );
+        } on AppError {
+          if (token.isCancelled) {
+            throw AppError(
+              AppErrorCategory.cancelled,
+              code: token.isPaused ? 'run.paused' : 'run.cancelled',
+            );
+          }
+          rethrow;
+        }
+        token.throwIfCancelled();
+      }
+
       machine.preflightOk();
       record = record.copyWith(phase: RunPhase.scan);
       await runs.update(record);

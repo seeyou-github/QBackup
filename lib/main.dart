@@ -159,6 +159,17 @@ Future<void> _bootstrap(
   });
 
   _bindForegroundService();
+
+  // 局域网服务在首帧之后后台启动，不阻塞启动；失败只记日志/状态，不打扰界面。
+  unawaited(_startLan(container));
+}
+
+Future<void> _startLan(ProviderContainer container) async {
+  try {
+    await container.read(lanRuntimeProvider).start();
+  } on Object catch (error, stack) {
+    AppLogger.instance.exception('lan', 'bootstrap.failed', error, stack);
+  }
 }
 
 /// 把上次进程遗留的 running 记录标记为 interrupted。

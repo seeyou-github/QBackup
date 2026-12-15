@@ -2,9 +2,11 @@ package app.qbackup.qbackup
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -20,6 +22,7 @@ class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var pendingSaveResult: MethodChannel.Result? = null
     private var pendingStorageResult: MethodChannel.Result? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
 
     /**
      * 应用是不是被任务栏通知点开的。
@@ -187,6 +190,49 @@ class MainActivity : FlutterActivity() {
         RunForegroundService.cancelHandler = {
             channel.invokeMethod("cancel", null)
         }
+        // 局域网：读取设备名称、获取/释放 Wi-Fi 多播锁（UDP 发现需要）。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "app.qbackup/lan"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "deviceName" -> {
+                    val name = try {
+                        Settings.Global.getString(
+                            contentResolver,
+                            Settings.Global.DEVICE_NAME
+                        )?.trim().orEmpty().ifEmpty { Build.MODEL }
+                    } catch (e: Exception) {
+                        Build.MODEL
+                    }
+                    result.success(name)
+                }
+                "acquireMulticastLock" -> {
+                    try {
+                        val wifi = applicationContext.getSystemService(
+                            Context.WIFI_SERVICE
+                        ) as WifiManager
+                        val lock = multicastLock ?: wifi.createMulticastLock(
+                            "qbackup-lan"
+                        ).apply { setReferenceCounted(false) }
+                        if (!lock.isHeld) lock.acquire()
+                        multicastLock = lock
+                        result.success(null)
+                    } catch (e: Exception) {
+                        result.error("multicast", e.message, null)
+                    }
+                }
+                "releaseMulticastLock" -> {
+                    try {
+                        multicastLock?.let { if (it.isHeld) it.release() }
+                        result.success(null)
+                    } catch (e: Exception) {
+                        result.error("multicast", e.message, null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     private fun hasStorageAccess(): Boolean {
@@ -289,6 +335,12 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         RunForegroundService.cancelHandler = null
         channel = null
+        try {
+            multicastLock?.let { if (it.isHeld) it.release() }
+        } catch (e: Exception) {
+            // 忽略：进程退出时系统会回收。
+        }
+        multicastLock = null
         super.onDestroy()
     }
 

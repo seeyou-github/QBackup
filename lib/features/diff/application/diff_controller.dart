@@ -84,6 +84,14 @@ final diffProvider = FutureProvider.autoDispose.family<DiffSnapshot, Task>((
   final token = CancellationToken();
   ref.onDispose(token.cancel);
   final service = ref.watch(remoteServiceProvider);
+  // 局域网目标：差异预览同样先寻找+配对，没开接收端/配对码错时直接给出明确提示。
+  final preflight = service is RemotePreflight
+      ? service as RemotePreflight
+      : null;
+  if (preflight != null) {
+    await preflight.prepare(cfg);
+    token.throwIfCancelled();
+  }
   final globalRules = await ref.watch(globalExcludesProvider.future);
   final excludes = ExcludeRuleEngine(
     global: globalRules,

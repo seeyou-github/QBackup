@@ -12,6 +12,8 @@ import '../data/backup/backup_service.dart';
 import '../data/archive/archive_engine.dart';
 import '../data/backup/local_bundle_store.dart';
 import '../data/config/json_file_store.dart';
+import '../data/lan/lan_runtime.dart';
+import '../data/lan/client.dart';
 import '../data/local/compress_task_snapshot_store.dart';
 import '../data/local/transfer_item_store.dart';
 import '../data/local/transfer_task_store.dart';
@@ -24,12 +26,15 @@ import '../data/repos/settings_repository.dart';
 import '../data/repos/task_repository.dart';
 import '../data/repos/window_size_repository.dart';
 import '../data/services/local_compress_run_service.dart';
+import '../data/services/lan_remote_service.dart';
 import '../data/services/routing_remote_service.dart';
 import '../data/verify/hash.dart';
 import '../data/webdav/webdav_remote_service.dart';
 import '../domain/backup/auto_backup_config.dart';
 import '../domain/backup/scheduler.dart';
+import '../domain/models/lan_device.dart';
 import '../domain/models/remote.dart';
+import '../domain/models/remote_config.dart';
 import '../domain/models/run_item.dart';
 import '../domain/models/run_record.dart';
 import '../domain/models/task.dart';
@@ -38,6 +43,7 @@ import '../domain/run/compress_run.dart';
 import '../domain/services/remote_service.dart';
 import '../domain/services/task_service.dart';
 import '../features/compress_tasks/application/compress_task_detail_controller.dart';
+import '../features/profile/application/lan_settings_controller.dart';
 import '../features/profile/application/proxy_settings_controller.dart';
 import '../features/profile/application/transfer_settings_controller.dart';
 import '../features/profile/backup_restore/application/auto_backup_config_controller.dart';
@@ -254,10 +260,56 @@ final localRemoteServiceProvider = Provider<LocalRemoteService>(
   (ref) => LocalRemoteService(),
 );
 
+/// 局域网运行时：身份、接收服务、UDP 发现。由 main 启动流程调用 start()；
+/// 测试/未启动时仍然安全（设备列表为空，不监听端口）。
+final lanRuntimeProvider = Provider<LanRuntime>((ref) {
+  return LanRuntime(loadSettings: () => ref.read(lanSettingsProvider.future));
+});
+
+/// 当前在线（最近 15 秒内公告过）的局域网设备，供任务编辑页下拉使用。
+final lanDevicesProvider = StreamProvider.autoDispose<List<LanDevice>>(
+  (ref) => ref.watch(lanRuntimeProvider).watchDevices(),
+);
+
+/// 局域网远端后端：把 RemoteService 调用转给 LanClient，配对成功后回写设备
+/// 档案的最新地址与实时名称（IP 变了下次仍能快速直连）。
+final lanRemoteServiceProvider = Provider<LanRemoteService>((ref) {
+  final runtime = ref.watch(lanRuntimeProvider);
+  final remotes = ref.watch(remoteRepositoryProvider);
+  final client = LanClient(
+    locator: runtime,
+    identityProvider: runtime.ensureIdentity,
+    aliasProvider: () => runtime.deviceName,
+    platformProvider: () => runtime.platformName,
+    onDeviceResolved: (remoteId, host, port, alias) async {
+      final row = await remotes.findById(remoteId);
+      if (row == null || row.kind != RemoteKind.lan) return;
+      final lan = row.lan;
+      if (lan == null) return;
+      if (lan.host == host && lan.port == port && lan.alias == alias) return;
+      await remotes.save(
+        RemoteConfig(
+          id: row.id,
+          name: row.name,
+          kind: row.kind,
+          lan: lan.copyWith(host: host, port: port, alias: alias),
+        ),
+      );
+      try {
+        ref.invalidate(remotesProvider);
+      } on Object {
+        // 容器退出中：不用再刷新界面。
+      }
+    },
+  );
+  return LanRemoteService(client: client);
+});
+
 final remoteServiceProvider = Provider<RemoteService>((ref) {
   final routing = RoutingRemoteService(
     webdav: ref.watch(webdavRemoteServiceProvider),
     local: ref.watch(localRemoteServiceProvider),
+    lan: ref.watch(lanRemoteServiceProvider),
   );
   return routing;
 });

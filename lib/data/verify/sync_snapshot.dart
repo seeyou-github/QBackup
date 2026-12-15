@@ -6,7 +6,9 @@ import 'dart:io';
 /// 本地化后快照不再和任务绑定，靠这份身份信息回答「这是谁的账本」：
 /// - `kind`：`webdav` / `lan` / `local`；
 /// - `name`：远端配置名（WebDAV / 局域网设备名），本地目标为空；
-/// - `path`：目标根路径（WebDAV / 局域网是相对路径，本地是绝对路径）。
+/// - `path`：目标根路径（WebDAV / 局域网是相对路径，本地是绝对路径）；
+/// - `id`：仅局域网目标是设备指纹。同名设备、或发送端把不同设备混在一起时，
+///   靠它在 `matches` 里区分，避免共用一本账。
 ///
 /// 它只是**校验与排查**用的：文件名才是查找键，`target` 用来发现「同名但不是
 /// 同一个目标」的撞名，以及给用户/日志一个可读的身份。
@@ -15,28 +17,41 @@ class SyncSnapshotTarget {
     required this.kind,
     required this.name,
     required this.path,
+    this.id = '',
   });
 
   final String kind;
   final String name;
   final String path;
+  final String id;
 
-  Map<String, Object?> toJson() => {'kind': kind, 'name': name, 'path': path};
+  Map<String, Object?> toJson() => {
+    'kind': kind,
+    'name': name,
+    'path': path,
+    if (id.isNotEmpty) 'id': id,
+  };
 
   factory SyncSnapshotTarget.fromJson(Map<String, Object?> json) =>
       SyncSnapshotTarget(
         kind: json['kind'] as String? ?? '',
         name: json['name'] as String? ?? '',
         path: json['path'] as String? ?? '',
+        id: json['id'] as String? ?? '',
       );
 
-  /// 两个目标是不是同一个：类型、名字、路径（按 `\` / `/` 归一）。
+  /// 两个目标是不是同一个：类型、名字、路径（按 `\` / `/` 归一）；
+  /// 局域网目标还要求设备指纹一致——同名不同设备绝不能共用一本账。
   ///
   /// 只有本地磁盘目标忽略路径大小写：远端（WebDAV / 局域网）路径可能大小写
   /// 敏感，`/Backup` 与 `/backup` 是两个不同的目录，不能当成同一份账本。
   bool matches(SyncSnapshotTarget other) {
     final sameKind = kind.toLowerCase() == other.kind.toLowerCase();
     if (!sameKind) return false;
+    if (kind.toLowerCase() == 'lan' &&
+        (id.isEmpty || other.id.isEmpty || id != other.id)) {
+      return false;
+    }
     if (_norm(name).toLowerCase() != _norm(other.name).toLowerCase()) {
       return false;
     }
@@ -50,7 +65,8 @@ class SyncSnapshotTarget {
   static String _norm(String value) => value.trim().replaceAll('\\', '/');
 
   @override
-  String toString() => 'SyncSnapshotTarget($kind, $name, $path)';
+  String toString() =>
+      'SyncSnapshotTarget($kind, $name, $path${id.isEmpty ? '' : ', $id'})';
 }
 
 /// 单个文件在同步快照里的记录。

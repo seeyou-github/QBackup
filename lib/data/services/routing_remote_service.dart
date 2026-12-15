@@ -1,3 +1,4 @@
+import '../../core/errors/app_error.dart';
 import '../../domain/models/remote.dart';
 import '../../domain/models/remote_capabilities.dart';
 import '../../domain/models/remote_config.dart';
@@ -19,14 +20,31 @@ class RoutingRemoteService
         RemoteFileCopier,
         RemoteRangeReader,
         RemoteTransferAbort,
-        RemoteQuotaReader {
-  RoutingRemoteService({required this.webdav, required this.local});
+        RemoteQuotaReader,
+        RemotePreflight {
+  RoutingRemoteService({
+    required this.webdav,
+    required this.local,
+    this.lan,
+  });
 
   final RemoteService webdav;
   final LocalRemoteService local;
 
-  RemoteService _for(RemoteConfig cfg) =>
-      cfg.kind == RemoteKind.local ? local : webdav;
+  /// 局域网后端：可选是为了让只测 WebDAV/本地的旧用例不必构造它。
+  final RemoteService? lan;
+
+  RemoteService _for(RemoteConfig cfg) => switch (cfg.kind) {
+    RemoteKind.local => local,
+    RemoteKind.webdav => webdav,
+    RemoteKind.lan =>
+      lan ??
+          (throw const AppError(
+            AppErrorCategory.config,
+            code: 'remote.lan.unavailable',
+            message: 'LAN backend is not configured',
+          )),
+  };
 
   @override
   Future<RemoteCapabilities> capabilities(RemoteConfig cfg) =>
@@ -130,13 +148,26 @@ class RoutingRemoteService
     return copier.copy(cfg, from, to);
   }
 
+  @override
+  Future<void> prepare(
+    RemoteConfig cfg, {
+    void Function(LanStage stage)? onStage,
+  }) async {
+    if (cfg.kind != RemoteKind.lan) return;
+    final backend = _for(cfg);
+    if (backend is RemotePreflight) {
+      await (backend as RemotePreflight).prepare(cfg, onStage: onStage);
+    }
+  }
+
   /// 取消要立刻生效，所以不按 cfg 路由：直接把所有后端的在途连接都断掉。
   /// 本机后端没有在途连接，忽略即可。
   @override
   void abortTransfers() {
-    final backend = webdav;
-    if (backend is RemoteTransferAbort) {
-      (backend as RemoteTransferAbort).abortTransfers();
+    for (final backend in [webdav, lan]) {
+      if (backend is RemoteTransferAbort) {
+        (backend as RemoteTransferAbort).abortTransfers();
+      }
     }
   }
 }

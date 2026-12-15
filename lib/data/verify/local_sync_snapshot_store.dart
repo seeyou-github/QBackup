@@ -111,6 +111,10 @@ class LocalSyncSnapshotStore implements SyncSnapshotStorage {
         kind: config.kind.name,
         name: local ? '本地' : config.name,
         path: targetPath,
+        // 局域网目标用设备指纹做账本身份：同名不同设备、接收端改名都不串账。
+        id: config.kind == RemoteKind.lan
+            ? (config.lan?.fingerprint.trim() ?? '')
+            : '',
       ),
       directory: dir,
       legacy: SyncSnapshotStore(

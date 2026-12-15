@@ -3,6 +3,20 @@ import '../models/remote_capabilities.dart';
 import '../models/remote_entry.dart';
 import '../models/remote_storage_quota.dart';
 
+/// 局域网预检子阶段（仅用于提示文案与日志，不新增 RunPhase）。
+enum LanStage { searching, found, pairing, ready }
+
+/// 可选能力：执行前准备。目前只有局域网后端实现。
+///
+/// 局域网任务必须在扫描之前完成「寻找设备 → 配对」，否则接收端没打开时
+/// 空变化的快路径会直接报成功，用户收不到任何提示。
+abstract class RemotePreflight {
+  Future<void> prepare(
+    RemoteConfig cfg, {
+    void Function(LanStage stage)? onStage,
+  });
+}
+
 /// 远端操作的统一接口（设计文档 §8.1）。
 abstract class RemoteService {
   Future<RemoteCapabilities> capabilities(RemoteConfig cfg);

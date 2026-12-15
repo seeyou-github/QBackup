@@ -48,7 +48,12 @@ class WebDavRemoteConfig {
   };
 }
 
-/// 局域网远端的非敏感配置；凭据由配对密钥派生的会话保护。
+/// 局域网远端的配置。
+///
+/// [fingerprint] 是接收端自签证书的 SHA-256 指纹，是设备的永久身份；[host] /
+/// [port] 只是上次成功通信时用的地址，IP 变了由端点解析器重新发现后写回。
+/// [pairingCodeSealed] 是接收端配对码的密文（`qb1:` 前缀），与 WebDAV 口令
+/// 同样的密封与备份策略；明文只在内存里解出用于挑战-应答，不进日志。
 class LanRemoteConfig {
   const LanRemoteConfig({
     required this.fingerprint,
@@ -56,21 +61,52 @@ class LanRemoteConfig {
     this.host,
     this.port,
     this.trusted = false,
+    this.protocol = 1,
+    this.pairingCodeSealed = '',
   });
 
   final String fingerprint;
+
+  /// 接收端最近一次公告的实时名称（仅展示/排查用，不参与快照身份）。
   final String alias;
   final String? host;
   final int? port;
   final bool trusted;
+  final int protocol;
+  final String pairingCodeSealed;
+
+  /// 解密后的配对码（只在内存里）；没存过密文时为空。
+  String get pairingCode => unsealField(pairingCodeSealed);
+
+  bool get hasPairingCode => pairingCode.trim().isNotEmpty;
+
+  LanRemoteConfig copyWith({
+    String? fingerprint,
+    String? alias,
+    String? host,
+    int? port,
+    bool? trusted,
+    int? protocol,
+    String? pairingCodeSealed,
+  }) => LanRemoteConfig(
+    fingerprint: fingerprint ?? this.fingerprint,
+    alias: alias ?? this.alias,
+    host: host ?? this.host,
+    port: port ?? this.port,
+    trusted: trusted ?? this.trusted,
+    protocol: protocol ?? this.protocol,
+    pairingCodeSealed: pairingCodeSealed ?? this.pairingCodeSealed,
+  );
 
   factory LanRemoteConfig.fromJson(Map<String, dynamic> json) =>
       LanRemoteConfig(
         fingerprint: json['fingerprint'] as String? ?? '',
         alias: json['alias'] as String? ?? '',
         host: json['host'] as String?,
-        port: json['port'] as int?,
+        port: (json['port'] as num?)?.toInt(),
         trusted: json['trusted'] as bool? ?? false,
+        protocol: (json['protocol'] as num?)?.toInt() ?? 1,
+        pairingCodeSealed: json['pairingCodeSealed'] as String? ?? '',
       );
 
   Map<String, dynamic> toJson() => {
@@ -79,6 +115,8 @@ class LanRemoteConfig {
     if (host != null) 'host': host,
     if (port != null) 'port': port,
     'trusted': trusted,
+    if (protocol != 1) 'protocol': protocol,
+    if (pairingCodeSealed.isNotEmpty) 'pairingCodeSealed': pairingCodeSealed,
   };
 }
 

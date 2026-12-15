@@ -1,0 +1,200 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import '../../core/errors/app_error.dart';
+import 'protocol.dart';
+
+/// 接收端共享根目录的路径守卫。
+///
+/// 所有来自对端的相对路径都必须先过这里：
+/// - 只接受 `/` 分隔的相对路径，拒绝绝对路径、盘符、UNC、`..`；
+/// - 拒绝控制字符、Windows 非法字符与保留设备名；
+/// - 拒绝内部临时目录 `.qbackup-tmp`；
+/// - 逐段检查符号链接，不跟随指向根目录外的链接；
+/// - 会新建父目录的写操作也是在逐段校验后才创建。
+class LanPathGuard {
+  LanPathGuard._();
+
+  static const Set<String> _reservedNames = {
+    'CON',
+    'PRN',
+    'AUX',
+    'NUL',
+    'COM1',
+    'COM2',
+    'COM3',
+    'COM4',
+    'COM5',
+    'COM6',
+    'COM7',
+    'COM8',
+    'COM9',
+    'LPT1',
+    'LPT2',
+    'LPT3',
+    'LPT4',
+    'LPT5',
+    'LPT6',
+    'LPT7',
+    'LPT8',
+    'LPT9',
+  };
+
+  static final RegExp _invalidChars = RegExp(r'[<>:"|?*\\]');
+
+  /// 纯函数：规范化相对路径；非法返回 null。
+  ///
+  /// [allowEmpty] 为 true 时允许空串（表示共享根目录本身）。
+  static String? tryNormalize(String raw, {bool allowEmpty = true}) {
+    if (raw.isEmpty) return allowEmpty ? '' : null;
+    if (raw.length > 1024) return null;
+    if (raw.startsWith('/') || raw.contains('\\')) return null;
+    final segments = raw.split('/');
+    final out = <String>[];
+    for (final segment in segments) {
+      if (segment.isEmpty || segment == '.' || segment == '..') return null;
+      if (segment.length > 255) return null;
+      if (!_validSegment(segment)) return null;
+      out.add(segment);
+    }
+    return out.join('/');
+  }
+
+  static bool _validSegment(String segment) {
+    for (final unit in segment.codeUnits) {
+      if (unit < 0x20 || unit == 0x7f) return false;
+    }
+    if (segment.endsWith('.') || segment.endsWith(' ')) return false;
+    if (_invalidChars.hasMatch(segment)) return false;
+    if (segment.toLowerCase() == lanTempDirName) return false;
+    final base = segment.split('.').first.toUpperCase();
+    if (_reservedNames.contains(base)) return false;
+    return true;
+  }
+
+  /// 规范化并抛出可映射给调用方的错误（越界/非法）。
+  static String normalize(String raw, {bool allowEmpty = true}) {
+    final normalized = tryNormalize(raw, allowEmpty: allowEmpty);
+    if (normalized == null) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: lanErrPathOutsideRoot,
+        message: lanDefaultErrorMessage(lanErrPathOutsideRoot),
+      );
+    }
+    return normalized;
+  }
+
+  static Future<Directory> _ensureRoot(String rootPath) async {
+    final root = Directory(rootPath).absolute;
+    await root.create(recursive: true);
+    return root;
+  }
+
+  static AppError _outsideRoot() => AppError(
+    AppErrorCategory.config,
+    code: lanErrPathOutsideRoot,
+    message: lanDefaultErrorMessage(lanErrPathOutsideRoot),
+  );
+
+  static AppError _notFound(String rel) => AppError(
+    AppErrorCategory.config,
+    code: lanErrPathNotFound,
+    message: rel,
+  );
+
+  static AppError _conflict(String rel) => AppError(
+    AppErrorCategory.config,
+    code: lanErrPathConflict,
+    message: rel,
+  );
+
+  /// 已存在路径的解析（列目录、下载、删除、移动源）：不能有缺失段。
+  static Future<String> existingUnderRoot(
+    String rootPath,
+    String rel, {
+    bool allowRoot = true,
+  }) async {
+    final normalized = normalize(rel, allowEmpty: allowRoot);
+    final root = await _ensureRoot(rootPath);
+    if (normalized.isEmpty) return root.path;
+    var current = root.path;
+    for (final segment in normalized.split('/')) {
+      current = p.join(current, segment);
+      final type = await FileSystemEntity.type(current, followLinks: false);
+      if (type == FileSystemEntityType.link) throw _outsideRoot();
+      if (type == FileSystemEntityType.notFound) throw _notFound(normalized);
+    }
+    return current;
+  }
+
+  /// 目标目录（mkdir）：逐段创建缺失目录，遇到文件/链接冲突则拒绝。
+  static Future<String> mkdirUnderRoot(String rootPath, String rel) async {
+    final normalized = normalize(rel, allowEmpty: false);
+    final root = await _ensureRoot(rootPath);
+    var current = root.path;
+    for (final segment in normalized.split('/')) {
+      current = p.join(current, segment);
+      final type = await FileSystemEntity.type(current, followLinks: false);
+      if (type == FileSystemEntityType.link) throw _outsideRoot();
+      if (type == FileSystemEntityType.notFound) {
+        await Directory(current).create();
+        continue;
+      }
+      if (type == FileSystemEntityType.directory) continue;
+      throw _conflict(normalized);
+    }
+    return current;
+  }
+
+  /// 目标文件（上传落盘、移动目标）：创建缺失的父目录，最终项可以是
+  /// 不存在的文件或已存在的文件（覆盖语义），但不能是目录或链接。
+  static Future<String> targetFileUnderRoot(String rootPath, String rel) async {
+    final normalized = normalize(rel, allowEmpty: false);
+    final root = await _ensureRoot(rootPath);
+    final segments = normalized.split('/');
+    var current = root.path;
+    for (var i = 0; i < segments.length; i++) {
+      final segment = segments[i];
+      current = p.join(current, segment);
+      final last = i == segments.length - 1;
+      final type = await FileSystemEntity.type(current, followLinks: false);
+      if (type == FileSystemEntityType.link) throw _outsideRoot();
+      if (last) {
+        if (type == FileSystemEntityType.directory) throw _conflict(normalized);
+        return current;
+      }
+      if (type == FileSystemEntityType.notFound) {
+        await Directory(current).create();
+        continue;
+      }
+      if (type == FileSystemEntityType.directory) continue;
+      throw _conflict(normalized);
+    }
+    return current;
+  }
+
+  /// 目标可以是文件或目录（移动的目标名）：同样逐段校验并创建父目录。
+  static Future<String> targetEntryUnderRoot(String rootPath, String rel) async {
+    final normalized = normalize(rel, allowEmpty: false);
+    final root = await _ensureRoot(rootPath);
+    final segments = normalized.split('/');
+    var current = root.path;
+    for (var i = 0; i < segments.length; i++) {
+      final segment = segments[i];
+      current = p.join(current, segment);
+      final last = i == segments.length - 1;
+      final type = await FileSystemEntity.type(current, followLinks: false);
+      if (type == FileSystemEntityType.link) throw _outsideRoot();
+      if (last) return current;
+      if (type == FileSystemEntityType.notFound) {
+        await Directory(current).create();
+        continue;
+      }
+      if (type == FileSystemEntityType.directory) continue;
+      throw _conflict(normalized);
+    }
+    return current;
+  }
+}
