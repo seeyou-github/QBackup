@@ -111,7 +111,8 @@ Map<String, String> _generateIdentityPemMap() {
   for (var i = 0; i < 8; i++) {
     serial = (serial << 8) | BigInt.from(random.nextInt(256));
   }
-  serial = (serial & BigInt.parse('7fffffffffffffff')) | BigInt.one;
+  // 掩码是十六进制字面量，必须指定 radix；未指定会按十进制解析并抛 FormatException。
+  serial = (serial & BigInt.parse('7fffffffffffffff', radix: 16)) | BigInt.one;
   final certificate = X509Utils.generateSelfSignedCertificate(
     privateKey,
     csr,
