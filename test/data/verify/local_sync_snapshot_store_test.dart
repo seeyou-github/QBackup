@@ -119,7 +119,7 @@ void main() {
       const localA = SyncSnapshotTarget(
         kind: 'local',
         name: '本地',
-        path: r'D://Backup//Phone',
+        path: 'D:/Backup/Phone',
       );
       const localB = SyncSnapshotTarget(
         kind: 'local',

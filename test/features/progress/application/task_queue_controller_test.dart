@@ -324,6 +324,10 @@ void main() {
     expect(snapshot().items.any((item) => item.taskId == 'a'), isFalse);
     await queue().resumeActive();
     // 取消还没清理完时又点执行：新入队的任务要等旧记录清理完才开始。
+    // 这次 a 不再暂停，否则重新入队的 a 又会停在暂停态。
+    executor.results['a'] = const TaskRunResult(
+      outcome: TaskRunOutcome.success,
+    );
     final again = queue().enqueue(_task('a'));
     await settle();
     expect(executor.resumed, isEmpty);

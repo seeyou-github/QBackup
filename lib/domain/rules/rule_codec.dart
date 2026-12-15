@@ -40,9 +40,12 @@ class ExcludeRuleCodec {
   static const literalPrefix = 'literal:';
 
   /// 规则带字面前缀时取出后面的路径；否则返回 null。
+  ///
+  /// 只剩前缀（后面是空路径）时返回空串而不是 null：这样校验能按
+  /// `rule.empty` 拒绝，而不是把 `literal:` 当成普通路径放行。
   static String? literalPathOf(String pattern) {
     final raw = pattern.trim();
-    if (raw.length <= literalPrefix.length) return null;
+    if (raw.length < literalPrefix.length) return null;
     if (raw.substring(0, literalPrefix.length).toLowerCase() != literalPrefix) {
       return null;
     }
