@@ -1173,5 +1173,90 @@
         "type": "String"
       }
     }
-  }
+  },
+  "lanSectionTitle": "局域网",
+  "lanEnableTitle": "允许局域网设备连接",
+  "lanEnableHint": "关闭后不广播、不接受连接；任务执行时会提示找不到设备",
+  "lanNameTitle": "本机名称",
+  "lanNameHint": "其他设备在局域网中看到的名字",
+  "lanNameEditTitle": "修改本机名称",
+  "lanNameLabel": "本机名称",
+  "lanNameInvalid": "名称不能为空，且不超过 40 个字符",
+  "lanNameResetHint": "留空保存将恢复默认名称",
+  "lanPairingCodeTitle": "配对码",
+  "lanPairingCodeHint": "对方连接本机时需要输入 8 位字母或数字",
+  "lanPairingCodeSecurityHint": "知道配对码的设备可在共享目录内读取、写入和删除文件",
+  "lanShowPairingCode": "显示配对码",
+  "lanHidePairingCode": "隐藏配对码",
+  "lanCopyPairingCode": "复制配对码",
+  "lanPairingCodeCopied": "配对码已复制",
+  "lanRegeneratePairingCode": "重新生成配对码",
+  "lanRegenerateConfirm": "重新生成后，所有使用旧配对码的任务都需要到任务编辑里更新配对码。确定继续？",
+  "lanPairingCodeEditTitle": "设置配对码",
+  "lanPairingCodeInvalid": "配对码必须是 8 位字母或数字",
+  "lanPairingCodeWeak": "配对码较弱，建议使用随机生成",
+  "lanPairingCodeCustomHint": "8 位字母或数字，不区分大小写",
+  "lanReceiveRootTitle": "接收根目录",
+  "lanReceiveRootHint": "对方只能浏览和写入这个文件夹内的内容",
+  "lanReceiveRootPickTitle": "选择接收根目录",
+  "lanReceiveRootEmpty": "接收目录不能为空",
+  "lanStatusTitle": "本机状态",
+  "lanStatusListening": "正在接收 · 端口 {port} · 指纹 {fingerprint}",
+  "@lanStatusListening": {
+    "placeholders": {
+      "port": {
+        "type": "int"
+      },
+      "fingerprint": {
+        "type": "String"
+      }
+    }
+  },
+  "lanStatusStopped": "未开启接收",
+  "lanStatusError": "启动失败：{error}",
+  "@lanStatusError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "deviceGroupLanOnline": "局域网设备（在线）",
+  "deviceGroupLanSaved": "局域网设备（已保存）",
+  "lanDeviceOffline": "离线",
+  "lanPairingCodeLabel": "接收端配对码",
+  "lanPairingCodeRequired": "请输入接收端配对码",
+  "lanPairingCodeHelper": "在接收端「设置 → 局域网」中查看；8 位字母或数字",
+  "lanTargetPathHelper": "点击获取局域网设备的文件夹列表并选择",
+  "lanDeviceNotFound": "未找到局域网设备“{name}”。请确认两台设备连接同一网络，并在接收端打开本应用（设置 → 局域网 → 允许局域网设备连接）。",
+  "@lanDeviceNotFound": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "lanDeviceIdentityChanged": "发现同名设备“{name}”，但设备身份已变化（可能重装或更换设备）。请到任务编辑里重新选择目标设备。",
+  "@lanDeviceIdentityChanged": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "lanPairingFailed": "接收端配对码不正确，或接收端已重新生成配对码。请在任务编辑中更新“接收端配对码”。",
+  "lanPairingLocked": "配对尝试次数过多，请 {seconds} 秒后再试。",
+  "@lanPairingLocked": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "lanTlsMismatch": "设备证书与记录不一致，已停止连接。若确认对方重装了应用，请重新选择设备。",
+  "lanProtocolUnsupported": "接收端版本与本机不兼容，请将两台设备都更新到最新版本。",
+  "lanTargetBusy": "接收端文件夹正在被其它任务写入，请稍后重试。",
+  "lanDiskFull": "接收端存储空间不足，文件未写入。",
+  "lanVerifyFailed": "文件 MD5 校验未通过，未写入同步快照。",
+  "lanPathNotFound": "目标文件夹不存在或路径不合法，请重新选择。"
 }

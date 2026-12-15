@@ -1808,4 +1808,155 @@ class AppLocalizationsZh extends AppLocalizations {
   String compressEncryptedSuffixHint(String plain) {
     return '填了密码提示就用「_【提示内容】」，否则用「$plain」';
   }
+
+  @override
+  String get lanSectionTitle => '局域网';
+
+  @override
+  String get lanEnableTitle => '允许局域网设备连接';
+
+  @override
+  String get lanEnableHint => '关闭后不广播、不接受连接；任务执行时会提示找不到设备';
+
+  @override
+  String get lanNameTitle => '本机名称';
+
+  @override
+  String get lanNameHint => '其他设备在局域网中看到的名字';
+
+  @override
+  String get lanNameEditTitle => '修改本机名称';
+
+  @override
+  String get lanNameLabel => '本机名称';
+
+  @override
+  String get lanNameInvalid => '名称不能为空，且不超过 40 个字符';
+
+  @override
+  String get lanNameResetHint => '留空保存将恢复默认名称';
+
+  @override
+  String get lanPairingCodeTitle => '配对码';
+
+  @override
+  String get lanPairingCodeHint => '对方连接本机时需要输入 8 位字母或数字';
+
+  @override
+  String get lanPairingCodeSecurityHint => '知道配对码的设备可在共享目录内读取、写入和删除文件';
+
+  @override
+  String get lanShowPairingCode => '显示配对码';
+
+  @override
+  String get lanHidePairingCode => '隐藏配对码';
+
+  @override
+  String get lanCopyPairingCode => '复制配对码';
+
+  @override
+  String get lanPairingCodeCopied => '配对码已复制';
+
+  @override
+  String get lanRegeneratePairingCode => '重新生成配对码';
+
+  @override
+  String get lanRegenerateConfirm => '重新生成后，所有使用旧配对码的任务都需要到任务编辑里更新配对码。确定继续？';
+
+  @override
+  String get lanPairingCodeEditTitle => '设置配对码';
+
+  @override
+  String get lanPairingCodeInvalid => '配对码必须是 8 位字母或数字';
+
+  @override
+  String get lanPairingCodeWeak => '配对码较弱，建议使用随机生成';
+
+  @override
+  String get lanPairingCodeCustomHint => '8 位字母或数字，不区分大小写';
+
+  @override
+  String get lanReceiveRootTitle => '接收根目录';
+
+  @override
+  String get lanReceiveRootHint => '对方只能浏览和写入这个文件夹内的内容';
+
+  @override
+  String get lanReceiveRootPickTitle => '选择接收根目录';
+
+  @override
+  String get lanReceiveRootEmpty => '接收目录不能为空';
+
+  @override
+  String get lanStatusTitle => '本机状态';
+
+  @override
+  String lanStatusListening(int port, String fingerprint) {
+    return '正在接收 · 端口 $port · 指纹 $fingerprint';
+  }
+
+  @override
+  String get lanStatusStopped => '未开启接收';
+
+  @override
+  String lanStatusError(String error) {
+    return '启动失败：$error';
+  }
+
+  @override
+  String get deviceGroupLanOnline => '局域网设备（在线）';
+
+  @override
+  String get deviceGroupLanSaved => '局域网设备（已保存）';
+
+  @override
+  String get lanDeviceOffline => '离线';
+
+  @override
+  String get lanPairingCodeLabel => '接收端配对码';
+
+  @override
+  String get lanPairingCodeRequired => '请输入接收端配对码';
+
+  @override
+  String get lanPairingCodeHelper => '在接收端「设置 → 局域网」中查看；8 位字母或数字';
+
+  @override
+  String get lanTargetPathHelper => '点击获取局域网设备的文件夹列表并选择';
+
+  @override
+  String lanDeviceNotFound(String name) {
+    return '未找到局域网设备“$name”。请确认两台设备连接同一网络，并在接收端打开本应用（设置 → 局域网 → 允许局域网设备连接）。';
+  }
+
+  @override
+  String lanDeviceIdentityChanged(String name) {
+    return '发现同名设备“$name”，但设备身份已变化（可能重装或更换设备）。请到任务编辑里重新选择目标设备。';
+  }
+
+  @override
+  String get lanPairingFailed => '接收端配对码不正确，或接收端已重新生成配对码。请在任务编辑中更新“接收端配对码”。';
+
+  @override
+  String lanPairingLocked(int seconds) {
+    return '配对尝试次数过多，请 $seconds 秒后再试。';
+  }
+
+  @override
+  String get lanTlsMismatch => '设备证书与记录不一致，已停止连接。若确认对方重装了应用，请重新选择设备。';
+
+  @override
+  String get lanProtocolUnsupported => '接收端版本与本机不兼容，请将两台设备都更新到最新版本。';
+
+  @override
+  String get lanTargetBusy => '接收端文件夹正在被其它任务写入，请稍后重试。';
+
+  @override
+  String get lanDiskFull => '接收端存储空间不足，文件未写入。';
+
+  @override
+  String get lanVerifyFailed => '文件 MD5 校验未通过，未写入同步快照。';
+
+  @override
+  String get lanPathNotFound => '目标文件夹不存在或路径不合法，请重新选择。';
 }

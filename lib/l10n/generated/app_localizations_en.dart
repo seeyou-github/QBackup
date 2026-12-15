@@ -1856,4 +1856,173 @@ class AppLocalizationsEn extends AppLocalizations {
   String compressEncryptedSuffixHint(String plain) {
     return 'Uses \"_【<hint>】\" when a hint is set, otherwise \"$plain\"';
   }
+
+  @override
+  String get lanSectionTitle => 'LAN';
+
+  @override
+  String get lanEnableTitle => 'Allow LAN device connections';
+
+  @override
+  String get lanEnableHint =>
+      'When off, this device neither advertises nor accepts connections; tasks will report that the device cannot be found.';
+
+  @override
+  String get lanNameTitle => 'Device name';
+
+  @override
+  String get lanNameHint => 'The name other devices see on the LAN';
+
+  @override
+  String get lanNameEditTitle => 'Edit device name';
+
+  @override
+  String get lanNameLabel => 'Device name';
+
+  @override
+  String get lanNameInvalid =>
+      'Name is required and must be at most 40 characters';
+
+  @override
+  String get lanNameResetHint => 'Leave empty to restore the default name';
+
+  @override
+  String get lanPairingCodeTitle => 'Pairing code';
+
+  @override
+  String get lanPairingCodeHint =>
+      'Peers must enter this 8-character letter/digit code to connect';
+
+  @override
+  String get lanPairingCodeSecurityHint =>
+      'Any device that knows this code can read, write and delete files inside the shared folder';
+
+  @override
+  String get lanShowPairingCode => 'Show pairing code';
+
+  @override
+  String get lanHidePairingCode => 'Hide pairing code';
+
+  @override
+  String get lanCopyPairingCode => 'Copy pairing code';
+
+  @override
+  String get lanPairingCodeCopied => 'Pairing code copied';
+
+  @override
+  String get lanRegeneratePairingCode => 'Regenerate pairing code';
+
+  @override
+  String get lanRegenerateConfirm =>
+      'After regenerating, every task using the old code must be updated in the task editor. Continue?';
+
+  @override
+  String get lanPairingCodeEditTitle => 'Set pairing code';
+
+  @override
+  String get lanPairingCodeInvalid =>
+      'Pairing code must be 8 letters or digits';
+
+  @override
+  String get lanPairingCodeWeak =>
+      'This code is weak; consider using a random one';
+
+  @override
+  String get lanPairingCodeCustomHint =>
+      '8 letters or digits, case-insensitive';
+
+  @override
+  String get lanReceiveRootTitle => 'Receive root folder';
+
+  @override
+  String get lanReceiveRootHint =>
+      'Peers can only browse and write inside this folder';
+
+  @override
+  String get lanReceiveRootPickTitle => 'Select receive root folder';
+
+  @override
+  String get lanReceiveRootEmpty => 'Receive folder is required';
+
+  @override
+  String get lanStatusTitle => 'Status';
+
+  @override
+  String lanStatusListening(int port, String fingerprint) {
+    return 'Receiving · port $port · fingerprint $fingerprint';
+  }
+
+  @override
+  String get lanStatusStopped => 'Not receiving';
+
+  @override
+  String lanStatusError(String error) {
+    return 'Failed to start: $error';
+  }
+
+  @override
+  String get deviceGroupLanOnline => 'LAN devices (online)';
+
+  @override
+  String get deviceGroupLanSaved => 'LAN devices (saved)';
+
+  @override
+  String get lanDeviceOffline => 'Offline';
+
+  @override
+  String get lanPairingCodeLabel => 'Receiver pairing code';
+
+  @override
+  String get lanPairingCodeRequired => 'Enter the receiver pairing code';
+
+  @override
+  String get lanPairingCodeHelper =>
+      'Find it in Settings → LAN on the receiver; 8 letters or digits';
+
+  @override
+  String get lanTargetPathHelper =>
+      'Tap to load folders from the LAN device and pick one';
+
+  @override
+  String lanDeviceNotFound(String name) {
+    return 'LAN device “$name” was not found. Make sure both devices are on the same network and this app is open on the receiver (Settings → LAN → Allow LAN device connections).';
+  }
+
+  @override
+  String lanDeviceIdentityChanged(String name) {
+    return 'A device named “$name” was found, but its identity changed (possibly reinstalled or replaced). Please pick the target device again in the task editor.';
+  }
+
+  @override
+  String get lanPairingFailed =>
+      'The receiver pairing code is incorrect or was regenerated. Update the receiver pairing code in the task editor.';
+
+  @override
+  String lanPairingLocked(int seconds) {
+    return 'Too many pairing attempts. Try again in $seconds seconds.';
+  }
+
+  @override
+  String get lanTlsMismatch =>
+      'The device certificate no longer matches the saved record. If the receiver was reinstalled, pick the device again.';
+
+  @override
+  String get lanProtocolUnsupported =>
+      'The receiver version is incompatible. Update both devices to the latest version.';
+
+  @override
+  String get lanTargetBusy =>
+      'The folder on the receiver is being written by another task. Try again later.';
+
+  @override
+  String get lanDiskFull =>
+      'The receiver is out of storage; the file was not written.';
+
+  @override
+  String get lanVerifyFailed =>
+      'File MD5 verification failed; the sync snapshot was not updated.';
+
+  @override
+  String get lanPathNotFound =>
+      'The target folder does not exist or the path is invalid. Pick it again.';
 }

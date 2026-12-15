@@ -3355,6 +3355,288 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'填了密码提示就用「_【提示内容】」，否则用「{plain}」'**
   String compressEncryptedSuffixHint(String plain);
+
+  /// No description provided for @lanSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网'**
+  String get lanSectionTitle;
+
+  /// No description provided for @lanEnableTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'允许局域网设备连接'**
+  String get lanEnableTitle;
+
+  /// No description provided for @lanEnableHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭后不广播、不接受连接；任务执行时会提示找不到设备'**
+  String get lanEnableHint;
+
+  /// No description provided for @lanNameTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机名称'**
+  String get lanNameTitle;
+
+  /// No description provided for @lanNameHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'其他设备在局域网中看到的名字'**
+  String get lanNameHint;
+
+  /// No description provided for @lanNameEditTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'修改本机名称'**
+  String get lanNameEditTitle;
+
+  /// No description provided for @lanNameLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机名称'**
+  String get lanNameLabel;
+
+  /// No description provided for @lanNameInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'名称不能为空，且不超过 40 个字符'**
+  String get lanNameInvalid;
+
+  /// No description provided for @lanNameResetHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'留空保存将恢复默认名称'**
+  String get lanNameResetHint;
+
+  /// No description provided for @lanPairingCodeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'配对码'**
+  String get lanPairingCodeTitle;
+
+  /// No description provided for @lanPairingCodeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'对方连接本机时需要输入 8 位字母或数字'**
+  String get lanPairingCodeHint;
+
+  /// No description provided for @lanPairingCodeSecurityHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'知道配对码的设备可在共享目录内读取、写入和删除文件'**
+  String get lanPairingCodeSecurityHint;
+
+  /// No description provided for @lanShowPairingCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'显示配对码'**
+  String get lanShowPairingCode;
+
+  /// No description provided for @lanHidePairingCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'隐藏配对码'**
+  String get lanHidePairingCode;
+
+  /// No description provided for @lanCopyPairingCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制配对码'**
+  String get lanCopyPairingCode;
+
+  /// No description provided for @lanPairingCodeCopied.
+  ///
+  /// In zh, this message translates to:
+  /// **'配对码已复制'**
+  String get lanPairingCodeCopied;
+
+  /// No description provided for @lanRegeneratePairingCode.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新生成配对码'**
+  String get lanRegeneratePairingCode;
+
+  /// No description provided for @lanRegenerateConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新生成后，所有使用旧配对码的任务都需要到任务编辑里更新配对码。确定继续？'**
+  String get lanRegenerateConfirm;
+
+  /// No description provided for @lanPairingCodeEditTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'设置配对码'**
+  String get lanPairingCodeEditTitle;
+
+  /// No description provided for @lanPairingCodeInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'配对码必须是 8 位字母或数字'**
+  String get lanPairingCodeInvalid;
+
+  /// No description provided for @lanPairingCodeWeak.
+  ///
+  /// In zh, this message translates to:
+  /// **'配对码较弱，建议使用随机生成'**
+  String get lanPairingCodeWeak;
+
+  /// No description provided for @lanPairingCodeCustomHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'8 位字母或数字，不区分大小写'**
+  String get lanPairingCodeCustomHint;
+
+  /// No description provided for @lanReceiveRootTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'接收根目录'**
+  String get lanReceiveRootTitle;
+
+  /// No description provided for @lanReceiveRootHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'对方只能浏览和写入这个文件夹内的内容'**
+  String get lanReceiveRootHint;
+
+  /// No description provided for @lanReceiveRootPickTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择接收根目录'**
+  String get lanReceiveRootPickTitle;
+
+  /// No description provided for @lanReceiveRootEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'接收目录不能为空'**
+  String get lanReceiveRootEmpty;
+
+  /// No description provided for @lanStatusTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机状态'**
+  String get lanStatusTitle;
+
+  /// No description provided for @lanStatusListening.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在接收 · 端口 {port} · 指纹 {fingerprint}'**
+  String lanStatusListening(int port, String fingerprint);
+
+  /// No description provided for @lanStatusStopped.
+  ///
+  /// In zh, this message translates to:
+  /// **'未开启接收'**
+  String get lanStatusStopped;
+
+  /// No description provided for @lanStatusError.
+  ///
+  /// In zh, this message translates to:
+  /// **'启动失败：{error}'**
+  String lanStatusError(String error);
+
+  /// No description provided for @deviceGroupLanOnline.
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网设备（在线）'**
+  String get deviceGroupLanOnline;
+
+  /// No description provided for @deviceGroupLanSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网设备（已保存）'**
+  String get deviceGroupLanSaved;
+
+  /// No description provided for @lanDeviceOffline.
+  ///
+  /// In zh, this message translates to:
+  /// **'离线'**
+  String get lanDeviceOffline;
+
+  /// No description provided for @lanPairingCodeLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'接收端配对码'**
+  String get lanPairingCodeLabel;
+
+  /// No description provided for @lanPairingCodeRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入接收端配对码'**
+  String get lanPairingCodeRequired;
+
+  /// No description provided for @lanPairingCodeHelper.
+  ///
+  /// In zh, this message translates to:
+  /// **'在接收端「设置 → 局域网」中查看；8 位字母或数字'**
+  String get lanPairingCodeHelper;
+
+  /// No description provided for @lanTargetPathHelper.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击获取局域网设备的文件夹列表并选择'**
+  String get lanTargetPathHelper;
+
+  /// No description provided for @lanDeviceNotFound.
+  ///
+  /// In zh, this message translates to:
+  /// **'未找到局域网设备“{name}”。请确认两台设备连接同一网络，并在接收端打开本应用（设置 → 局域网 → 允许局域网设备连接）。'**
+  String lanDeviceNotFound(String name);
+
+  /// No description provided for @lanDeviceIdentityChanged.
+  ///
+  /// In zh, this message translates to:
+  /// **'发现同名设备“{name}”，但设备身份已变化（可能重装或更换设备）。请到任务编辑里重新选择目标设备。'**
+  String lanDeviceIdentityChanged(String name);
+
+  /// No description provided for @lanPairingFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'接收端配对码不正确，或接收端已重新生成配对码。请在任务编辑中更新“接收端配对码”。'**
+  String get lanPairingFailed;
+
+  /// No description provided for @lanPairingLocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'配对尝试次数过多，请 {seconds} 秒后再试。'**
+  String lanPairingLocked(int seconds);
+
+  /// No description provided for @lanTlsMismatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'设备证书与记录不一致，已停止连接。若确认对方重装了应用，请重新选择设备。'**
+  String get lanTlsMismatch;
+
+  /// No description provided for @lanProtocolUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'接收端版本与本机不兼容，请将两台设备都更新到最新版本。'**
+  String get lanProtocolUnsupported;
+
+  /// No description provided for @lanTargetBusy.
+  ///
+  /// In zh, this message translates to:
+  /// **'接收端文件夹正在被其它任务写入，请稍后重试。'**
+  String get lanTargetBusy;
+
+  /// No description provided for @lanDiskFull.
+  ///
+  /// In zh, this message translates to:
+  /// **'接收端存储空间不足，文件未写入。'**
+  String get lanDiskFull;
+
+  /// No description provided for @lanVerifyFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件 MD5 校验未通过，未写入同步快照。'**
+  String get lanVerifyFailed;
+
+  /// No description provided for @lanPathNotFound.
+  ///
+  /// In zh, this message translates to:
+  /// **'目标文件夹不存在或路径不合法，请重新选择。'**
+  String get lanPathNotFound;
 }
 
 class _AppLocalizationsDelegate

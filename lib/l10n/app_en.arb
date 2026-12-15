@@ -1146,5 +1146,90 @@
         "type": "String"
       }
     }
-  }
+  },
+  "lanSectionTitle": "LAN",
+  "lanEnableTitle": "Allow LAN device connections",
+  "lanEnableHint": "When off, this device neither advertises nor accepts connections; tasks will report that the device cannot be found.",
+  "lanNameTitle": "Device name",
+  "lanNameHint": "The name other devices see on the LAN",
+  "lanNameEditTitle": "Edit device name",
+  "lanNameLabel": "Device name",
+  "lanNameInvalid": "Name is required and must be at most 40 characters",
+  "lanNameResetHint": "Leave empty to restore the default name",
+  "lanPairingCodeTitle": "Pairing code",
+  "lanPairingCodeHint": "Peers must enter this 8-character letter/digit code to connect",
+  "lanPairingCodeSecurityHint": "Any device that knows this code can read, write and delete files inside the shared folder",
+  "lanShowPairingCode": "Show pairing code",
+  "lanHidePairingCode": "Hide pairing code",
+  "lanCopyPairingCode": "Copy pairing code",
+  "lanPairingCodeCopied": "Pairing code copied",
+  "lanRegeneratePairingCode": "Regenerate pairing code",
+  "lanRegenerateConfirm": "After regenerating, every task using the old code must be updated in the task editor. Continue?",
+  "lanPairingCodeEditTitle": "Set pairing code",
+  "lanPairingCodeInvalid": "Pairing code must be 8 letters or digits",
+  "lanPairingCodeWeak": "This code is weak; consider using a random one",
+  "lanPairingCodeCustomHint": "8 letters or digits, case-insensitive",
+  "lanReceiveRootTitle": "Receive root folder",
+  "lanReceiveRootHint": "Peers can only browse and write inside this folder",
+  "lanReceiveRootPickTitle": "Select receive root folder",
+  "lanReceiveRootEmpty": "Receive folder is required",
+  "lanStatusTitle": "Status",
+  "lanStatusListening": "Receiving · port {port} · fingerprint {fingerprint}",
+  "@lanStatusListening": {
+    "placeholders": {
+      "port": {
+        "type": "int"
+      },
+      "fingerprint": {
+        "type": "String"
+      }
+    }
+  },
+  "lanStatusStopped": "Not receiving",
+  "lanStatusError": "Failed to start: {error}",
+  "@lanStatusError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "deviceGroupLanOnline": "LAN devices (online)",
+  "deviceGroupLanSaved": "LAN devices (saved)",
+  "lanDeviceOffline": "Offline",
+  "lanPairingCodeLabel": "Receiver pairing code",
+  "lanPairingCodeRequired": "Enter the receiver pairing code",
+  "lanPairingCodeHelper": "Find it in Settings → LAN on the receiver; 8 letters or digits",
+  "lanTargetPathHelper": "Tap to load folders from the LAN device and pick one",
+  "lanDeviceNotFound": "LAN device “{name}” was not found. Make sure both devices are on the same network and this app is open on the receiver (Settings → LAN → Allow LAN device connections).",
+  "@lanDeviceNotFound": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "lanDeviceIdentityChanged": "A device named “{name}” was found, but its identity changed (possibly reinstalled or replaced). Please pick the target device again in the task editor.",
+  "@lanDeviceIdentityChanged": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "lanPairingFailed": "The receiver pairing code is incorrect or was regenerated. Update the receiver pairing code in the task editor.",
+  "lanPairingLocked": "Too many pairing attempts. Try again in {seconds} seconds.",
+  "@lanPairingLocked": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "lanTlsMismatch": "The device certificate no longer matches the saved record. If the receiver was reinstalled, pick the device again.",
+  "lanProtocolUnsupported": "The receiver version is incompatible. Update both devices to the latest version.",
+  "lanTargetBusy": "The folder on the receiver is being written by another task. Try again later.",
+  "lanDiskFull": "The receiver is out of storage; the file was not written.",
+  "lanVerifyFailed": "File MD5 verification failed; the sync snapshot was not updated.",
+  "lanPathNotFound": "The target folder does not exist or the path is invalid. Pick it again."
 }
