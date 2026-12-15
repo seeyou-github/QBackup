@@ -10,6 +10,18 @@ import 'package:qbackup/domain/services/remote_service.dart';
 
 import '../../support/fake_remote_service.dart';
 
+class _LanMissingService extends _StoreService {
+  @override
+  Future<TransferHandle> download(
+    RemoteConfig cfg,
+    String remotePath,
+    String localPath, {
+    void Function(int doneBytes)? onProgress,
+  }) async {
+    throw const AppError(AppErrorCategory.config, code: 'lan.path.notFound');
+  }
+}
+
 class _StoreService extends FakeRemoteService {
   final Map<String, List<int>> files = {};
   final List<({String from, String to})> moves = [];
@@ -121,6 +133,25 @@ void main() {
   test('读不到快照 → snapshot.notFound（不是 null、不是空快照）', () async {
     await expectLater(
       store.load(),
+      throwsA(
+        isA<AppError>().having(
+          (error) => error.code,
+          'code',
+          'snapshot.notFound',
+        ),
+      ),
+    );
+  });
+
+  test('LAN 远端返回 path.notFound 也归一成 snapshot.notFound', () async {
+    final lanStore = SyncSnapshotStore(
+      service: _LanMissingService(),
+      remote: _remote,
+      remoteRoot: 'Test',
+      move: (cfg, from, to) async {},
+    );
+    await expectLater(
+      lanStore.load(),
       throwsA(
         isA<AppError>().having(
           (error) => error.code,
