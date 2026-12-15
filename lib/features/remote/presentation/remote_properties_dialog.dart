@@ -44,6 +44,9 @@ class RemotePropertiesDialog extends ConsumerStatefulWidget {
 class _RemotePropertiesDialogState
     extends ConsumerState<RemotePropertiesDialog> {
   RemoteFolderStats? _stats;
+
+  /// 统计中的实时进度（已扫描目录数、已发现文件数）。
+  RemoteFolderStats? _progress;
   String? _statsError;
 
   bool get _isFolder => widget.entry.isDirectory;
@@ -61,9 +64,16 @@ class _RemotePropertiesDialogState
         widget.remote,
         widget.entry.path,
         isCancelled: () => !mounted,
+        onProgress: (progress) {
+          if (!mounted) return;
+          setState(() => _progress = progress);
+        },
       );
       if (!mounted) return;
-      setState(() => _stats = stats);
+      setState(() {
+        _stats = stats;
+        _progress = null;
+      });
     } on Object catch (error, stack) {
       AppLogger.instance.exception(
         'remote',
@@ -153,7 +163,13 @@ class _RemotePropertiesDialogState
 
   String _containsText(AppLocalizations l10n, RemoteFolderStats? stats) {
     if (stats == null) {
-      return _statsError == null ? l10n.propertiesCalculating : '—';
+      if (_statsError != null) return '—';
+      final progress = _progress;
+      if (progress == null) return l10n.propertiesCalculating;
+      return l10n.propertiesCalculatingProgress(
+        progress.scannedFolders,
+        progress.files,
+      );
     }
     return l10n.propertiesContainsValue(stats.files, stats.folders);
   }

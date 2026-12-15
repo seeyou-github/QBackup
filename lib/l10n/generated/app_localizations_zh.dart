@@ -1086,6 +1086,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get propertiesCalculating => '正在统计…';
 
   @override
+  String propertiesCalculatingProgress(int folders, int files) {
+    return '正在统计…（已扫描 $folders 个文件夹，$files 个文件）';
+  }
+
+  @override
   String get propertiesStatsFailed => '文件夹统计失败';
 
   @override

@@ -685,6 +685,17 @@
   "propertiesCreated": "创建时间",
   "propertiesModified": "修改时间",
   "propertiesCalculating": "正在统计…",
+  "propertiesCalculatingProgress": "正在统计…（已扫描 {folders} 个文件夹，{files} 个文件）",
+  "@propertiesCalculatingProgress": {
+    "placeholders": {
+      "folders": {
+        "type": "int"
+      },
+      "files": {
+        "type": "int"
+      }
+    }
+  },
   "propertiesStatsFailed": "文件夹统计失败",
   "propertiesContainsValue": "{files} 个文件，{folders} 个文件夹",
   "@propertiesContainsValue": {

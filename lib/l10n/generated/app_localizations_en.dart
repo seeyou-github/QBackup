@@ -1111,6 +1111,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get propertiesCalculating => 'Calculating…';
 
   @override
+  String propertiesCalculatingProgress(int folders, int files) {
+    return 'Calculating… ($folders folders, $files files scanned)';
+  }
+
+  @override
   String get propertiesStatsFailed => 'Failed to calculate folder size';
 
   @override

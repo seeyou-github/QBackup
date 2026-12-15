@@ -685,6 +685,17 @@
   "propertiesCreated": "Created",
   "propertiesModified": "Modified",
   "propertiesCalculating": "Calculating…",
+  "propertiesCalculatingProgress": "Calculating… ({folders} folders, {files} files scanned)",
+  "@propertiesCalculatingProgress": {
+    "placeholders": {
+      "folders": {
+        "type": "int"
+      },
+      "files": {
+        "type": "int"
+      }
+    }
+  },
   "propertiesStatsFailed": "Failed to calculate folder size",
   "propertiesContainsValue": "{files} files, {folders} folders",
   "@propertiesContainsValue": {

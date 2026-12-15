@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
@@ -15,6 +17,28 @@ RemoteConfig _remote() => RemoteConfig(
     username: 'alice',
   ),
 );
+
+/// 可给指定目录的 list 装闸门的假远端：用来观察并发请求数与实时进度。
+class _GatedService extends FakeRemoteService {
+  final Map<String, Completer<void>> gates = {};
+  final List<String> started = [];
+  int inFlight = 0;
+  int maxInFlight = 0;
+
+  @override
+  Future<List<RemoteEntry>> list(RemoteConfig cfg, String path) async {
+    started.add(path);
+    inFlight++;
+    if (inFlight > maxInFlight) maxInFlight = inFlight;
+    try {
+      final gate = gates[path];
+      if (gate != null) await gate.future;
+      return await super.list(cfg, path);
+    } finally {
+      inFlight--;
+    }
+  }
+}
 
 void main() {
   late FakeRemoteService service;
@@ -89,5 +113,47 @@ void main() {
     expect(stats.files, 1);
     expect(stats.bytes, 100);
     expect(service.listCalls, hasLength(1));
+  });
+
+  test('同一层目录并发拉取，并按目录回调实时进度', () async {
+    final gated = _GatedService();
+    gated.seed('r1', 'Photos', [
+      for (var i = 0; i < 4; i++)
+        RemoteEntry(path: 'Photos/d$i', isDirectory: true),
+    ]);
+    for (var i = 0; i < 4; i++) {
+      gated.seed('r1', 'Photos/d$i', [
+        RemoteEntry(path: 'Photos/d$i/f.txt', isDirectory: false, size: 10),
+      ]);
+      gated.gates['Photos/d$i'] = Completer<void>();
+    }
+
+    final progress = <RemoteFolderStats>[];
+    final future = collectRemoteFolderStats(
+      gated,
+      _remote(),
+      'Photos',
+      concurrency: 3,
+      onProgress: progress.add,
+    );
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+
+    // 根目录列完，同一批最多 3 个子目录同时在途。
+    expect(gated.started.where((path) => path != 'Photos'), hasLength(3));
+    expect(gated.maxInFlight, 3);
+
+    for (final gate in gated.gates.values) {
+      gate.complete();
+    }
+    final stats = await future;
+
+    expect(stats.files, 4);
+    expect(stats.folders, 4);
+    expect(stats.bytes, 40);
+    expect(stats.scannedFolders, 5);
+    expect(progress, hasLength(5));
+    expect(progress.last.scannedFolders, 5);
+    expect(progress.last.files, 4);
   });
 }

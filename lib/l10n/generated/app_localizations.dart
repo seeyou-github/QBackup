@@ -2048,6 +2048,12 @@ abstract class AppLocalizations {
   /// **'正在统计…'**
   String get propertiesCalculating;
 
+  /// No description provided for @propertiesCalculatingProgress.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在统计…（已扫描 {folders} 个文件夹，{files} 个文件）'**
+  String propertiesCalculatingProgress(int folders, int files);
+
   /// No description provided for @propertiesStatsFailed.
   ///
   /// In zh, this message translates to:
