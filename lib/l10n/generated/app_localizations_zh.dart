@@ -10,7 +10,7 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
-  String get appTitle => 'QBackup';
+  String get appTitle => 'Backup';
 
   @override
   String get navTasks => '同步';

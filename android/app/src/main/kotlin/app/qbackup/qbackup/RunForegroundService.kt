@@ -139,7 +139,7 @@ class RunForegroundService : Service() {
             },
             flags
         )
-        val title = if (taskName.isEmpty()) "QBackup" else "QBackup · $taskName"
+        val title = if (taskName.isEmpty()) "Backup" else "Backup · $taskName"
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentTitle(title)
