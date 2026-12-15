@@ -190,6 +190,9 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
               'taskId': task.id,
               'name': task.name,
             });
+            // 进入详情页即清掉执行按钮下方的结果文字；详情页本身也会再清一次
+            // （覆盖通过其它路由直接进入的情况）。
+            ref.read(taskRunResultsProvider.notifier).clear(task.id);
             context.push('/compress/detail', extra: task);
           },
           child: AnimatedContainer(

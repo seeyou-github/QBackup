@@ -435,6 +435,38 @@ void main() {
     );
   });
 
+  testWidgets('进入任务详情页后清掉执行按钮下方的结果文字', (tester) async {
+    final record = RunRecord(
+      id: 'r1',
+      taskId: 'a',
+      status: RunStatus.success,
+      phase: RunPhase.finalize,
+      startedAt: DateTime.utc(2026, 12, 1),
+      plannedFiles: 1,
+      doneFiles: 1,
+      doneBytes: 100,
+    );
+    final run = _FakeRunController(view: RunViewState(record: record));
+
+    await tester.pumpWidget(
+      _routerApp(service: FakeTaskService([_task('a')]), runController: run),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('执行'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('task-result-a')), findsOneWidget);
+
+    // 点卡片空白区进入任务详情（差异页），结果文字随之清除。
+    await tester.tap(find.text('a'));
+    await tester.pumpAndSettle();
+    expect(find.text('diff-page'), findsOneWidget);
+
+    Navigator.of(tester.element(find.text('diff-page'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('task-result-a')), findsNothing);
+  });
+
   testWidgets('执行失败时显示红色错误码', (tester) async {
     final record = RunRecord(
       id: 'r1',

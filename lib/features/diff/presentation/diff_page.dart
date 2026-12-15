@@ -20,6 +20,7 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../common/go_to_progress.dart';
 import '../../common/reveal_folder.dart';
 import '../../common/task_run.dart';
+import '../../tasks/application/task_run_result.dart';
 import '../../progress/application/task_queue_controller.dart';
 import '../../remote/application/remote_browser.dart';
 import '../application/compress_diff_controller.dart';
@@ -36,6 +37,17 @@ class DiffPage extends ConsumerStatefulWidget {
 }
 
 class _DiffPageState extends ConsumerState<DiffPage> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // 同步任务点卡片即进差异页（任务详情）：进入后清掉卡片执行按钮下方的
+      // 任何结果提示（成功/失败/取消等），返回列表不再挂着旧文字。
+      ref.read(taskRunResultsProvider.notifier).clear(widget.task.id);
+    });
+  }
+
   Future<void> _start() async {
     AppLogger.instance.info('ui', 'diff.start', {
       'taskId': widget.task.id,

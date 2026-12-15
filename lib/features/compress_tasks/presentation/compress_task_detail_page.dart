@@ -14,6 +14,7 @@ import '../../../domain/planning/compress_task_planner.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../common/reveal_folder.dart';
 import '../../common/zip_password_gate.dart';
+import '../../tasks/application/task_run_result.dart';
 import '../application/compress_task_detail_controller.dart';
 
 /// 压缩任务详情：先比对，再决定压什么。
@@ -56,6 +57,9 @@ class _CompressTaskDetailPageState
   }
 
   Future<void> _init() async {
+    if (!mounted) return;
+    // 进入详情页就清掉卡片执行按钮下方的结论文字：回到列表时不再挂着旧提示。
+    ref.read(taskRunResultsProvider.notifier).clear(widget.task.id);
     final injected = widget.controller;
     if (injected != null) {
       injected.addListener(() {

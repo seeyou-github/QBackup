@@ -237,6 +237,36 @@ void main() {
     expect(find.textContaining('执行成功'), findsOneWidget);
   });
 
+  testWidgets('进入详情页后清掉执行按钮下方的结果文字', (tester) async {
+    final service = FakeTaskService([_compressTask('c1')]);
+    final runs = _FakeRunner(
+      (self, task) =>
+          const TaskRunResult(outcome: TaskRunOutcome.success, bytes: 300),
+    );
+    final queue = FakeTaskQueueController(
+      onEnqueue: (task) => runs.run(task),
+      onCancel: runs.cancel,
+    );
+    final router = await _pump(
+      tester,
+      service: service,
+      runs: runs,
+      queue: queue,
+    );
+
+    await tester.tap(find.byKey(const Key('compress-task-run-c1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('compress-task-result-c1')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('compress-task-card-c1')));
+    await tester.pumpAndSettle();
+    expect(find.text('detail:压缩任务'), findsOneWidget);
+
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('compress-task-result-c1')), findsNothing);
+  });
+
   testWidgets('队列空闲：配置压缩密码的任务直接入队，不立即弹口令框', (tester) async {
     final service = FakeTaskService([_encryptedCompressTask('c1')]);
     final queue = FakeTaskQueueController(onEnqueue: (_) async => null);

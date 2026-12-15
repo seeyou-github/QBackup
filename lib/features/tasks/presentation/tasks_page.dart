@@ -121,6 +121,8 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
       'taskId': task.id,
       'name': task.name,
     });
+    // 进入任务详情（差异页）即清掉执行按钮下方的结果提示文字。
+    ref.read(taskRunResultsProvider.notifier).clear(task.id);
     context.push('/tasks/diff', extra: task);
   }
 
