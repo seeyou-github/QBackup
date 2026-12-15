@@ -36,9 +36,21 @@ class _FakeExecutor implements TaskQueueExecutor {
   /// 给某条任务装一道闸门：execute 会停在这里，直到测试放行。
   final Map<String, Completer<void>> gates = {};
 
+  /// 下一条 execute / resume 故意抛的错（只抛一次）。
+  Object? executeError;
+  Object? resumeError;
+
+  /// 给 abandonPaused 装闸门，观察取消暂停项的异步清理窗口。
+  Completer<void>? abandonGate;
+
   @override
   Future<TaskRunResult?> execute(TaskQueueItem item) async {
     executed.add(item.taskId);
+    final error = executeError;
+    if (error != null) {
+      executeError = null;
+      throw error;
+    }
     final gate = gates.remove(item.taskId);
     if (gate != null) await gate.future;
     return results[item.taskId] ??
@@ -48,6 +60,11 @@ class _FakeExecutor implements TaskQueueExecutor {
   @override
   Future<TaskRunResult?> resume(TaskQueueItem item) async {
     resumed.add(item.taskId);
+    final error = resumeError;
+    if (error != null) {
+      resumeError = null;
+      throw error;
+    }
     return results[item.taskId] ??
         const TaskRunResult(outcome: TaskRunOutcome.success);
   }
@@ -59,8 +76,11 @@ class _FakeExecutor implements TaskQueueExecutor {
   void cancel(TaskQueueItem item) => cancelled.add(item.taskId);
 
   @override
-  Future<void> abandonPaused(TaskQueueItem item) async =>
-      abandoned.add(item.taskId);
+  Future<void> abandonPaused(TaskQueueItem item) async {
+    abandoned.add(item.taskId);
+    final gate = abandonGate;
+    if (gate != null) await gate.future;
+  }
 }
 
 void main() {
@@ -261,6 +281,62 @@ void main() {
     gate.complete();
     await first;
     expect(executor.executed, ['a']);
+  });
+
+  test('执行器抛错：按失败收尾并继续下一个，不把队列卡死', () async {
+    executor.executeError = StateError('boom');
+
+    final failed = await queue().enqueue(_task('a'));
+    final next = await queue().enqueue(_task('b'));
+
+    expect(failed?.outcome, TaskRunOutcome.failure);
+    expect(next?.outcome, TaskRunOutcome.success);
+    expect(executor.executed, ['a', 'b']);
+    expect(snapshot().items, isEmpty);
+  });
+
+  test('继续时执行器抛错：按失败出队，后面的照常跑', () async {
+    executor.results['a'] = const TaskRunResult(outcome: TaskRunOutcome.paused);
+    final first = queue().enqueue(_task('a'));
+    await settle();
+    final next = queue().enqueue(_task('b'));
+
+    executor.resumeError = StateError('boom');
+    final result = await queue().enqueue(_task('a'));
+
+    expect(result?.outcome, TaskRunOutcome.failure);
+    await first;
+    await next;
+    expect(executor.executed, ['a', 'b']);
+    expect(snapshot().items, isEmpty);
+  });
+
+  test('丢弃暂停项期间再点继续/执行：不会重新拉起旧项，也不会并发', () async {
+    executor.results['a'] = const TaskRunResult(outcome: TaskRunOutcome.paused);
+    final gate = Completer<void>();
+    executor.abandonGate = gate;
+    final dropped = queue().enqueue(_task('a'));
+    await settle();
+    final next = queue().enqueue(_task('b'));
+
+    final cancelling = queue().cancelActive();
+    // 同步移出：队首立刻不再是暂停项，此时点继续没有可继续的对象。
+    expect(snapshot().items.any((item) => item.taskId == 'a'), isFalse);
+    await queue().resumeActive();
+    // 取消还没清理完时又点执行：新入队的任务要等旧记录清理完才开始。
+    final again = queue().enqueue(_task('a'));
+    await settle();
+    expect(executor.resumed, isEmpty);
+    expect(executor.executed, ['a']);
+
+    gate.complete();
+    await cancelling;
+    expect(await dropped, isNull);
+    await next;
+    await again;
+    expect(executor.resumed, isEmpty);
+    expect(executor.executed, ['a', 'b', 'a']);
+    expect(snapshot().items, isEmpty);
   });
 
   test('任务已被删除：按取消收尾，队列继续', () async {

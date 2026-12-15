@@ -26,7 +26,7 @@ class TaskQueueItem {
     required this.taskName,
     required this.mode,
     required this.direction,
-    this.password,
+    this.requestPassword,
     this.resumeRunId,
     this.status = TaskQueueStatus.waiting,
   });
@@ -39,8 +39,10 @@ class TaskQueueItem {
   /// 同步方向：等待列表里用来显示「上传 / 下载 / 同步」类标签。
   final SyncDirection direction;
 
-  /// 加密压缩任务在入队时拿到的口令；只在内存里活着。
-  final String? password;
+  /// 加密压缩任务按需索取口令的回调：真正要重建加密产物时才会被调用。
+  ///
+  /// 入队时不弹框、也不保存明文；队列不持久化，进程退出即丢。
+  final Future<String?> Function()? requestPassword;
 
   /// 继续某一次暂停 / 中断时带上原运行 id；为空表示新起一轮。
   final String? resumeRunId;
@@ -55,7 +57,7 @@ class TaskQueueItem {
     taskName: taskName,
     mode: mode,
     direction: direction,
-    password: password,
+    requestPassword: requestPassword,
     resumeRunId: resumeRunId,
     status: status ?? this.status,
   );
@@ -117,29 +119,29 @@ class _DefaultTaskQueueExecutor implements TaskQueueExecutor {
 
   @override
   Future<TaskRunResult?> execute(TaskQueueItem item) async {
-    final task = await ref.read(taskRepositoryProvider).findById(item.taskId);
-    if (task == null) {
-      return const TaskRunResult(
-        outcome: TaskRunOutcome.cancelled,
-        code: 'task.notFound',
-      );
-    }
-    final results = ref.read(taskRunResultsProvider.notifier)..clear(task.id);
     try {
+      final task = await ref.read(taskRepositoryProvider).findById(item.taskId);
+      if (task == null) {
+        return const TaskRunResult(
+          outcome: TaskRunOutcome.cancelled,
+          code: 'task.notFound',
+        );
+      }
+      final results = ref.read(taskRunResultsProvider.notifier)..clear(task.id);
       final TaskRunResult? result;
       if (task.mode == TransferMode.compress) {
         result = await ref
             .read(compressTaskRunnerProvider.notifier)
-            .run(task, requestPassword: () async => item.password);
+            .run(task, requestPassword: item.requestPassword);
       } else {
         final controller = ref.read(runControllerProvider.notifier);
         final record = item.resumeRunId == null
             ? null
             : await ref.read(runRepositoryProvider).find(item.resumeRunId!);
         if (record != null) {
-          await controller.resume(task, record, password: item.password);
+          await controller.resume(task, record);
         } else {
-          await controller.start(task, password: item.password);
+          await controller.start(task);
         }
         result = _resultOf(ref.read(runControllerProvider), task.id);
       }
@@ -147,13 +149,13 @@ class _DefaultTaskQueueExecutor implements TaskQueueExecutor {
       return result;
     } on Object catch (error, stack) {
       AppLogger.instance.exception('queue', 'task.failed', error, stack, {
-        'taskId': task.id,
+        'taskId': item.taskId,
       });
       final result = TaskRunResult(
         outcome: TaskRunOutcome.failure,
         code: error is AppError ? error.code : 'run.failed',
       );
-      results.record(task.id, result);
+      ref.read(taskRunResultsProvider.notifier).record(item.taskId, result);
       return result;
     }
   }
@@ -167,10 +169,13 @@ class _DefaultTaskQueueExecutor implements TaskQueueExecutor {
         code: 'task.notFound',
       );
     }
+    final results = ref.read(taskRunResultsProvider.notifier);
     if (task.mode == TransferMode.compress) {
-      return ref
+      final result = await ref
           .read(compressTaskRunnerProvider.notifier)
-          .resume(requestPassword: () async => item.password);
+          .resume(requestPassword: item.requestPassword);
+      if (result != null) results.record(task.id, result);
+      return result;
     }
     final record = ref.read(runControllerProvider).record;
     if (record == null) {
@@ -179,10 +184,10 @@ class _DefaultTaskQueueExecutor implements TaskQueueExecutor {
         code: 'run.notFound',
       );
     }
-    await ref
-        .read(runControllerProvider.notifier)
-        .resume(task, record, password: item.password);
-    return _resultOf(ref.read(runControllerProvider), task.id);
+    await ref.read(runControllerProvider.notifier).resume(task, record);
+    final result = _resultOf(ref.read(runControllerProvider), task.id);
+    if (result != null) results.record(task.id, result);
+    return result;
   }
 
   @override
@@ -279,7 +284,10 @@ class TaskQueueController extends Notifier<TaskQueueState> {
   ///
   /// 这条任务暂停在队首时（用户暂停后从任意入口再点「执行」），原地继续——
   /// 再排一条重复项只会让它永远卡在暂停态。
-  Future<TaskRunResult?> enqueue(Task task, {String? password}) {
+  Future<TaskRunResult?> enqueue(
+    Task task, {
+    Future<String?> Function()? requestPassword,
+  }) {
     final existing = state.itemOfTask(task.id);
     if (existing != null) {
       if (existing.id == state.active?.id &&
@@ -296,7 +304,7 @@ class TaskQueueController extends Notifier<TaskQueueState> {
         taskName: task.name,
         mode: task.mode,
         direction: task.direction,
-        password: password,
+        requestPassword: requestPassword,
       ),
     );
   }
@@ -308,7 +316,7 @@ class TaskQueueController extends Notifier<TaskQueueState> {
   Future<TaskRunResult?> enqueueResume(
     Task task,
     RunRecord record, {
-    String? password,
+    Future<String?> Function()? requestPassword,
   }) {
     final existing = state.itemOfTask(task.id);
     if (existing != null) {
@@ -325,7 +333,7 @@ class TaskQueueController extends Notifier<TaskQueueState> {
         taskName: task.name,
         mode: task.mode,
         direction: task.direction,
-        password: password,
+        requestPassword: requestPassword,
         resumeRunId: record.id,
       ),
     );
@@ -383,14 +391,21 @@ class TaskQueueController extends Notifier<TaskQueueState> {
       return;
     }
     if (item.status != TaskQueueStatus.paused) return;
+    // 先同步把暂停项移出队列，并占住推进权：await 清理记录期间用户再点
+    // 「继续」或卡片「执行」时，这一项已经不在队首，不会被重新跑起来；
+    // 新入队的任务也要等旧记录标记完取消再开始，避免两条同时动同一任务。
+    _finish(item, null);
+    final wasPumping = _pumping;
+    _pumping = true;
     try {
       await _executor.abandonPaused(item);
     } on Object catch (error, stack) {
       AppLogger.instance.exception('queue', 'abandonFailed', error, stack, {
         'taskId': item.taskId,
       });
+    } finally {
+      _pumping = wasPumping;
     }
-    _finish(item, null);
     unawaited(_pump());
   }
 
@@ -414,12 +429,29 @@ class TaskQueueController extends Notifier<TaskQueueState> {
 
   /// 把暂停在队首的一项重新跑起来；结果返回给「继续」的发起方。
   Future<TaskRunResult?> _resume(TaskQueueItem item) async {
-    if (item.status != TaskQueueStatus.paused || _pumping) return null;
+    final active = state.active;
+    if (active == null ||
+        active.id != item.id ||
+        active.status != TaskQueueStatus.paused ||
+        _pumping) {
+      return null;
+    }
     _pumping = true;
     var continueQueue = false;
     try {
       _replace(item, TaskQueueStatus.running);
-      final result = await _executor.resume(item);
+      TaskRunResult? result;
+      try {
+        result = await _executor.resume(item);
+      } on Object catch (error, stack) {
+        // 执行器抛错也必须把这一项收尾并让队列继续跑：卡在 running 会让
+        // 后面排队的任务永远等不到。
+        AppLogger.instance.exception('queue', 'resumeFailed', error, stack, {
+          'taskId': item.taskId,
+        });
+        result = _failureOf(error);
+        _recordResult(item.taskId, result);
+      }
       if (result?.outcome == TaskRunOutcome.paused) {
         // 又暂停了一次：队列继续被它占着。
         _replace(item, TaskQueueStatus.paused);
@@ -434,6 +466,19 @@ class TaskQueueController extends Notifier<TaskQueueState> {
     }
   }
 
+  TaskRunResult _failureOf(Object error) => TaskRunResult(
+    outcome: TaskRunOutcome.failure,
+    code: error is AppError ? error.code : 'run.failed',
+  );
+
+  void _recordResult(String taskId, TaskRunResult result) {
+    try {
+      ref.read(taskRunResultsProvider.notifier).record(taskId, result);
+    } on Object {
+      // 容器已销毁（退出中）：不再写界面状态。
+    }
+  }
+
   Future<void> _pump() async {
     if (_pumping) return;
     _pumping = true;
@@ -444,7 +489,18 @@ class TaskQueueController extends Notifier<TaskQueueState> {
         if (head.status == TaskQueueStatus.paused) break;
         if (head.status != TaskQueueStatus.waiting) break;
         _replace(head, TaskQueueStatus.running);
-        final result = await _executor.execute(head);
+        TaskRunResult? result;
+        try {
+          result = await _executor.execute(head);
+        } on Object catch (error, stack) {
+          // 执行器本身出错（自定义实现、或默认实现没包住的意外）也不能
+          // 让队首永远停在 running：按失败收尾后继续推进下一个。
+          AppLogger.instance.exception('queue', 'taskCrashed', error, stack, {
+            'taskId': head.taskId,
+          });
+          result = _failureOf(error);
+          _recordResult(head.taskId, result);
+        }
         if (result?.outcome == TaskRunOutcome.paused) {
           _replace(head, TaskQueueStatus.paused);
           break;

@@ -41,7 +41,8 @@ class _DiffPageState extends ConsumerState<DiffPage> {
       'mode': widget.task.mode.name,
     });
     // 交给任务队列：同一时刻只跑一个任务，排在后面等前一个结束。
-    unawaited(runTaskFromCard(context, ref, widget.task));
+    // 入队是同步的：先入队再跳进度页，不会出现「页面切走了任务还没交出去」。
+    enqueueTaskFromCard(ref, widget.task);
     // 详情页是压在「同步」分支上的子路由：先弹掉它再切到进度页，否则切回
     // 「同步」时又回到这张详情页（时序细节见 goToProgress）。
     unawaited(goToProgress(context));

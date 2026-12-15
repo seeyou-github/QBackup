@@ -89,7 +89,7 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
   /// [CompressTaskRunner]），不走老压缩管线：老管线按自己的口径把一级子文件夹
   /// 全压一遍，写的是另一份产物清单，压完再进详情页看到的还是「已变更」。
   Future<void> _run() async {
-    await runTaskFromCard(context, ref, task);
+    await runTaskFromCard(ref, task);
   }
 
   Future<void> _delete() async {

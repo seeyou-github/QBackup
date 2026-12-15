@@ -45,7 +45,10 @@ class FakeTaskQueueController extends TaskQueueController {
   TaskQueueState build() => initial;
 
   @override
-  Future<TaskRunResult?> enqueue(Task task, {String? password}) async {
+  Future<TaskRunResult?> enqueue(
+    Task task, {
+    Future<String?> Function()? requestPassword,
+  }) async {
     enqueued.add(task.id);
     return onEnqueue?.call(task);
   }
@@ -54,7 +57,7 @@ class FakeTaskQueueController extends TaskQueueController {
   Future<TaskRunResult?> enqueueResume(
     Task task,
     RunRecord record, {
-    String? password,
+    Future<String?> Function()? requestPassword,
   }) async {
     resumedTasks.add(task.id);
     return onEnqueue?.call(task);

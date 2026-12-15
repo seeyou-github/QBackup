@@ -19,6 +19,7 @@ import '../features/progress/presentation/progress_page.dart';
 import '../features/remote/presentation/remote_page.dart';
 import '../features/tasks/presentation/task_editor_page.dart';
 import '../features/tasks/presentation/tasks_page.dart';
+import '../core/navigation/root_navigator.dart';
 import 'log_navigator_observer.dart';
 import 'shell/app_shell.dart';
 
@@ -28,6 +29,8 @@ import 'shell/app_shell.dart';
 /// 只有这样它们才会渲染在外壳的右侧面板内，左侧导航栏保持可见；放在顶层会被
 /// 根 Navigator 整屏覆盖，桌面端看起来就是「二级页面挡住了左侧栏」。
 final GoRouter appRouter = GoRouter(
+  // 根导航器挂全局 key：口令框、提示框可以从页面之外按需弹出。
+  navigatorKey: rootNavigatorKey,
   // 启动直接进「压缩」分类：压缩是主流程，同步是它的补充。
   // Android 上「隐藏压缩页面」默认开启时，下面的 redirect 会立刻改道到「同步」。
   initialLocation: '/compress',

@@ -201,7 +201,6 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
     /// 唯一的差别是同步任务支持「继续」上次中断的运行，压缩没有续跑能力。
     Future<void> run() async {
       final outcome = await runTaskFromCard(
-        context,
         ref,
         task,
         latest: latest,

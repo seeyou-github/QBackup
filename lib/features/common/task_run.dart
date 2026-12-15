@@ -1,52 +1,63 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/format/byte_format.dart';
 import '../../core/logging/app_logger.dart';
+import '../../core/navigation/root_navigator.dart';
 import '../../domain/models/run_record.dart';
-import '../../domain/security/zip_password.dart';
 import '../../domain/models/task.dart';
 import '../../l10n/generated/app_localizations.dart';
-import '../compress_settings/presentation/password_prompt_dialog.dart';
 import '../progress/application/task_queue_controller.dart';
 import '../progress/application/run_controller.dart';
 import '../tasks/application/task_run_result.dart';
+import 'zip_password_gate.dart';
 
-/// 任务卡片上的「执行」：过口令门禁 → 入队；由队列保证一次只跑一个。
+/// 任务卡片上的「执行」：入队；由队列保证一次只跑一个。
 ///
 /// 压缩与同步两张卡片用同一套流程，差别只有「压缩要口令」「续跑只有直连
-/// 模式有」，所以收在这里，避免两边各写一份之后再走偏。
+/// 模式有」，所以收在这里，避免两边各写一遍之后再走偏。
+///
+/// 口令不在入队时问：加密压缩任务只有在比对完、确认这次真有加密产物要重建
+/// 时，才由执行器回调 [TaskQueueItem.requestPassword]，通过根导航器弹框。
+/// 没变动就不打扰，排队的任务也等真正轮到自己时才问。
 ///
 /// [latest] 是这条任务最近一次运行记录（续跑要它）；[allowResume] 为 true 且
 /// 上次是 interrupted / paused 时入队一个「继续」，否则一律新起一次运行。
 ///
-/// 返回本次的结论；返回 null 表示这次点击没有进入队列（同一任务已在队列里、
-/// 口令取消）。队列里排在前面时会等前面的任务跑完才返回。
+/// 返回本次的结论；返回 null 表示这次点击没有进入队列（同一任务已在队列里）
+/// 或者等待期间被从队列里取消。队列里排在前面时会等前面的任务跑完才返回。
 Future<TaskRunResult?> runTaskFromCard(
-  BuildContext context,
   WidgetRef ref,
   Task task, {
   RunRecord? latest,
   bool allowResume = false,
-}) async {
-  String? password;
-  final compress = task.compress;
-  if (task.mode == TransferMode.compress &&
-      compress != null &&
-      compress.hasEncryption) {
-    final spec = compress.password;
-    if (spec != null && spec.isValid) {
-      password = await PasswordPromptDialog.show(
-        context,
-        ZipPasswordGate(spec: spec),
-      );
-      // 口令明文只在这次调用栈里活着：取消就当没点过。
-      if (password == null) return null;
-    }
-  }
-  if (!context.mounted) return null;
+}) => _enqueueFromCard(ref, task, latest: latest, allowResume: allowResume);
 
+/// 入队后立即返回，不等任务跑完：差异页入队完就要跳进度页，不能卡在这里。
+void enqueueTaskFromCard(
+  WidgetRef ref,
+  Task task, {
+  RunRecord? latest,
+  bool allowResume = false,
+}) {
+  unawaited(
+    _enqueueFromCard(ref, task, latest: latest, allowResume: allowResume),
+  );
+}
+
+Future<TaskRunResult?> _enqueueFromCard(
+  WidgetRef ref,
+  Task task, {
+  RunRecord? latest,
+  bool allowResume = false,
+}) {
   final queue = ref.read(taskQueueProvider.notifier);
+  Future<String?> Function()? requestPassword;
+  if (task.mode == TransferMode.compress) {
+    requestPassword = () => _askZipPassword(task);
+  }
   final resume =
       allowResume &&
       (latest?.status == RunStatus.interrupted ||
@@ -57,16 +68,24 @@ Future<TaskRunResult?> runTaskFromCard(
       'runId': latest!.id,
       'status': latest.status.name,
     });
-    return queue.enqueueResume(task, latest, password: password);
+    return queue.enqueueResume(task, latest, requestPassword: requestPassword);
   }
   AppLogger.instance.info('ui', 'task.run', {
     'taskId': task.id,
     'name': task.name,
     'mode': task.mode.name,
     'direction': task.direction.name,
-    'encrypted': password != null,
+    'encrypted': task.compress?.hasEncryption ?? false,
   });
-  return queue.enqueue(task, password: password);
+  return queue.enqueue(task, requestPassword: requestPassword);
+}
+
+/// 按需弹口令框：用根导航器的 context，不依赖发起页面的生命周期。
+Future<String?> _askZipPassword(Task task) async {
+  final context = rootNavigatorKey.currentContext;
+  if (context == null || !context.mounted) return null;
+  final grant = await requestZipPassword(context, task);
+  return grant.granted ? grant.password : null;
 }
 
 /// 把运行收尾后的状态收敛成卡片上的一句话结论。
