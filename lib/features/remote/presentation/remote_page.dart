@@ -439,7 +439,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     final controller = ref.read(remoteBrowserProvider.notifier);
     final segments = PathUtils.segments(browser.path);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: Row(
         children: [
           Expanded(
