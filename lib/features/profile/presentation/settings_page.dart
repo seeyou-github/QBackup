@@ -16,6 +16,7 @@ import '../application/keep_deleted_controller.dart';
 import '../application/log_settings_controller.dart';
 import '../application/proxy_settings_controller.dart';
 import '../application/transfer_settings_controller.dart';
+import 'lan_settings_section.dart';
 
 /// 设置页（「我的 → 设置」）：外观、传输、日志、关于。
 ///
@@ -99,6 +100,7 @@ class SettingsPage extends ConsumerWidget {
                 ),
             ],
           ),
+          const LanSettingsSection(),
           SettingsSectionCard(
             title: l10n.transferSectionTitle,
             children: [
