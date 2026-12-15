@@ -1867,7 +1867,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanPairingCodeEditTitle => '设置配对码';
 
   @override
-  String get lanPairingCodeInvalid => '配对码必须是 8 位字母或数字';
+  String get lanPairingCodeInvalid => '配对码不能为空，且不超过 64 个字符';
 
   @override
   String get lanPairingCodeWeak => '配对码较弱，建议使用随机生成';
@@ -1919,7 +1919,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanPairingCodeRequired => '请输入接收端配对码';
 
   @override
-  String get lanPairingCodeHelper => '在接收端「设置 → 局域网」中查看；8 位字母或数字';
+  String get lanPairingCodeHelper => '在接收端「设置 → 局域网」中查看';
 
   @override
   String get lanTargetPathHelper => '点击获取局域网设备的文件夹列表并选择';

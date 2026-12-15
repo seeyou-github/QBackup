@@ -1166,7 +1166,7 @@
   "lanRegeneratePairingCode": "Regenerate pairing code",
   "lanRegenerateConfirm": "After regenerating, every task using the old code must be updated in the task editor. Continue?",
   "lanPairingCodeEditTitle": "Set pairing code",
-  "lanPairingCodeInvalid": "Pairing code must be 8 letters or digits",
+  "lanPairingCodeInvalid": "Pairing code is required and at most 64 characters",
   "lanPairingCodeWeak": "This code is weak; consider using a random one",
   "lanPairingCodeCustomHint": "8 letters or digits, case-insensitive",
   "lanReceiveRootTitle": "Receive root folder",
@@ -1199,7 +1199,7 @@
   "lanDeviceOffline": "Offline",
   "lanPairingCodeLabel": "Receiver pairing code",
   "lanPairingCodeRequired": "Enter the receiver pairing code",
-  "lanPairingCodeHelper": "Find it in Settings → LAN on the receiver; 8 letters or digits",
+  "lanPairingCodeHelper": "Find it in Settings → LAN on the receiver",
   "lanTargetPathHelper": "Tap to load folders from the LAN device and pick one",
   "lanDeviceNotFound": "LAN device “{name}” was not found. Make sure both devices are on the same network and this app is open on the receiver (Settings → LAN → Allow LAN device connections).",
   "@lanDeviceNotFound": {

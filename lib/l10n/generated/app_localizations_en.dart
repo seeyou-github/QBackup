@@ -1921,7 +1921,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lanPairingCodeInvalid =>
-      'Pairing code must be 8 letters or digits';
+      'Pairing code is required and at most 64 characters';
 
   @override
   String get lanPairingCodeWeak =>
@@ -1977,7 +1977,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lanPairingCodeHelper =>
-      'Find it in Settings → LAN on the receiver; 8 letters or digits';
+      'Find it in Settings → LAN on the receiver';
 
   @override
   String get lanTargetPathHelper =>

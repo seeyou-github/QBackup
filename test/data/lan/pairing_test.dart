@@ -19,12 +19,15 @@ void main() {
       expect(formatPairingCode('abcd23ef'), 'ABCD-23EF');
     });
 
-    test('非法长度或字符被拒绝', () {
+    test('自定义配对码可自由输入，空码与超长码被拒绝', () {
       expect(isValidPairingCode(''), isFalse);
-      expect(isValidPairingCode('1234567'), isFalse);
-      expect(isValidPairingCode('123456789'), isFalse);
-      expect(isValidPairingCode('1234567!'), isFalse);
-      expect(isValidPairingCode('配对码ABCD23'), isFalse);
+      expect(isValidPairingCode('  -  '), isFalse);
+      expect(isValidPairingCode('1234567'), isTrue);
+      expect(isValidPairingCode('123456789'), isTrue);
+      expect(isValidPairingCode('1234567!'), isTrue);
+      expect(isValidPairingCode('配对码ABCD23'), isTrue);
+      expect(isValidPairingCode(List.filled(64, 'A').join()), isTrue);
+      expect(isValidPairingCode(List.filled(65, 'A').join()), isFalse);
     });
 
     test('明显偏弱的自定义码会被提示', () {

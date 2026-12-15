@@ -1193,7 +1193,7 @@
   "lanRegeneratePairingCode": "重新生成配对码",
   "lanRegenerateConfirm": "重新生成后，所有使用旧配对码的任务都需要到任务编辑里更新配对码。确定继续？",
   "lanPairingCodeEditTitle": "设置配对码",
-  "lanPairingCodeInvalid": "配对码必须是 8 位字母或数字",
+  "lanPairingCodeInvalid": "配对码不能为空，且不超过 64 个字符",
   "lanPairingCodeWeak": "配对码较弱，建议使用随机生成",
   "lanPairingCodeCustomHint": "8 位字母或数字，不区分大小写",
   "lanReceiveRootTitle": "接收根目录",
@@ -1226,7 +1226,7 @@
   "lanDeviceOffline": "离线",
   "lanPairingCodeLabel": "接收端配对码",
   "lanPairingCodeRequired": "请输入接收端配对码",
-  "lanPairingCodeHelper": "在接收端「设置 → 局域网」中查看；8 位字母或数字",
+  "lanPairingCodeHelper": "在接收端「设置 → 局域网」中查看",
   "lanTargetPathHelper": "点击获取局域网设备的文件夹列表并选择",
   "lanDeviceNotFound": "未找到局域网设备“{name}”。请确认两台设备连接同一网络，并在接收端打开本应用（设置 → 局域网 → 允许局域网设备连接）。",
   "@lanDeviceNotFound": {

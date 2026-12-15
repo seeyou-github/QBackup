@@ -119,14 +119,14 @@ class LanSettingsController extends AsyncNotifier<LanSettings> {
         .setString(lanDeviceNameKey, name);
   }
 
-  /// 设置自定义配对码：必须是 8 位字母或数字（大小写不敏感）。
+  /// 设置自定义配对码：归一化后非空且不超过 64 个字符（大小写不敏感）。
   Future<void> setPairingCode(String raw) async {
     final code = normalizePairingCode(raw);
     if (!isValidPairingCode(code)) {
       throw const AppError(
         AppErrorCategory.config,
         code: 'lan.pairingCode.invalid',
-        message: '配对码必须是 8 位字母或数字',
+        message: '配对码不能为空，且不超过 64 个字符',
       );
     }
     final current = await _current();

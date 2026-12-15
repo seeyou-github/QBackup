@@ -3473,7 +3473,7 @@ abstract class AppLocalizations {
   /// No description provided for @lanPairingCodeInvalid.
   ///
   /// In zh, this message translates to:
-  /// **'配对码必须是 8 位字母或数字'**
+  /// **'配对码不能为空，且不超过 64 个字符'**
   String get lanPairingCodeInvalid;
 
   /// No description provided for @lanPairingCodeWeak.
@@ -3569,7 +3569,7 @@ abstract class AppLocalizations {
   /// No description provided for @lanPairingCodeHelper.
   ///
   /// In zh, this message translates to:
-  /// **'在接收端「设置 → 局域网」中查看；8 位字母或数字'**
+  /// **'在接收端「设置 → 局域网」中查看'**
   String get lanPairingCodeHelper;
 
   /// No description provided for @lanTargetPathHelper.

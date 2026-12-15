@@ -5,24 +5,32 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:pointycastle/export.dart';
 
-/// 配对码长度与字符集。
+/// 默认生成的配对码长度与字符集。
 const int lanPairingCodeLength = 8;
 
 /// 生成用的字符集：去掉容易看错的 `0/O/1/I`，共 32 个字符（8 位约 40 bit）。
 const String lanPairingCodeAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-/// 手动输入校验：8 位字母或数字（ASCII）。
+/// 自定义配对码最大长度（默认生成的仍是 8 位字母数字；用户可自由输入）。
+const int lanPairingCodeMaxLength = 64;
+
+/// 8 位字母数字码（弱码检测用）。
 final RegExp _pairingCodePattern = RegExp(r'^[A-Z0-9]{8}$');
 
 /// 把用户输入归一化成存储/比对形式：去掉空白与连字符并转大写。
 ///
-/// 输入框允许 `abcd-efgh` 这种带分隔的写法；内部一律用 8 位大写。
+/// 输入框允许 `abcd-efgh` 这种带分隔的写法；内部一律用大写。
 String normalizePairingCode(String raw) =>
     raw.replaceAll(RegExp(r'[\s\-]+'), '').toUpperCase();
 
-/// 是否是合法的 8 位字母+数字配对码（自动先归一化）。
-bool isValidPairingCode(String raw) =>
-    _pairingCodePattern.hasMatch(normalizePairingCode(raw));
+/// 是否是合法的配对码：归一化后非空且不超过 [lanPairingCodeMaxLength]。
+///
+/// 默认值仍是 8 位字母数字，但自定义时允许任意字符与长度（同一配对码在
+/// 收发两端按相同规则归一化后参与密钥派生）。
+bool isValidPairingCode(String raw) {
+  final code = normalizePairingCode(raw);
+  return code.isNotEmpty && code.length <= lanPairingCodeMaxLength;
+}
 
 /// 用安全随机数生成默认配对码。
 String generatePairingCode([Random? random]) {
