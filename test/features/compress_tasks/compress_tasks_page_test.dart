@@ -57,6 +57,20 @@ Task _encryptedCompressTask(String id) => _compressTask(id).copyWith(
   ),
 );
 
+/// 队列里已有任务在运行：新任务会进等待区，触发入队前口令校验。
+TaskQueueState _busyQueue() => const TaskQueueState(
+  items: [
+    TaskQueueItem(
+      id: 'q-running',
+      taskId: 'running-task',
+      taskName: 'running',
+      mode: TransferMode.direct,
+      direction: SyncDirection.localToRemoteSync,
+      status: TaskQueueStatus.running,
+    ),
+  ],
+);
+
 /// 假的压缩执行器：只验证「点了执行会启动」，以及卡片上「执行中…」/结论怎么显示。
 ///
 /// 真实实现会去扫目录、比对快照（见 compress_task_runner_test），页面测试
@@ -223,9 +237,27 @@ void main() {
     expect(find.textContaining('执行成功'), findsOneWidget);
   });
 
-  testWidgets('配置压缩密码：入队前一律弹口令框，取消就不入队', (tester) async {
+  testWidgets('队列空闲：配置压缩密码的任务直接入队，不立即弹口令框', (tester) async {
     final service = FakeTaskService([_encryptedCompressTask('c1')]);
     final queue = FakeTaskQueueController(onEnqueue: (_) async => null);
+    await _pump(tester, service: service, queue: queue);
+
+    await tester.tap(find.byKey(const Key('compress-task-run-c1')));
+    await tester.pumpAndSettle();
+
+    // 队列空闲会立即开始：保留按需口令逻辑，不在点击时立刻打扰。
+    expect(find.text('输入压缩密码'), findsNothing);
+    expect(queue.enqueued, ['c1']);
+    expect(queue.passwordRequests, hasLength(1));
+    expect(queue.passwordRequests.single, isNotNull);
+  });
+
+  testWidgets('队列已有任务：配置压缩密码的任务入队前先弹口令框，取消就不入队', (tester) async {
+    final service = FakeTaskService([_encryptedCompressTask('c1')]);
+    final queue = FakeTaskQueueController(
+      initial: _busyQueue(),
+      onEnqueue: (_) async => null,
+    );
     await _pump(tester, service: service, queue: queue);
 
     await tester.tap(find.byKey(const Key('compress-task-run-c1')));
@@ -248,9 +280,12 @@ void main() {
     );
   });
 
-  testWidgets('配置压缩密码：口令正确才入队，并把口令带进队列项', (tester) async {
+  testWidgets('队列已有任务：口令正确才入队，并把口令带进队列项', (tester) async {
     final service = FakeTaskService([_encryptedCompressTask('c1')]);
-    final queue = FakeTaskQueueController(onEnqueue: (_) async => null);
+    final queue = FakeTaskQueueController(
+      initial: _busyQueue(),
+      onEnqueue: (_) async => null,
+    );
     await _pump(tester, service: service, queue: queue);
 
     await tester.tap(find.byKey(const Key('compress-task-run-c1')));

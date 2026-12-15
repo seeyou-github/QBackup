@@ -19,10 +19,11 @@ import 'zip_password_gate.dart';
 /// 压缩与同步两张卡片用同一套流程，差别只有「压缩要口令」「续跑只有直连
 /// 模式有」，所以收在这里，避免两边各写一遍之后再走偏。
 ///
-/// 加密压缩任务（配置了压缩密码）**一律在入队前**弹口令框：用户取消就不入队，
-/// 校验通过才把口令带进队列项。口令只在队列内存里活着，执行器真正需要重建
-/// 加密产物时直接取这份口令，不会再弹第二次框；没变化的同步任务也更早拿到
-/// 明确反馈（取消即不排队）。
+/// 加密压缩任务（配置了压缩密码）分两种情况拿口令：
+/// - 队列里已有任务在跑 / 暂停（这条要进等待区）：入队前先弹口令框，取消就
+///   不排队；校验通过后把口令带进队列项，轮到它执行时直接取用、不再弹框。
+/// - 队列空闲（点下去立即开始）：不提前打扰，保留原来的按需逻辑——先扫描
+///   比对，确实有加密产物要重建时才由执行器经根导航器弹口令框。
 ///
 /// [latest] 是这条任务最近一次运行记录（续跑要它）；[allowResume] 为 true 且
 /// 上次是 interrupted / paused 时入队一个「继续」，否则一律新起一次运行。
@@ -79,22 +80,25 @@ Future<({Future<TaskRunResult?>? done})> _submitTask(
   RunRecord? latest,
   bool allowResume = false,
 }) async {
-  // 配置了压缩密码：入队前一律先输入口令，取消就不排队。
-  String? queuePassword;
-  if (task.mode == TransferMode.compress &&
-      (task.compress?.hasEncryption ?? false)) {
-    final host = context ?? rootNavigatorKey.currentContext;
-    if (host == null || !host.mounted) return (done: null);
-    final grant = await requestZipPassword(host, task);
-    if (!grant.granted) return (done: null);
-    queuePassword = grant.password;
-  }
-
   final queue = ref.read(taskQueueProvider.notifier);
   Future<String?> Function()? requestPassword;
   if (task.mode == TransferMode.compress) {
-    // 口令已经在入队前问过：执行器需要时直接拿这份，不再弹框。
-    requestPassword = () async => queuePassword;
+    // 队列里已有任务（运行中或暂停占着队首）：这条要先进等待区，配置了压缩
+    // 密码就先弹口令框，取消就不排队。队列空闲时会立即开始，不提前问——
+    // 保留按需逻辑，等扫描比对确认真有加密产物要重建时再由执行器弹框。
+    final queueBusy = ref.read(taskQueueProvider).hasActive;
+    if ((task.compress?.hasEncryption ?? false) && queueBusy) {
+      final host = context ?? rootNavigatorKey.currentContext;
+      if (host == null || !host.mounted) return (done: null);
+      final grant = await requestZipPassword(host, task);
+      if (!grant.granted) return (done: null);
+      final queuePassword = grant.password;
+      // 口令已经在入队前问过：轮到它时直接拿这份，不再弹第二次框。
+      requestPassword = () async => queuePassword;
+    } else {
+      // 立即执行：需要口令时再经根导航器弹框（不依赖发起页面的生命周期）。
+      requestPassword = () => _askZipPassword(task);
+    }
   }
   final resume =
       allowResume &&
@@ -118,6 +122,14 @@ Future<({Future<TaskRunResult?>? done})> _submitTask(
     'encrypted': task.compress?.hasEncryption ?? false,
   });
   return (done: queue.enqueue(task, requestPassword: requestPassword));
+}
+
+/// 按需弹口令框：用根导航器的 context，不依赖发起页面的生命周期。
+Future<String?> _askZipPassword(Task task) async {
+  final context = rootNavigatorKey.currentContext;
+  if (context == null || !context.mounted) return null;
+  final grant = await requestZipPassword(context, task);
+  return grant.granted ? grant.password : null;
 }
 
 /// 把运行收尾后的状态收敛成卡片上的一句话结论。
