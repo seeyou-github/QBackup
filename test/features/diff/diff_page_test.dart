@@ -566,6 +566,34 @@ void main() {
     expect(find.text('a.txt'), findsOneWidget);
   });
 
+  testWidgets('快照缺失可创建本地同步快照：确认后写入快照并重新扫描', (tester) async {
+    await write(tester, 'a.txt', 'abc');
+    service.seed('r1', 'backup', [
+      const RemoteEntry(path: 'backup/a.txt', isDirectory: false, size: 3),
+    ]);
+    await pumpPage(tester, _task(dir.path));
+
+    expect(find.text('创建本地同步快照'), findsOneWidget);
+    expect(snapshotFile().existsSync(), isFalse);
+
+    await tester.tap(find.text('创建本地同步快照'));
+    await tester.pumpAndSettle();
+    expect(find.text('需要确保远端和本地文件一致。'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('snapshot-create-local-confirm')));
+    await settleScan(
+      tester,
+      until: () =>
+          snapshotFile().existsSync() &&
+          find.text('创建本地同步快照').evaluate().isEmpty,
+      reason: '确认后没有创建本地同步快照并重新扫描',
+    );
+
+    expect(snapshotFile().existsSync(), isTrue);
+    expect(snapshotFile().readAsStringSync(), contains('a.txt'));
+    expect(find.text('创建本地同步快照'), findsNothing);
+  });
+
   testWidgets('refresh action recomputes the diff', (tester) async {
     await pumpPage(tester, _task(dir.path));
     expect(find.text('已是最新'), findsOneWidget);

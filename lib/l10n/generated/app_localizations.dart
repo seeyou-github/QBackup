@@ -1244,6 +1244,18 @@ abstract class AppLocalizations {
   /// **'以本地文件列表为基准接管目标端现有内容：不传输、不删除，只按大小与修改时间记账。随后差异页会把目标端多出来的文件列为待删除，确认后再执行。'**
   String get snapshotAdoptConfirm;
 
+  /// No description provided for @snapshotCreateLocalAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'创建本地同步快照'**
+  String get snapshotCreateLocalAction;
+
+  /// No description provided for @snapshotCreateLocalConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'需要确保远端和本地文件一致。'**
+  String get snapshotCreateLocalConfirm;
+
   /// No description provided for @diffRemotePathTitle.
   ///
   /// In zh, this message translates to:

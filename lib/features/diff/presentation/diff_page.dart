@@ -207,6 +207,51 @@ class _DiffPageState extends ConsumerState<DiffPage> {
     ref.invalidate(diffProvider(widget.task));
   }
 
+  /// 快照缺失时按「远端与本地文件一致」的前提，在本地创建同步快照。
+  ///
+  /// 复用接管逻辑：扫描源端文件（上传方向扫本地、下载方向扫远端），只记
+  /// 大小与修改时间作为基准，不传输也不删除。
+  Future<void> _createLocalSnapshot() async {
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.snapshotCreateLocalAction),
+        content: Text(l10n.snapshotCreateLocalConfirm),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            key: const Key('snapshot-create-local-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.alertOk),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await adoptTargetAsSnapshot(ref, widget.task);
+    } on Object catch (error, stack) {
+      AppLogger.instance.exception(
+        'ui',
+        'diff.snapshotMissing.createLocalFailed',
+        error,
+        stack,
+        {'taskId': widget.task.id},
+      );
+      if (!mounted) return;
+      await showAppAlert(
+        context,
+        error is AppError ? error.summary : error.toString(),
+      );
+      return;
+    }
+    ref.invalidate(diffProvider(widget.task));
+  }
+
   /// 用系统文件管理器打开本地目录；打不开就提示，不拦页面。
   Future<void> _openPath(String path) async {
     final l10n = AppLocalizations.of(context)!;
@@ -273,6 +318,8 @@ class _DiffPageState extends ConsumerState<DiffPage> {
             body: l10n.snapshotMissing,
             actionLabel: l10n.snapshotMissingAction,
             onAction: () => unawaited(_resolveSnapshotMissing()),
+            secondaryActionLabel: l10n.snapshotCreateLocalAction,
+            onSecondaryAction: () => unawaited(_createLocalSnapshot()),
           );
         }
         return EmptyState(

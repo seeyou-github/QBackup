@@ -327,6 +327,8 @@
   "snapshotMissingConfirm": "All files under the target folder will be deleted (the .qbackup snapshot folder is kept), then the sync restarts as if it were the first run. This cannot be undone.",
   "snapshotAdoptAction": "Adopt existing content as baseline",
   "snapshotAdoptConfirm": "Treat the files already on the target as the baseline: nothing is transferred or deleted, only size and modified time are recorded. The diff page will then list extra target files for deletion; review it before running.",
+  "snapshotCreateLocalAction": "Create local sync snapshot",
+  "snapshotCreateLocalConfirm": "Make sure the remote and local files are consistent.",
   "diffRemotePathTitle": "Remote path",
   "diffRemotePathDevice": "Device",
   "diffUpToDateTitle": "Up to date",

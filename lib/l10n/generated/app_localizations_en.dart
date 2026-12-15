@@ -645,6 +645,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Treat the files already on the target as the baseline: nothing is transferred or deleted, only size and modified time are recorded. The diff page will then list extra target files for deletion; review it before running.';
 
   @override
+  String get snapshotCreateLocalAction => 'Create local sync snapshot';
+
+  @override
+  String get snapshotCreateLocalConfirm =>
+      'Make sure the remote and local files are consistent.';
+
+  @override
   String get diffRemotePathTitle => 'Remote path';
 
   @override
