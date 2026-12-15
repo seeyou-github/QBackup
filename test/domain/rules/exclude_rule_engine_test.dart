@@ -109,6 +109,26 @@ void main() {
       expect(engine.evaluate('x/a/b/c.txt', isDir: false).excluded, isFalse);
     });
 
+    test('字面路径规则：名字里有花括号也不会被当通配符', () {
+      final engine = ExcludeRuleEngine(
+        task: const ExcludeRuleSet(dirs: ['literal:Docs/{2024,2025}']),
+      );
+
+      expect(engine.evaluate('Docs/{2024,2025}', isDir: true).excluded, isTrue);
+      expect(
+        engine.evaluate('Docs/{2024,2025}/a.txt', isDir: false).excluded,
+        isTrue,
+      );
+      // 不按通配模式展开：Docs/2024、Docs/2025 不该被排掉。
+      expect(engine.evaluate('Docs/2024', isDir: true).excluded, isFalse);
+      expect(engine.evaluate('Docs/2025', isDir: true).excluded, isFalse);
+      // 只匹配整条相对路径：其它层级的同名目录不受影响。
+      expect(
+        engine.evaluate('x/Docs/{2024,2025}', isDir: true).excluded,
+        isFalse,
+      );
+    });
+
     test('正则规则匹配完整相对路径且区分大小写', () {
       final engine = ExcludeRuleEngine(
         task: const ExcludeRuleSet(files: [r'/^IMG_\d+\.jpg$/']),

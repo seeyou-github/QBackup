@@ -32,6 +32,40 @@ class ExcludeRuleCodec {
 
   static const schemaVersion = 1;
 
+  /// 字面路径规则前缀：`literal:Docs/报告{2024,2025}`。
+  ///
+  /// 普通规则里的 `*`、`?`、`{a,b}` 是通配符；从树行生成的相对路径如果本身
+  /// 带这些字符，原样写成规则会被当成通配模式，排错范围。加这个前缀后引擎
+  /// 按整条相对路径原样精确匹配，不做通配展开。
+  static const literalPrefix = 'literal:';
+
+  /// 规则带字面前缀时取出后面的路径；否则返回 null。
+  static String? literalPathOf(String pattern) {
+    final raw = pattern.trim();
+    if (raw.length <= literalPrefix.length) return null;
+    if (raw.substring(0, literalPrefix.length).toLowerCase() != literalPrefix) {
+      return null;
+    }
+    return raw.substring(literalPrefix.length);
+  }
+
+  /// 把一条相对路径写成规则：含通配元字符的路径加字面前缀，其余保持原样。
+  static String ruleForPath(String relPath) {
+    final normalized = PathUtils.normalize(relPath);
+    final magic =
+        normalized.contains('*') ||
+        normalized.contains('?') ||
+        normalized.contains('{');
+    return magic ? '$literalPrefix$normalized' : normalized;
+  }
+
+  /// 规则是否指向同一条相对路径（忽略字目前缀与大小写，用于去重）。
+  static bool ruleTargetsPath(String rule, String other) {
+    final left = literalPathOf(rule) ?? rule;
+    final right = literalPathOf(other) ?? other;
+    return PathUtils.samePath(left, right);
+  }
+
   static Map<String, dynamic> encode(ExcludeRuleSet rules) => {
     'schemaVersion': schemaVersion,
     ...rules.toJson(),
@@ -58,6 +92,21 @@ class ExcludeRuleCodec {
   static String? validateRule(String rule) {
     final raw = rule.trim();
     if (raw.isEmpty) return 'rule.empty';
+
+    final literal = literalPathOf(raw);
+    if (literal != null) {
+      final value = literal.trim();
+      if (value.isEmpty) return 'rule.empty';
+      if (RegExp(r'^[A-Za-z]:').hasMatch(value) || value.startsWith('\\')) {
+        return 'rule.absolute';
+      }
+      final normalized = PathUtils.normalize(value);
+      if (normalized.isEmpty) return 'rule.empty';
+      if (PathUtils.segments(normalized).contains('..')) {
+        return 'rule.traversal';
+      }
+      return null;
+    }
 
     final regexBody = regexBodyOf(raw);
     if (regexBody != null) {

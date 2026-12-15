@@ -30,6 +30,32 @@ void main() {
       );
     });
 
+    test('ruleForPath：含通配元字符的路径加字面前缀', () {
+      expect(ExcludeRuleCodec.ruleForPath('Docs/Hot'), 'Docs/Hot');
+      expect(
+        ExcludeRuleCodec.ruleForPath(r'Docs\报告{2024,2025}'),
+        r'literal:Docs/报告{2024,2025}',
+      );
+      expect(
+        ExcludeRuleCodec.literalPathOf(r'literal:Docs/报告{2024,2025}'),
+        r'Docs/报告{2024,2025}',
+      );
+      expect(ExcludeRuleCodec.literalPathOf('Docs/Hot'), isNull);
+      expect(
+        ExcludeRuleCodec.ruleTargetsPath(
+          r'literal:Docs/报告{2024,2025}',
+          r'Docs/报告{2024,2025}',
+        ),
+        isTrue,
+      );
+      expect(
+        ExcludeRuleCodec.validateRule(r'literal:Docs/报告{2024,2025}'),
+        isNull,
+      );
+      expect(ExcludeRuleCodec.validateRule('literal:../x'), 'rule.traversal');
+      expect(ExcludeRuleCodec.validateRule('literal:'), 'rule.empty');
+    });
+
     test('validateRule classifies rule errors', () {
       expect(ExcludeRuleCodec.validateRule(''), 'rule.empty');
       expect(ExcludeRuleCodec.validateRule(r'C:\abs'), 'rule.absolute');

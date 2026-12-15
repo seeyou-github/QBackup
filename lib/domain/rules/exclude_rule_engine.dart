@@ -149,6 +149,13 @@ class _CompiledRule {
       throw ArgumentError.value(raw, 'rule', error);
     }
 
+    final literal = ExcludeRuleCodec.literalPathOf(raw);
+    if (literal != null) {
+      // 字面路径规则：整条相对路径原样精确匹配（忽略大小写），通配符不当语法。
+      final exact = _pathPattern(literal);
+      return _CompiledRule(raw, false, (_, lower) => lower == exact);
+    }
+
     final regexBody = ExcludeRuleCodec.regexBodyOf(raw);
     if (regexBody != null) {
       final RegExp regex;

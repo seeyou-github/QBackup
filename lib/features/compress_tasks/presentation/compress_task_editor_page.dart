@@ -17,7 +17,6 @@ import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/sync_direction.dart';
 import '../../../domain/models/task.dart';
 import '../../../domain/planning/selection_tree.dart';
-import '../../../domain/rules/path_utils.dart';
 import '../../../domain/rules/rule_codec.dart';
 import '../../../domain/scanning/local_scanner.dart';
 import '../../../l10n/generated/app_localizations.dart';
@@ -690,9 +689,10 @@ class _CompressTaskEditorPageState
     // 只写名字的话，引擎按 basename 匹配，其它层级里的同名项会一起被排掉；
     // 带上路径后引擎按整条相对路径精确匹配，只排这一个。一级项的相对路径
     // 就是名字本身，没有更小的范围可写。
-    final rule = PathUtils.normalize(node.relPath);
-    bool hasRule(List<String> rules) =>
-        rules.any((candidate) => PathUtils.samePath(candidate, rule));
+    final rule = ExcludeRuleCodec.ruleForPath(node.relPath);
+    bool hasRule(List<String> rules) => rules.any(
+      (candidate) => ExcludeRuleCodec.ruleTargetsPath(candidate, node.relPath),
+    );
     final inTask = hasRule(
       dirs ? controller.exclude.dirs : controller.exclude.files,
     );
@@ -750,7 +750,9 @@ class _CompressTaskEditorPageState
       return;
     }
     final siblings = dirs ? current.dirs : current.files;
-    if (siblings.any((candidate) => PathUtils.samePath(candidate, rule))) {
+    if (siblings.any(
+      (candidate) => ExcludeRuleCodec.ruleTargetsPath(candidate, rule),
+    )) {
       return;
     }
     final next = dirs
