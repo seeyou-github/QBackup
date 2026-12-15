@@ -64,6 +64,9 @@ class LanClient {
   final DateTime Function() _clock;
 
   final Map<String, _ClientSession> _sessions = {};
+
+  /// 派生密钥缓存：同一 (接收端指纹, 配对码) 只跑一次 PBKDF2（后台 isolate）。
+  final Map<String, Uint8List> _pairingKeys = {};
   final Set<_PinnedClient> _activeClients = {};
   int _activeTransfers = 0;
 
@@ -88,11 +91,35 @@ class LanClient {
   // -------------------------------------------------------------------------
 
   /// 执行前准备：寻找设备、校验指纹与协议、配对、确认能力。
+  ///
+  /// 已有未过期会话时只做一次轻量 `/info` 确认设备仍在线，不重新配对：
+  /// 进入差异页/刷新预览会反复调用这里，每次重跑 PBKDF2 会让界面卡顿。
+  /// `/info` 失败（IP 变了/设备下线）再清会话走完整「寻找 + 配对」。
   Future<void> prepare(
     RemoteConfig cfg, {
     void Function(LanStage stage)? onStage,
   }) async {
     onStage?.call(LanStage.searching);
+    final lan = cfg.lan;
+    final fingerprint = lan?.fingerprint.trim() ?? '';
+    if (lan != null && fingerprint.isNotEmpty) {
+      final existing = _sessions[_sessionKey(cfg)];
+      if (existing != null && existing.expiresAt.isAfter(_clock())) {
+        try {
+          await _fetchInfo(
+            host: existing.host,
+            port: existing.port,
+            expectedFingerprint: fingerprint,
+            timeout: const Duration(milliseconds: 1500),
+          );
+          onStage?.call(LanStage.found);
+          onStage?.call(LanStage.ready);
+          return;
+        } on Object {
+          _sessions.remove(_sessionKey(cfg));
+        }
+      }
+    }
     await _ensureSession(cfg, forcePair: true, onStage: onStage);
     onStage?.call(LanStage.ready);
   }
@@ -144,7 +171,15 @@ class LanClient {
       lan.fingerprint,
       connectionTimeout: const Duration(seconds: 5),
     );
-    final pairingKey = deriveLanPairingKey(code, lan.fingerprint);
+    final keyId = '${lan.fingerprint}|$code';
+    var pairingKey = _pairingKeys[keyId];
+    if (pairingKey == null) {
+      pairingKey = await deriveLanPairingKeyAsync(code, lan.fingerprint);
+      if (_pairingKeys.length >= 8) {
+        _pairingKeys.remove(_pairingKeys.keys.first);
+      }
+      _pairingKeys[keyId] = pairingKey;
+    }
     try {
       final nonceS = randomLanToken();
       final start = await _jsonCall(

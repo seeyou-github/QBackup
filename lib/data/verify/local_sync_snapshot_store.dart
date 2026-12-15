@@ -117,12 +117,17 @@ class LocalSyncSnapshotStore implements SyncSnapshotStorage {
             : '',
       ),
       directory: dir,
-      legacy: SyncSnapshotStore(
-        service: service,
-        remote: config,
-        remoteRoot: targetPath,
-        move: move,
-      ),
+      // 快照已落在发送端本地；LAN 是新增后端，不存在旧远端快照，不发起
+      // 远端 `.qbackup/sync.snapshot.json.gz` 导入请求（否则首次同步会得到
+      // `lan.path.notFound` 而进不了正常流程）。
+      legacy: config.kind == RemoteKind.lan
+          ? null
+          : SyncSnapshotStore(
+              service: service,
+              remote: config,
+              remoteRoot: targetPath,
+              move: move,
+            ),
       legacyRemover: remover,
     );
   }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -94,6 +95,21 @@ Uint8List deriveLanPairingKey(
     ..init(Pbkdf2Parameters(salt, iterations, 32));
   return derivator.process(Uint8List.fromList(utf8.encode(normalized)));
 }
+
+/// 异步版：在后台 isolate 里做 PBKDF2，避免首次配对/进入详情时阻塞界面。
+///
+/// 结果与 [deriveLanPairingKey] 完全一致；调用方可按 `(指纹, 配对码)` 缓存。
+Future<Uint8List> deriveLanPairingKeyAsync(
+  String pairingCode,
+  String receiverFingerprint, {
+  int iterations = 50000,
+}) => Isolate.run(
+  () => deriveLanPairingKey(
+    pairingCode,
+    receiverFingerprint,
+    iterations: iterations,
+  ),
+);
 
 /// 配对握手证明的角色标签与消息拼接（接收端/发送端各一条）。
 const String lanPairRoleReceiver = 'pair-r';

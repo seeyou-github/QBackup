@@ -50,7 +50,11 @@ class SyncSnapshotStore {
       try {
         await (await service.download(remote, target, file.path)).done;
       } on AppError catch (error) {
-        if (error.code == 'webdav.notFound' || error.code == 'local.notFound') {
+        // 各后端「不存在」都归一成 snapshot.notFound：调用方据此走三态/冷启动，
+        // 而不是把 lan.path.notFound 之类的传输错误直接抛给界面。
+        if (error.code == 'webdav.notFound' ||
+            error.code == 'local.notFound' ||
+            error.code == 'lan.path.notFound') {
           throw AppError(
             AppErrorCategory.config,
             code: 'snapshot.notFound',

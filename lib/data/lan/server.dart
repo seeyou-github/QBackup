@@ -54,6 +54,22 @@ class LanServer {
   final Map<String, _PairChallenge> _challenges = {};
   final Map<String, _UploadSession> _uploads = {};
 
+  /// 配对码派生密钥缓存：同一 (指纹, 配对码) 只跑一次 PBKDF2（后台 isolate）。
+  final Map<String, Uint8List> _pairingKeys = {};
+
+  Future<Uint8List> _pairingKeyFor(String normalizedCode) async {
+    final cacheKey = '${identity.fingerprint}|$normalizedCode';
+    final cached = _pairingKeys[cacheKey];
+    if (cached != null) return cached;
+    final key = await deriveLanPairingKeyAsync(
+      normalizedCode,
+      identity.fingerprint,
+    );
+    if (_pairingKeys.length >= 8) _pairingKeys.remove(_pairingKeys.keys.first);
+    _pairingKeys[cacheKey] = key;
+    return key;
+  }
+
   int get port => _port;
   bool get isRunning => _running;
 
@@ -281,7 +297,7 @@ class LanServer {
         message: lanDefaultErrorMessage(lanErrPairingInvalid),
       );
     }
-    final key = deriveLanPairingKey(code, identity.fingerprint);
+    final key = await _pairingKeyFor(code);
     final nonceR = randomLanToken();
     final proof = lanPairProofReceiver(
       key: key,
@@ -330,7 +346,7 @@ class LanServer {
       );
     }
     final code = normalizePairingCode(_pairingCode());
-    final key = deriveLanPairingKey(code, identity.fingerprint);
+    final key = await _pairingKeyFor(code);
     final expected = lanPairProofSender(
       key: key,
       senderFingerprint: senderFingerprint,
