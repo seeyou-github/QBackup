@@ -188,6 +188,14 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
     };
     final result = ref.watch(taskRunResultsProvider)[task.id];
     final runningThis = runInfo.running && runInfo.taskId == task.id;
+    // 已经交给队列、但还没轮到执行（前面有任务在跑）：按钮显示「已在队列」
+    // 并置灰。正在跑时上面那条分支已经换成「停止」；跑完出队后恢复原按钮。
+    final queued = ref.watch(
+      taskQueueProvider.select((queue) {
+        final item = queue.itemOfTask(task.id);
+        return item != null && item.status == TaskQueueStatus.waiting;
+      }),
+    );
     // 中断与暂停都能「继续」：直连走检查点续跑。压缩任务在压缩分类里、走
     // 自己的执行器，这一页不出现。
     final interrupted =
@@ -316,9 +324,13 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              onPressed: run,
+                              onPressed: queued ? null : run,
                               child: Text(
-                                interrupted ? l10n.resumeRun : l10n.runNow,
+                                queued
+                                    ? l10n.taskQueued
+                                    : (interrupted
+                                          ? l10n.resumeRun
+                                          : l10n.runNow),
                               ),
                             ),
                           Builder(

@@ -169,6 +169,13 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
     );
     final result = ref.watch(taskRunResultsProvider)[task.id];
     final runningThis = runInfo.running && runInfo.taskId == task.id;
+    // 已入队但还在等前面的任务跑完：执行按钮改成「已在队列」并置灰。
+    final queued = ref.watch(
+      taskQueueProvider.select((queue) {
+        final item = queue.itemOfTask(task.id);
+        return item != null && item.status == TaskQueueStatus.waiting;
+      }),
+    );
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -250,8 +257,8 @@ class _CompressTaskCardState extends ConsumerState<_CompressTaskCard> {
                           FilledButton(
                             key: Key('compress-task-run-${task.id}'),
                             style: _runButtonStyle,
-                            onPressed: _run,
-                            child: Text(l10n.runNow),
+                            onPressed: queued ? null : _run,
+                            child: Text(queued ? l10n.taskQueued : l10n.runNow),
                           ),
                         Builder(
                           builder: (buttonContext) => IconButton(

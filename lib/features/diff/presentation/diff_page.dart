@@ -20,6 +20,7 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../common/go_to_progress.dart';
 import '../../common/reveal_folder.dart';
 import '../../common/task_run.dart';
+import '../../progress/application/task_queue_controller.dart';
 import '../../remote/application/remote_browser.dart';
 import '../application/compress_diff_controller.dart';
 import '../application/diff_controller.dart';
@@ -72,6 +73,13 @@ class _DiffPageState extends ConsumerState<DiffPage> {
                 .select((value) => value.isLoading),
           )
         : (diffAsync?.isLoading ?? false);
+    // 已入队仍在等待：按钮显示「已在队列」并置灰，而不是还能重复入队。
+    final queued = ref.watch(
+      taskQueueProvider.select((queue) {
+        final item = queue.itemOfTask(widget.task.id);
+        return item != null && item.status == TaskQueueStatus.waiting;
+      }),
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -104,9 +112,9 @@ class _DiffPageState extends ConsumerState<DiffPage> {
             Padding(
               padding: const EdgeInsets.only(left: 4, right: 12),
               child: FilledButton.icon(
-                onPressed: _start,
+                onPressed: queued ? null : _start,
                 icon: const Icon(Icons.play_arrow, size: 18),
-                label: Text(l10n.diffStart),
+                label: Text(queued ? l10n.taskQueued : l10n.diffStart),
                 style: FilledButton.styleFrom(
                   minimumSize: const Size(0, 34),
                   padding: const EdgeInsets.symmetric(horizontal: 14),

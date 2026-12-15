@@ -213,6 +213,32 @@ void main() {
     expect(find.textContaining('执行成功'), findsOneWidget);
   });
 
+  testWidgets('已在等待队列：压缩卡片执行按钮显示「已在队列」且不能再点', (tester) async {
+    final service = FakeTaskService([_compressTask('c1')]);
+    final queue = FakeTaskQueueController(
+      initial: const TaskQueueState(
+        items: [
+          TaskQueueItem(
+            id: 'q4',
+            taskId: 'c1',
+            taskName: '压缩任务',
+            mode: TransferMode.compress,
+            direction: SyncDirection.localToRemoteCopy,
+          ),
+        ],
+      ),
+    );
+    await _pump(tester, service: service, queue: queue);
+
+    expect(find.text('已在队列'), findsOneWidget);
+    expect(find.text('执行'), findsNothing);
+    final button = tester.widget<FilledButton>(
+      find.byKey(const Key('compress-task-run-c1')),
+    );
+    expect(button.onPressed, isNull);
+    expect(queue.enqueued, isEmpty);
+  });
+
   testWidgets('点击条目进入详情页', (tester) async {
     final service = FakeTaskService([_compressTask('c1')]);
     await _pump(tester, service: service);

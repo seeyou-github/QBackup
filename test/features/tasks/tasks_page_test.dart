@@ -261,6 +261,34 @@ void main() {
     expect(find.text('执行'), findsOneWidget);
   });
 
+  testWidgets('已在等待队列：执行按钮显示「已在队列」且不能再点', (tester) async {
+    final queue = FakeTaskQueueController(
+      initial: const TaskQueueState(
+        items: [
+          TaskQueueItem(
+            id: 'q3',
+            taskId: 'a',
+            taskName: 'a',
+            mode: TransferMode.direct,
+            direction: SyncDirection.localToRemoteSync,
+          ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(
+      _routerApp(service: FakeTaskService([_task('a')]), queue: queue),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('已在队列'), findsOneWidget);
+    expect(find.text('执行'), findsNothing);
+    final button = tester.widget<FilledButton>(
+      find.byKey(const Key('task-run-a')),
+    );
+    expect(button.onPressed, isNull);
+    expect(queue.enqueued, isEmpty);
+  });
+
   testWidgets('运行中只在执行按钮下方写「执行中…」', (tester) async {
     final task = _task('a');
     final run = _FakeRunController(

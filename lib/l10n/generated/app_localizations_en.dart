@@ -1062,6 +1062,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get taskRunning => 'Running…';
 
   @override
+  String get taskQueued => 'Queued';
+
+  @override
   String get queueTitle => 'Task queue';
 
   @override

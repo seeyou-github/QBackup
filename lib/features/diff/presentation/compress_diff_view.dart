@@ -12,6 +12,7 @@ import '../../../domain/planning/compress_planner.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../common/go_to_progress.dart';
 import '../../common/task_run.dart';
+import '../../progress/application/task_queue_controller.dart';
 import '../application/compress_diff_controller.dart';
 import '../compress_diff.dart';
 
@@ -43,6 +44,13 @@ class _CompressDiffBodyState extends ConsumerState<CompressDiffBody> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final async = ref.watch(compressDiffProvider(widget.task));
+    // 已入队仍在等待：底部执行按钮改成「已在队列」并置灰。
+    final queued = ref.watch(
+      taskQueueProvider.select((queue) {
+        final item = queue.itemOfTask(widget.task.id);
+        return item != null && item.status == TaskQueueStatus.waiting;
+      }),
+    );
 
     return async.when(
       // 刷新时保留旧数据会让人以为「没在扫描」，和直连差异页保持一致。
@@ -69,6 +77,7 @@ class _CompressDiffBodyState extends ConsumerState<CompressDiffBody> {
       ),
       data: (diff) => CompressDiffView(
         diff: diff,
+        queued: queued,
         onlyRebuild: _onlyRebuild,
         onOnlyRebuildChanged: (value) => setState(() => _onlyRebuild = value),
         onRefresh: () => ref.invalidate(compressDiffProvider(widget.task)),
@@ -83,6 +92,7 @@ class CompressDiffView extends StatefulWidget {
   const CompressDiffView({
     super.key,
     required this.diff,
+    this.queued = false,
     required this.onlyRebuild,
     required this.onOnlyRebuildChanged,
     required this.onRefresh,
@@ -90,6 +100,10 @@ class CompressDiffView extends StatefulWidget {
   });
 
   final CompressDiff diff;
+
+  /// 这条任务已入队等待：执行按钮显示「已在队列」并禁用重复点击。
+  final bool queued;
+
   final bool onlyRebuild;
   final ValueChanged<bool> onOnlyRebuildChanged;
   final VoidCallback onRefresh;
@@ -181,9 +195,9 @@ class _CompressDiffViewState extends State<CompressDiffView> {
               child: SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
-                  onPressed: widget.onStart,
+                  onPressed: widget.queued ? null : widget.onStart,
                   icon: const Icon(Icons.play_arrow),
-                  label: Text(l10n.diffStart),
+                  label: Text(widget.queued ? l10n.taskQueued : l10n.diffStart),
                 ),
               ),
             ),

@@ -1958,6 +1958,12 @@ abstract class AppLocalizations {
   /// **'执行中…'**
   String get taskRunning;
 
+  /// 任务已经加入执行队列（等待前面的任务跑完），执行按钮改成这个名字并置灰。
+  ///
+  /// In zh, this message translates to:
+  /// **'已在队列'**
+  String get taskQueued;
+
   /// No description provided for @queueTitle.
   ///
   /// In zh, this message translates to:

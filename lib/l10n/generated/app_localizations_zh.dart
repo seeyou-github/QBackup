@@ -1037,6 +1037,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get taskRunning => '执行中…';
 
   @override
+  String get taskQueued => '已在队列';
+
+  @override
   String get queueTitle => '任务队列';
 
   @override

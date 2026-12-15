@@ -653,6 +653,10 @@
   "taskStop": "Stop",
   "taskStopping": "Stopping…",
   "taskRunning": "Running…",
+  "taskQueued": "Queued",
+  "@taskQueued": {
+    "description": "The task is already in the run queue; the run button shows this label and is disabled."
+  },
   "queueTitle": "Task queue",
   "queueWaiting": "Waiting",
   "taskMore": "More actions",
