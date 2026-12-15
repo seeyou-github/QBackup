@@ -38,11 +38,13 @@ class WebDavSettingsPage extends ConsumerWidget {
           onAction: () => ref.invalidate(remotesProvider),
         ),
         data: (remotes) {
-          final webdavRemotes = [
+          final configured = [
             for (final remote in remotes)
-              if (remote.kind == RemoteKind.webdav) remote,
+              if (remote.kind == RemoteKind.webdav ||
+                  remote.kind == RemoteKind.lan)
+                remote,
           ];
-          if (webdavRemotes.isEmpty) {
+          if (configured.isEmpty) {
             return EmptyState(
               icon: Icons.cloud_outlined,
               title: l10n.remoteEmptyTitle,
@@ -53,10 +55,10 @@ class WebDavSettingsPage extends ConsumerWidget {
           }
           return ListView.separated(
             padding: const EdgeInsets.only(top: 8, bottom: 96),
-            itemCount: webdavRemotes.length,
+            itemCount: configured.length,
             separatorBuilder: (context, index) => const Divider(height: 1),
             itemBuilder: (context, index) =>
-                _RemoteTile(remote: webdavRemotes[index]),
+                _RemoteTile(remote: configured[index]),
           );
         },
       ),
@@ -74,6 +76,11 @@ class _RemoteTile extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final lastSeen = ref.watch(remoteLastSeenProvider(remote.id));
     final tested = lastSeen.asData?.value != null;
+    final isLan = remote.kind == RemoteKind.lan;
+    final alias = remote.lan?.alias.trim() ?? '';
+    final subtitle = isLan
+        ? l10n.remoteLanSubtitle(alias.isEmpty ? remote.name : alias)
+        : (remote.webdav?.url ?? '');
 
     return ListTile(
       leading: Tooltip(
@@ -87,7 +94,7 @@ class _RemoteTile extends ConsumerWidget {
         ),
       ),
       title: Text(remote.name),
-      subtitle: Text(remote.webdav?.url ?? ''),
+      subtitle: Text(subtitle),
       onTap: () => context.push('/profile/remotes/edit', extra: remote),
       trailing: IconButton(
         tooltip: l10n.delete,

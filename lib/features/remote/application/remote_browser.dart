@@ -138,7 +138,8 @@ final remoteListingProvider =
       RemoteConfig? remote;
       for (final candidate in remotes) {
         if (candidate.id == location.remoteId &&
-            candidate.kind == RemoteKind.webdav) {
+            (candidate.kind == RemoteKind.webdav ||
+                candidate.kind == RemoteKind.lan)) {
           remote = candidate;
           break;
         }
