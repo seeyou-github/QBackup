@@ -21,11 +21,13 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
 
-      - name: 安装 Java 17
+      # AGP 9 的 lint 运行时会调用 JDK 21 的 List.removeLast()，
+      # 仅用 Java 17 会在插件含 Java 源码时崩溃；应用字节码目标仍为 17。
+      - name: 安装 Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: 安装 Android SDK
         uses: android-actions/setup-android@v3
