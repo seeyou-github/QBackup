@@ -59,22 +59,22 @@ jobs:
             echo "::error::未找到 $src"
             exit 1
           fi
-          cp "$src" Backup-android-universal.apk
+          cp "$src" Sync-android-universal.apk
           # 校验两个 ABI 的 .so 都在同一个包里
-          echo "== Backup-android-universal.apk 内的 libapp.so =="
-          unzip -l Backup-android-universal.apk | grep -E 'lib/[^/]+/libapp\.so' || true
+          echo "== Sync-android-universal.apk 内的 libapp.so =="
+          unzip -l Sync-android-universal.apk | grep -E 'lib/[^/]+/libapp\.so' || true
           for abi in armeabi-v7a arm64-v8a; do
-            if ! unzip -l Backup-android-universal.apk | grep -q "lib/$abi/libapp.so"; then
+            if ! unzip -l Sync-android-universal.apk | grep -q "lib/$abi/libapp.so"; then
               echo "::error::通用包缺少 $abi 的 libapp.so"
               exit 1
             fi
           done
-          ls -lh Backup-android-universal.apk
+          ls -lh Sync-android-universal.apk
 
       - name: 上传产物（保留 1 天）
         uses: actions/upload-artifact@v4
         with:
-          name: Backup-android-universal
-          path: Backup-android-universal.apk
+          name: Sync-android-universal
+          path: Sync-android-universal.apk
           retention-days: 1
           if-no-files-found: error

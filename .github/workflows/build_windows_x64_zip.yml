@@ -43,16 +43,16 @@ jobs:
             Write-Error "未找到构建输出目录 $release"
             exit 1
           }
-          if (-not (Test-Path "$release/Backup.exe")) {
-            Write-Error "未找到可执行文件 $release/Backup.exe"
+          if (-not (Test-Path "$release/Sync.exe")) {
+            Write-Error "未找到可执行文件 $release/Sync.exe"
             exit 1
           }
-          Compress-Archive -Path "$release/*" -DestinationPath "Backup-windows-x64.zip" -Force
+          Compress-Archive -Path "$release/*" -DestinationPath "Sync-windows-x64.zip" -Force
 
       - name: 上传产物（保留 1 天）
         uses: actions/upload-artifact@v4
         with:
-          name: Backup-windows-x64
-          path: Backup-windows-x64.zip
+          name: Sync-windows-x64
+          path: Sync-windows-x64.zip
           retention-days: 1
           if-no-files-found: error
