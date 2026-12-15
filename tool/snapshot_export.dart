@@ -1,6 +1,6 @@
 // 导出「远端同步快照」文件（`sync.snapshot.json.gz`），供用户自己上传到远端。
 //
-// 用途：一个目录早就被别的同步软件传到了远端，现在改用 QBackup，不想为了
+// 用途：一个目录早就被别的同步软件传到了远端，现在改用 Sync，不想为了
 // 建立内容基准把几十 GB 再传一遍。把本脚本产出的快照手动放到
 // `<远端同步根>/.qbackup/sync.snapshot.json.gz`，应用下一轮就会按
 // 「size + mtime 命中即跳过」直接接管远端已有文件。
@@ -14,7 +14,7 @@
 //   dart run tool/snapshot_export.dart \
 //     --root "D:\1_Sync\1_Doc" \
 //     --out  "D:\Download\sync.snapshot.json.gz" \
-//     --settings "D:\Download\QBackup-windows-x64\AppData\config\settings.json"
+//     --settings "D:\Download\Sync-windows-x64\AppData\config\settings.json"
 //
 // 参数：
 //   --root        本地同步根目录（必填）。

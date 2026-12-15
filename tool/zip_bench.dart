@@ -99,7 +99,7 @@ Future<void> main(List<String> argv) async {
     args.dir ?? p.join(Directory.systemTemp.path, 'qbackup_zip_bench'),
   );
 
-  stdout.writeln('== QBackup 压缩引擎基准 (M4-T1) ==');
+  stdout.writeln('== Sync 压缩引擎基准 (M4-T1) ==');
   stdout.writeln('archive: ${_archiveVersion()}');
   stdout.writeln('数据集: ${root.path}  目标 ${totalMb}MB');
 

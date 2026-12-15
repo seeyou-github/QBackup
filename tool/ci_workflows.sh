@@ -58,4 +58,4 @@ if [ ${#failed[@]} -gt 0 ]; then
 fi
 echo "$summary"
 
-powershell.exe -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show('Backup CI 完成：$summary。产物位于 $OUT','Backup CI') | Out-Null; [console]::beep(880,200); [console]::beep(1174,300)" >/dev/null 2>&1 || true
+powershell.exe -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show('Sync CI 完成：$summary。产物位于 $OUT','Sync CI') | Out-Null; [console]::beep(880,200); [console]::beep(1174,300)" >/dev/null 2>&1 || true

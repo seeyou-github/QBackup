@@ -1,6 +1,6 @@
-# QBackup
+# Sync
 
-跨平台备份软件（Android 7.1+ / Windows 10+ x64）：WebDAV 同步/复制、压缩备份（`archive` 4.7.1）、局域网传输、加密与校验。
+跨平台同步与备份软件（Android 7.1+ / Windows 10+ x64）：WebDAV 同步/复制、压缩备份（`archive` 4.7.1）、局域网传输、加密与校验。
 
 ## 文档
 

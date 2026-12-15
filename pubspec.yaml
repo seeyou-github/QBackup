@@ -1,5 +1,5 @@
 name: qbackup
-description: "QBackup — cross-platform backup app (Android 7.1+ / Windows x64)."
+description: "Sync — cross-platform sync and backup app (Android 7.1+ / Windows x64)."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
