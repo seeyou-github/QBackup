@@ -64,6 +64,53 @@ void main() {
     });
   });
 
+  group('受保护的操作系统条目过滤', () {
+    test('常见 Windows/macOS 系统文件与目录不区分大小写', () {
+      for (final name in const [
+        'System Volume Information',
+        r'$RECYCLE.BIN',
+        'pagefile.sys',
+        'Hiberfil.SYS',
+        'swapfile.sys',
+        'desktop.ini',
+        'Thumbs.db',
+        'bootmgr',
+        r'$Windows.~BT',
+        '.DS_Store',
+      ]) {
+        expect(
+          LanPathGuard.isProtectedSystemEntry(name),
+          isTrue,
+          reason: 'should hide "$name"',
+        );
+      }
+      // 只在卷根目录隐藏的目录名：子目录里同名的用户目录不误伤。
+      expect(LanPathGuard.isProtectedSystemEntry('Recovery'), isFalse);
+      expect(
+        LanPathGuard.isProtectedSystemEntry('Recovery', atVolumeRoot: true),
+        isTrue,
+      );
+      expect(
+        LanPathGuard.isProtectedSystemEntry('Boot', atVolumeRoot: true),
+        isTrue,
+      );
+      // 普通文件名与只沾边的名字不隐藏。
+      expect(LanPathGuard.isProtectedSystemEntry('Backup'), isFalse);
+      expect(LanPathGuard.isProtectedSystemEntry('pagefile.sys.txt'), isFalse);
+    });
+
+    test('识别卷根目录（跨平台）', () {
+      expect(LanPathGuard.isVolumeRoot('D:\\'), isTrue);
+      expect(LanPathGuard.isVolumeRoot('D:/'), isTrue);
+      expect(LanPathGuard.isVolumeRoot('/'), isTrue);
+      expect(LanPathGuard.isVolumeRoot('D:\\Backup'), isFalse);
+      expect(
+        LanPathGuard.isVolumeRoot('/storage/emulated/0/Download'),
+        isFalse,
+      );
+    });
+  });
+
   group('共享根目录内解析', () {
     late Directory root;
 
