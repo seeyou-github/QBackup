@@ -359,7 +359,7 @@ abstract class AppLocalizations {
   /// No description provided for @syncKeepDeletedHint.
   ///
   /// In zh, this message translates to:
-  /// **'开启后将文件移动到 .Delete 目录，手动删除'**
+  /// **'开启后将文件移动到 .Delete 目录，手动删除（局域网同步任务始终直接删除，不受此开关影响）'**
   String get syncKeepDeletedHint;
 
   /// No description provided for @transferSettingsHint.

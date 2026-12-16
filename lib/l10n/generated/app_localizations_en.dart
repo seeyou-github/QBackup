@@ -147,7 +147,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncKeepDeletedHint =>
-      'When on, removed files are moved to the .Delete folder instead of being erased';
+      'When on, removed files are moved to the .Delete folder instead of being erased (LAN sync tasks always delete directly and ignore this switch)';
 
   @override
   String get transferSettingsHint => 'Applies to all tasks';

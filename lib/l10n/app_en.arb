@@ -43,7 +43,7 @@
   "transferSectionTitle": "Transfer",
   "syncSectionTitle": "Sync",
   "syncKeepDeletedTitle": "Keep deleted files",
-  "syncKeepDeletedHint": "When on, removed files are moved to the .Delete folder instead of being erased",
+  "syncKeepDeletedHint": "When on, removed files are moved to the .Delete folder instead of being erased (LAN sync tasks always delete directly and ignore this switch)",
   "transferSettingsHint": "Applies to all tasks",
   "uploadConcurrencyTitle": "Upload concurrency",
   "uploadConcurrencyHint": "Files uploaded at once",

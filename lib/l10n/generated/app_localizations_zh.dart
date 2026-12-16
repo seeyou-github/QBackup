@@ -141,7 +141,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get syncKeepDeletedTitle => '同步不删除文件';
 
   @override
-  String get syncKeepDeletedHint => '开启后将文件移动到 .Delete 目录，手动删除';
+  String get syncKeepDeletedHint =>
+      '开启后将文件移动到 .Delete 目录，手动删除（局域网同步任务始终直接删除，不受此开关影响）';
 
   @override
   String get transferSettingsHint => '对所有任务生效';
