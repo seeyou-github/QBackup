@@ -107,6 +107,15 @@ class RunForegroundService : Service() {
         return START_NOT_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // 从最近任务划掉应用：停掉自己并彻底退出，避免同步前台服务留下空壳。
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        releaseWakeLock()
+        stopSelf()
+        AppExit.exit(this)
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         releaseWakeLock()
         super.onDestroy()

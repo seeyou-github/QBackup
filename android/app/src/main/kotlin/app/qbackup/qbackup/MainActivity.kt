@@ -190,6 +190,23 @@ class MainActivity : FlutterActivity() {
         RunForegroundService.cancelHandler = {
             channel.invokeMethod("cancel", null)
         }
+        // 局域网前台服务：局域网开启期间保持后台/锁屏接收，通知栏可退出。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "app.qbackup/lan_service"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    LanForegroundService.start(this)
+                    result.success(null)
+                }
+                "stop" -> {
+                    LanForegroundService.stop(this)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         // 局域网：读取设备名称、公共下载目录、获取/释放 Wi-Fi 多播锁（UDP 发现需要）。
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -346,6 +363,7 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         RunForegroundService.cancelHandler = null
         channel = null
+        val finishing = isFinishing
         try {
             multicastLock?.let { if (it.isHeld) it.release() }
         } catch (e: Exception) {
@@ -353,6 +371,11 @@ class MainActivity : FlutterActivity() {
         }
         multicastLock = null
         super.onDestroy()
+        if (finishing) {
+            // 返回键/正常结束界面：引擎即将销毁，连前台服务一起清掉并按
+            // 彻底退出处理，避免进程被局域网/同步前台服务继续留在后台。
+            AppExit.exit(this)
+        }
     }
 
     companion object {
