@@ -292,6 +292,19 @@ void main() {
       isTrue,
     );
   });
+  test('plan 把空目录也建到本地（文件夹拖到本地不丢空文件夹）', () async {
+    final run = build();
+    service.seed('r1', 'src', [
+      const RemoteEntry(path: 'src/empty', isDirectory: true),
+    ]);
+
+    final items = await run.plan([
+      const RemoteEntry(path: 'src/empty', isDirectory: true),
+    ]);
+
+    expect(items, isEmpty);
+    expect(Directory('${target.path}/src/empty').existsSync(), isTrue);
+  });
 }
 
 /// 下载一开始就把取消位置起来的假服务：模拟「点了取消 → 断连 → 正在下的
