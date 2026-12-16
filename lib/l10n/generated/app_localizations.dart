@@ -3721,6 +3721,102 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'拖动调整顺序'**
   String get remoteReorderTooltip;
+
+  /// No description provided for @remotePaneLocalDevice.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地设备'**
+  String get remotePaneLocalDevice;
+
+  /// No description provided for @remotePaneSyncToLocal.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步到本地'**
+  String get remotePaneSyncToLocal;
+
+  /// No description provided for @remotePaneSyncToRemote.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步到远端'**
+  String get remotePaneSyncToRemote;
+
+  /// No description provided for @remotePaneSyncConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认同步'**
+  String get remotePaneSyncConfirmTitle;
+
+  /// No description provided for @remotePaneSyncConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'源：{source}\n目标：{target}\n\n目标端多余的文件将被删除，是否继续？'**
+  String remotePaneSyncConfirmBody(String source, String target);
+
+  /// No description provided for @remotePaneSyncBusy.
+  ///
+  /// In zh, this message translates to:
+  /// **'有任务正在执行或排队，请稍后再同步'**
+  String get remotePaneSyncBusy;
+
+  /// No description provided for @remotePaneSyncTaskName.
+  ///
+  /// In zh, this message translates to:
+  /// **'同步 {source} → {target}'**
+  String remotePaneSyncTaskName(String source, String target);
+
+  /// No description provided for @remoteLocalDeleteBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将永久删除本地 {count} 项，无法撤销。'**
+  String remoteLocalDeleteBody(int count);
+
+  /// No description provided for @remoteLocalPickFolder.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择本地文件夹'**
+  String get remoteLocalPickFolder;
+
+  /// No description provided for @remoteLocalUp.
+  ///
+  /// In zh, this message translates to:
+  /// **'上一级'**
+  String get remoteLocalUp;
+
+  /// No description provided for @remoteLocalLoading.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在读取本地目录'**
+  String get remoteLocalLoading;
+
+  /// No description provided for @remoteColumnName.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件名称'**
+  String get remoteColumnName;
+
+  /// No description provided for @remoteColumnSize.
+  ///
+  /// In zh, this message translates to:
+  /// **'大小'**
+  String get remoteColumnSize;
+
+  /// No description provided for @remoteFolderFileSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'{folders} 个文件夹，{files} 个文件'**
+  String remoteFolderFileSummary(int folders, int files);
+
+  /// No description provided for @remoteDragOutHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'拖到资源管理器导出'**
+  String get remoteDragOutHint;
+
+  /// No description provided for @remotePreparingDrag.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在准备导出：{name}'**
+  String remotePreparingDrag(String name);
 }
 
 class _AppLocalizationsDelegate

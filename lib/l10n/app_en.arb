@@ -1252,5 +1252,65 @@
     }
   },
   "lanDeviceNotConfigured": "Add and save this LAN device with its receiver pairing code first",
-  "remoteReorderTooltip": "Drag to reorder"
+  "remoteReorderTooltip": "Drag to reorder",
+  "remotePaneLocalDevice": "Local device",
+  "remotePaneSyncToLocal": "Sync to local",
+  "remotePaneSyncToRemote": "Sync to remote",
+  "remotePaneSyncConfirmTitle": "Confirm sync",
+  "remotePaneSyncConfirmBody": "Source: {source}\nTarget: {target}\n\nExtra files on the destination will be deleted. Continue?",
+  "@remotePaneSyncConfirmBody": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "remotePaneSyncBusy": "A task is running or queued. Try syncing again later.",
+  "remotePaneSyncTaskName": "Sync {source} → {target}",
+  "@remotePaneSyncTaskName": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteLocalDeleteBody": "Permanently delete {count} local item(s)? This cannot be undone.",
+  "@remoteLocalDeleteBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteLocalPickFolder": "Choose local folder",
+  "remoteLocalUp": "Parent folder",
+  "remoteLocalLoading": "Loading local folder",
+  "remoteColumnName": "Name",
+  "remoteColumnSize": "Size",
+  "remoteFolderFileSummary": "{folders} folders, {files} files",
+  "@remoteFolderFileSummary": {
+    "placeholders": {
+      "folders": {
+        "type": "int"
+      },
+      "files": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteDragOutHint": "Drag to File Explorer to export",
+  "remotePreparingDrag": "Preparing export: {name}",
+  "@remotePreparingDrag": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  }
 }

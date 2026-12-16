@@ -2004,4 +2004,62 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get remoteReorderTooltip => '拖动调整顺序';
+
+  @override
+  String get remotePaneLocalDevice => '本地设备';
+
+  @override
+  String get remotePaneSyncToLocal => '同步到本地';
+
+  @override
+  String get remotePaneSyncToRemote => '同步到远端';
+
+  @override
+  String get remotePaneSyncConfirmTitle => '确认同步';
+
+  @override
+  String remotePaneSyncConfirmBody(String source, String target) {
+    return '源：$source\n目标：$target\n\n目标端多余的文件将被删除，是否继续？';
+  }
+
+  @override
+  String get remotePaneSyncBusy => '有任务正在执行或排队，请稍后再同步';
+
+  @override
+  String remotePaneSyncTaskName(String source, String target) {
+    return '同步 $source → $target';
+  }
+
+  @override
+  String remoteLocalDeleteBody(int count) {
+    return '将永久删除本地 $count 项，无法撤销。';
+  }
+
+  @override
+  String get remoteLocalPickFolder => '选择本地文件夹';
+
+  @override
+  String get remoteLocalUp => '上一级';
+
+  @override
+  String get remoteLocalLoading => '正在读取本地目录';
+
+  @override
+  String get remoteColumnName => '文件名称';
+
+  @override
+  String get remoteColumnSize => '大小';
+
+  @override
+  String remoteFolderFileSummary(int folders, int files) {
+    return '$folders 个文件夹，$files 个文件';
+  }
+
+  @override
+  String get remoteDragOutHint => '拖到资源管理器导出';
+
+  @override
+  String remotePreparingDrag(String name) {
+    return '正在准备导出：$name';
+  }
 }
