@@ -662,8 +662,9 @@ void main() {
   });
 
   testWidgets('switches device and resets the path', (tester) async {
-    await _saveRemote('r1', 'NAS');
+    // 设备按保存顺序展示：先保存 Backup，启动时默认选中它。
     await _saveRemote('r2', 'Backup');
+    await _saveRemote('r1', 'NAS');
     service.seed('r1', '', [
       const RemoteEntry(path: 'Photos', isDirectory: true),
     ]);
@@ -673,7 +674,7 @@ void main() {
     ]);
     await pumpPage(tester);
 
-    // Remotes are ordered by name, so "Backup" is selected first.
+    // Remotes keep their saved order, so "Backup" (saved first) is selected.
     expect(find.text('b.txt'), findsOneWidget);
 
     final dropdown = tester.widget<DropdownButton<String>>(

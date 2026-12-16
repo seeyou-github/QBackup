@@ -256,8 +256,11 @@ void main() {
     final to = tester.getCenter(find.byKey(const Key('remote-drag-handle-r2')));
     final drag = await tester.startGesture(from);
     await tester.pump(const Duration(milliseconds: 100));
-    await drag.moveBy(Offset(0, (to.dy - from.dy) * 1.2));
-    await tester.pumpAndSettle();
+    // 分步拖到第二项下沿之外：只拖过中心仍会被判回原位，必须越过整项高度才换位。
+    for (var i = 0; i < 5; i++) {
+      await drag.moveBy(Offset(0, (to.dy - from.dy) * 0.5));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     await drag.up();
     await tester.pumpAndSettle();
 
