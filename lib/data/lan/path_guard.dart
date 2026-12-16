@@ -73,6 +73,65 @@ class LanPathGuard {
     return true;
   }
 
+  /// Windows / macOS 上受保护的操作系统条目（按小写名称匹配）。
+  ///
+  /// Dart 的 FileStat 拿不到 Windows 的隐藏/系统属性，这里用 Explorer
+  /// 「隐藏受保护的操作系统文件」会隐藏的常见系统文件名兜底；共享根目录
+  /// 可能是 `D://` 这类卷根，列目录时不能把这些暴露给局域网对端。
+  static const Set<String> _protectedSystemNames = {
+    'system volume information',
+    r'$recycle.bin',
+    'recycler',
+    r'$winreagent',
+    r'$sysreset',
+    r'$getcurrent',
+    r'$windows.~bt',
+    r'$windows.~ws',
+    r'$extend',
+    'pagefile.sys',
+    'hiberfil.sys',
+    'swapfile.sys',
+    'bootmgr',
+    'bootnxt',
+    'bootsect.bak',
+    'bootstat.dat',
+    'desktop.ini',
+    'thumbs.db',
+    'ehthumbs.db',
+    'ehthumbs_vista.db',
+    'iconcache.db',
+    'ntuser.dat',
+    'ntuser.ini',
+    'usrclass.dat',
+    'config.msi',
+    'msocache',
+    'documents and settings',
+    'onedrivetemp',
+    '.ds_store',
+    '.trashes',
+    '.spotlight-v100',
+    '.fseventsd',
+  };
+
+  /// 只在卷根目录（如 `D://`）隐藏的系统目录，避免误伤普通子目录里的同名
+  /// 用户文件夹。
+  static const Set<String> _protectedRootDirNames = {'recovery', 'boot', 'efi'};
+
+  /// 是否是局域网目录列表里应隐藏的受保护操作系统条目。
+  static bool isProtectedSystemEntry(String name, {bool atVolumeRoot = false}) {
+    final lower = name.toLowerCase();
+    if (_protectedSystemNames.contains(lower)) return true;
+    return atVolumeRoot && _protectedRootDirNames.contains(lower);
+  }
+
+  /// [dirPath] 是否卷根目录（`D://` 或 `/`）；兼容跨平台单测。
+  static bool isVolumeRoot(String dirPath) {
+    final raw = dirPath.trim();
+    if (RegExp(r'^[A-Za-z]:[\\/]?$').hasMatch(raw)) return true;
+    final normalized = p.normalize(raw);
+    return p.dirname(normalized) == normalized;
+  }
+
   /// 规范化并抛出可映射给调用方的错误（越界/非法）。
   static String normalize(String raw, {bool allowEmpty = true}) {
     final normalized = tryNormalize(raw, allowEmpty: allowEmpty);

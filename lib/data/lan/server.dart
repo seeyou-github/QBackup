@@ -414,11 +414,20 @@ class LanServer {
     );
     final root = _requireRoot();
     final dirPath = await LanPathGuard.existingUnderRoot(root, rel);
+    final atVolumeRoot = LanPathGuard.isVolumeRoot(dirPath);
     final entries = <Map<String, dynamic>>[];
     final directory = Directory(dirPath);
     await for (final entity in directory.list(followLinks: false)) {
       final name = p.basename(entity.path);
       if (rel.isEmpty && name.toLowerCase() == lanTempDirName) continue;
+      // 受保护的操作系统文件/目录（pagefile.sys、System Volume Information 等）
+      // 不对局域网对端展示。
+      if (LanPathGuard.isProtectedSystemEntry(
+        name,
+        atVolumeRoot: atVolumeRoot,
+      )) {
+        continue;
+      }
       final type = await FileSystemEntity.type(entity.path, followLinks: false);
       final isDir = type == FileSystemEntityType.directory;
       if (!isDir && type != FileSystemEntityType.file) continue;
