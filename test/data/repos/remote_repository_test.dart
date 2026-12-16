@@ -55,4 +55,38 @@ void main() {
     await repo.delete('r1');
     expect(await repo.list(), isEmpty);
   });
+
+  test('list 保持保存顺序，reorder 持久化新顺序', () async {
+    const a = RemoteConfig(
+      id: 'a',
+      name: '乙设备',
+      kind: RemoteKind.webdav,
+      webdav: WebDavRemoteConfig(url: 'https://b.example.com/dav/'),
+    );
+    const b = RemoteConfig(
+      id: 'b',
+      name: '甲设备',
+      kind: RemoteKind.webdav,
+      webdav: WebDavRemoteConfig(url: 'https://a.example.com/dav/'),
+    );
+    const c = RemoteConfig(
+      id: 'c',
+      name: '丙设备',
+      kind: RemoteKind.lan,
+      lan: LanRemoteConfig(fingerprint: 'fp-c', alias: 'PC'),
+    );
+    await repo.save(a);
+    await repo.save(b);
+    await repo.save(c);
+
+    // 不再按名称排序：按保存顺序返回。
+    expect((await repo.list()).map((remote) => remote.id), ['a', 'b', 'c']);
+
+    await repo.reorder(['c', 'a', 'b']);
+    expect((await repo.list()).map((remote) => remote.id), ['c', 'a', 'b']);
+
+    // 未知 id 忽略；未列出的设备按原相对顺序补在末尾。
+    await repo.reorder(['b', 'missing']);
+    expect((await repo.list()).map((remote) => remote.id), ['b', 'a', 'c']);
+  });
 }

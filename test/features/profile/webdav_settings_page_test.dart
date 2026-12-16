@@ -238,6 +238,37 @@ void main() {
     },
   );
 
+  testWidgets('拖动调整远端设备顺序并按保存顺序展示', (tester) async {
+    await seedRemote(id: 'r1', name: '乙设备');
+    await seedRemote(id: 'r2', name: '甲设备');
+    await pumpList(tester);
+
+    // 列表按保存顺序展示（不按名称排序）。
+    expect(find.byIcon(Icons.drag_handle), findsNWidgets(2));
+    expect(
+      tester.getTopLeft(find.text('乙设备')).dy,
+      lessThan(tester.getTopLeft(find.text('甲设备')).dy),
+    );
+
+    final from = tester.getCenter(
+      find.byKey(const Key('remote-drag-handle-r1')),
+    );
+    final to = tester.getCenter(find.byKey(const Key('remote-drag-handle-r2')));
+    final drag = await tester.startGesture(from);
+    await tester.pump(const Duration(milliseconds: 100));
+    await drag.moveBy(Offset(0, (to.dy - from.dy) * 1.2));
+    await tester.pumpAndSettle();
+    await drag.up();
+    await tester.pumpAndSettle();
+
+    final remotes = await RemoteRepository(tmpRemotes()).list();
+    expect(remotes.map((remote) => remote.id), ['r2', 'r1']);
+    expect(
+      tester.getTopLeft(find.text('甲设备')).dy,
+      lessThan(tester.getTopLeft(find.text('乙设备')).dy),
+    );
+  });
+
   testWidgets('deletes a device with its secret and health marker', (
     tester,
   ) async {
