@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qbackup/core/app_paths.dart';
 import 'package:qbackup/core/errors/app_error.dart';
+import 'package:qbackup/core/security/local_field_codec.dart';
 import 'package:qbackup/data/repos/remote_repository.dart';
 import 'package:qbackup/data/repos/run_repository.dart';
 import 'package:qbackup/data/repos/task_repository.dart';
@@ -1129,11 +1130,15 @@ void main() {
     });
 
     test('局域网目标不受「同步不删除文件」影响：始终直接删远端文件', () async {
-      const lanRemote = RemoteConfig(
+      final lanRemote = RemoteConfig(
         id: 'lan1',
         name: '客厅电脑',
         kind: RemoteKind.lan,
-        lan: LanRemoteConfig(fingerprint: 'fp-lan-1', alias: '客厅电脑'),
+        lan: LanRemoteConfig(
+          fingerprint: 'fp-lan-1',
+          alias: '客厅电脑',
+          pairingCodeSealed: sealField('123456'),
+        ),
       );
       await remotes.save(lanRemote);
       await write('a.txt', 'x');
@@ -1171,11 +1176,15 @@ void main() {
     });
 
     test('局域网目标反向同步：本地多余文件也直接删除', () async {
-      const lanRemote = RemoteConfig(
+      final lanRemote = RemoteConfig(
         id: 'lan1',
         name: '客厅电脑',
         kind: RemoteKind.lan,
-        lan: LanRemoteConfig(fingerprint: 'fp-lan-1', alias: '客厅电脑'),
+        lan: LanRemoteConfig(
+          fingerprint: 'fp-lan-1',
+          alias: '客厅电脑',
+          pairingCodeSealed: sealField('123456'),
+        ),
       );
       await remotes.save(lanRemote);
       await write('old.txt', 'gone');

@@ -85,8 +85,8 @@ void main() {
     await repo.reorder(['c', 'a', 'b']);
     expect((await repo.list()).map((remote) => remote.id), ['c', 'a', 'b']);
 
-    // 未知 id 忽略；未列出的设备按原相对顺序补在末尾。
+    // 未知 id 忽略；未列出的设备按原相对顺序补在末尾（先是 c，再是 a）。
     await repo.reorder(['b', 'missing']);
-    expect((await repo.list()).map((remote) => remote.id), ['b', 'a', 'c']);
+    expect((await repo.list()).map((remote) => remote.id), ['b', 'c', 'a']);
   });
 }

@@ -303,7 +303,7 @@ void main() {
     ]);
 
     expect(items, isEmpty);
-    expect(Directory('${target.path}/src/empty').existsSync(), isTrue);
+    expect(Directory('${target.path}/empty').existsSync(), isTrue);
   });
 }
 
