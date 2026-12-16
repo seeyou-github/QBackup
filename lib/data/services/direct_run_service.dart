@@ -4,6 +4,7 @@ import 'dart:io';
 import '../../core/errors/app_error.dart';
 import '../../core/logging/app_logger.dart';
 import '../../domain/models/fs_entry.dart';
+import '../../domain/models/remote_config.dart';
 import '../../domain/models/run_item.dart';
 import '../../domain/models/run_record.dart';
 import '../../domain/models/sync_trash.dart';
@@ -76,6 +77,7 @@ class DirectRunService {
   ///
   /// 这里默认 **false**（删除就是删除），由调用方按用户设置决定：生产入口是
   /// `RunController`，它读 `sync.keepDeleted`（缺省 true，见 [SyncTrash]）。
+  /// 局域网远端任务不使用回收站：删除始终直接执行，不受该开关影响。
   /// 不在这里直接读设置，是因为这个服务不持有设置仓库，也不该为一次运行去
   /// 摸全局配置。
   final bool keepDeleted;
@@ -545,8 +547,11 @@ class DirectRunService {
           remoteRoot: task.remote.path,
           delete: delete,
           move: move,
-          // 「同步不删除文件」开着时，删除项一律改走 MOVE 进 `.Delete/`。
-          trashDir: keepDeleted ? SyncTrash.dirName : null,
+          // 「同步不删除文件」开着时，删除项一律改走 MOVE 进 `.Delete/`；
+          // 局域网同步任务始终直接删除，不受这个全局开关影响。
+          trashDir: keepDeleted && cfg.kind != RemoteKind.lan
+              ? SyncTrash.dirName
+              : null,
           concurrency: concurrency,
           retry: _retryFactory(),
           isCancelled: () => token.isCancelled,
