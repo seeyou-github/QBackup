@@ -1127,5 +1127,98 @@ void main() {
       expect(Directory('${dir.path}/Txt').existsSync(), isFalse);
       expect(File('${dir.path}/.Delete/Txt/a.txt').readAsStringSync(), 'aa');
     });
+
+    test('局域网目标不受「同步不删除文件」影响：始终直接删远端文件', () async {
+      const lanRemote = RemoteConfig(
+        id: 'lan1',
+        name: '客厅电脑',
+        kind: RemoteKind.lan,
+        lan: LanRemoteConfig(fingerprint: 'fp-lan-1', alias: '客厅电脑'),
+      );
+      await remotes.save(lanRemote);
+      await write('a.txt', 'x');
+      mover.seed('lan1', 'backup', [
+        const RemoteEntry(path: 'backup/old.txt', isDirectory: false, size: 9),
+      ]);
+      // 局域网快照按设备指纹区分账本，预置一份空基准。
+      const lanTarget = SyncSnapshotTarget(
+        kind: 'lan',
+        name: '客厅电脑',
+        path: 'backup',
+        id: 'fp-lan-1',
+      );
+      final snapFile = SyncSnapshotLocator(syncDir).fileFor(lanTarget);
+      snapFile.parent.createSync(recursive: true);
+      snapFile.writeAsStringSync(
+        SyncSnapshot(
+          generatedAt: DateTime.utc(2026, 11, 1),
+          files: const {},
+          target: lanTarget,
+        ).encodeJson(),
+      );
+
+      final record = await buildRunner(keepDeleted: true).run(
+        _task(dir.path).copyWith(
+          remote: const LanTarget(deviceId: 'lan1', path: 'backup'),
+        ),
+      );
+
+      expect(record.status, RunStatus.success);
+      expect(record.deletedFiles, 1);
+      // 开关开着也直接 DELETE，不产生 .Delete 的 MOVE。
+      expect(deletes, ['backup/old.txt']);
+      expect(trashMoves(), isEmpty);
+    });
+
+    test('局域网目标反向同步：本地多余文件也直接删除', () async {
+      const lanRemote = RemoteConfig(
+        id: 'lan1',
+        name: '客厅电脑',
+        kind: RemoteKind.lan,
+        lan: LanRemoteConfig(fingerprint: 'fp-lan-1', alias: '客厅电脑'),
+      );
+      await remotes.save(lanRemote);
+      await write('old.txt', 'gone');
+      mover.files['backup/keep.txt'] = 'keep'.codeUnits;
+      const lanTarget = SyncSnapshotTarget(
+        kind: 'lan',
+        name: '客厅电脑',
+        path: 'backup',
+        id: 'fp-lan-1',
+      );
+      final snapFile = SyncSnapshotLocator(syncDir).fileFor(lanTarget);
+      snapFile.parent.createSync(recursive: true);
+      snapFile.writeAsStringSync(
+        SyncSnapshot(
+          generatedAt: DateTime.utc(2026, 11, 1),
+          files: {
+            'keep.txt': SyncEntry(
+              size: 4,
+              mtime: staleMtime,
+              md5: md5OfText('keep'),
+            ),
+            'old.txt': SyncEntry(
+              size: 4,
+              mtime: staleMtime,
+              md5: md5OfText('gone'),
+            ),
+          },
+          target: lanTarget,
+        ).encodeJson(),
+      );
+
+      final record = await buildRunner(keepDeleted: true).run(
+        _task(dir.path, direction: SyncDirection.remoteToLocalSync).copyWith(
+          remote: const LanTarget(deviceId: 'lan1', path: 'backup'),
+        ),
+      );
+
+      expect(record.status, RunStatus.success);
+      expect(record.deletedFiles, 1);
+      expect(deletes, isEmpty, reason: '本地删除不走远端 delete 回调');
+      expect(File('${dir.path}/old.txt').existsSync(), isFalse);
+      expect(Directory('${dir.path}/.Delete').existsSync(), isFalse);
+      expect(File('${dir.path}/keep.txt').readAsStringSync(), 'keep');
+    });
   });
 }
