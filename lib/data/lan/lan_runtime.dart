@@ -6,6 +6,7 @@ import '../../core/logging/app_logger.dart';
 import '../../core/platform/device_name.dart';
 import '../../domain/models/lan_device.dart';
 import '../../domain/models/lan_settings.dart';
+import '../../platform/lan_foreground_service.dart';
 import 'discovery.dart';
 import 'identity.dart';
 import 'protocol.dart';
@@ -32,11 +33,16 @@ class LanRuntimeStatus {
 /// 启动发现（即使关闭接收也保持监听，作为发送端仍能发现别的设备）。
 /// 设置页改动后调用 [reloadSettings] 即时生效。
 class LanRuntime implements LanDeviceLocator {
-  LanRuntime({required this._loadSettings, DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now;
+  LanRuntime({
+    required this._loadSettings,
+    DateTime Function()? clock,
+    LanForegroundService? foregroundService,
+  }) : _clock = clock ?? DateTime.now,
+       _foreground = foregroundService ?? LanForegroundService();
 
   final Future<LanSettings> Function() _loadSettings;
   final DateTime Function() _clock;
+  final LanForegroundService _foreground;
 
   LanIdentity? _identity;
   Future<LanIdentity>? _identityFuture;
@@ -170,6 +176,7 @@ class LanRuntime implements LanDeviceLocator {
       await LanPlatform.acquireMulticastLock();
       await discovery.start();
       _started = true;
+      await _syncForeground();
       _emitStatus();
     } on Object catch (error, stack) {
       AppLogger.instance.exception('lan', 'runtime.startFailed', error, stack);
@@ -246,7 +253,22 @@ class LanRuntime implements LanDeviceLocator {
       AppLogger.instance.exception('lan', 'settings.applyFailed', error, stack);
       _error = '$error';
     }
+    await _syncForeground();
     _emitStatus();
+  }
+
+  /// Android 上按「已启动 + 开关打开 + 接收服务在监听」同步前台服务；
+  /// 其它平台该类是 no-op。关闭开关/启动失败时确保停掉服务与通知。
+  Future<void> _syncForeground() async {
+    final active =
+        _started &&
+        (_settings?.enabled ?? false) &&
+        (_server?.isRunning ?? false);
+    if (active) {
+      await _foreground.start();
+    } else {
+      await _foreground.stop();
+    }
   }
 
   Future<void> stop() async {
@@ -257,6 +279,7 @@ class LanRuntime implements LanDeviceLocator {
     await _server?.stop();
     await LanPlatform.releaseMulticastLock();
     _started = false;
+    await _syncForeground();
     _emitStatus();
   }
 
