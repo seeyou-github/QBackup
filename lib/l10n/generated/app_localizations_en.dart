@@ -2068,4 +2068,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get lanDeviceNotConfigured =>
       'Add and save this LAN device with its receiver pairing code first';
+
+  @override
+  String get remoteReorderTooltip => 'Drag to reorder';
 }

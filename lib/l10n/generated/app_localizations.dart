@@ -3715,6 +3715,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'请先添加并保存该局域网设备，并配置接收端配对码'**
   String get lanDeviceNotConfigured;
+
+  /// No description provided for @remoteReorderTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'拖动调整顺序'**
+  String get remoteReorderTooltip;
 }
 
 class _AppLocalizationsDelegate

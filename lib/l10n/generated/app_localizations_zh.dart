@@ -2000,4 +2000,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lanDeviceNotConfigured => '请先添加并保存该局域网设备，并配置接收端配对码';
+
+  @override
+  String get remoteReorderTooltip => '拖动调整顺序';
 }

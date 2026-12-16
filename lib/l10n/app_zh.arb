@@ -1278,5 +1278,6 @@
       }
     }
   },
-  "lanDeviceNotConfigured": "请先添加并保存该局域网设备，并配置接收端配对码"
+  "lanDeviceNotConfigured": "请先添加并保存该局域网设备，并配置接收端配对码",
+  "remoteReorderTooltip": "拖动调整顺序"
 }

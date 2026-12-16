@@ -1251,5 +1251,6 @@
       }
     }
   },
-  "lanDeviceNotConfigured": "Add and save this LAN device with its receiver pairing code first"
+  "lanDeviceNotConfigured": "Add and save this LAN device with its receiver pairing code first",
+  "remoteReorderTooltip": "Drag to reorder"
 }
