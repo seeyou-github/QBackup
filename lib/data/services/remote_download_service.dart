@@ -61,7 +61,10 @@ class RemoteDownloadService {
   /// 这次停止是「暂停」而不是「取消」：断连后保留 `.partial`，继续时续传。
   final bool Function()? isPausing;
 
-  /// 展开目录，得到「远端文件 → 本地路径」清单（目录本身不下载，只建父目录）。
+  /// 展开目录，得到「远端文件 → 本地路径」清单（目录本身不下载，但目录会建出来）。
+  ///
+  /// 目录（包括空目录）在计划阶段就按远端结构建出来：远端页把文件夹拖到
+  /// 本地时，空文件夹也应该落地，而不是只在有文件时才顺带出现。
   Future<List<RemoteDownloadItem>> plan(List<RemoteEntry> roots) async {
     final items = <RemoteDownloadItem>[];
     Future<void> walk(RemoteEntry entry, String localPath) async {
@@ -69,6 +72,12 @@ class RemoteDownloadService {
       if (!entry.isDirectory) {
         items.add(RemoteDownloadItem(entry: entry, localPath: localPath));
         return;
+      }
+      try {
+        await Directory(localPath).create(recursive: true);
+      } on Object {
+        if (isCancelled?.call() ?? false) return;
+        rethrow;
       }
       final List<RemoteEntry> children;
       try {

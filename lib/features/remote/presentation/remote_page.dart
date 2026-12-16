@@ -35,6 +35,7 @@ import '../application/download_dir_store.dart';
 import '../application/remote_browser.dart';
 import '../application/remote_quota.dart';
 import 'remote_delete_progress.dart';
+import 'remote_desktop_page.dart';
 import 'remote_properties_dialog.dart';
 
 class RemotePage extends ConsumerWidget {
@@ -65,6 +66,8 @@ class RemotePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // 桌面端：左侧远端设备 + 右侧本地设备的双栏工作区（移动端保持单栏）。
+    if (isDesktopInteraction) return const RemoteDesktopPage();
     final l10n = AppLocalizations.of(context)!;
     final remotesAsync = ref.watch(remotesProvider);
 
