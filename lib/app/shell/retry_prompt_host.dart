@@ -104,7 +104,8 @@ class _RetryPromptHostState extends ConsumerState<RetryPromptHost> {
 
   void _onTransfers(List<TransferTask> tasks) {
     for (final task in tasks) {
-      if (task.active || task.paused) continue;
+      // 接收任务由发送端驱动，本机没有可重试的上传队列。
+      if (task.incoming || task.active || task.paused) continue;
       final code = task.errorCode;
       final finishedAt = task.finishedAt;
       if (code == null || code == 'run.cancelled' || finishedAt == null) {

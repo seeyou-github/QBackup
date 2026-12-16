@@ -212,6 +212,7 @@ class _FileTreeState extends State<_FileTree> {
   void didUpdateWidget(covariant _FileTree oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.items, widget.items) ||
+        oldWidget.items.length != widget.items.length ||
         oldWidget.root != widget.root ||
         oldWidget.upload != widget.upload) {
       _tree = _build();

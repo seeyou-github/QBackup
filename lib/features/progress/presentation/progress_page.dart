@@ -529,30 +529,34 @@ class _TransferTile extends ConsumerWidget {
                   ),
                   style: theme.textTheme.labelSmall,
                 ),
-                const SizedBox(width: 4),
-                if (!cancelling && !pausing)
+                // 局域网接收任务由发送端控制：接收端只展示进度，不提供停止/暂停。
+                if (!task.incoming) ...[
+                  const SizedBox(width: 4),
+                  if (!cancelling && !pausing)
+                    TextButton(
+                      key: Key('transfer-pause-$taskId'),
+                      style: _tileButtonStyle,
+                      onPressed: () => ref
+                          .read(transferTasksProvider.notifier)
+                          .pause(taskId),
+                      child: Text(l10n.progressPause),
+                    ),
                   TextButton(
-                    key: Key('transfer-pause-$taskId'),
+                    key: Key('transfer-cancel-$taskId'),
                     style: _tileButtonStyle,
-                    onPressed: () =>
-                        ref.read(transferTasksProvider.notifier).pause(taskId),
-                    child: Text(l10n.progressPause),
+                    onPressed: cancelling
+                        ? null
+                        : () => ref
+                              .read(transferTasksProvider.notifier)
+                              .cancel(taskId),
+                    child: Text(l10n.cancel),
                   ),
-                TextButton(
-                  key: Key('transfer-cancel-$taskId'),
-                  style: _tileButtonStyle,
-                  onPressed: cancelling
-                      ? null
-                      : () => ref
-                            .read(transferTasksProvider.notifier)
-                            .cancel(taskId),
-                  child: Text(l10n.cancel),
-                ),
+                ],
               ],
             ),
           ],
           // 暂停后：进度条换成「继续」——已完成的不重做，停在半路那个文件从头来。
-          if (task.paused) ...[
+          if (task.paused && !task.incoming) ...[
             const SizedBox(height: 8),
             Row(
               children: [
@@ -622,7 +626,8 @@ class _TransferTile extends ConsumerWidget {
             ),
           ],
           // 失败 / 部分完成：留一个「重试」入口，只重跑没传完的文件。
-          if (!active &&
+          if (!task.incoming &&
+              !active &&
               !task.paused &&
               task.errorCode != null &&
               task.errorCode != 'run.cancelled' &&

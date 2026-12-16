@@ -8,6 +8,7 @@ import '../../../core/logging/app_logger.dart';
 import '../../../data/services/remote_download_service.dart';
 import '../../../data/services/remote_upload_service.dart';
 import '../../../data/webdav/range_download.dart';
+import '../../../domain/models/lan_incoming.dart';
 import '../../../domain/models/remote.dart';
 import '../../../domain/models/remote_entry.dart';
 import '../../../domain/models/run_record.dart';
@@ -115,6 +116,10 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   /// 在跑任务的进度泵：定时刷新快照时按 id 找回各自的聚合器。
   final Map<String, _ProgressPump> _pumps = {};
 
+  /// 正在接收的局域网任务（发送端推过来的进度）。
+  final Map<String, _IncomingTransfer> _incoming = {};
+  StreamSubscription<LanIncomingEvent>? _incomingSub;
+
   /// 明细写盘的防抖定时器：文件一个个传完时不能每次都整份重写（清单可能上
   /// 千条）。上传 2 秒一次，下载 20 秒一次；收尾时强制写。
   final Map<String, Timer> _itemSaveTimers = {};
@@ -141,6 +146,9 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     _disposed = false;
     ref.onDispose(() {
       _disposed = true;
+      _incomingSub?.cancel();
+      _incomingSub = null;
+      _incoming.clear();
       for (final timer in _itemSaveTimers.values) {
         timer.cancel();
       }
@@ -148,7 +156,22 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     });
     // 记录读取不能阻塞首帧：先把空列表交出去，读完再通知一次。
     _ready = _loadSaved();
+    // 接收端进度页也要能看到别人发过来的局域网任务。
+    _incomingSub = ref
+        .watch(lanRuntimeProvider)
+        .incomingEvents
+        .listen(reportLanIncoming);
     return const TransferTasksState();
+  }
+
+  /// 接收端收到局域网发送任务的进度事件（同一发送端任务归成一条记录）。
+  void reportLanIncoming(LanIncomingEvent event) {
+    unawaited(
+      _ready.then((_) {
+        if (_disposed) return;
+        _applyLanIncoming(event);
+      }),
+    );
   }
 
   /// 调整实时进度的刷新节拍。
@@ -169,6 +192,9 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     if (_disposed || _pumps.isEmpty) return;
     final next = <String, RunProgress>{...state.progress};
     for (final entry in _pumps.entries) {
+      next[entry.key] = entry.value.aggregator.snapshot();
+    }
+    for (final entry in _incoming.entries) {
       next[entry.key] = entry.value.aggregator.snapshot();
     }
     // 只换 progress，不碰 tasks：进度页是按 tasks 的整体身份订阅的，
@@ -303,6 +329,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       service: service,
       remote: remote,
       isCancelled: () => running.stopped,
+      batchBuilder: (items) => _uploadBatchFor(task, items),
     );
     _running[task.id] = running;
     await _foregroundBegin(task.label);
@@ -353,7 +380,9 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   Future<void> resume(String id) async {
     await _ready;
     final task = _find(id);
-    if (task == null || !task.paused || task.plan.isEmpty) return;
+    if (task == null || task.incoming || !task.paused || task.plan.isEmpty) {
+      return;
+    }
     final remote = await ref
         .read(remoteRepositoryProvider)
         .findById(task.remoteId);
@@ -382,7 +411,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   Future<void> retry(String id) async {
     await _ready;
     final task = _find(id);
-    if (task == null || task.active || task.paused) return;
+    if (task == null || task.incoming || task.active || task.paused) return;
     if (_running.containsKey(id)) return;
     if (task.errorCode == null || task.errorCode == 'run.cancelled') return;
     final files = await ensureFiles(id);
@@ -449,6 +478,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
             service: service,
             remote: remote,
             isCancelled: () => running.stopped,
+            batchBuilder: (items) => _uploadBatchFor(task, items),
           )
         : null;
     try {
@@ -515,6 +545,234 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     } finally {
       await _release(id);
     }
+  }
+
+  /// 本次实际上传清单 → 批次信息：局域网接收端在进度页显示成一条任务。
+  static RemoteUploadBatch _uploadBatchFor(
+    TransferTask task,
+    List<RemoteUploadItem> items,
+  ) => RemoteUploadBatch(
+    id: task.id,
+    label: task.label,
+    totalFiles: items.length,
+    totalBytes: items.fold<int>(
+      0,
+      (sum, item) => sum + (item.size > 0 ? item.size : 0),
+    ),
+  );
+
+  // -------------------------------------------------------------------------
+  // 局域网接收任务（发送端推过来，进度页只展示）
+  // -------------------------------------------------------------------------
+
+  void _applyLanIncoming(LanIncomingEvent event) {
+    switch (event.type) {
+      case LanIncomingEventType.started:
+        _startIncoming(event);
+      case LanIncomingEventType.fileStarted:
+        _incomingFileStarted(event);
+      case LanIncomingEventType.fileProgress:
+        _incomingFileProgress(event);
+      case LanIncomingEventType.fileCompleted:
+        _incomingFileCompleted(event);
+      case LanIncomingEventType.fileFailed:
+        _incomingFileFailed(event);
+      case LanIncomingEventType.finished:
+        _finishIncoming(event);
+    }
+  }
+
+  void _startIncoming(LanIncomingEvent event) {
+    final id = event.taskId;
+    final aggregator = ProgressAggregator()..setPhase(RunPhase.transfer);
+    aggregator.begin(
+      phase: RunPhase.transfer,
+      files: event.totalFiles,
+      bytes: event.totalBytes,
+    );
+    final files = TransferFileProgress([]);
+    final incoming = _IncomingTransfer(
+      id: id,
+      aggregator: aggregator,
+      files: files,
+      totalFiles: event.totalFiles,
+      totalBytes: event.totalBytes,
+    );
+    _incoming[id] = incoming;
+    final task = TransferTask(
+      id: id,
+      label: _incomingLabel(event.senderAlias, event.label),
+      kind: TransferTaskKind.download,
+      remoteId: '',
+      targetDir: event.rootPath,
+      status: TransferTaskStatus.running,
+      startedAt: event.time.toUtc(),
+      totalFiles: event.totalFiles,
+      totalBytes: event.totalBytes,
+      incoming: true,
+    );
+    _publish(
+      tasks: [
+        task,
+        for (final value in state.tasks)
+          if (value.id != id) value,
+      ],
+      files: {...state.files, id: files},
+    );
+    _publishProgress(id, aggregator.snapshot());
+    _scheduleItemSave(id, immediate: true);
+    unawaited(_persist());
+    AppLogger.instance.info('transfer', 'lan.receive.start', {
+      'id': id,
+      'label': task.label,
+      'files': event.totalFiles,
+      'bytes': event.totalBytes,
+    });
+  }
+
+  static String _incomingLabel(String senderAlias, String label) {
+    final sender = senderAlias.trim();
+    final name = label.trim();
+    if (sender.isEmpty) return name.isEmpty ? 'LAN' : name;
+    if (name.isEmpty) return sender;
+    return '$sender · $name';
+  }
+
+  void _incomingFileStarted(LanIncomingEvent event) {
+    final incoming = _incoming[event.taskId];
+    if (incoming == null) return;
+    final key = event.path;
+    final existing = incoming.itemsByKey[key];
+    if (existing == null) {
+      final item = TransferPlanItem(
+        local: event.localPath.isEmpty ? event.path : event.localPath,
+        remote: event.path,
+        size: event.size,
+      );
+      incoming.itemsByKey[key] = item;
+      incoming.files.items.add(item);
+      incoming.files.inFlight[key] = event.doneBytes.clamp(0, event.size);
+    } else if (existing.size != event.size) {
+      final replacement = TransferPlanItem(
+        local: event.localPath.isEmpty ? existing.local : event.localPath,
+        remote: existing.remote,
+        size: event.size,
+      );
+      final index = incoming.files.items.indexOf(existing);
+      if (index >= 0) incoming.files.items[index] = replacement;
+      incoming.itemsByKey[key] = replacement;
+    }
+    incoming.files
+      ..done.remove(key)
+      ..failed.remove(key)
+      ..inFlight[key] = event.doneBytes.clamp(0, event.size);
+    incoming
+      ..totalFiles = event.totalFiles > 0
+          ? event.totalFiles
+          : incoming.totalFiles
+      ..totalBytes = event.totalBytes > 0
+          ? event.totalBytes
+          : incoming.totalBytes;
+    _syncIncoming(incoming);
+    _publish(files: {...state.files, incoming.id: incoming.files});
+    _publishProgress(incoming.id, incoming.aggregator.snapshot());
+    _scheduleItemSave(incoming.id);
+  }
+
+  void _incomingFileProgress(LanIncomingEvent event) {
+    final incoming = _incoming[event.taskId];
+    if (incoming == null) return;
+    final file = incoming.itemsByKey[event.path];
+    if (file == null) return;
+    incoming.files.inFlight[event.path] = event.doneBytes.clamp(0, file.size);
+    _syncIncoming(incoming);
+    _publishProgress(incoming.id, incoming.aggregator.snapshot());
+  }
+
+  void _incomingFileCompleted(LanIncomingEvent event) {
+    final incoming = _incoming[event.taskId];
+    if (incoming == null) return;
+    final key = event.path;
+    if (!incoming.itemsByKey.containsKey(key)) {
+      final item = TransferPlanItem(
+        local: event.localPath.isEmpty ? event.path : event.localPath,
+        remote: event.path,
+        size: event.size,
+      );
+      incoming.itemsByKey[key] = item;
+      incoming.files.items.add(item);
+      _publish(files: {...state.files, incoming.id: incoming.files});
+    }
+    incoming.files
+      ..inFlight.remove(key)
+      ..failed.remove(key)
+      ..done.add(key);
+    _syncIncoming(incoming);
+    _publishProgress(incoming.id, incoming.aggregator.snapshot());
+    _scheduleItemSave(incoming.id);
+  }
+
+  void _incomingFileFailed(LanIncomingEvent event) {
+    final incoming = _incoming[event.taskId];
+    if (incoming == null) return;
+    final key = event.path;
+    incoming.files
+      ..inFlight.remove(key)
+      ..done.remove(key)
+      ..failed.add(key);
+    _syncIncoming(incoming);
+    _publishProgress(incoming.id, incoming.aggregator.snapshot());
+    _scheduleItemSave(incoming.id);
+  }
+
+  void _finishIncoming(LanIncomingEvent event) {
+    final id = event.taskId;
+    _incoming.remove(id);
+    final status = event.status ?? TransferTaskStatus.failed;
+    if (_find(id) == null) return;
+    _patch(
+      id,
+      (task) => task.copyWith(
+        status: status,
+        finishedAt: event.time.toUtc(),
+        totalFiles: event.totalFiles,
+        doneFiles: event.doneFiles,
+        failedFiles: event.failedFiles,
+        totalBytes: event.totalBytes,
+        doneBytes: event.doneBytes,
+        plan: const [],
+        errorCode: event.errorCode,
+        errorMessage: event.errorMessage,
+        clearError: event.errorCode == null,
+        clearErrorMessage:
+            event.errorCode == null || event.errorMessage == null,
+      ),
+    );
+    _publishProgress(id, null);
+    _scheduleItemSave(id, immediate: true);
+    unawaited(_persist());
+    AppLogger.instance.info('transfer', 'lan.receive.finish', {
+      'id': id,
+      'status': status.name,
+      'done': event.doneFiles,
+      'failed': event.failedFiles,
+      'error': event.errorCode ?? '',
+    });
+  }
+
+  /// 按已完成 / 在途文件重算接收聚合器，保证重试时计数不重复。
+  void _syncIncoming(_IncomingTransfer incoming) {
+    final completedBytes = incoming.completedBytes;
+    final inflightBytes = incoming.files.inFlight.values.fold<int>(
+      0,
+      (sum, value) => sum + value,
+    );
+    incoming.aggregator
+      ..totalFiles = incoming.totalFiles
+      ..totalBytes = incoming.totalBytes
+      ..doneFiles = incoming.files.done.length
+      ..failedFiles = incoming.files.failed.length;
+    incoming.aggregator.setDoneBytes(completedBytes + inflightBytes);
   }
 
   /// 建记录、进列表、落盘——两个方向共用的开头。
@@ -1162,6 +1420,28 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     if (total <= 0) return;
     unawaited(_foreground.update(done: done, total: total));
   }
+}
+
+/// 接收端正在收的一条局域网任务：聚合器 + 逐文件明细。
+class _IncomingTransfer {
+  _IncomingTransfer({
+    required this.id,
+    required this.aggregator,
+    required this.files,
+    required this.totalFiles,
+    required this.totalBytes,
+  });
+
+  final String id;
+  final ProgressAggregator aggregator;
+  final TransferFileProgress files;
+  int totalFiles;
+  int totalBytes;
+  final Map<String, TransferPlanItem> itemsByKey = {};
+
+  int get completedBytes => files.items
+      .where((item) => files.done.contains(item.key))
+      .fold<int>(0, (sum, item) => sum + item.size);
 }
 
 /// 把「每个文件的累计字节」汇总成整体进度，并节流推给界面。
