@@ -54,6 +54,9 @@ class LanServer {
   final Map<String, _PairChallenge> _challenges = {};
   final Map<String, _UploadSession> _uploads = {};
 
+  /// 正在处理 `upload/begin` 的请求数：防止收尾删空目录时和刚创建的上传撞车。
+  int _pendingUploadBegins = 0;
+
   /// 配对码派生密钥缓存：同一 (指纹, 配对码) 只跑一次 PBKDF2（后台 isolate）。
   final Map<String, Uint8List> _pairingKeys = {};
 
@@ -133,6 +136,7 @@ class LanServer {
     _challenges.clear();
     _uploads.clear();
     _limiter.reset();
+    await _maybeRemoveTempDir();
   }
 
   /// 配对码变更 / 接收开关关闭时调用：让全部会话与未完成挑战立即失效。
@@ -635,30 +639,37 @@ class LanServer {
     HttpRequest request,
     HttpResponse response,
   ) async {
-    final body = await _readJson(request);
-    final rel = LanPathGuard.normalize(
-      body['path'] as String? ?? '',
-      allowEmpty: false,
-    );
-    final size = (body['size'] as num?)?.toInt();
-    if (size == null || size < 0) {
-      throw AppError(
-        AppErrorCategory.config,
-        code: lanErrRequestInvalid,
-        message: lanDefaultErrorMessage(lanErrRequestInvalid),
+    _pendingUploadBegins++;
+    try {
+      final body = await _readJson(request);
+      final rel = LanPathGuard.normalize(
+        body['path'] as String? ?? '',
+        allowEmpty: false,
       );
+      final size = (body['size'] as num?)?.toInt();
+      if (size == null || size < 0) {
+        throw AppError(
+          AppErrorCategory.config,
+          code: lanErrRequestInvalid,
+          message: lanDefaultErrorMessage(lanErrRequestInvalid),
+        );
+      }
+      final root = _requireRoot();
+      // 先校验目标（父目录会按需创建，遇到链接/冲突直接拒绝）。
+      await LanPathGuard.targetFileUnderRoot(root, rel);
+      final tempDir = Directory(p.join(root, lanTempDirName));
+      await tempDir.create(recursive: true);
+      final uploadId = _uploadIdFor(rel, size);
+      final session = await _openUpload(uploadId, rel, size, tempDir);
+      await _json(response, 200, {
+        'uploadId': uploadId,
+        'offset': session.received,
+      });
+    } finally {
+      _pendingUploadBegins--;
+      // 请求失败（未产生会话）时顺手清掉刚建出来的空临时目录。
+      await _maybeRemoveTempDir();
     }
-    final root = _requireRoot();
-    // 先校验目标（父目录会按需创建，遇到链接/冲突直接拒绝）。
-    await LanPathGuard.targetFileUnderRoot(root, rel);
-    final tempDir = Directory(p.join(root, lanTempDirName));
-    await tempDir.create(recursive: true);
-    final uploadId = _uploadIdFor(rel, size);
-    final session = await _openUpload(uploadId, rel, size, tempDir);
-    await _json(response, 200, {
-      'uploadId': uploadId,
-      'offset': session.received,
-    });
   }
 
   String _uploadIdFor(String rel, int size) => crypto.sha256
@@ -844,6 +855,9 @@ class LanServer {
       // 元数据留给过期清理。
     }
     _uploads.remove(uploadId);
+    // 本次上传的 .part 已改名为正式文件、meta 已删：目录空了就收掉，
+    // 不让共享根里长期留着空 `.qbackup-tmp`。
+    await _maybeRemoveTempDir();
     await _json(response, 200, {'size': session.size, 'md5': actual});
   }
 
@@ -852,15 +866,24 @@ class LanServer {
     required bool deleteFiles,
   }) async {
     _uploads.remove(session.uploadId);
-    if (!deleteFiles) return;
-    for (final path in [session.tempPath, session.metaPath]) {
-      try {
-        final file = File(path);
-        if (await file.exists()) await file.delete();
-      } on Object {
-        // 忽略：过期清理兜底。
+    if (deleteFiles) {
+      for (final path in [session.tempPath, session.metaPath]) {
+        try {
+          final file = File(path);
+          if (await file.exists()) await file.delete();
+        } on Object {
+          // 忽略：过期清理兜底。
+        }
       }
     }
+    await _maybeRemoveTempDir();
+  }
+
+  /// 没有进行中的上传/建会话请求时，若临时目录已空就删掉它；仍有可续传的
+  /// `.part` 残留时保留，交给过期清理。
+  Future<void> _maybeRemoveTempDir() async {
+    if (_uploads.isNotEmpty || _pendingUploadBegins > 0) return;
+    await removeLanTempDirIfEmpty(_receiveRoot());
   }
 
   Future<void> _cleanupStaleTemp() async {
@@ -884,6 +907,7 @@ class LanServer {
         'error': '$error',
       });
     }
+    await _maybeRemoveTempDir();
   }
 
   // -------------------------------------------------------------------------
@@ -1071,6 +1095,25 @@ class LanServer {
       buffer.write(byte.toRadixString(16).padLeft(2, '0'));
     }
     return buffer.toString();
+  }
+}
+
+/// 删除共享根下已空的 `.qbackup-tmp` 临时目录；还有文件时保留。
+///
+/// 局域网同步正常完成后不应在接收端（尤其是 Windows 的 `D://` 根）留下
+/// 空临时文件夹；目录里仍有未完成上传的 `.part`/`.json` 时保留给续传。
+Future<void> removeLanTempDirIfEmpty(String rootPath) async {
+  try {
+    final root = rootPath.trim();
+    if (root.isEmpty) return;
+    final dir = Directory(p.join(root, lanTempDirName));
+    if (!await dir.exists()) return;
+    await for (final _ in dir.list(followLinks: false)) {
+      return;
+    }
+    await dir.delete();
+  } on Object {
+    // 并发创建/删除导致目录非空或已不存在：交给后续收尾。
   }
 }
 
