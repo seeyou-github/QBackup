@@ -50,11 +50,15 @@ class RemoteUploadService {
     required this.service,
     required this.remote,
     this.isCancelled,
+    this.batchBuilder,
   });
 
   final RemoteService service;
   final RemoteConfig remote;
   final bool Function()? isCancelled;
+
+  /// 按本次实际要传的清单生成上传批次信息（局域网接收端进度页展示用）。
+  final RemoteUploadBatch Function(List<RemoteUploadItem> items)? batchBuilder;
 
   /// 把「本地文件 → 远端路径」清单补上文件大小。
   ///
@@ -89,6 +93,7 @@ class RemoteUploadService {
     void Function(RemoteUploadItem item, bool ok)? onFile,
     void Function(RemoteUploadItem item, int doneBytes)? onBytes,
   }) async {
+    final batch = batchBuilder?.call(items);
     var done = 0;
     var failed = 0;
     var bytes = 0;
@@ -106,10 +111,12 @@ class RemoteUploadService {
       while (true) {
         attempt++;
         try {
-          final handle = await service.upload(
+          final handle = await uploadWithBatch(
+            service,
             remote,
             item.localPath,
             item.remotePath,
+            batch,
             onProgress: (done) => onBytes?.call(item, done),
           );
           await handle.done;

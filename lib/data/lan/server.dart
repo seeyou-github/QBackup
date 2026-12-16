@@ -9,6 +9,8 @@ import 'package:pointycastle/digests/md5.dart';
 
 import '../../core/errors/app_error.dart';
 import '../../core/logging/app_logger.dart';
+import '../../domain/models/lan_incoming.dart';
+import '../../domain/models/transfer_task.dart';
 import 'identity.dart';
 import 'pairing.dart';
 import 'path_guard.dart';
@@ -31,6 +33,7 @@ class LanServer {
     required String Function() aliasProvider,
     required String Function() platformProvider,
     required String Function() receiveRootProvider,
+    this.onIncomingEvent,
     DateTime Function()? clock,
   }) : _pairingCode = pairingCodeProvider,
        _alias = aliasProvider,
@@ -47,12 +50,16 @@ class LanServer {
   final DateTime Function() _clock;
   final LanPairingLimiter _limiter;
 
+  /// 接收任务事件：让接收端进度页也能看到别人发来的传输。
+  final void Function(LanIncomingEvent event)? onIncomingEvent;
+
   HttpServer? _server;
   int _port = 0;
   bool _running = false;
   final Map<String, _LanSession> _sessions = {};
   final Map<String, _PairChallenge> _challenges = {};
   final Map<String, _UploadSession> _uploads = {};
+  final Map<String, _IncomingBatch> _incomingBatches = {};
 
   /// 正在处理 `upload/begin` 的请求数：防止收尾删空目录时和刚创建的上传撞车。
   int _pendingUploadBegins = 0;
@@ -132,6 +139,7 @@ class LanServer {
         // 已关闭。
       }
     }
+    _finishAllIncoming(TransferTaskStatus.interrupted);
     _sessions.clear();
     _challenges.clear();
     _uploads.clear();
@@ -141,6 +149,7 @@ class LanServer {
 
   /// 配对码变更 / 接收开关关闭时调用：让全部会话与未完成挑战立即失效。
   void invalidateSessions() {
+    _finishAllIncoming(TransferTaskStatus.interrupted);
     _sessions.clear();
     _challenges.clear();
     _uploads.clear();
@@ -184,7 +193,7 @@ class LanServer {
         return;
       }
       if (route.startsWith('/fs/')) {
-        _authorize(request);
+        final session = _authorize(request);
         switch ((method, route)) {
           case ('GET', '/fs/list'):
             await _handleList(request, response);
@@ -202,7 +211,7 @@ class LanServer {
             await _handleCopy(request, response);
             return;
           case ('POST', '/fs/upload/begin'):
-            await _handleUploadBegin(request, response);
+            await _handleUploadBegin(request, response, session);
             return;
           case ('POST', '/fs/upload/complete'):
             await _handleUploadComplete(request, response);
@@ -319,6 +328,10 @@ class LanServer {
     _challenges['$senderFingerprint|$nonceS'] = _PairChallenge(
       nonceR: nonceR,
       expiresAt: now.add(lanPairChallengeTtl),
+      senderAlias: _clipText(
+        (body['senderAlias'] as String? ?? '').trim(),
+        100,
+      ),
     );
     await _json(response, 200, {'nonceR': nonceR, 'proof': proof});
   }
@@ -375,6 +388,7 @@ class LanServer {
     final expiresAt = now.add(lanSessionTtl);
     _sessions[token] = _LanSession(
       senderFingerprint: senderFingerprint,
+      senderAlias: challenge.senderAlias,
       expiresAt: expiresAt,
     );
     await _json(response, 200, {
@@ -638,6 +652,7 @@ class LanServer {
   Future<void> _handleUploadBegin(
     HttpRequest request,
     HttpResponse response,
+    _LanSession auth,
   ) async {
     _pendingUploadBegins++;
     try {
@@ -661,6 +676,19 @@ class LanServer {
       await tempDir.create(recursive: true);
       final uploadId = _uploadIdFor(rel, size);
       final session = await _openUpload(uploadId, rel, size, tempDir);
+      // 同步快照等内部文件在 `.qbackup/` 下，不作为用户传输显示在进度页。
+      if (_isInternalIncomingPath(rel)) {
+        session
+          ..incomingKey = null
+          ..lastIncomingProgressAt = null;
+      } else {
+        final meta = _parseIncomingMeta(body, uploadId, rel, size);
+        final batch = _ensureIncomingBatch(auth, meta, root);
+        session
+          ..incomingKey = batch.id
+          ..lastIncomingProgressAt = null;
+        _incomingFileBegun(batch, rel, size, session.received);
+      }
       await _json(response, 200, {
         'uploadId': uploadId,
         'offset': session.received,
@@ -781,7 +809,9 @@ class LanServer {
         await handle.writeFrom(bytes);
         session.received += bytes.length;
         session.digest.update(bytes, 0, bytes.length);
+        _maybeReportIncomingProgress(session);
       }
+      _maybeReportIncomingProgress(session, force: true);
     } on Object {
       // 断连时可能写入了半个块：把临时文件截回「已记账」的长度，保证
       // 续传偏移、MD5 状态与磁盘内容三者一致。
@@ -791,6 +821,11 @@ class LanServer {
         // 截断失败：丢弃本次上传，下次 begin 从头开始更安全。
         _uploads.remove(session.uploadId);
         await _discardUpload(session, deleteFiles: true);
+        _incomingFileFailed(
+          session,
+          lanErrUploadIncomplete,
+          lanDefaultErrorMessage(lanErrUploadIncomplete),
+        );
       }
       rethrow;
     } finally {
@@ -826,6 +861,11 @@ class LanServer {
     final actual = _hex(digestBytes.sublist(0, digestLength));
     if (declared.isEmpty || !constantTimeEquals(actual, declared)) {
       await _discardUpload(session, deleteFiles: true);
+      _incomingFileFailed(
+        session,
+        lanErrVerifyMismatch,
+        lanDefaultErrorMessage(lanErrVerifyMismatch),
+      );
       AppLogger.instance.warn('lan', 'upload.md5Mismatch', {
         'path': session.relPath,
         'size': session.size,
@@ -844,8 +884,15 @@ class LanServer {
       final existing = File(target);
       if (await existing.exists()) await existing.delete();
       await File(session.tempPath).rename(target);
-    } on Object {
+    } on Object catch (error) {
       await _discardUpload(session, deleteFiles: true);
+      _incomingFileFailed(
+        session,
+        error is AppError
+            ? (error.code ?? lanErrServerUnavailable)
+            : lanErrServerUnavailable,
+        error is AppError ? error.message : '$error',
+      );
       rethrow;
     }
     try {
@@ -855,6 +902,7 @@ class LanServer {
       // 元数据留给过期清理。
     }
     _uploads.remove(uploadId);
+    _incomingFileCompleted(session);
     // 本次上传的 .part 已改名为正式文件、meta 已删：目录空了就收掉，
     // 不让共享根里长期留着空 `.qbackup-tmp`。
     await _maybeRemoveTempDir();
@@ -877,6 +925,313 @@ class LanServer {
       }
     }
     await _maybeRemoveTempDir();
+  }
+
+  // -------------------------------------------------------------------------
+  // 接收任务上报（进度页展示）
+  // -------------------------------------------------------------------------
+
+  ({String taskId, String label, int totalFiles, int totalBytes})
+  _parseIncomingMeta(
+    Map<String, dynamic> body,
+    String uploadId,
+    String rel,
+    int size,
+  ) {
+    final rawId = (body['taskId'] as String? ?? '').trim();
+    final rawLabel = (body['taskLabel'] as String? ?? '').trim();
+    final rawFiles = (body['taskTotalFiles'] as num?)?.toInt() ?? 0;
+    final rawBytes = (body['taskTotalBytes'] as num?)?.toInt() ?? 0;
+    final label = rawLabel.isEmpty ? p.basename(rel) : _clipText(rawLabel, 200);
+    if (rawId.isEmpty) {
+      // 旧发送端没有批次信息：退化成一条文件任务，至少能在进度页看到。
+      return (
+        taskId: 'file:$uploadId',
+        label: label,
+        totalFiles: 1,
+        totalBytes: size,
+      );
+    }
+    return (
+      taskId: _clipText(rawId, 128),
+      label: label,
+      totalFiles: rawFiles > 0 ? rawFiles : 0,
+      totalBytes: rawBytes > 0 ? rawBytes : 0,
+    );
+  }
+
+  _IncomingBatch _ensureIncomingBatch(
+    _LanSession auth,
+    ({String taskId, String label, int totalFiles, int totalBytes}) meta,
+    String root,
+  ) {
+    final key = '${auth.senderFingerprint}|${meta.taskId}';
+    final existing = _incomingBatches[key];
+    if (existing != null) return existing;
+    final batch = _IncomingBatch(
+      id: key,
+      taskId: _incomingTaskIdFor(key),
+      senderAlias: auth.senderAlias,
+      label: meta.label,
+      totalFiles: meta.totalFiles,
+      totalBytes: meta.totalBytes,
+      rootPath: root,
+      startedAt: _clock(),
+    );
+    _incomingBatches[key] = batch;
+    _emitIncoming(_incomingEvent(batch, type: LanIncomingEventType.started));
+    _touchIncoming(batch);
+    return batch;
+  }
+
+  String _incomingTaskIdFor(String key) {
+    final hash = crypto.sha256.convert(utf8.encode(key)).toString();
+    return 'lan-rx-${hash.substring(0, 16)}';
+  }
+
+  void _incomingFileBegun(
+    _IncomingBatch batch,
+    String rel,
+    int size,
+    int received,
+  ) {
+    final localPath = p.join(batch.rootPath, rel);
+    final file = batch.files[rel];
+    final offset = received.clamp(0, size);
+    if (file == null) {
+      batch.files[rel] = _IncomingFile(
+        relPath: rel,
+        localPath: localPath,
+        size: size,
+        doneBytes: offset,
+      );
+    } else {
+      file
+        ..localPath = localPath
+        ..size = size
+        ..doneBytes = offset
+        ..state = _IncomingFileState.active
+        ..errorCode = null
+        ..errorMessage = null;
+    }
+    _touchIncoming(batch);
+    _emitIncoming(
+      _incomingEvent(
+        batch,
+        type: LanIncomingEventType.fileStarted,
+        path: rel,
+        localPath: localPath,
+        size: size,
+        doneBytes: offset,
+      ),
+    );
+  }
+
+  void _maybeReportIncomingProgress(
+    _UploadSession session, {
+    bool force = false,
+  }) {
+    final key = session.incomingKey;
+    if (key == null) return;
+    final now = _clock();
+    final last = session.lastIncomingProgressAt;
+    if (!force &&
+        last != null &&
+        now.difference(last) < const Duration(milliseconds: 150)) {
+      return;
+    }
+    final batch = _incomingBatches[key];
+    if (batch == null) return;
+    final file = batch.files[session.relPath];
+    if (file == null) return;
+    session.lastIncomingProgressAt = now;
+    file
+      ..state = _IncomingFileState.active
+      ..doneBytes = session.received.clamp(0, session.size);
+    _touchIncoming(batch);
+    _emitIncoming(
+      _incomingEvent(
+        batch,
+        type: LanIncomingEventType.fileProgress,
+        path: file.relPath,
+        localPath: file.localPath,
+        size: file.size,
+        doneBytes: file.doneBytes,
+      ),
+    );
+  }
+
+  void _incomingFileCompleted(_UploadSession session) {
+    final key = session.incomingKey;
+    if (key == null) return;
+    final batch = _incomingBatches[key];
+    if (batch == null) return;
+    final file = batch.files[session.relPath];
+    if (file == null) return;
+    file
+      ..state = _IncomingFileState.done
+      ..doneBytes = file.size
+      ..errorCode = null
+      ..errorMessage = null;
+    _touchIncoming(batch);
+    _emitIncoming(
+      _incomingEvent(
+        batch,
+        type: LanIncomingEventType.fileCompleted,
+        path: file.relPath,
+        localPath: file.localPath,
+        size: file.size,
+        doneBytes: file.size,
+      ),
+    );
+    _maybeFinalizeIncoming(batch);
+  }
+
+  void _incomingFileFailed(
+    _UploadSession session,
+    String code,
+    String? message,
+  ) {
+    final key = session.incomingKey;
+    if (key == null) return;
+    final batch = _incomingBatches[key];
+    if (batch == null) return;
+    final file = batch.files[session.relPath];
+    if (file == null) return;
+    file
+      ..state = _IncomingFileState.failed
+      ..doneBytes = 0
+      ..errorCode = code
+      ..errorMessage = message;
+    _touchIncoming(batch);
+    _emitIncoming(
+      _incomingEvent(
+        batch,
+        type: LanIncomingEventType.fileFailed,
+        path: file.relPath,
+        localPath: file.localPath,
+        size: file.size,
+        doneBytes: 0,
+      ),
+    );
+    _maybeFinalizeIncoming(batch);
+  }
+
+  void _maybeFinalizeIncoming(_IncomingBatch batch) {
+    if (batch.totalFiles <= 0) return;
+    if (batch.doneFiles + batch.failedFiles < batch.totalFiles) return;
+    final status = batch.failedFiles == 0
+        ? TransferTaskStatus.success
+        : batch.doneFiles == 0
+        ? TransferTaskStatus.failed
+        : TransferTaskStatus.partial;
+    _finalizeIncoming(batch, status: status);
+  }
+
+  void _finalizeIncoming(
+    _IncomingBatch batch, {
+    TransferTaskStatus? status,
+    String? errorCode,
+    String? errorMessage,
+  }) {
+    if (!identical(_incomingBatches[batch.id], batch)) return;
+    _incomingBatches.remove(batch.id);
+    batch.idleTimer?.cancel();
+    batch.idleTimer = null;
+    final finalStatus =
+        status ??
+        (batch.failedFiles == 0
+            ? TransferTaskStatus.success
+            : batch.doneFiles == 0
+            ? TransferTaskStatus.failed
+            : TransferTaskStatus.partial);
+    final code = errorCode ?? batch.firstFailedCode;
+    final message = errorMessage ?? batch.firstFailedMessage;
+    _emitIncoming(
+      _incomingEvent(
+        batch,
+        type: LanIncomingEventType.finished,
+        status: finalStatus,
+        errorCode: finalStatus == TransferTaskStatus.success ? null : code,
+        errorMessage: finalStatus == TransferTaskStatus.success
+            ? null
+            : message,
+      ),
+    );
+  }
+
+  void _finishAllIncoming(TransferTaskStatus status) {
+    for (final batch in _incomingBatches.values.toList(growable: false)) {
+      _finalizeIncoming(batch, status: status);
+    }
+  }
+
+  void _touchIncoming(_IncomingBatch batch) {
+    batch.idleTimer?.cancel();
+    batch.idleTimer = Timer(const Duration(seconds: 30), () {
+      if (!identical(_incomingBatches[batch.id], batch)) return;
+      final partial = batch.doneFiles > 0;
+      _finalizeIncoming(
+        batch,
+        status: partial
+            ? TransferTaskStatus.partial
+            : TransferTaskStatus.failed,
+        errorCode: lanErrUploadIncomplete,
+        errorMessage: lanDefaultErrorMessage(lanErrUploadIncomplete),
+      );
+    });
+  }
+
+  LanIncomingEvent _incomingEvent(
+    _IncomingBatch batch, {
+    required LanIncomingEventType type,
+    String path = '',
+    String localPath = '',
+    int size = 0,
+    int? doneBytes,
+    TransferTaskStatus? status,
+    String? errorCode,
+    String? errorMessage,
+  }) => LanIncomingEvent(
+    type: type,
+    taskId: batch.taskId,
+    senderAlias: batch.senderAlias,
+    label: batch.label,
+    rootPath: batch.rootPath,
+    time: _clock(),
+    totalFiles: batch.effectiveTotalFiles,
+    totalBytes: batch.effectiveTotalBytes,
+    doneFiles: batch.doneFiles,
+    failedFiles: batch.failedFiles,
+    doneBytes: doneBytes ?? batch.doneBytes,
+    path: path,
+    localPath: localPath,
+    size: size,
+    status: status,
+    errorCode: errorCode,
+    errorMessage: errorMessage,
+  );
+
+  void _emitIncoming(LanIncomingEvent event) {
+    final callback = onIncomingEvent;
+    if (callback == null) return;
+    try {
+      callback(event);
+    } on Object catch (error) {
+      AppLogger.instance.debug('lan', 'incoming.callbackFailed', {
+        'error': '$error',
+      });
+    }
+  }
+
+  static String _clipText(String value, int max) =>
+      value.length <= max ? value : value.substring(0, max);
+
+  /// 同步快照目录（任意远端目录下的 `.qbackup/`）是内部数据，不单独冒出
+  /// 一条接收任务。
+  static bool _isInternalIncomingPath(String rel) {
+    final lower = rel.toLowerCase();
+    return lower.split('/').contains('.qbackup');
   }
 
   /// 没有进行中的上传/建会话请求时，若临时目录已空就删掉它；仍有可续传的
@@ -1118,17 +1473,113 @@ Future<void> removeLanTempDirIfEmpty(String rootPath) async {
 }
 
 class _LanSession {
-  _LanSession({required this.senderFingerprint, required this.expiresAt});
+  _LanSession({
+    required this.senderFingerprint,
+    required this.senderAlias,
+    required this.expiresAt,
+  });
 
   final String senderFingerprint;
+  final String senderAlias;
   final DateTime expiresAt;
 }
 
 class _PairChallenge {
-  _PairChallenge({required this.nonceR, required this.expiresAt});
+  _PairChallenge({
+    required this.nonceR,
+    required this.expiresAt,
+    required this.senderAlias,
+  });
 
   final String nonceR;
   final DateTime expiresAt;
+  final String senderAlias;
+}
+
+enum _IncomingFileState { active, done, failed }
+
+class _IncomingFile {
+  _IncomingFile({
+    required this.relPath,
+    required this.localPath,
+    required this.size,
+    required this.doneBytes,
+  });
+
+  final String relPath;
+  String localPath;
+  int size;
+  int doneBytes;
+  _IncomingFileState state = _IncomingFileState.active;
+  String? errorCode;
+  String? errorMessage;
+}
+
+class _IncomingBatch {
+  _IncomingBatch({
+    required this.id,
+    required this.taskId,
+    required this.senderAlias,
+    required this.label,
+    required this.totalFiles,
+    required this.totalBytes,
+    required this.rootPath,
+    required this.startedAt,
+  });
+
+  final String id;
+  final String taskId;
+  final String senderAlias;
+  final String label;
+  final int totalFiles;
+  final int totalBytes;
+  final String rootPath;
+  final DateTime startedAt;
+  final Map<String, _IncomingFile> files = {};
+  Timer? idleTimer;
+
+  int get effectiveTotalFiles => totalFiles > 0 ? totalFiles : files.length;
+
+  int get effectiveTotalBytes => totalBytes > 0
+      ? totalBytes
+      : files.values.fold<int>(0, (sum, file) => sum + file.size);
+
+  int get doneFiles => files.values
+      .where((file) => file.state == _IncomingFileState.done)
+      .length;
+
+  int get failedFiles => files.values
+      .where((file) => file.state == _IncomingFileState.failed)
+      .length;
+
+  int get doneBytes => files.values.fold<int>(
+    0,
+    (sum, file) => switch (file.state) {
+      _IncomingFileState.done => sum + file.size,
+      _IncomingFileState.active => sum + file.doneBytes,
+      _IncomingFileState.failed => sum,
+    },
+  );
+
+  String? get firstFailedCode {
+    for (final file in files.values) {
+      if (file.state == _IncomingFileState.failed &&
+          (file.errorCode ?? '').isNotEmpty) {
+        return file.errorCode;
+      }
+    }
+    return null;
+  }
+
+  String? get firstFailedMessage {
+    for (final file in files.values) {
+      if (file.state == _IncomingFileState.failed &&
+          (file.errorMessage ?? '').isNotEmpty) {
+        return file.errorMessage;
+      }
+    }
+    return null;
+  }
 }
 
 class _UploadSession {
@@ -1149,4 +1600,10 @@ class _UploadSession {
   final String metaPath;
   int received;
   final MD5Digest digest;
+
+  /// 所属接收任务（`_IncomingBatch.id`），让 PUT/complete 能上报进度。
+  String? incomingKey;
+
+  /// 上一次上报接收进度的时间（节流）。
+  DateTime? lastIncomingProgressAt;
 }

@@ -126,3 +126,66 @@ class TransferHandle {
   final String localPath;
   final Future<void> done;
 }
+
+/// 一次上传批次的身份：局域网接收端据此把同一任务的文件归到一条进度记录。
+class RemoteUploadBatch {
+  const RemoteUploadBatch({
+    required this.id,
+    required this.label,
+    required this.totalFiles,
+    required this.totalBytes,
+  });
+
+  final String id;
+  final String label;
+  final int totalFiles;
+  final int totalBytes;
+}
+
+/// 可选能力：上传时顺带告知当前属于哪条任务。
+///
+/// 不放进 [RemoteService]：WebDAV/本地后端不需要它，测试里的假服务也不用
+/// 全部跟着改签名；局域网后端实现后由调用方探测使用。
+abstract class RemoteUploadBatchUploader {
+  Future<TransferHandle> uploadBatch(
+    RemoteConfig cfg,
+    String localPath,
+    String remotePath,
+    RemoteUploadBatch batch, {
+    void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
+  });
+}
+
+/// 有批次信息且后端支持时走带批次的实现，其余退回普通上传。
+Future<TransferHandle> uploadWithBatch(
+  RemoteService service,
+  RemoteConfig cfg,
+  String localPath,
+  String remotePath,
+  RemoteUploadBatch? batch, {
+  void Function(int doneBytes)? onProgress,
+  void Function(List<int> chunk)? onSourceChunk,
+  void Function()? onSourceRestart,
+}) {
+  if (batch != null && service is RemoteUploadBatchUploader) {
+    return (service as RemoteUploadBatchUploader).uploadBatch(
+      cfg,
+      localPath,
+      remotePath,
+      batch,
+      onProgress: onProgress,
+      onSourceChunk: onSourceChunk,
+      onSourceRestart: onSourceRestart,
+    );
+  }
+  return service.upload(
+    cfg,
+    localPath,
+    remotePath,
+    onProgress: onProgress,
+    onSourceChunk: onSourceChunk,
+    onSourceRestart: onSourceRestart,
+  );
+}

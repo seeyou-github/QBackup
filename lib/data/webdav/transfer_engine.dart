@@ -71,6 +71,8 @@ class TransferEngine {
     this.onDeleteDone,
     this.onBytes,
     this.skipPaths = const {},
+    this.uploadBatchId,
+    this.uploadBatchLabel,
   }) : retry = retry ?? RetryPolicy();
 
   final RemoteService service;
@@ -97,6 +99,11 @@ class TransferEngine {
   final void Function(TransferOp op, int doneBytes)? onBytes;
   final Set<String> skipPaths;
 
+  /// 上传批次信息：局域网接收端在进度页显示同一条任务。
+  final String? uploadBatchId;
+  final String? uploadBatchLabel;
+  RemoteUploadBatch? _uploadBatch;
+
   Future<TransferResult> run(DiffPlan plan) async {
     final transfers = [
       for (final op in plan.operations)
@@ -113,6 +120,24 @@ class TransferEngine {
     final failures = <TransferFailure>[];
     final digests = <String, String>{};
     AppError? fatal;
+    final batchId = uploadBatchId;
+    _uploadBatch = batchId == null
+        ? null
+        : () {
+            final batchOps = [
+              for (final op in transfers)
+                if (!skipPaths.contains(op.path)) op,
+            ];
+            return RemoteUploadBatch(
+              id: batchId,
+              label: uploadBatchLabel ?? '',
+              totalFiles: batchOps.length,
+              totalBytes: batchOps.fold<int>(
+                0,
+                (sum, op) => sum + (op.source?.size ?? 0),
+              ),
+            );
+          }();
 
     var next = 0;
     Future<void> worker() async {
@@ -237,10 +262,12 @@ class TransferEngine {
       case TransferOpType.upload:
         final localPath = _localPath(op.path);
         final hasher = IncrementalHasher(ChecksumPolicy.md5);
-        final handle = await service.upload(
+        final handle = await uploadWithBatch(
+          service,
           remote,
           localPath,
           _remotePath(op.path),
+          _uploadBatch,
           onProgress: report,
           onSourceChunk: hasher.add,
           onSourceRestart: hasher.reset,

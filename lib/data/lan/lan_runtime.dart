@@ -5,6 +5,7 @@ import '../../core/errors/app_error.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/platform/device_name.dart';
 import '../../domain/models/lan_device.dart';
+import '../../domain/models/lan_incoming.dart';
 import '../../domain/models/lan_settings.dart';
 import '../../platform/lan_foreground_service.dart';
 import 'discovery.dart';
@@ -54,6 +55,8 @@ class LanRuntime implements LanDeviceLocator {
       StreamController<void>.broadcast();
   final StreamController<LanRuntimeStatus> _statusCtrl =
       StreamController<LanRuntimeStatus>.broadcast();
+  final StreamController<LanIncomingEvent> _incomingCtrl =
+      StreamController<LanIncomingEvent>.broadcast();
   LanRuntimeStatus _status = const LanRuntimeStatus();
   Future<void>? _startFuture;
   bool _started = false;
@@ -61,6 +64,9 @@ class LanRuntime implements LanDeviceLocator {
 
   LanRuntimeStatus get status => _status;
   Stream<LanRuntimeStatus> get statusStream => _statusCtrl.stream;
+
+  /// 接收任务事件流：进度页订阅它在接收端显示发送过来的任务。
+  Stream<LanIncomingEvent> get incomingEvents => _incomingCtrl.stream;
 
   String get deviceName => _settings?.deviceName ?? '';
   String get pairingCode => _settings?.pairingCode ?? '';
@@ -203,6 +209,9 @@ class LanRuntime implements LanDeviceLocator {
           aliasProvider: () => _settings?.deviceName ?? '',
           platformProvider: () => platformName,
           receiveRootProvider: () => _settings?.receiveRoot ?? '',
+          onIncomingEvent: (event) {
+            if (!_incomingCtrl.isClosed) _incomingCtrl.add(event);
+          },
           clock: _clock,
         );
     await server.start(preferredPort: lanDefaultPort);

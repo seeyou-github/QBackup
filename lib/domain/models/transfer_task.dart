@@ -72,6 +72,7 @@ class TransferTask {
     this.errorMessage,
     this.resumeFromStart = false,
     this.plan = const [],
+    this.incoming = false,
   });
 
   final String id;
@@ -116,6 +117,11 @@ class TransferTask {
   ///
   /// 只在暂停/运行中才有内容：跑完就清空，别让一条历史记录驮着几万条路径。
   final List<TransferPlanItem> plan;
+
+  /// 这条任务是不是「别人发到我这里」的局域网接收任务。
+  ///
+  /// 接收进度由发送端驱动，进度页只展示、不提供暂停/取消/重试按钮。
+  final bool incoming;
 
   /// 是不是上传（进度页据此换类型标签与「上传中」文案）。
   bool get isUpload => kind == TransferTaskKind.upload;
@@ -171,6 +177,7 @@ class TransferTask {
         : (errorMessage ?? this.errorMessage),
     resumeFromStart: resumeFromStart ?? this.resumeFromStart,
     plan: plan ?? this.plan,
+    incoming: incoming,
   );
 
   factory TransferTask.fromJson(Map<String, dynamic> json) => TransferTask(
@@ -197,6 +204,7 @@ class TransferTask {
     errorCode: json['errorCode'] as String?,
     errorMessage: json['errorMessage'] as String?,
     resumeFromStart: json['resumeFromStart'] as bool? ?? false,
+    incoming: json['incoming'] as bool? ?? false,
     plan: [
       for (final item in (json['plan'] as List?) ?? const [])
         if (item is Map)
@@ -221,6 +229,7 @@ class TransferTask {
     if (errorCode != null) 'errorCode': errorCode,
     if (errorMessage != null) 'errorMessage': errorMessage,
     if (resumeFromStart) 'resumeFromStart': true,
+    if (incoming) 'incoming': true,
     if (plan.isNotEmpty) 'plan': [for (final item in plan) item.toJson()],
   };
 }

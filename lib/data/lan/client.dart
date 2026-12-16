@@ -574,6 +574,7 @@ class LanClient {
     void Function(int doneBytes)? onProgress,
     void Function(List<int> chunk)? onSourceChunk,
     void Function()? onSourceRestart,
+    RemoteUploadBatch? batch,
   }) async {
     final done = _upload(
       cfg,
@@ -582,6 +583,7 @@ class LanClient {
       onProgress: onProgress,
       onSourceChunk: onSourceChunk,
       onSourceRestart: onSourceRestart,
+      batch: batch,
     );
     _trackProject(done);
     return TransferHandle(
@@ -598,6 +600,7 @@ class LanClient {
     void Function(int doneBytes)? onProgress,
     void Function(List<int> chunk)? onSourceChunk,
     void Function()? onSourceRestart,
+    RemoteUploadBatch? batch,
   }) async {
     final int size;
     try {
@@ -625,7 +628,18 @@ class LanClient {
           'POST',
           '/fs/upload/begin',
           token: session.token,
-          body: {'path': remotePath, 'size': size},
+          body: {
+            'path': remotePath,
+            'size': size,
+            // 批次信息让接收端在进度页把这条上传归成一条任务；长度在发送端
+            // 先截断，接收端会再按上限校验。
+            if (batch != null) ...{
+              'taskId': _clip(batch.id, 128),
+              'taskLabel': _clip(batch.label, 200),
+              'taskTotalFiles': batch.totalFiles,
+              'taskTotalBytes': batch.totalBytes,
+            },
+          },
         );
         final uploadId = (begin['uploadId'] as String? ?? '').trim();
         final offset = (begin['offset'] as num?)?.toInt() ?? 0;
@@ -1112,6 +1126,9 @@ class LanClient {
     _activeTransfers++;
     future.whenComplete(() => _activeTransfers--).ignore();
   }
+
+  static String _clip(String value, int max) =>
+      value.length <= max ? value : value.substring(0, max);
 
   static String _finishMd5(MD5Digest digest) {
     final out = Uint8List(16);

@@ -15,7 +15,8 @@ class LanRemoteService
         RemoteFileMover,
         RemoteFileCopier,
         RemoteTransferAbort,
-        RemotePreflight {
+        RemotePreflight,
+        RemoteUploadBatchUploader {
   LanRemoteService({required this.client});
 
   final LanClient client;
@@ -48,6 +49,25 @@ class LanRemoteService
     onProgress: onProgress,
     onSourceChunk: onSourceChunk,
     onSourceRestart: onSourceRestart,
+  );
+
+  @override
+  Future<TransferHandle> uploadBatch(
+    RemoteConfig cfg,
+    String localPath,
+    String remotePath,
+    RemoteUploadBatch batch, {
+    void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
+  }) => client.upload(
+    cfg,
+    localPath,
+    remotePath,
+    onProgress: onProgress,
+    onSourceChunk: onSourceChunk,
+    onSourceRestart: onSourceRestart,
+    batch: batch,
   );
 
   @override

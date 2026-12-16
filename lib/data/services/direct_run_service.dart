@@ -552,6 +552,8 @@ class DirectRunService {
           isCancelled: () => token.isCancelled,
           skipPaths: cp.completedPaths,
           onBytes: onBytes,
+          uploadBatchId: task.id,
+          uploadBatchLabel: task.name,
           onFileDone: (op, digest) {
             final size = op.source?.size ?? 0;
             cp.complete(op.path);

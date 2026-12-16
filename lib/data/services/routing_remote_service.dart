@@ -21,7 +21,8 @@ class RoutingRemoteService
         RemoteRangeReader,
         RemoteTransferAbort,
         RemoteQuotaReader,
-        RemotePreflight {
+        RemotePreflight,
+        RemoteUploadBatchUploader {
   RoutingRemoteService({required this.webdav, required this.local, this.lan});
 
   final RemoteService webdav;
@@ -76,6 +77,26 @@ class RoutingRemoteService
     cfg,
     localPath,
     remotePath,
+    onProgress: onProgress,
+    onSourceChunk: onSourceChunk,
+    onSourceRestart: onSourceRestart,
+  );
+
+  @override
+  Future<TransferHandle> uploadBatch(
+    RemoteConfig cfg,
+    String localPath,
+    String remotePath,
+    RemoteUploadBatch batch, {
+    void Function(int doneBytes)? onProgress,
+    void Function(List<int> chunk)? onSourceChunk,
+    void Function()? onSourceRestart,
+  }) => uploadWithBatch(
+    _for(cfg),
+    cfg,
+    localPath,
+    remotePath,
+    batch,
     onProgress: onProgress,
     onSourceChunk: onSourceChunk,
     onSourceRestart: onSourceRestart,
