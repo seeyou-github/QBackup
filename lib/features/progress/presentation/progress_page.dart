@@ -112,9 +112,16 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
     final transfers = ref.watch(
       transferTasksProvider.select((state) => state.tasks),
     );
-    final taskNames = switch (tasks) {
-      AsyncData(:final value) => {for (final task in value) task.id: task.name},
-      _ => <String, String>{},
+    // 临时运行（远端页快速同步）不在任务表里，用运行控制器记下的显示名兜底。
+    final taskNameOverrides = ref.watch(runTaskNameOverridesProvider);
+    final taskNames = {
+      ...taskNameOverrides,
+      ...switch (tasks) {
+        AsyncData(:final value) => {
+          for (final task in value) task.id: task.name,
+        },
+        _ => <String, String>{},
+      },
     };
     // 历史行左侧的类型标签 + 压缩任务按「压缩包」计数都用这一份：
     // 同步 / 上传 / 下载按任务方向分，压缩单独一类。

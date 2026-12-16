@@ -136,6 +136,25 @@ final runControllerProvider = NotifierProvider<RunController, RunViewState>(
   RunController.new,
 );
 
+/// 不在任务表里的临时运行（如远端页「同步到本地/远端」）的显示名。
+///
+/// 运行记录只存 taskId，进度页查任务表拿不到名字时用这里的兜底，避免历史里
+/// 露出一串 `pane-sync-...`。
+class RunTaskNameOverrides extends Notifier<Map<String, String>> {
+  @override
+  Map<String, String> build() => const {};
+
+  void record(String id, String name) {
+    if (id.isEmpty || name.isEmpty || state[id] == name) return;
+    state = {...state, id: name};
+  }
+}
+
+final runTaskNameOverridesProvider =
+    NotifierProvider<RunTaskNameOverrides, Map<String, String>>(
+      RunTaskNameOverrides.new,
+    );
+
 /// 直连运行的 UI 侧控制器：持有进行中的服务实例以支持取消，
 /// 并把阶段/文件事件转为进度页日志。
 class RunController extends Notifier<RunViewState> {
@@ -161,6 +180,7 @@ class RunController extends Notifier<RunViewState> {
       });
       return;
     }
+    ref.read(runTaskNameOverridesProvider.notifier).record(task.id, task.name);
     if (task.mode == TransferMode.compress) {
       await _startCompress(task, password);
       return;
