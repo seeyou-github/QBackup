@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qbackup/app/providers.dart';
 import 'package:qbackup/core/app_paths.dart';
+import 'package:qbackup/core/security/local_field_codec.dart';
 import 'package:qbackup/data/verify/sync_snapshot.dart';
 import 'package:qbackup/data/verify/sync_snapshot_locator.dart';
 import 'package:qbackup/core/errors/app_error.dart';
@@ -460,6 +461,56 @@ void main() {
     expect(find.text('已是最新'), findsOneWidget);
     // 关键：本地没变，连远端列表都不拉。
     expect(service.listCalls, isEmpty);
+  });
+
+  testWidgets('局域网目标不走快路径：接收端文件被删后仍能检出差异', (tester) async {
+    final lanRemote = RemoteConfig(
+      id: 'lan1',
+      name: '客厅电脑',
+      kind: RemoteKind.lan,
+      lan: LanRemoteConfig(
+        fingerprint: 'fp-lan-1',
+        alias: '客厅电脑',
+        pairingCodeSealed: sealField('123456'),
+      ),
+    );
+    await tester.runAsync(() => RemoteRepository(tmpRemotes()).save(lanRemote));
+    await write(tester, 'a.txt', 'abcd');
+    final stat = await tester.runAsync(() => File('${dir.path}/a.txt').stat());
+    const lanTarget = SyncSnapshotTarget(
+      kind: 'lan',
+      name: '客厅电脑',
+      path: 'backup',
+      id: 'fp-lan-1',
+    );
+    final snapFile = SyncSnapshotLocator(syncDir).fileFor(lanTarget);
+    snapFile.parent.createSync(recursive: true);
+    snapFile.writeAsStringSync(
+      SyncSnapshot(
+        generatedAt: DateTime.utc(2026, 12, 1),
+        files: {
+          'a.txt': SyncEntry(
+            size: 4,
+            mtime: stat!.modified.toUtc().toIso8601String(),
+            md5: md5.convert(utf8.encode('abcd')).toString(),
+          ),
+        },
+        target: lanTarget,
+      ).encodeJson(),
+    );
+    service.listCalls.clear();
+
+    await pumpPage(
+      tester,
+      _task(dir.path).copyWith(
+        remote: const LanTarget(deviceId: 'lan1', path: 'backup'),
+      ),
+    );
+
+    expect(find.text('已是最新'), findsNothing);
+    expect(service.listCalls, isNotEmpty);
+    expect(find.text('a.txt'), findsOneWidget);
+    expect(find.text('新增'), findsOneWidget);
   });
 
   testWidgets('内容相同、只有 mtime 变 → 标「仅时间戳」，不算作修改', (tester) async {

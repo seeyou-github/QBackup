@@ -12,6 +12,7 @@ import '../../../data/verify/sync_snapshot.dart';
 import '../../../data/webdav/remote_scanner.dart';
 import '../../../domain/models/fs_entry.dart';
 import '../../../domain/models/remote.dart';
+import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/sync_direction.dart';
 import '../../../domain/models/sync_trash.dart';
 import '../../../domain/models/task.dart';
@@ -125,8 +126,10 @@ final diffProvider = FutureProvider.autoDispose.family<DiffSnapshot, Task>((
 
   // 本地没有变化就不必拉远端列表：直接返回「全部未变」。下载方向的源在远端，
   // 不能走这条快路径（不拉列表就无法知道远端有没有更新）。
+  // 局域网目标同样不走快路径：接收端文件可能被删除/改动，必须每次拉列表核对。
   if (loaded != null &&
       !task.direction.isRemoteToLocal &&
+      cfg.kind != RemoteKind.lan &&
       localMatchesSnapshot(local: local.entries, snapshot: loaded.files)) {
     final files = local.entries.values
         .where((entry) => !entry.isDirectory)

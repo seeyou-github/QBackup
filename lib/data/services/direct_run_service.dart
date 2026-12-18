@@ -395,9 +395,12 @@ class DirectRunService {
       final localFiles = local.entries.values
           .where((entry) => !entry.isDirectory)
           .length;
+      // 局域网目标不走快路径：接收端文件可能被用户或其它程序删除/改动，
+      // 本地没变不代表接收端没变，必须每次拉列表做完整三方比对。
       final fastPath =
           loaded != null &&
           !task.direction.isRemoteToLocal &&
+          cfg.kind != RemoteKind.lan &&
           localMatchesSnapshot(local: local.entries, snapshot: loaded.files);
       if (fastPath) {
         AppLogger.instance.info('run', 'plan.fastPath', {

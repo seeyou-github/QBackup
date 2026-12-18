@@ -21,6 +21,7 @@ import '../data/verify/local_sync_snapshot_store.dart';
 import '../data/verify/sync_snapshot.dart';
 import '../data/webdav/remote_scanner.dart';
 import '../domain/models/remote.dart';
+import '../domain/models/remote_config.dart';
 import '../domain/models/remote_entry.dart';
 import '../domain/models/run_record.dart';
 import '../domain/models/sync_trash.dart';
@@ -1679,10 +1680,12 @@ class ScenarioRunner {
     final localFiles = local.entries.values
         .where((entry) => !entry.isDirectory)
         .length;
-    // 与 App 的差异页保持一致：本地没有变化就不拉远端列表。
+    // 与 App 的差异页保持一致：本地没有变化就不拉远端列表（局域网目标除外，
+    // 接收端文件可能被删除/改动，必须每次拉列表核对）。
     final fastPath =
         loaded != null &&
         !task.direction.isRemoteToLocal &&
+        cfg.kind != RemoteKind.lan &&
         localMatchesSnapshot(local: local.entries, snapshot: loaded.files);
 
     final remote = fastPath

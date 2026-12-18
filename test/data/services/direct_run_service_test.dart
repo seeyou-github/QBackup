@@ -366,6 +366,40 @@ void main() {
     expect(service.payloads, isEmpty);
   });
 
+  test('局域网目标不走快路径：接收端文件被删后仍能检测并重新上传', () async {
+    final lanRemote = RemoteConfig(
+      id: 'lan1',
+      name: '客厅电脑',
+      kind: RemoteKind.lan,
+      lan: LanRemoteConfig(
+        fingerprint: 'fp-lan-1',
+        alias: '客厅电脑',
+        pairingCodeSealed: sealField('123456'),
+      ),
+    );
+    await remotes.save(lanRemote);
+    final task = _task(dir.path).copyWith(
+      remote: const LanTarget(deviceId: 'lan1', path: 'backup'),
+    );
+    await write('a.txt', 'abc');
+
+    final first = await runner.run(task);
+    expect(first.status, RunStatus.success);
+    expect(service.payloads, ['backup/a.txt']);
+
+    // 模拟用户直接删掉接收端文件：发送端本地完全没有变化。
+    service.files.remove('backup/a.txt');
+    service.uploads.clear();
+    service.listCalls.clear();
+
+    final second = await runner.run(task);
+
+    expect(second.status, RunStatus.success);
+    // 局域网目标不能因为本地没变就跳过接收端列表。
+    expect(service.listCalls, isNotEmpty);
+    expect(service.payloads, ['backup/a.txt']);
+  });
+
   test('快照条目没有摘要且非接管：不走快路径，保守重传补摘要', () async {
     await write('a.txt', 'abc');
     final mtime = File('${dir.path}/a.txt')
