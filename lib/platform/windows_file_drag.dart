@@ -1,6 +1,7 @@
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show Offset;
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -84,6 +85,7 @@ class WindowsFileDrag {
   static const int _mkRButton = 0x0002;
   static const int _dvAspectContent = 1;
   static const int _datadirGet = 1;
+  static const int _mouseEventMove = 0x0001;
 
   // ------------------------------------------------------------ 绑定
 
@@ -106,12 +108,25 @@ class WindowsFileDrag {
   static int _activePreferredHGlobal = 0;
   static int _activePreferredFormat = 0;
 
+  /// 自动投放模式：拖拽循环一启动就返回 DROP（此时鼠标左键已松开）。
+  ///
+  /// 下载任务完成后由应用在记录下来的投放点自动补一次 OLE 投放，不需要用户
+  /// 再拖一次；不设这个标记的话 `DoDragDrop` 会一直等用户松手。
+  static bool _forceDrop = false;
+
   // ------------------------------------------------------------ 入口
 
   /// 把 [paths] 作为 `CF_HDROP` 拖出给系统。
   ///
   /// 阻塞直到用户投放或取消；返回结果带 HRESULT 便于调用方排查。
-  static WindowsFileDragResult startFiles(List<String> paths) {
+  ///
+  /// [dropPoint] 不为空时表示「自动投放」：把光标移到该屏幕坐标（物理像素），
+  /// 进入 `DoDragDrop` 后立刻投放到该位置下的窗口（桌面 / 资源管理器 / 第三方
+  /// 文件管理器），结束后把光标移回原位。用于拖出下载完成后补投递。
+  static WindowsFileDragResult startFiles(
+    List<String> paths, {
+    Offset? dropPoint,
+  }) {
     final cleaned = [
       for (final path in paths)
         if (path.trim().isNotEmpty) path,
@@ -154,9 +169,17 @@ class WindowsFileDrag {
     final effectOut = calloc<Uint32>();
     Pointer<Void>? dataObject;
     Pointer<Void>? dropSource;
+    int? savedCursorX;
+    int? savedCursorY;
     try {
       dataObject = _createComObject(_ensureDataObjectVtable());
       dropSource = _createComObject(_ensureDropSourceVtable());
+      if (dropPoint != null) {
+        final saved = _moveCursorForDrop(bindings, dropPoint);
+        savedCursorX = saved?.x;
+        savedCursorY = saved?.y;
+        _forceDrop = true;
+      }
       hr = bindings.doDragDrop(
         dataObject,
         dropSource,
@@ -173,6 +196,10 @@ class WindowsFileDrag {
         error: '$error',
       );
     } finally {
+      _forceDrop = false;
+      if (savedCursorX != null && savedCursorY != null) {
+        bindings.setCursorPos(savedCursorX, savedCursorY);
+      }
       calloc.free(effectOut);
       if (dropSource != null) calloc.free(dropSource);
       if (dataObject != null) calloc.free(dataObject);
@@ -617,10 +644,32 @@ class WindowsFileDrag {
   // ------------------------------------------------------------ IDropSource
 
   static int _queryContinueDrag(Pointer self, int escapePressed, int keyState) {
+    if (_forceDrop) return _dragDropSDrop;
     if (escapePressed != 0) return _dragDropSCancel;
     if ((keyState & _mkRButton) != 0) return _dragDropSCancel;
     if ((keyState & _mkLButton) == 0) return _dragDropSDrop;
     return _sOk;
+  }
+
+  /// 把光标移到投放点并制造一次 1px 鼠标移动（确保 OLE 拖拽循环收到输入事件
+  /// 后立刻调用 `QueryContinueDrag`）；返回原光标位置用于恢复。
+  static ({int x, int y})? _moveCursorForDrop(
+    _OleBindings bindings,
+    Offset point,
+  ) {
+    final previous = calloc<Int32>(2);
+    try {
+      if (bindings.getCursorPos(previous) == 0) return null;
+      final x = point.dx.round();
+      final y = point.dy.round();
+      bindings.setCursorPos(x, y);
+      bindings.mouseEvent(_mouseEventMove, 1, 0, 0, 0);
+      bindings.mouseEvent(_mouseEventMove, -1, 0, 0, 0);
+      bindings.setCursorPos(x, y);
+      return (x: previous[0], y: previous[1]);
+    } finally {
+      calloc.free(previous);
+    }
   }
 
   static int _giveFeedback(Pointer self, int effect) =>
@@ -715,6 +764,24 @@ typedef _RtlMoveMemoryDart = void Function(
 );
 typedef _RegisterClipboardFormatNative = Uint32 Function(Pointer<Utf16> name);
 typedef _RegisterClipboardFormatDart = int Function(Pointer<Utf16> name);
+typedef _SetCursorPosNative = Int32 Function(Int32 x, Int32 y);
+typedef _SetCursorPosDart = int Function(int x, int y);
+typedef _GetCursorPosNative = Int32 Function(Pointer<Int32> point);
+typedef _GetCursorPosDart = int Function(Pointer<Int32> point);
+typedef _MouseEventNative = Void Function(
+  Uint32 flags,
+  Int32 dx,
+  Int32 dy,
+  Uint32 data,
+  IntPtr extraInfo,
+);
+typedef _MouseEventDart = void Function(
+  int flags,
+  int dx,
+  int dy,
+  int data,
+  int extraInfo,
+);
 
 class _OleBindings {
   _OleBindings._({
@@ -728,6 +795,9 @@ class _OleBindings {
     required this.globalSize,
     required this.rtlMoveMemory,
     required this.registerClipboardFormat,
+    required this.setCursorPos,
+    required this.getCursorPos,
+    required this.mouseEvent,
   });
 
   final _OleInitializeDart oleInitialize;
@@ -740,6 +810,9 @@ class _OleBindings {
   final _GlobalSizeDart globalSize;
   final _RtlMoveMemoryDart rtlMoveMemory;
   final _RegisterClipboardFormatDart registerClipboardFormat;
+  final _SetCursorPosDart setCursorPos;
+  final _GetCursorPosDart getCursorPos;
+  final _MouseEventDart mouseEvent;
 
   static _OleBindings? open() {
     if (!Platform.isWindows) return null;
@@ -785,6 +858,17 @@ class _OleBindings {
               _RegisterClipboardFormatNative,
               _RegisterClipboardFormatDart
             >('RegisterClipboardFormatW'),
+        setCursorPos: user32
+            .lookupFunction<_SetCursorPosNative, _SetCursorPosDart>(
+              'SetCursorPos',
+            ),
+        getCursorPos: user32
+            .lookupFunction<_GetCursorPosNative, _GetCursorPosDart>(
+              'GetCursorPos',
+            ),
+        mouseEvent: user32.lookupFunction<_MouseEventNative, _MouseEventDart>(
+          'mouse_event',
+        ),
       );
     } on Object {
       return null;

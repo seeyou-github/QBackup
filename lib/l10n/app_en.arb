@@ -1254,22 +1254,6 @@
   "lanDeviceNotConfigured": "Add and save this LAN device with its receiver pairing code first",
   "remoteReorderTooltip": "Drag to reorder",
   "remoteDragOutHint": "Drag to File Explorer to export",
-  "remotePreparingDrag": "Preparing export: {name}",
-  "@remotePreparingDrag": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "remoteDragOutReady": "\"{name}\" is ready. Drag it out again.",
-  "@remoteDragOutReady": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
   "notificationPermissionTitle": "Notifications are off",
   "notificationPermissionBody": "Notifications are disabled, so sync progress and LAN service notifications cannot be shown. Enable them in system settings.",
   "notificationPermissionOpenSettings": "Open settings",

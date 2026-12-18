@@ -2076,16 +2076,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get remoteDragOutHint => 'Drag to File Explorer to export';
 
   @override
-  String remotePreparingDrag(String name) {
-    return 'Preparing export: $name';
-  }
-
-  @override
-  String remoteDragOutReady(String name) {
-    return '\"$name\" is ready. Drag it out again.';
-  }
-
-  @override
   String get notificationPermissionTitle => 'Notifications are off';
 
   @override

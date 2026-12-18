@@ -1,5 +1,7 @@
 /// 一次远端传输（下载 / 上传）的结果状态。
 enum TransferTaskStatus {
+  /// 已创建、在任务队列里等待执行（拖出导出任务会排队串行执行）。
+  queued,
   running,
   success,
   partial,
@@ -128,6 +130,9 @@ class TransferTask {
 
   /// 还在传输（进度会继续变）。
   bool get active => status == TransferTaskStatus.running;
+
+  /// 已创建、在队列里等前面任务跑完。
+  bool get queued => status == TransferTaskStatus.queued;
 
   /// 用户暂停，可以继续。
   bool get paused => status == TransferTaskStatus.paused;

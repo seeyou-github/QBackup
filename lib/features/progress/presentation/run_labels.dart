@@ -32,6 +32,7 @@ String transferStatusLabel(
   TransferTaskStatus status, {
   required bool upload,
 }) => switch (status) {
+  TransferTaskStatus.queued => l10n.queueWaiting,
   TransferTaskStatus.running =>
     upload ? l10n.uploadStatusRunning : l10n.downloadStatusRunning,
   TransferTaskStatus.success => l10n.runStatusSuccess,

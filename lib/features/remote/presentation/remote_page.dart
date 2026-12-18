@@ -28,14 +28,13 @@ import '../../../domain/models/remote_storage_quota.dart';
 import '../../../domain/rules/path_utils.dart';
 import '../../../domain/services/remote_service.dart';
 import '../../../l10n/generated/app_localizations.dart';
-import '../../../platform/windows_file_drag.dart';
 import '../../../platform/windows_pointer_probe.dart';
 import '../../common/path_picker.dart';
 import '../../common/remote_folder_dialog.dart';
 import '../../profile/webdav/presentation/webdav_editor_page.dart';
 import '../../progress/application/transfer_tasks_controller.dart';
 import '../application/download_dir_store.dart';
-import '../application/drag_out_stager.dart';
+import '../application/drag_out_exporter.dart';
 import '../application/remote_browser.dart';
 import '../application/remote_quota.dart';
 import 'remote_delete_progress.dart';
@@ -172,17 +171,7 @@ class _DragSession {
 
   Offset position;
   bool leftWindow = false;
-  bool stagingStarted = false;
-  bool stagingDone = false;
-  bool stagingFailed = false;
-
-  /// 所有已落盘的本地路径（多选拖出时每个条目一个）。
-  List<String>? stagedPaths;
-  bool osDragStarted = false;
   bool finished = false;
-
-  /// 指针已拖出窗口但还没等暂存完成就松手了：暂存完成后提示用户再拖一次。
-  bool abortedOutside = false;
 }
 
 List<_RemoteChoice> _buildRemoteChoices(
@@ -245,7 +234,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   /// 正在执行「刷新」：列表与容量都重新拉完（成功或失败）后复位，按钮据此播放/停止转圈。
   bool _refreshing = false;
 
-  final DragOutStager _dragOutStager = DragOutStager();
   final Map<String, GlobalKey> _folderKeys = {};
   final ValueNotifier<Offset> _dragGhostPosition = ValueNotifier(Offset.zero);
   OverlayEntry? _dragGhostEntry;
@@ -253,7 +241,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   _DragSession? _dragSession;
   String? _dropFolderPath;
   bool _osHover = false;
-  String? _stagingName;
 
   @override
   void dispose() {
@@ -424,11 +411,8 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     return found;
   }
 
-  /// 小文件在行拖拽一开始就预暂存，拖出窗口时通常已就绪；大文件/文件夹
-  /// 等到真正拖出窗口再下载，避免应用内移动文件夹时白下整目录。
-  static const int _preStageMaxBytes = 4 * 1024 * 1024;
-
-  /// 开始一次行拖拽：显示跟随指针的标签，必要时预暂存。
+  /// 开始一次行拖拽：显示跟随指针的标签；松手时再决定「落到文件夹移动」还是
+  /// 「拖出导出」（拖出后由导出队列下载并自动投放到目标位置）。
   void _startRowDrag(
     RemoteConfig? remote,
     List<RemoteEntry> entries,
@@ -449,82 +433,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     _dragSession = session;
     _showDragGhost(session);
     _startDragPolling();
-    final smallFiles = entries.every(
-      (entry) => !entry.isDirectory && entry.size <= _preStageMaxBytes,
-    );
-    if (smallFiles) {
-      _ensureStaging(session);
-    }
-  }
-
-  /// 只有拖出应用窗口后才需要落临时副本：应用内拖到文件夹移动不该触发下载。
-  void _ensureStaging(_DragSession session) {
-    if (session.stagingStarted || session.finished) return;
-    session.stagingStarted = true;
-    unawaited(_stageForDragSession(session));
-  }
-
-  Future<void> _stageForDragSession(_DragSession session) async {
-    final l10n = AppLocalizations.of(context)!;
-    final label = session.entries.length == 1
-        ? session.primary.name
-        : l10n.transferFileCount(session.entries.length);
-    setState(() => _stagingName = label);
-    final startedAt = DateTime.now();
-    try {
-      final paths = <String>[];
-      for (final entry in session.entries) {
-        final path = await _dragOutStager.stageRemoteEntry(
-          service: ref.read(remoteServiceProvider),
-          remote: session.remote,
-          entry: entry,
-        );
-        paths.add(path);
-      }
-      session.stagedPaths = paths;
-      session.stagingDone = true;
-      AppLogger.instance.debug('ui', 'remote.dragOut.staged', {
-        'remoteId': session.remote.id,
-        'path': session.primary.path,
-        'count': paths.length,
-        'ms': DateTime.now().difference(startedAt).inMilliseconds,
-      });
-      if (session.finished) {
-        if (session.abortedOutside && mounted) {
-          showAppAlert(
-            context,
-            l10n.remoteDragOutReady(label),
-            kind: AppAlertKind.info,
-          );
-        }
-        return;
-      }
-      _maybeStartOsDrag(session);
-    } on Object catch (error, stack) {
-      session.stagingFailed = true;
-      AppLogger.instance.exception(
-        'ui',
-        'remote.dragOut.failed',
-        error,
-        stack,
-        {'remoteId': session.remote.id, 'path': session.primary.path},
-      );
-      if (session.finished) return;
-      _finishDragSession();
-      if (mounted) {
-        _alert(
-          l10n.remoteActionFailed(
-            error is AppError ? (error.code ?? error.summary) : '$error',
-          ),
-        );
-      }
-    } finally {
-      if (mounted &&
-          _stagingName == label &&
-          (_dragSession == null || _dragSession == session)) {
-        setState(() => _stagingName = null);
-      }
-    }
   }
 
   void _startDragPolling() {
@@ -538,7 +446,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
 
   void _onDragPoll() {
     final session = _dragSession;
-    if (session == null || session.finished || session.osDragStarted) return;
+    if (session == null || session.finished) return;
     if (!WindowsPointerProbe.isPrimaryButtonDown()) {
       _finalizeDragRelease(session);
       return;
@@ -568,7 +476,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       AppLogger.instance.debug('ui', 'remote.dragOut.leftWindow', {
         'remoteId': session.remote.id,
         'path': session.primary.path,
-        'stagingDone': session.stagingDone,
       });
     }
     var folder = isInside ? _folderAt(globalPosition) : null;
@@ -585,10 +492,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     if (folder != _dropFolderPath || leftWindowChanged) {
       setState(() => _dropFolderPath = folder);
     }
-    if (!isInside) {
-      _ensureStaging(session);
-      _maybeStartOsDrag(session);
-    }
   }
 
   bool _isPointerInsideApp(Offset globalPosition) {
@@ -600,57 +503,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
         globalPosition.dy >= 0 &&
         globalPosition.dx <= size.width &&
         globalPosition.dy <= size.height;
-  }
-
-  void _maybeStartOsDrag(_DragSession session) {
-    if (!Platform.isWindows) return;
-    if (session.finished || session.osDragStarted || !session.stagingDone) {
-      return;
-    }
-    if (!session.leftWindow) return;
-    if (!WindowsPointerProbe.isPrimaryButtonDown()) return;
-    session.osDragStarted = true;
-    _startOsDrag(session);
-  }
-
-  /// 真正进入系统 OLE 拖拽（同步阻塞直到投放或取消）。
-  void _startOsDrag(_DragSession session) {
-    final paths = session.stagedPaths;
-    if (paths == null || paths.isEmpty) {
-      session.osDragStarted = false;
-      return;
-    }
-    final l10n = AppLocalizations.of(context)!;
-    // 应用内拖拽提示收起，交给系统拖拽光标。
-    _hideDragGhost();
-    if (mounted) setState(() => _dropFolderPath = null);
-    WindowsFileDragResult result;
-    try {
-      result = WindowsFileDrag.startFiles(paths);
-    } on Object catch (error, stack) {
-      AppLogger.instance.exception(
-        'ui',
-        'remote.dragOut.startFailed',
-        error,
-        stack,
-        {'remoteId': session.remote.id, 'path': session.primary.path},
-      );
-      result = WindowsFileDragResult.failed('$error');
-    }
-    AppLogger.instance.info('ui', 'remote.dragOut.ole', {
-      'remoteId': session.remote.id,
-      'path': session.primary.path,
-      'count': paths.length,
-      'started': result.started,
-      'accepted': result.accepted,
-      'hr': '0x${(result.hr & 0xFFFFFFFF).toRadixString(16)}',
-      'effect': result.effect,
-      'error': result.error ?? '',
-    });
-    _finishDragSession(cancelPointer: session.pointer);
-    if (!result.started && mounted) {
-      _alert(l10n.remoteActionFailed('dragOut'));
-    }
   }
 
   void _showDragGhost(_DragSession session) {
@@ -692,20 +544,20 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
 
   void _onRowDragUpdate(Offset globalPosition) {
     final session = _dragSession;
-    if (session == null || session.finished || session.osDragStarted) return;
+    if (session == null || session.finished) return;
     _updateDragPosition(session, globalPosition);
   }
 
   void _onRowDragEnd() {
     final session = _dragSession;
-    if (session == null || session.finished || session.osDragStarted) return;
+    if (session == null || session.finished) return;
     if (Platform.isWindows && WindowsPointerProbe.isPrimaryButtonDown()) return;
     _finalizeDragRelease(session);
   }
 
   void _onRowDragCancel() {
     final session = _dragSession;
-    if (session == null || session.finished || session.osDragStarted) return;
+    if (session == null || session.finished) return;
     // 指针移出窗口或系统收回鼠标捕获时 Flutter 会取消手势；只要左键还按着
     // 就继续由轮询接管，等它真正松开或拖出窗口。
     if (Platform.isWindows && WindowsPointerProbe.isPrimaryButtonDown()) return;
@@ -713,36 +565,64 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   }
 
   void _finalizeDragRelease(_DragSession session) {
-    if (session.finished || session.osDragStarted) return;
-    final folder = session.leftWindow ? null : _folderAt(session.position);
-    final pendingOutside =
-        session.leftWindow &&
-        session.stagingStarted &&
-        !session.stagingDone &&
-        !session.stagingFailed;
-    session.abortedOutside = pendingOutside;
+    if (session.finished) return;
+    final cursor = Platform.isWindows
+        ? WindowsPointerProbe.cursorPosition()
+        : null;
+    final rect = WindowsPointerProbe.clientRectOnScreen() ?? session.clientRect;
+    final outside = cursor != null && rect != null
+        ? !rect.contains(cursor)
+        : session.leftWindow;
+    final localPosition = cursor != null && rect != null
+        ? (cursor - rect.topLeft) / session.devicePixelRatio
+        : session.position;
+    final folder = outside ? null : _folderAt(localPosition);
     _finishDragSession();
     if (!mounted) return;
+    if (outside) {
+      if (cursor == null) return;
+      final l10n = AppLocalizations.of(context)!;
+      final label = session.entries.length == 1
+          ? session.primary.name
+          : l10n.transferFileCount(session.entries.length);
+      final targetHwnd = WindowsPointerProbe.rootWindowAt(cursor);
+      AppLogger.instance.info('ui', 'remote.dragOut.release', {
+        'remoteId': session.remote.id,
+        'path': session.primary.path,
+        'count': session.entries.length,
+        'x': cursor.dx.round(),
+        'y': cursor.dy.round(),
+        'target': WindowsPointerProbe.classNameOf(targetHwnd),
+      });
+      // 拖出到窗口外（桌面 / 资源管理器 / 第三方文件管理器）：交给导出队列
+      // 建下载任务，下载完成后自动投放到松手位置，不再提示用户「再次拖出」。
+      unawaited(
+        ref
+            .read(dragOutExporterProvider)
+            .export(
+              remote: session.remote,
+              entries: session.entries,
+              label: label,
+              dropPoint: cursor,
+              targetHwnd: targetHwnd,
+            ),
+      );
+      return;
+    }
     if (folder != null && session.entries.isNotEmpty) {
       unawaited(_moveEntriesToFolder(session.remote, session.entries, folder));
     }
   }
 
-  void _finishDragSession({int? cancelPointer}) {
+  void _finishDragSession() {
     final session = _dragSession;
     if (session != null) session.finished = true;
     _dragSession = null;
     _dragPollTimer?.cancel();
     _dragPollTimer = null;
     _hideDragGhost();
-    if (cancelPointer != null) {
-      // OLE 拖拽期间系统接管了鼠标，Flutter 收不到松手事件；补一个取消事件
-      // 让手势识别器复位，否则行会一直停在「拖拽中」。
-      GestureBinding.instance.cancelPointer(cancelPointer);
-    }
     if (!mounted) return;
     setState(() {
-      _stagingName = null;
       _dropFolderPath = null;
     });
   }
@@ -1058,33 +938,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
                 const Divider(height: 1),
               ],
               Expanded(child: content),
-              if (_stagingName != null && (_dragSession?.leftWindow ?? false))
-                Container(
-                  key: const Key('remote-staging-banner'),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                  child: Row(
-                    children: [
-                      const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          l10n.remotePreparingDrag(_stagingName!),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               if (quota != null) _quotaFooter(l10n, quota),
               if (current != null && browser.selecting)
                 _selectionBar(l10n, browser, current, sorted),

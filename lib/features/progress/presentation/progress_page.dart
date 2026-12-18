@@ -562,6 +562,31 @@ class _TransferTile extends ConsumerWidget {
               ],
             ),
           ],
+          // 排队中（拖出导出任务串行执行）：只给取消入口，等前面的任务跑完自动开始。
+          if (task.queued) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.queueWaiting,
+                    key: Key('transfer-queued-$taskId'),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                if (!task.incoming)
+                  TextButton(
+                    key: Key('transfer-cancel-$taskId'),
+                    style: _tileButtonStyle,
+                    onPressed: () =>
+                        ref.read(transferTasksProvider.notifier).cancel(taskId),
+                    child: Text(l10n.cancel),
+                  ),
+              ],
+            ),
+          ],
           // 暂停后：进度条换成「继续」——已完成的不重做，停在半路那个文件从头来。
           // 局域网接收任务也会同步发送端的暂停状态，但只展示进度、不提供按钮。
           if (task.paused) ...[
@@ -711,6 +736,7 @@ class _TransferTile extends ConsumerWidget {
 
 Color _transferStatusColor(ThemeData theme, TransferTaskStatus status) =>
     switch (status) {
+      TransferTaskStatus.queued => theme.colorScheme.onSurfaceVariant,
       TransferTaskStatus.running => theme.colorScheme.primary,
       TransferTaskStatus.success => Colors.green.shade700,
       TransferTaskStatus.partial => Colors.orange.shade700,

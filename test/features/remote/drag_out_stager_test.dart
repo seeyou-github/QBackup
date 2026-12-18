@@ -2,12 +2,11 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:qbackup/core/app_paths.dart';
 import 'package:qbackup/domain/models/remote.dart';
 import 'package:qbackup/domain/models/remote_config.dart';
 import 'package:qbackup/domain/models/remote_entry.dart';
 import 'package:qbackup/features/remote/application/drag_out_stager.dart';
-
-import '../../support/fake_remote_service.dart';
 
 const _remote = RemoteConfig(
   id: 'r1',
@@ -17,94 +16,102 @@ const _remote = RemoteConfig(
 );
 
 void main() {
-  test('导出单个远端文件到临时目录并读出内容', () async {
-    final service = FakeRemoteService()
-      ..seed('r1', '', const [
-        RemoteEntry(path: 'a.txt', isDirectory: false, size: 5),
-      ])
-      ..seedFile('a.txt', 'hello'.codeUnits);
+  late Directory root;
 
-    final staged = await DragOutStager().stageRemoteEntry(
-      service: service,
-      remote: _remote,
-      entry: const RemoteEntry(path: 'a.txt', isDirectory: false, size: 5),
-    );
-
-    expect(staged.endsWith('a.txt'), isTrue);
-    expect(staged.contains('drag-out'), isTrue);
-    expect(await File(staged).readAsString(), 'hello');
+  setUp(() {
+    root = Directory.systemTemp.createTempSync('qbackup_drag_out_');
+    AppPaths.overrideRoot(root);
   });
 
-  test('导出远端文件夹保留目录结构与空目录', () async {
-    final service = FakeRemoteService()
-      ..seed('r1', '', const [RemoteEntry(path: 'folder', isDirectory: true)])
-      ..seed('r1', 'folder', const [
-        RemoteEntry(path: 'folder/a.txt', isDirectory: false, size: 1),
-        RemoteEntry(path: 'folder/empty', isDirectory: true),
-      ])
-      ..seedFile('folder/a.txt', [65]);
-
-    final staged = await DragOutStager().stageRemoteEntry(
-      service: service,
-      remote: _remote,
-      entry: const RemoteEntry(path: 'folder', isDirectory: true),
-    );
-
-    expect(Directory(staged).existsSync(), isTrue);
-    expect(staged.endsWith('folder'), isTrue);
-    expect(await File('$staged/a.txt').readAsString(), 'A');
-    expect(Directory('$staged/empty').existsSync(), isTrue);
+  tearDown(() {
+    AppPaths.overrideRoot(null);
+    if (root.existsSync()) root.deleteSync(recursive: true);
   });
 
-  test('同一个文件再次导出复用已落盘副本，不重复下载', () async {
-    final service = FakeRemoteService()
-      ..seed('r1', '', const [
-        RemoteEntry(path: 'a.txt', isDirectory: false, size: 5),
-      ])
-      ..seedFile('a.txt', 'hello'.codeUnits);
-    final stager = DragOutStager();
+  test('单个文件导出：缓存目录在 drag-out 下，就绪前不算命中', () async {
     const entry = RemoteEntry(path: 'a.txt', isDirectory: false, size: 5);
-
-    final first = await stager.stageRemoteEntry(
-      service: service,
-      remote: _remote,
-      entry: entry,
-    );
-    final second = await stager.stageRemoteEntry(
-      service: service,
-      remote: _remote,
-      entry: entry,
-    );
-
-    expect(second, first);
-    expect(service.downloadCalls, ['a.txt']);
-  });
-
-  test('远端条目大小或修改时间变化后重新导出', () async {
-    final service = FakeRemoteService()
-      ..seed('r1', '', const [
-        RemoteEntry(path: 'a.txt', isDirectory: false, size: 5),
-      ])
-      ..seedFile('a.txt', 'hello'.codeUnits);
     final stager = DragOutStager();
 
-    final first = await stager.stageRemoteEntry(
-      service: service,
-      remote: _remote,
-      entry: const RemoteEntry(path: 'a.txt', isDirectory: false, size: 5),
-    );
-    final second = await stager.stageRemoteEntry(
-      service: service,
-      remote: _remote,
-      entry: RemoteEntry(
-        path: 'a.txt',
-        isDirectory: false,
-        size: 6,
-        modified: DateTime(2026, 12, 19),
-      ),
-    );
+    final plan = await stager.prepare(remote: _remote, entries: const [entry]);
 
-    expect(second, isNot(first));
-    expect(service.downloadCalls, ['a.txt', 'a.txt']);
+    expect(plan.cached, isFalse);
+    expect(plan.directory.contains('drag-out'), isTrue);
+    expect(plan.paths, hasLength(1));
+    expect(plan.paths.single.endsWith('a.txt'), isTrue);
+    expect(plan.paths.single.startsWith(plan.directory), isTrue);
+    expect(Directory(plan.directory).existsSync(), isTrue);
+
+    await File(plan.paths.single).writeAsString('hello');
+    await stager.markReady(plan);
+
+    final again = await stager.prepare(remote: _remote, entries: const [entry]);
+    expect(again.cached, isTrue);
+    expect(again.directory, plan.directory);
+    expect(again.paths, plan.paths);
+  });
+
+  test('远端条目大小或修改时间变化后不复用旧缓存', () async {
+    final stager = DragOutStager();
+    const first = RemoteEntry(path: 'a.txt', isDirectory: false, size: 5);
+    final plan = await stager.prepare(remote: _remote, entries: const [first]);
+    await File(plan.paths.single).writeAsString('hello');
+    await stager.markReady(plan);
+
+    final second = await stager.prepare(
+      remote: _remote,
+      entries: [
+        RemoteEntry(
+          path: 'a.txt',
+          isDirectory: false,
+          size: 6,
+          modified: DateTime(2026, 12, 19),
+        ),
+      ],
+    );
+    expect(second.cached, isFalse);
+    expect(second.directory, isNot(plan.directory));
+  });
+
+  test('文件夹不缓存：每次导出都重新准备新目录', () async {
+    const folder = RemoteEntry(path: 'folder', isDirectory: true);
+    final stager = DragOutStager();
+
+    final first = await stager.prepare(
+      remote: _remote,
+      entries: const [folder],
+    );
+    expect(first.cached, isFalse);
+    expect(first.paths.single.endsWith('folder'), isTrue);
+    // 模拟上次导出留下的文件与就绪标记：不能当成命中，也不能被覆盖。
+    final stale = File('${first.paths.single}/old.txt')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('old');
+    await stager.markReady(first);
+    expect(stale.existsSync(), isTrue);
+
+    final second = await stager.prepare(
+      remote: _remote,
+      entries: const [folder],
+    );
+    expect(second.cached, isFalse);
+    expect(second.directory, isNot(first.directory));
+    expect(second.paths.single.endsWith('folder'), isTrue);
+    // 上一次导出的副本保留给可能仍在进行的资源管理器复制。
+    expect(stale.existsSync(), isTrue);
+  });
+
+  test('去重键对同一批条目稳定、条目变化后不同', () {
+    const a = RemoteEntry(path: 'a.txt', isDirectory: false, size: 5);
+    const b = RemoteEntry(path: 'b.txt', isDirectory: false, size: 6);
+    final key = DragOutStager.dedupeKey(_remote, const [a, b]);
+    expect(DragOutStager.dedupeKey(_remote, const [a, b]), key);
+    expect(DragOutStager.dedupeKey(_remote, const [a]), isNot(key));
+    expect(
+      DragOutStager.dedupeKey(_remote, const [
+        RemoteEntry(path: 'a.txt', isDirectory: false, size: 7),
+        b,
+      ]),
+      isNot(key),
+    );
   });
 }

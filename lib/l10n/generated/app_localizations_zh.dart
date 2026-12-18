@@ -2009,16 +2009,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get remoteDragOutHint => '拖到资源管理器导出';
 
   @override
-  String remotePreparingDrag(String name) {
-    return '正在准备导出：$name';
-  }
-
-  @override
-  String remoteDragOutReady(String name) {
-    return '「$name」已准备好，请再次拖出到目标位置';
-  }
-
-  @override
   String get notificationPermissionTitle => '通知权限未开启';
 
   @override

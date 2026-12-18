@@ -121,6 +121,16 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   final ForegroundService _foreground = ForegroundService();
   final Map<String, _RunningTransfer> _running = {};
 
+  /// 拖出导出任务的等待队列：同一时刻只跑一条，其余在进度页显示「等待执行」。
+  final List<String> _exportQueue = [];
+  final Set<String> _exportTaskIds = {};
+  final Map<String, RemoteConfig> _exportRemotes = {};
+  final Map<String, List<RemoteEntry>> _exportEntries = {};
+  final Map<String, void Function(TransferTask task, bool ok)> _exportSettled =
+      {};
+  final Map<String, String> _exportTaskByKey = {};
+  bool _exportPumping = false;
+
   /// 在跑任务的进度泵：定时刷新快照时按 id 找回各自的聚合器。
   final Map<String, _ProgressPump> _pumps = {};
 
@@ -218,7 +228,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       // 暂停的记录保持暂停——那是用户自己停的，还等着「继续」。
       final tasks = [
         for (final task in saved)
-          task.active
+          task.active || task.queued
               ? task.copyWith(status: TransferTaskStatus.interrupted)
               : task,
       ];
@@ -262,12 +272,76 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       targetDir: targetDir,
       remote: remote,
     );
+    await _downloadEntries(task, remote, entries);
+  }
+
+  /// 入队一条「拖出导出」下载任务：按 [dedupeKey] 去重，排队串行执行（同一
+  /// 时刻只跑一条），完成后回调 [onSettled] 供调用方补投递到目标位置。
+  ///
+  /// 同 key 的任务还在排队 / 运行 / 暂停时直接复用，不新建任务。
+  Future<String> enqueueExportDownload({
+    required RemoteConfig remote,
+    required List<RemoteEntry> entries,
+    required String targetDir,
+    required String label,
+    required String dedupeKey,
+    required void Function(TransferTask task, bool ok) onSettled,
+  }) async {
+    await _ready;
+    final existingId = _exportTaskByKey[dedupeKey];
+    if (existingId != null) {
+      final existing = _find(existingId);
+      if (existing != null &&
+          (existing.queued || existing.active || existing.paused)) {
+        _exportSettled[existingId] = onSettled;
+        AppLogger.instance.info('transfer', 'export.duplicate', {
+          'id': existingId,
+          'status': existing.status.name,
+        });
+        return existingId;
+      }
+      _exportTaskByKey.remove(dedupeKey);
+    }
+    final task = TransferTask(
+      id: 'dl-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}',
+      label: label,
+      kind: TransferTaskKind.download,
+      remoteId: remote.id,
+      targetDir: targetDir,
+      status: TransferTaskStatus.queued,
+      startedAt: DateTime.now().toUtc(),
+    );
+    _publish(tasks: [task, ...state.tasks]);
+    await _persist();
+    _exportTaskIds.add(task.id);
+    _exportTaskByKey[dedupeKey] = task.id;
+    _exportRemotes[task.id] = remote;
+    _exportEntries[task.id] = entries;
+    _exportSettled[task.id] = onSettled;
+    _exportQueue.add(task.id);
+    AppLogger.instance.info('transfer', 'export.enqueue', {
+      'id': task.id,
+      'remote': remote.name,
+      'label': label,
+      'target': targetDir,
+      'waiting': _exportQueue.length,
+    });
+    unawaited(_pumpExportQueue());
+    return task.id;
+  }
+
+  /// 跑一条导出任务：和普通下载走同一条下载管线，只是目标目录是拖出缓存目录。
+  Future<void> _downloadEntries(
+    TransferTask task,
+    RemoteConfig remote,
+    List<RemoteEntry> entries,
+  ) async {
     final service = ref.read(remoteServiceProvider);
     final running = _RunningTransfer(service);
     final download = RemoteDownloadService(
       service: service,
       remote: remote,
-      targetDir: targetDir,
+      targetDir: task.targetDir,
       isCancelled: () => running.stopped,
       // 暂停保留 .partial，继续时续传；取消才清掉半成品。
       isPausing: () => running.pausing,
@@ -314,6 +388,87 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     } finally {
       await _release(task.id);
     }
+  }
+
+  /// 推进导出队列：前面的导出任务跑完（或没有）时，取出队首开始执行。
+  Future<void> _pumpExportQueue() async {
+    if (_exportPumping || _disposed) return;
+    _exportPumping = true;
+    try {
+      while (!_disposed) {
+        // 同一时刻只跑一个导出任务；有暂停的导出任务时也挡住后面的。
+        final blocked = state.tasks.any(
+          (task) =>
+              _exportTaskIds.contains(task.id) &&
+              (task.status == TransferTaskStatus.running ||
+                  task.status == TransferTaskStatus.paused),
+        );
+        if (blocked) break;
+        if (_exportQueue.isEmpty) break;
+        final id = _exportQueue.removeAt(0);
+        final task = _find(id);
+        if (task == null || !task.queued) continue;
+        final remote = _exportRemotes[id];
+        final entries = _exportEntries[id];
+        if (remote == null || entries == null) {
+          await _finish(id, TransferTaskStatus.failed, 'remote.notFound');
+          _notifyExportSettled(id);
+          continue;
+        }
+        _patch(
+          id,
+          (value) => value.copyWith(
+            status: TransferTaskStatus.running,
+            clearError: true,
+          ),
+        );
+        AppLogger.instance.info('transfer', 'export.start', {
+          'id': id,
+          'label': task.label,
+        });
+        try {
+          await _downloadEntries(task, remote, entries);
+        } on Object catch (error, stack) {
+          AppLogger.instance.exception(
+            'transfer',
+            'export.failed',
+            error,
+            stack,
+            {'id': id},
+          );
+          if (_exportTaskIds.contains(id)) {
+            await _finish(id, TransferTaskStatus.failed, 'remote.failed');
+            _notifyExportSettled(id);
+          }
+        }
+      }
+    } finally {
+      _exportPumping = false;
+    }
+  }
+
+  /// 导出任务进入终态（成功 / 失败 / 取消）后回调调用方，并清理导出记录。
+  void _notifyExportSettled(String id) {
+    if (!_exportTaskIds.contains(id)) return;
+    final task = _find(id);
+    if (task == null) {
+      _exportTaskIds.remove(id);
+      _exportTaskByKey.removeWhere((_, taskId) => taskId == id);
+      _exportRemotes.remove(id);
+      _exportEntries.remove(id);
+      _exportSettled.remove(id);
+      unawaited(_pumpExportQueue());
+      return;
+    }
+    // 排队 / 运行中 / 暂停都不算终态：暂停保留导出记录，等继续或取消再收尾。
+    if (task.queued || task.active || task.paused) return;
+    _exportTaskIds.remove(id);
+    _exportTaskByKey.removeWhere((_, taskId) => taskId == id);
+    _exportRemotes.remove(id);
+    _exportEntries.remove(id);
+    final callback = _exportSettled.remove(id);
+    callback?.call(task, task.status == TransferTaskStatus.success);
+    unawaited(_pumpExportQueue());
   }
 
   /// 开始一条上传：语义与 [startDownload] 一致，只是方向反过来。
@@ -885,6 +1040,18 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     final running = _running[id];
     if (running == null) {
       final task = _find(id);
+      if (task != null && task.queued) {
+        // 还在排队：直接从导出队列摘掉并记成已取消，不产生任何下载。
+        _exportQueue.remove(id);
+        unawaited(
+          _finish(
+            id,
+            TransferTaskStatus.cancelled,
+            'run.cancelled',
+          ).then((_) => _notifyExportSettled(id)),
+        );
+        return;
+      }
       if (task != null && task.paused) {
         // 暂停时下载的 .partial 留着等「继续」；既然点了取消，半成品别留在
         // 用户目录里（上传的服务端分块目录由服务层下次上传时覆盖/清理）。
@@ -894,7 +1061,13 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         unawaited(
           _notifyTaskBatchState(task, RemoteUploadBatchState.cancelled),
         );
-        unawaited(_finish(id, TransferTaskStatus.cancelled, 'run.cancelled'));
+        unawaited(
+          _finish(
+            id,
+            TransferTaskStatus.cancelled,
+            'run.cancelled',
+          ).then((_) => _notifyExportSettled(id)),
+        );
       }
       return;
     }
@@ -977,7 +1150,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     await _ready;
     final keep = [
       for (final task in state.tasks)
-        if (task.active || task.paused) task,
+        if (task.active || task.paused || task.queued) task,
     ];
     if (keep.length == state.tasks.length) return;
     // 明细跟着记录一起丢，别留一条谁都看不到的整份清单占内存 / 磁盘。
@@ -1290,6 +1463,10 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     await _foregroundEnd();
     _publishProgress(taskId, null);
     await _persist();
+    // 拖出导出任务：终态后回调调用方补投递，并推进导出队列。
+    if (_exportTaskIds.contains(taskId)) {
+      _notifyExportSettled(taskId);
+    }
   }
 
   void _clearStopFlags(String taskId) {
