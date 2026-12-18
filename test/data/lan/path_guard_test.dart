@@ -72,6 +72,7 @@ void main() {
         'pagefile.sys',
         'Hiberfil.SYS',
         'swapfile.sys',
+        'DumpStack.log.tmp',
         'desktop.ini',
         'Thumbs.db',
         'bootmgr',

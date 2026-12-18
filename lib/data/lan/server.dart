@@ -11,6 +11,7 @@ import '../../core/errors/app_error.dart';
 import '../../core/logging/app_logger.dart';
 import '../../domain/models/lan_incoming.dart';
 import '../../domain/models/transfer_task.dart';
+import '../../platform/windows_file_attributes.dart';
 import 'identity.dart';
 import 'pairing.dart';
 import 'path_guard.dart';
@@ -449,6 +450,9 @@ class LanServer {
       )) {
         continue;
       }
+      // Windows 上再按文件属性过滤：隐藏 + 系统的条目才是 Explorer 口径的
+      // 「受保护的操作系统文件」，能覆盖 DumpStack.log.tmp 这类不在名单里的项。
+      if (WindowsFileAttributes.isProtectedSystemPath(entity.path)) continue;
       final type = await FileSystemEntity.type(entity.path, followLinks: false);
       final isDir = type == FileSystemEntityType.directory;
       if (!isDir && type != FileSystemEntityType.file) continue;

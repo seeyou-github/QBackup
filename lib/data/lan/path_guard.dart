@@ -91,6 +91,7 @@ class LanPathGuard {
     'pagefile.sys',
     'hiberfil.sys',
     'swapfile.sys',
+    'dumpstack.log.tmp',
     'bootmgr',
     'bootnxt',
     'bootsect.bak',
