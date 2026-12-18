@@ -442,17 +442,18 @@ class LanServer {
     await for (final entity in directory.list(followLinks: false)) {
       final name = p.basename(entity.path);
       if (rel.isEmpty && name.toLowerCase() == lanTempDirName) continue;
-      // 受保护的操作系统文件/目录（pagefile.sys、System Volume Information 等）
-      // 不对局域网对端展示。
-      if (LanPathGuard.isProtectedSystemEntry(
-        name,
-        atVolumeRoot: atVolumeRoot,
-      )) {
-        continue;
+      // 只过滤卷根目录（C://、D:// 等）的第一级条目，进入子目录不再过滤：
+      // 避免把用户自己目录里同名的 desktop.ini / thumbs.db 等误藏起来。
+      if (atVolumeRoot) {
+        // 受保护的操作系统文件/目录（pagefile.sys、System Volume Information 等）
+        // 不对局域网对端展示。
+        if (LanPathGuard.isProtectedSystemEntry(name, atVolumeRoot: true)) {
+          continue;
+        }
+        // Windows 上再按文件属性过滤：隐藏 + 系统的条目才是 Explorer 口径的
+        // 「受保护的操作系统文件」，能覆盖 DumpStack.log.tmp 这类不在名单里的项。
+        if (WindowsFileAttributes.isProtectedSystemPath(entity.path)) continue;
       }
-      // Windows 上再按文件属性过滤：隐藏 + 系统的条目才是 Explorer 口径的
-      // 「受保护的操作系统文件」，能覆盖 DumpStack.log.tmp 这类不在名单里的项。
-      if (WindowsFileAttributes.isProtectedSystemPath(entity.path)) continue;
       final type = await FileSystemEntity.type(entity.path, followLinks: false);
       final isDir = type == FileSystemEntityType.directory;
       if (!isDir && type != FileSystemEntityType.file) continue;
