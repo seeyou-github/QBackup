@@ -32,7 +32,7 @@ class SystemLocalFilePicker implements LocalFilePicker {
     // file_selector 的 Android 实现没有 getSaveLocation，改走 SAF 另存为。
     if (supportsAndroidDocuments) {
       return pickAndroidSaveDocument(
-        suggestedName: suggestedName ?? 'backup.zip',
+        suggestedName: suggestedName ?? 'sync.zip',
       );
     }
     final location = await getSaveLocation(

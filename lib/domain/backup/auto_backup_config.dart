@@ -9,7 +9,7 @@ class AutoBackupConfig {
     this.keep = defaultKeep,
   });
 
-  static const defaultPath = 'Backup';
+  static const defaultPath = 'Sync';
   static const defaultKeep = 10;
 
   final bool enabled;
