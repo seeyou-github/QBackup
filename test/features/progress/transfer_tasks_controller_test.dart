@@ -870,10 +870,8 @@ void main() {
     expect(tasks.last.doneFiles, 2);
   });
 
-  test('导出任务排队串行执行：同一时刻只跑一条，完成后回调调用方', () async {
+  test('导出任务排队串行执行：同一时刻只跑一条', () async {
     downloader.gate = Completer<void>();
-    final firstSettled = Completer<bool>();
-    final secondSettled = Completer<bool>();
     final notifier = container.read(transferTasksProvider.notifier);
 
     final firstId = await notifier.enqueueExportDownload(
@@ -884,9 +882,6 @@ void main() {
       targetDir: '${dir.path}/export1',
       label: 'a.txt',
       dedupeKey: 'k1',
-      onSettled: (_, ok) {
-        if (!firstSettled.isCompleted) firstSettled.complete(ok);
-      },
     );
     final secondId = await notifier.enqueueExportDownload(
       remote: _remote,
@@ -896,9 +891,6 @@ void main() {
       targetDir: '${dir.path}/export2',
       label: 'b.txt',
       dedupeKey: 'k2',
-      onSettled: (_, ok) {
-        if (!secondSettled.isCompleted) secondSettled.complete(ok);
-      },
     );
     await Future<void>.delayed(Duration.zero);
     await downloader.started.future.timeout(const Duration(seconds: 2));
@@ -911,17 +903,12 @@ void main() {
     expect(downloader.downloads, ['src/a.txt']);
 
     downloader.gate!.complete();
-    expect(
-      await firstSettled.future.timeout(const Duration(seconds: 2)),
-      isTrue,
-    );
-    expect(
-      await secondSettled.future.timeout(const Duration(seconds: 2)),
-      isTrue,
-    );
-    await Future<void>.delayed(Duration.zero);
+    for (var i = 0; i < 100; i++) {
+      byId = {for (final task in state().tasks) task.id: task};
+      if (byId[secondId]!.status == TransferTaskStatus.success) break;
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
 
-    byId = {for (final task in state().tasks) task.id: task};
     expect(byId[firstId]!.status, TransferTaskStatus.success);
     expect(byId[secondId]!.status, TransferTaskStatus.success);
     expect(downloader.downloads, ['src/a.txt', 'src/b.txt']);
@@ -929,8 +916,6 @@ void main() {
 
   test('相同去重键的导出任务复用同一条任务，不重复下载', () async {
     downloader.gate = Completer<void>();
-    final calls = <String>[];
-    final settled = Completer<bool>();
     final notifier = container.read(transferTasksProvider.notifier);
     const entries = [
       RemoteEntry(path: 'src/a.txt', isDirectory: false, size: 10),
@@ -942,7 +927,6 @@ void main() {
       targetDir: '${dir.path}/export',
       label: 'a.txt',
       dedupeKey: 'same',
-      onSettled: (_, _) => calls.add('first'),
     );
     final secondId = await notifier.enqueueExportDownload(
       remote: _remote,
@@ -950,18 +934,16 @@ void main() {
       targetDir: '${dir.path}/export',
       label: 'a.txt',
       dedupeKey: 'same',
-      onSettled: (_, ok) {
-        calls.add('second');
-        if (!settled.isCompleted) settled.complete(ok);
-      },
     );
     expect(secondId, firstId);
     expect(state().tasks, hasLength(1));
 
     await Future<void>.delayed(Duration.zero);
     downloader.gate!.complete();
-    expect(await settled.future.timeout(const Duration(seconds: 2)), isTrue);
-    expect(calls, ['second']);
+    for (var i = 0; i < 100; i++) {
+      if (state().tasks.single.status == TransferTaskStatus.success) break;
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
     expect(downloader.downloads, ['src/a.txt']);
     expect(state().tasks.single.status, TransferTaskStatus.success);
   });
@@ -977,7 +959,6 @@ void main() {
       targetDir: '${dir.path}/export1',
       label: 'a.txt',
       dedupeKey: 'k1',
-      onSettled: (_, _) {},
     );
     final secondId = await notifier.enqueueExportDownload(
       remote: _remote,
@@ -987,7 +968,6 @@ void main() {
       targetDir: '${dir.path}/export2',
       label: 'b.txt',
       dedupeKey: 'k2',
-      onSettled: (_, _) {},
     );
     await Future<void>.delayed(Duration.zero);
     expect(

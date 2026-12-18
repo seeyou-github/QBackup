@@ -6,15 +6,14 @@ import 'package:ffi/ffi.dart';
 
 /// 读取鼠标左键状态、光标屏幕坐标与主窗口客户区矩形（仅 Windows 有效）。
 ///
-/// 远端文件拖出到资源管理器前要先异步下载到临时目录，这期间用户可能已经把
-/// 鼠标拖出应用窗口。Flutter 的指针事件在窗口外并不可靠（引擎未必捕获鼠标），
-/// 所以拖出流程用系统状态判断「按键是否还按着」「光标是否还在窗口内」，
-/// 而不是依赖 `PointerMoveEvent` / `PointerUpEvent`。
+/// 远端文件拖出到窗口外时，用户可能已经把鼠标拖出应用窗口。Flutter 的指针
+/// 事件在窗口外并不可靠（引擎未必捕获鼠标），所以拖拽流程用系统状态判断
+/// 「按键是否还按着」「光标是否还在窗口内」，而不是依赖 `PointerMoveEvent` /
+/// `PointerUpEvent`。
 class WindowsPointerProbe {
   WindowsPointerProbe._();
 
   static const int _vkLButton = 0x01;
-  static const int _gaRoot = 2;
   static const String _runnerWindowClass = 'FLUTTER_RUNNER_WIN32_WINDOW';
 
   static _ProbeBindings? _cachedBindings;
@@ -87,44 +86,6 @@ class WindowsPointerProbe {
     return rect.contains(cursor);
   }
 
-  /// 屏幕坐标 [point]（物理像素）下的顶层窗口句柄；拿不到返回 0。
-  ///
-  /// 拖出投放时记下目标窗口，下载完成后自动补投放前用它确认「原来那个窗口
-  /// 还在原处」（桌面 / 资源管理器 / 第三方文件管理器），避免文件被投到别处。
-  static int rootWindowAt(Offset point) {
-    final bindings = _bindings;
-    if (bindings == null) return 0;
-    final pt = calloc<_NativePoint>();
-    try {
-      pt.ref.x = point.dx.round();
-      pt.ref.y = point.dy.round();
-      final hwnd = bindings.windowFromPoint(pt.ref);
-      if (hwnd == 0) return 0;
-      final root = bindings.getAncestor(hwnd, _gaRoot);
-      return root != 0 ? root : hwnd;
-    } on Object {
-      return 0;
-    } finally {
-      calloc.free(pt);
-    }
-  }
-
-  /// 窗口类名（日志用）；拿不到返回空串。
-  static String classNameOf(int hwnd) {
-    final bindings = _bindings;
-    if (bindings == null || hwnd == 0) return '';
-    final buffer = calloc<Uint16>(256);
-    try {
-      final length = bindings.getClassNameW(hwnd, buffer, 256);
-      if (length <= 0) return '';
-      return String.fromCharCodes([for (var i = 0; i < length; i++) buffer[i]]);
-    } on Object {
-      return '';
-    } finally {
-      calloc.free(buffer);
-    }
-  }
-
   static int _mainWindow(_ProbeBindings bindings) {
     if (_cachedHwnd != 0 && bindings.isWindow(_cachedHwnd) != 0) {
       return _cachedHwnd;
@@ -195,8 +156,6 @@ class _ProbeBindings {
     required this.getClientRect,
     required this.clientToScreen,
     required this.isWindow,
-    required this.windowFromPoint,
-    required this.getAncestor,
   });
 
   final int Function(int vKey) getAsyncKeyState;
@@ -210,8 +169,6 @@ class _ProbeBindings {
   final int Function(int hwnd, Pointer<Int32> rect) getClientRect;
   final int Function(int hwnd, Pointer<Int32> point) clientToScreen;
   final int Function(int hwnd) isWindow;
-  final int Function(_NativePoint point) windowFromPoint;
-  final int Function(int hwnd, int flags) getAncestor;
 
   static _ProbeBindings? open() {
     if (!Platform.isWindows) return null;
@@ -254,34 +211,12 @@ class _ProbeBindings {
         isWindow: library.lookupFunction<_IsWindowNative, _IsWindowDart>(
           'IsWindow',
         ),
-        windowFromPoint: library
-            .lookupFunction<_WindowFromPointNative, _WindowFromPointDart>(
-              'WindowFromPoint',
-            ),
-        getAncestor: library
-            .lookupFunction<_GetAncestorNative, _GetAncestorDart>(
-              'GetAncestor',
-            ),
       );
     } on Object {
       return null;
     }
   }
 }
-
-/// `POINT`：两个 32 位有符号整数。
-final class _NativePoint extends Struct {
-  @Int32()
-  external int x;
-
-  @Int32()
-  external int y;
-}
-
-typedef _WindowFromPointNative = IntPtr Function(_NativePoint point);
-typedef _WindowFromPointDart = int Function(_NativePoint point);
-typedef _GetAncestorNative = IntPtr Function(IntPtr hwnd, Uint32 flags);
-typedef _GetAncestorDart = int Function(int hwnd, int flags);
 
 typedef _GetAsyncKeyStateNative = Int16 Function(Int32 vKey);
 typedef _GetAsyncKeyStateDart = int Function(int vKey);

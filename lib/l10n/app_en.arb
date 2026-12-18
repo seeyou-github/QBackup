@@ -1254,6 +1254,7 @@
   "lanDeviceNotConfigured": "Add and save this LAN device with its receiver pairing code first",
   "remoteReorderTooltip": "Drag to reorder",
   "remoteDragOutHint": "Drag to File Explorer to export",
+  "remoteDragOutNoTarget": "Could not determine the drop target folder. Drop onto the desktop or a folder in File Explorer.",
   "notificationPermissionTitle": "Notifications are off",
   "notificationPermissionBody": "Notifications are disabled, so sync progress and LAN service notifications cannot be shown. Enable them in system settings.",
   "notificationPermissionOpenSettings": "Open settings",

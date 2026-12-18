@@ -28,6 +28,7 @@ import '../../../domain/models/remote_storage_quota.dart';
 import '../../../domain/rules/path_utils.dart';
 import '../../../domain/services/remote_service.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../../platform/windows_drop_target.dart';
 import '../../../platform/windows_pointer_probe.dart';
 import '../../common/path_picker.dart';
 import '../../common/remote_folder_dialog.dart';
@@ -412,7 +413,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   }
 
   /// 开始一次行拖拽：显示跟随指针的标签；松手时再决定「落到文件夹移动」还是
-  /// 「拖出导出」（拖出后由导出队列下载并自动投放到目标位置）。
+  /// 「拖出到目标文件夹建下载任务」。
   void _startRowDrag(
     RemoteConfig? remote,
     List<RemoteEntry> entries,
@@ -585,17 +586,26 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       final label = session.entries.length == 1
           ? session.primary.name
           : l10n.transferFileCount(session.entries.length);
-      final targetHwnd = WindowsPointerProbe.rootWindowAt(cursor);
+      // 松手位置在窗口外（桌面 / 资源管理器 / 第三方文件管理器）：解析出目标
+      // 文件夹，直接以它为下载目标建任务，不落临时目录、也不模拟系统拖放。
+      final target = WindowsDropTarget.resolve(
+        cursor.dx.round(),
+        cursor.dy.round(),
+      );
+      final folder = target.folder;
       AppLogger.instance.info('ui', 'remote.dragOut.release', {
         'remoteId': session.remote.id,
         'path': session.primary.path,
         'count': session.entries.length,
         'x': cursor.dx.round(),
         'y': cursor.dy.round(),
-        'target': WindowsPointerProbe.classNameOf(targetHwnd),
+        'target': target.windowClass,
+        'folder': folder ?? '',
       });
-      // 拖出到窗口外（桌面 / 资源管理器 / 第三方文件管理器）：交给导出队列
-      // 建下载任务，下载完成后自动投放到松手位置，不再提示用户「再次拖出」。
+      if (folder == null) {
+        _alert(l10n.remoteDragOutNoTarget, kind: AppAlertKind.warning);
+        return;
+      }
       unawaited(
         ref
             .read(dragOutExporterProvider)
@@ -603,8 +613,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
               remote: session.remote,
               entries: session.entries,
               label: label,
-              dropPoint: cursor,
-              targetHwnd: targetHwnd,
+              targetDir: folder,
             ),
       );
       return;

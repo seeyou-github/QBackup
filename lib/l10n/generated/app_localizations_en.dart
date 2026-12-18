@@ -2076,6 +2076,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get remoteDragOutHint => 'Drag to File Explorer to export';
 
   @override
+  String get remoteDragOutNoTarget =>
+      'Could not determine the drop target folder. Drop onto the desktop or a folder in File Explorer.';
+
+  @override
   String get notificationPermissionTitle => 'Notifications are off';
 
   @override

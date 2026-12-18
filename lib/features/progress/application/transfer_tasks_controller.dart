@@ -126,8 +126,6 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   final Set<String> _exportTaskIds = {};
   final Map<String, RemoteConfig> _exportRemotes = {};
   final Map<String, List<RemoteEntry>> _exportEntries = {};
-  final Map<String, void Function(TransferTask task, bool ok)> _exportSettled =
-      {};
   final Map<String, String> _exportTaskByKey = {};
   bool _exportPumping = false;
 
@@ -276,7 +274,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   }
 
   /// 入队一条「拖出导出」下载任务：按 [dedupeKey] 去重，排队串行执行（同一
-  /// 时刻只跑一条），完成后回调 [onSettled] 供调用方补投递到目标位置。
+  /// 时刻只跑一条），直接下载到 [targetDir]（拖出松手位置解析出的目标文件夹）。
   ///
   /// 同 key 的任务还在排队 / 运行 / 暂停时直接复用，不新建任务。
   Future<String> enqueueExportDownload({
@@ -285,7 +283,6 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     required String targetDir,
     required String label,
     required String dedupeKey,
-    required void Function(TransferTask task, bool ok) onSettled,
   }) async {
     await _ready;
     final existingId = _exportTaskByKey[dedupeKey];
@@ -293,7 +290,6 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       final existing = _find(existingId);
       if (existing != null &&
           (existing.queued || existing.active || existing.paused)) {
-        _exportSettled[existingId] = onSettled;
         AppLogger.instance.info('transfer', 'export.duplicate', {
           'id': existingId,
           'status': existing.status.name,
@@ -317,7 +313,6 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     _exportTaskByKey[dedupeKey] = task.id;
     _exportRemotes[task.id] = remote;
     _exportEntries[task.id] = entries;
-    _exportSettled[task.id] = onSettled;
     _exportQueue.add(task.id);
     AppLogger.instance.info('transfer', 'export.enqueue', {
       'id': task.id,
@@ -330,7 +325,8 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     return task.id;
   }
 
-  /// 跑一条导出任务：和普通下载走同一条下载管线，只是目标目录是拖出缓存目录。
+  /// 跑一条导出任务：和普通下载走同一条下载管线，目标目录是拖出松手位置解析
+  /// 出的目标文件夹。
   Future<void> _downloadEntries(
     TransferTask task,
     RemoteConfig remote,
@@ -412,7 +408,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         final entries = _exportEntries[id];
         if (remote == null || entries == null) {
           await _finish(id, TransferTaskStatus.failed, 'remote.notFound');
-          _notifyExportSettled(id);
+          _settleExport(id);
           continue;
         }
         _patch(
@@ -438,7 +434,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
           );
           if (_exportTaskIds.contains(id)) {
             await _finish(id, TransferTaskStatus.failed, 'remote.failed');
-            _notifyExportSettled(id);
+            _settleExport(id);
           }
         }
       }
@@ -447,27 +443,16 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     }
   }
 
-  /// 导出任务进入终态（成功 / 失败 / 取消）后回调调用方，并清理导出记录。
-  void _notifyExportSettled(String id) {
+  /// 导出任务进入终态（成功 / 失败 / 取消）后清理导出记录并推进队列。
+  void _settleExport(String id) {
     if (!_exportTaskIds.contains(id)) return;
     final task = _find(id);
-    if (task == null) {
-      _exportTaskIds.remove(id);
-      _exportTaskByKey.removeWhere((_, taskId) => taskId == id);
-      _exportRemotes.remove(id);
-      _exportEntries.remove(id);
-      _exportSettled.remove(id);
-      unawaited(_pumpExportQueue());
-      return;
-    }
     // 排队 / 运行中 / 暂停都不算终态：暂停保留导出记录，等继续或取消再收尾。
-    if (task.queued || task.active || task.paused) return;
+    if (task != null && (task.queued || task.active || task.paused)) return;
     _exportTaskIds.remove(id);
     _exportTaskByKey.removeWhere((_, taskId) => taskId == id);
     _exportRemotes.remove(id);
     _exportEntries.remove(id);
-    final callback = _exportSettled.remove(id);
-    callback?.call(task, task.status == TransferTaskStatus.success);
     unawaited(_pumpExportQueue());
   }
 
@@ -1048,7 +1033,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
             id,
             TransferTaskStatus.cancelled,
             'run.cancelled',
-          ).then((_) => _notifyExportSettled(id)),
+          ).then((_) => _settleExport(id)),
         );
         return;
       }
@@ -1066,7 +1051,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
             id,
             TransferTaskStatus.cancelled,
             'run.cancelled',
-          ).then((_) => _notifyExportSettled(id)),
+          ).then((_) => _settleExport(id)),
         );
       }
       return;
@@ -1463,9 +1448,9 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     await _foregroundEnd();
     _publishProgress(taskId, null);
     await _persist();
-    // 拖出导出任务：终态后回调调用方补投递，并推进导出队列。
+    // 拖出导出任务：终态后清理导出记录并推进导出队列。
     if (_exportTaskIds.contains(taskId)) {
-      _notifyExportSettled(taskId);
+      _settleExport(taskId);
     }
   }
 

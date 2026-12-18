@@ -2009,6 +2009,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get remoteDragOutHint => '拖到资源管理器导出';
 
   @override
+  String get remoteDragOutNoTarget => '无法识别拖放目标文件夹，请拖到桌面或文件资源管理器中的文件夹';
+
+  @override
   String get notificationPermissionTitle => '通知权限未开启';
 
   @override

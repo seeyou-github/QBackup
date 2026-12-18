@@ -3728,6 +3728,12 @@ abstract class AppLocalizations {
   /// **'拖到资源管理器导出'**
   String get remoteDragOutHint;
 
+  /// No description provided for @remoteDragOutNoTarget.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法识别拖放目标文件夹，请拖到桌面或文件资源管理器中的文件夹'**
+  String get remoteDragOutNoTarget;
+
   /// No description provided for @notificationPermissionTitle.
   ///
   /// In zh, this message translates to:

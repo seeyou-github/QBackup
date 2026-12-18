@@ -1281,6 +1281,7 @@
   "lanDeviceNotConfigured": "请先添加并保存该局域网设备，并配置接收端配对码",
   "remoteReorderTooltip": "拖动调整顺序",
   "remoteDragOutHint": "拖到资源管理器导出",
+  "remoteDragOutNoTarget": "无法识别拖放目标文件夹，请拖到桌面或文件资源管理器中的文件夹",
   "notificationPermissionTitle": "通知权限未开启",
   "notificationPermissionBody": "未开启通知权限，同步进度和局域网服务通知将无法显示。请前往系统设置开启通知。",
   "notificationPermissionOpenSettings": "去设置",
