@@ -1,20 +1,15 @@
 import 'dart:async';
-import 'dart:ffi' hide Size;
 import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:ffi/ffi.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:win_drag_source/win_drag_source.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
@@ -33,6 +28,7 @@ import '../../../domain/models/remote_storage_quota.dart';
 import '../../../domain/rules/path_utils.dart';
 import '../../../domain/services/remote_service.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../../platform/windows_file_drag.dart';
 import '../../../platform/windows_pointer_probe.dart';
 import '../../common/path_picker.dart';
 import '../../common/remote_folder_dialog.dart';
@@ -160,38 +156,33 @@ class _DragSession {
     required this.position,
     required this.pointer,
     required this.devicePixelRatio,
+    required this.clientRect,
   });
 
   final RemoteConfig remote;
   final List<RemoteEntry> entries;
 
-  /// 指针按下的那一行：系统拖出一次只导出它（`CF_HDROP` 单路径）。
+  /// 指针按下的那一行：用于名称提示与日志。
   final RemoteEntry primary;
   final int? pointer;
   final double devicePixelRatio;
+
+  /// 拖拽开始时主窗口客户区的屏幕矩形（物理像素）；轮询出窗判断的兜底。
+  final Rect? clientRect;
 
   Offset position;
   bool leftWindow = false;
   bool stagingStarted = false;
   bool stagingDone = false;
   bool stagingFailed = false;
-  String? stagedPath;
+
+  /// 所有已落盘的本地路径（多选拖出时每个条目一个）。
+  List<String>? stagedPaths;
   bool osDragStarted = false;
   bool finished = false;
 
   /// 指针已拖出窗口但还没等暂存完成就松手了：暂存完成后提示用户再拖一次。
   bool abortedOutside = false;
-}
-
-/// 给 OLE 拖拽虚影窗口用的 BGRA 像素缓冲。
-class _GhostBitmap {
-  _GhostBitmap(this.width, this.height, this.pixels);
-
-  final int width;
-  final int height;
-  final Pointer<Uint32> pixels;
-
-  void dispose() => calloc.free(pixels);
 }
 
 List<_RemoteChoice> _buildRemoteChoices(
@@ -257,7 +248,6 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   final DragOutStager _dragOutStager = DragOutStager();
   final Map<String, GlobalKey> _folderKeys = {};
   final ValueNotifier<Offset> _dragGhostPosition = ValueNotifier(Offset.zero);
-  final GlobalKey _dragGhostKey = GlobalKey();
   OverlayEntry? _dragGhostEntry;
   Timer? _dragPollTimer;
   _DragSession? _dragSession;
@@ -454,11 +444,15 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       position: globalPosition,
       pointer: pointer,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      clientRect: WindowsPointerProbe.clientRectOnScreen(),
     );
     _dragSession = session;
     _showDragGhost(session);
     _startDragPolling();
-    if (!primary.isDirectory && primary.size <= _preStageMaxBytes) {
+    final smallFiles = entries.every(
+      (entry) => !entry.isDirectory && entry.size <= _preStageMaxBytes,
+    );
+    if (smallFiles) {
       _ensureStaging(session);
     }
   }
@@ -472,20 +466,34 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
 
   Future<void> _stageForDragSession(_DragSession session) async {
     final l10n = AppLocalizations.of(context)!;
-    setState(() => _stagingName = session.primary.name);
+    final label = session.entries.length == 1
+        ? session.primary.name
+        : l10n.transferFileCount(session.entries.length);
+    setState(() => _stagingName = label);
+    final startedAt = DateTime.now();
     try {
-      final path = await _dragOutStager.stageRemoteEntry(
-        service: ref.read(remoteServiceProvider),
-        remote: session.remote,
-        entry: session.primary,
-      );
-      session.stagedPath = path;
+      final paths = <String>[];
+      for (final entry in session.entries) {
+        final path = await _dragOutStager.stageRemoteEntry(
+          service: ref.read(remoteServiceProvider),
+          remote: session.remote,
+          entry: entry,
+        );
+        paths.add(path);
+      }
+      session.stagedPaths = paths;
       session.stagingDone = true;
+      AppLogger.instance.debug('ui', 'remote.dragOut.staged', {
+        'remoteId': session.remote.id,
+        'path': session.primary.path,
+        'count': paths.length,
+        'ms': DateTime.now().difference(startedAt).inMilliseconds,
+      });
       if (session.finished) {
         if (session.abortedOutside && mounted) {
           showAppAlert(
             context,
-            l10n.remoteDragOutReady(session.primary.name),
+            l10n.remoteDragOutReady(label),
             kind: AppAlertKind.info,
           );
         }
@@ -512,7 +520,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       }
     } finally {
       if (mounted &&
-          _stagingName == session.primary.name &&
+          _stagingName == label &&
           (_dragSession == null || _dragSession == session)) {
         setState(() => _stagingName = null);
       }
@@ -537,21 +545,33 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     }
     if (!mounted) return;
     final cursor = WindowsPointerProbe.cursorPosition();
-    final rect = WindowsPointerProbe.clientRectOnScreen();
-    if (cursor == null || rect == null) return;
+    if (cursor == null) return;
+    final rect = WindowsPointerProbe.clientRectOnScreen() ?? session.clientRect;
+    if (rect == null) return;
     final global = (cursor - rect.topLeft) / session.devicePixelRatio;
-    _updateDragPosition(session, global);
+    _updateDragPosition(session, global, inside: rect.contains(cursor));
   }
 
-  void _updateDragPosition(_DragSession session, Offset globalPosition) {
+  void _updateDragPosition(
+    _DragSession session,
+    Offset globalPosition, {
+    bool? inside,
+  }) {
     if (session.finished) return;
     session.position = globalPosition;
     _dragGhostPosition.value = globalPosition;
     if (!mounted) return;
-    final inside = _isPointerInsideApp(globalPosition);
-    final leftWindowChanged = session.leftWindow != !inside;
-    session.leftWindow = !inside;
-    var folder = inside ? _folderAt(globalPosition) : null;
+    final isInside = inside ?? _isPointerInsideApp(globalPosition);
+    final leftWindowChanged = session.leftWindow != !isInside;
+    session.leftWindow = !isInside;
+    if (leftWindowChanged && session.leftWindow) {
+      AppLogger.instance.debug('ui', 'remote.dragOut.leftWindow', {
+        'remoteId': session.remote.id,
+        'path': session.primary.path,
+        'stagingDone': session.stagingDone,
+      });
+    }
+    var folder = isInside ? _folderAt(globalPosition) : null;
     final candidate = folder;
     if (candidate != null) {
       for (final entry in session.entries) {
@@ -565,7 +585,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     if (folder != _dropFolderPath || leftWindowChanged) {
       setState(() => _dropFolderPath = folder);
     }
-    if (!inside) {
+    if (!isInside) {
       _ensureStaging(session);
       _maybeStartOsDrag(session);
     }
@@ -590,61 +610,23 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     if (!session.leftWindow) return;
     if (!WindowsPointerProbe.isPrimaryButtonDown()) return;
     session.osDragStarted = true;
-    unawaited(_startOsDrag(session));
+    _startOsDrag(session);
   }
 
-  Future<void> _startOsDrag(_DragSession session) async {
-    final path = session.stagedPath;
-    if (path == null) {
+  /// 真正进入系统 OLE 拖拽（同步阻塞直到投放或取消）。
+  void _startOsDrag(_DragSession session) {
+    final paths = session.stagedPaths;
+    if (paths == null || paths.isEmpty) {
       session.osDragStarted = false;
       return;
     }
-    final ghost = await _captureDragGhost();
-    if (session.finished) {
-      ghost?.dispose();
-      return;
-    }
-    if (!WindowsPointerProbe.isPrimaryButtonDown()) {
-      ghost?.dispose();
-      session.osDragStarted = false;
-      _finalizeDragRelease(session);
-      return;
-    }
-    // 应用内拖拽提示收起，交给系统拖拽虚影。
+    final l10n = AppLocalizations.of(context)!;
+    // 应用内拖拽提示收起，交给系统拖拽光标。
     _hideDragGhost();
     if (mounted) setState(() => _dropFolderPath = null);
-    final width = ghost?.width ?? 1;
-    final height = ghost?.height ?? 1;
-    final hwnd = DragDrop.createDragWindow(width, height);
-    var started = false;
+    WindowsFileDragResult result;
     try {
-      if (hwnd != 0) {
-        if (ghost != null) {
-          DragDrop.setDragWindowPixels(
-            hwnd,
-            ghost.width,
-            ghost.height,
-            ghost.pixels,
-          );
-        } else {
-          final pixel = calloc.allocate<Uint32>(4);
-          try {
-            pixel.value = 0;
-            DragDrop.setDragWindowPixels(hwnd, 1, 1, pixel);
-          } finally {
-            calloc.free(pixel);
-          }
-        }
-        final cursor = DragDrop.getCursorPosition();
-        DragDrop.moveDragWindow(
-          hwnd,
-          cursor.x - width ~/ 2,
-          cursor.y - height ~/ 2,
-        );
-        DragDrop.showDragWindow(hwnd);
-        DragDrop.startFileDrag(path, hwnd, width ~/ 2, height ~/ 2);
-        started = true;
-      }
+      result = WindowsFileDrag.startFiles(paths);
     } on Object catch (error, stack) {
       AppLogger.instance.exception(
         'ui',
@@ -653,48 +635,21 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
         stack,
         {'remoteId': session.remote.id, 'path': session.primary.path},
       );
-    } finally {
-      if (hwnd != 0) DragDrop.destroyDragWindow(hwnd);
-      ghost?.dispose();
-      _finishDragSession(cancelPointer: session.pointer);
-      if (!started && mounted) {
-        _alert(AppLocalizations.of(context)!.remoteActionFailed('dragOut'));
-      }
+      result = WindowsFileDragResult.failed('$error');
     }
-  }
-
-  Future<_GhostBitmap?> _captureDragGhost() async {
-    try {
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted) return null;
-      final render = _dragGhostKey.currentContext?.findRenderObject();
-      if (render is! RenderRepaintBoundary) return null;
-      final image = await render.toImage(pixelRatio: 1.0);
-      try {
-        final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-        if (data == null) return null;
-        final width = image.width;
-        final height = image.height;
-        if (width <= 0 || height <= 0) return null;
-        final pixels = calloc.allocate<Uint32>(4 * width * height);
-        final rgba = data.buffer.asUint32List(
-          data.offsetInBytes,
-          width * height,
-        );
-        for (var i = 0; i < width * height; i++) {
-          final px = rgba[i];
-          final r = px & 0xFF;
-          final g = (px >> 8) & 0xFF;
-          final b = (px >> 16) & 0xFF;
-          final a = (px >> 24) & 0xFF;
-          pixels[i] = (a << 24) | (r << 16) | (g << 8) | b;
-        }
-        return _GhostBitmap(width, height, pixels);
-      } finally {
-        image.dispose();
-      }
-    } on Object {
-      return null;
+    AppLogger.instance.info('ui', 'remote.dragOut.ole', {
+      'remoteId': session.remote.id,
+      'path': session.primary.path,
+      'count': paths.length,
+      'started': result.started,
+      'accepted': result.accepted,
+      'hr': '0x${(result.hr & 0xFFFFFFFF).toRadixString(16)}',
+      'effect': result.effect,
+      'error': result.error ?? '',
+    });
+    _finishDragSession(cancelPointer: session.pointer);
+    if (!result.started && mounted) {
+      _alert(l10n.remoteActionFailed('dragOut'));
     }
   }
 
@@ -715,12 +670,9 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
                 builder: (_, position, _) => Positioned(
                   left: position.dx + 12,
                   top: position.dy + 12,
-                  child: RepaintBoundary(
-                    key: _dragGhostKey,
-                    child: _DragFeedback(
-                      label: label,
-                      isDirectory: session.primary.isDirectory,
-                    ),
+                  child: _DragFeedback(
+                    label: label,
+                    isDirectory: session.primary.isDirectory,
                   ),
                 ),
               ),
