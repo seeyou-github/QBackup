@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -240,6 +241,61 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(container.read(remoteBrowserProvider).path, 'Photos');
+  });
+
+  testWidgets('系统返回键在子目录逐级返回上一层，根目录才退出应用', (tester) async {
+    await _saveRemote('r1', 'NAS');
+    service.seed('r1', '', [
+      const RemoteEntry(path: 'Photos', isDirectory: true),
+    ]);
+    service.seed('r1', 'Photos', [
+      const RemoteEntry(path: 'Photos/2026', isDirectory: true),
+    ]);
+    service.seed('r1', 'Photos/2026', const []);
+    await pumpPage(tester);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(RemotePage)),
+    );
+    final browser = container.read(remoteBrowserProvider.notifier);
+    browser.selectRemote('r1');
+    browser.enter('Photos/2026');
+    await tester.pumpAndSettle();
+
+    // 记录发往系统的「退出应用」请求（SystemNavigator.pop）。
+    final exitCalls = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemNavigator.pop') exitCalls.add(call.method);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    Future<void> pressBack() async {
+      await messenger.handlePlatformMessage(
+        SystemChannels.navigation.name,
+        SystemChannels.navigation.codec.encodeMethodCall(
+          const MethodCall('popRoute'),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+    }
+
+    // 子目录：返回键只退回上一层目录，不退出应用。
+    await pressBack();
+    expect(container.read(remoteBrowserProvider).path, 'Photos');
+    expect(exitCalls, isEmpty);
+
+    await pressBack();
+    expect(container.read(remoteBrowserProvider).path, '');
+    expect(exitCalls, isEmpty);
+
+    // 根目录：不再拦截，交给系统退出应用。
+    await pressBack();
+    expect(container.read(remoteBrowserProvider).path, '');
+    expect(exitCalls, hasLength(1));
   });
 
   testWidgets('lists entries with folders first and file metadata', (

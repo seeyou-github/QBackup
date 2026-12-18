@@ -395,14 +395,20 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   RemoteLocation _location(RemoteBrowserState browser) =>
       (remoteId: _current(browser)!.id, path: browser.path);
 
-  /// 鼠标侧键「后退」：远端页回到上一层目录，而不是退回上一页。
-  void _onMouseBack(PointerDownEvent event) {
-    if (event.buttons & kBackMouseButton == 0) return;
+  /// 返回上一层目录；已在根目录时返回 false。
+  bool _goParent() {
     final segments = PathUtils.segments(ref.read(remoteBrowserProvider).path);
-    if (segments.isEmpty) return;
+    if (segments.isEmpty) return false;
     ref
         .read(remoteBrowserProvider.notifier)
         .enter(segments.sublist(0, segments.length - 1).join('/'));
+    return true;
+  }
+
+  /// 鼠标侧键「后退」：远端页回到上一层目录，而不是退回上一页。
+  void _onMouseBack(PointerDownEvent event) {
+    if (event.buttons & kBackMouseButton == 0) return;
+    _goParent();
   }
 
   // ---------------------------------------------------------------- 拖拽
@@ -1078,51 +1084,60 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
       content = _buildOsDropArea(current, browser.path, content);
     }
 
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: _onMouseBack,
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _header(browser, current, location, entries),
-            if (current != null) ...[
-              _addressBar(l10n, browser),
-              const Divider(height: 1),
-            ],
-            Expanded(child: content),
-            if (_stagingName != null && (_dragSession?.leftWindow ?? false))
-              Container(
-                key: const Key('remote-staging-banner'),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                child: Row(
-                  children: [
-                    const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        l10n.remotePreparingDrag(_stagingName!),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
+    // 移动端系统返回键 / 返回手势：子目录里退回上一层目录而不是退出应用；
+    // 根目录时 canPop 为 true，交给系统退出应用（桌面端无此路径，不受影响）。
+    return PopScope(
+      canPop: browser.path.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _goParent();
+      },
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: _onMouseBack,
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _header(browser, current, location, entries),
+              if (current != null) ...[
+                _addressBar(l10n, browser),
+                const Divider(height: 1),
+              ],
+              Expanded(child: content),
+              if (_stagingName != null && (_dragSession?.leftWindow ?? false))
+                Container(
+                  key: const Key('remote-staging-banner'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                  child: Row(
+                    children: [
+                      const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          l10n.remotePreparingDrag(_stagingName!),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            if (quota != null) _quotaFooter(l10n, quota),
-            if (current != null && browser.selecting)
-              _selectionBar(l10n, browser, current, sorted),
-          ],
+              if (quota != null) _quotaFooter(l10n, quota),
+              if (current != null && browser.selecting)
+                _selectionBar(l10n, browser, current, sorted),
+            ],
+          ),
         ),
       ),
     );
