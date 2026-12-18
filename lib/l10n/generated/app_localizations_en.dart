@@ -2073,57 +2073,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get remoteReorderTooltip => 'Drag to reorder';
 
   @override
-  String get remotePaneLocalDevice => 'Local device';
-
-  @override
-  String get remotePaneSyncToLocal => 'Sync to local';
-
-  @override
-  String get remotePaneSyncToRemote => 'Sync to remote';
-
-  @override
-  String get remotePaneSyncConfirmTitle => 'Confirm sync';
-
-  @override
-  String remotePaneSyncConfirmBody(String source, String target) {
-    return 'Source: $source\nTarget: $target\n\nExtra files on the destination will be deleted. Continue?';
-  }
-
-  @override
-  String get remotePaneSyncBusy =>
-      'A task is running or queued. Try syncing again later.';
-
-  @override
-  String remotePaneSyncTaskName(String source, String target) {
-    return 'Sync $source → $target';
-  }
-
-  @override
-  String remoteLocalDeleteBody(int count) {
-    return 'Permanently delete $count local item(s)? This cannot be undone.';
-  }
-
-  @override
-  String get remoteLocalPickFolder => 'Choose local folder';
-
-  @override
-  String get remoteLocalUp => 'Parent folder';
-
-  @override
-  String get remoteLocalLoading => 'Loading local folder';
-
-  @override
-  String get remoteColumnName => 'Name';
-
-  @override
-  String get remoteColumnSize => 'Size';
-
-  @override
-  String remoteFolderFileSummary(int folders, int files) {
-    return '$folders folders, $files files';
-  }
-
-  @override
   String get remoteDragOutHint => 'Drag to File Explorer to export';
 
   @override

@@ -1280,57 +1280,6 @@
   },
   "lanDeviceNotConfigured": "请先添加并保存该局域网设备，并配置接收端配对码",
   "remoteReorderTooltip": "拖动调整顺序",
-  "remotePaneLocalDevice": "本地设备",
-  "remotePaneSyncToLocal": "同步到本地",
-  "remotePaneSyncToRemote": "同步到远端",
-  "remotePaneSyncConfirmTitle": "确认同步",
-  "remotePaneSyncConfirmBody": "源：{source}\n目标：{target}\n\n目标端多余的文件将被删除，是否继续？",
-  "@remotePaneSyncConfirmBody": {
-    "placeholders": {
-      "source": {
-        "type": "String"
-      },
-      "target": {
-        "type": "String"
-      }
-    }
-  },
-  "remotePaneSyncBusy": "有任务正在执行或排队，请稍后再同步",
-  "remotePaneSyncTaskName": "同步 {source} → {target}",
-  "@remotePaneSyncTaskName": {
-    "placeholders": {
-      "source": {
-        "type": "String"
-      },
-      "target": {
-        "type": "String"
-      }
-    }
-  },
-  "remoteLocalDeleteBody": "将永久删除本地 {count} 项，无法撤销。",
-  "@remoteLocalDeleteBody": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "remoteLocalPickFolder": "选择本地文件夹",
-  "remoteLocalUp": "上一级",
-  "remoteLocalLoading": "正在读取本地目录",
-  "remoteColumnName": "文件名称",
-  "remoteColumnSize": "大小",
-  "remoteFolderFileSummary": "{folders} 个文件夹，{files} 个文件",
-  "@remoteFolderFileSummary": {
-    "placeholders": {
-      "folders": {
-        "type": "int"
-      },
-      "files": {
-        "type": "int"
-      }
-    }
-  },
   "remoteDragOutHint": "拖到资源管理器导出",
   "remotePreparingDrag": "正在准备导出：{name}",
   "@remotePreparingDrag": {

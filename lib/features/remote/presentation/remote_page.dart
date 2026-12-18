@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:win_drag_source/win_drag_source.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/errors/app_error.dart';
@@ -32,10 +34,10 @@ import '../../common/remote_folder_dialog.dart';
 import '../../profile/webdav/presentation/webdav_editor_page.dart';
 import '../../progress/application/transfer_tasks_controller.dart';
 import '../application/download_dir_store.dart';
+import '../application/drag_out_stager.dart';
 import '../application/remote_browser.dart';
 import '../application/remote_quota.dart';
 import 'remote_delete_progress.dart';
-import 'remote_desktop_page.dart';
 import 'remote_properties_dialog.dart';
 
 class RemotePage extends ConsumerWidget {
@@ -66,8 +68,6 @@ class RemotePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // 桌面端：左侧远端设备 + 右侧本地设备的双栏工作区（移动端保持单栏）。
-    if (isDesktopInteraction) return const RemoteDesktopPage();
     final l10n = AppLocalizations.of(context)!;
     final remotesAsync = ref.watch(remotesProvider);
 
@@ -146,6 +146,13 @@ class _RemoteChoice {
   bool get isUnaddedLan => saved == null && live != null;
 }
 
+/// 应用内拖拽的数据：被拖动的远端条目（单选或多选）。
+class _RemoteDragData {
+  const _RemoteDragData({required this.entries});
+
+  final List<RemoteEntry> entries;
+}
+
 List<_RemoteChoice> _buildRemoteChoices(
   List<RemoteConfig> savedRemotes,
   List<LanDevice> liveDevices,
@@ -205,6 +212,11 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
 
   /// 正在执行「刷新」：列表与容量都重新拉完（成功或失败）后复位，按钮据此播放/停止转圈。
   bool _refreshing = false;
+
+  final DragOutStager _dragOutStager = const DragOutStager();
+  final Map<String, GlobalKey> _folderKeys = {};
+  bool _osHover = false;
+  String? _stagingName;
 
   _RemoteChoice? _currentChoice(RemoteBrowserState browser) {
     for (final choice in widget.choices) {
@@ -337,6 +349,232 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
         .enter(segments.sublist(0, segments.length - 1).join('/'));
   }
 
+  // ---------------------------------------------------------------- 拖拽
+
+  GlobalKey _folderKey(String path) =>
+      _folderKeys.putIfAbsent(path, GlobalKey.new);
+
+  /// 系统拖入落点命中文件夹行时返回该目录，否则返回 null（落到当前目录）。
+  String? _folderAt(Offset globalPosition) {
+    String? found;
+    double smallest = double.infinity;
+    for (final entry in _folderKeys.entries) {
+      final box = entry.value.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) continue;
+      final rect = box.localToGlobal(Offset.zero) & box.size;
+      if (!rect.contains(globalPosition)) continue;
+      final area = rect.width * rect.height;
+      if (area <= smallest) {
+        smallest = area;
+        found = entry.key;
+      }
+    }
+    return found;
+  }
+
+  Future<DragPayload?> _stageRemoteForDragOut(
+    RemoteConfig? remote,
+    RemoteEntry entry,
+  ) async {
+    if (remote == null) return null;
+    final l10n = AppLocalizations.of(context)!;
+    setState(() => _stagingName = entry.name);
+    try {
+      final path = await _dragOutStager.stageRemoteEntry(
+        service: ref.read(remoteServiceProvider),
+        remote: remote,
+        entry: entry,
+      );
+      return FilePayload(path);
+    } on Object catch (error, stack) {
+      AppLogger.instance.exception(
+        'ui',
+        'remote.dragOut.failed',
+        error,
+        stack,
+        {'remoteId': remote.id, 'path': entry.path},
+      );
+      if (mounted) {
+        _alert(
+          l10n.remoteActionFailed(
+            error is AppError ? (error.code ?? error.summary) : '$error',
+          ),
+        );
+      }
+      return null;
+    } finally {
+      if (mounted) setState(() => _stagingName = null);
+    }
+  }
+
+  Future<void> _handleOsDrop(
+    RemoteConfig? current,
+    String targetDir,
+    List<String> paths,
+  ) async {
+    if (paths.isEmpty || current == null) return;
+    await _uploadLocalPathsToRemote(current, paths, targetDir);
+  }
+
+  /// 把若干远端条目拖进文件夹：走 `RemoteFileMover`，带自身/子目录防护。
+  Future<void> _moveEntriesToFolder(
+    RemoteConfig remote,
+    List<RemoteEntry> entries,
+    String targetDir,
+  ) async {
+    if (entries.isEmpty || targetDir.isEmpty) return;
+    final l10n = AppLocalizations.of(context)!;
+    final service = ref.read(remoteServiceProvider);
+    final mover = service is RemoteFileMover
+        ? service as RemoteFileMover
+        : null;
+    if (mover == null) {
+      _alert(l10n.remoteActionUnsupported);
+      return;
+    }
+    final moves = <({String from, String to})>[];
+    for (final entry in entries) {
+      if (PathUtils.samePath(entry.path, targetDir)) continue;
+      if (PathUtils.isWithin(targetDir, entry.path)) continue;
+      final name = PathUtils.segments(entry.path).last;
+      final target = PathUtils.join(targetDir, name);
+      if (PathUtils.samePath(entry.path, target)) continue;
+      moves.add((from: entry.path, to: target));
+    }
+    if (moves.isEmpty) return;
+    final ok = await _mutate('move', () async {
+      for (final move in moves) {
+        await mover.move(remote, move.from, move.to);
+      }
+    });
+    if (!ok || !mounted) return;
+    // 目标目录的列表缓存也失效，拖进后点进去才能看到刚移入的条目。
+    final targetLocation = (remoteId: remote.id, path: targetDir);
+    ref.read(remoteListingCacheProvider).invalidate(targetLocation);
+    ref.invalidate(remoteListingProvider(targetLocation));
+    ref.read(remoteBrowserProvider.notifier).setSelecting(false);
+  }
+
+  /// 把本地文件/文件夹上传到远端目录：递归建目录（含空目录），文件交给传输任务链。
+  Future<void> _uploadLocalPathsToRemote(
+    RemoteConfig remote,
+    List<String> localPaths,
+    String remoteDir,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    if (localPaths.isEmpty) return;
+    if (_busy) {
+      _alert(l10n.remoteBusyHint, kind: AppAlertKind.warning);
+      return;
+    }
+    final service = ref.read(remoteServiceProvider);
+    final uploads = <({String local, String remote})>[];
+    final dirs = <String>{};
+    String localName(String path) {
+      final normalized = path.trim().replaceAll('\\', '/');
+      return p.basename(normalized);
+    }
+
+    try {
+      Future<void> walk(String localPath, String remotePath) async {
+        final type = await FileSystemEntity.type(localPath, followLinks: false);
+        if (type == FileSystemEntityType.directory) {
+          dirs.add(remotePath);
+          await for (final child in Directory(
+            localPath,
+          ).list(followLinks: false)) {
+            final name = localName(child.path);
+            if (name.isEmpty) continue;
+            await walk(child.path, PathUtils.join(remotePath, name));
+          }
+        } else if (type == FileSystemEntityType.file) {
+          uploads.add((local: localPath, remote: remotePath));
+        }
+      }
+
+      for (final raw in localPaths) {
+        final name = localName(raw);
+        if (name.isEmpty) continue;
+        await walk(raw, PathUtils.join(remoteDir, name));
+      }
+      if (!mounted) return;
+      setState(() => _busy = true);
+      final orderedDirs = dirs.toList()
+        ..sort(
+          (a, b) =>
+              PathUtils.segments(a).length
+                  .compareTo(PathUtils.segments(b).length),
+        );
+      for (final dir in orderedDirs) {
+        await service.mkdir(remote, dir);
+      }
+    } on AppError catch (error, stack) {
+      AppLogger.instance.exception(
+        'ui',
+        'remote.upload.prepareFailed',
+        error,
+        stack,
+        {'code': error.code ?? ''},
+      );
+      if (mounted) {
+        setState(() => _busy = false);
+        _alert(l10n.remoteActionFailed(error.code ?? error.summary));
+      }
+      return;
+    } on Object catch (error, stack) {
+      AppLogger.instance.exception(
+        'ui',
+        'remote.upload.prepareFailed',
+        error,
+        stack,
+      );
+      if (mounted) {
+        setState(() => _busy = false);
+        _alert(l10n.remoteActionFailed('$error'));
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    final location = (remoteId: remote.id, path: remoteDir);
+    if (uploads.isEmpty) {
+      unawaited(_refresh(location));
+      return;
+    }
+    final label = uploads.length == 1
+        ? localName(uploads.first.local)
+        : l10n.transferFileCount(uploads.length);
+    unawaited(() async {
+      try {
+        await ref
+            .read(transferTasksProvider.notifier)
+            .startUpload(
+              remote: remote,
+              files: uploads,
+              targetDir: remoteDir,
+              label: label,
+            );
+      } on Object catch (error, stack) {
+        AppLogger.instance.exception(
+          'ui',
+          'remote.upload.failed',
+          error,
+          stack,
+          {'remoteId': remote.id, 'target': remoteDir},
+        );
+        if (mounted) {
+          _alert(
+            l10n.remoteActionFailed(
+              error is AppError ? (error.code ?? error.summary) : '$error',
+            ),
+          );
+        }
+      } finally {
+        if (mounted) unawaited(_refresh(location));
+      }
+    }());
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -362,6 +600,96 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
         return a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
 
+    Widget content = current == null || listingAsync == null
+        ? EmptyState(
+            icon: Icons.devices_outlined,
+            title: l10n.remoteSelectDeviceTitle,
+            body: l10n.remoteSelectDeviceHint,
+            actionLabel: l10n.addRemote,
+            onAction: () => context.push('/remote/edit'),
+          )
+        : listingAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (error, _) => EmptyState(
+              icon: Icons.error_outline,
+              title: l10n.loadFailed,
+              body: switch (error) {
+                AppError(:final summary) => summary,
+                _ => error.toString(),
+              },
+              actionLabel: l10n.retry,
+              onAction: () =>
+                  _refresh((remoteId: current.id, path: browser.path)),
+            ),
+            data: (_) => sorted.isEmpty
+                ? Center(
+                    child: Text(
+                      l10n.remoteDirEmpty,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  )
+                : ListView.separated(
+                    itemCount: sorted.length,
+                    separatorBuilder: (_, _) => Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: Theme.of(context).colorScheme.outlineVariant
+                          .withAlpha(90),
+                    ),
+                    itemBuilder: (context, index) {
+                      final entry = sorted[index];
+                      final dragEntries =
+                          browser.selecting &&
+                              browser.selection.contains(entry.path)
+                          ? [
+                              for (final item in sorted)
+                                if (browser.selection.contains(item.path)) item,
+                            ]
+                          : [entry];
+                      final row = _EntryRow(
+                        entry: entry,
+                        selecting: browser.selecting,
+                        selected: browser.selection.contains(entry.path),
+                        onTap: () => _onTap(browser, entry),
+                        onToggle: () => ref
+                            .read(remoteBrowserProvider.notifier)
+                            .toggle(entry.path),
+                        onDownload: () => _download(current, entry),
+                        onRename: () => _rename(current, entry),
+                        onDelete: () => _delete(current, [entry.path]),
+                        menu: _menuFor(l10n, current),
+                        onMenuSelected: (value) =>
+                            _onMenu(value, current, [entry]),
+                        dragData: isDesktopInteraction
+                            ? _RemoteDragData(entries: dragEntries)
+                            : null,
+                        onDropOnFolder: entry.isDirectory
+                            ? (data) => _moveEntriesToFolder(
+                                current,
+                                data.entries,
+                                entry.path,
+                              )
+                            : null,
+                        dragPayloadProvider: isDesktopInteraction
+                            ? () => _stageRemoteForDragOut(current, entry)
+                            : null,
+                      );
+                      if (!isDesktopInteraction || !entry.isDirectory) {
+                        return row;
+                      }
+                      return KeyedSubtree(
+                        key: _folderKey(entry.path),
+                        child: row,
+                      );
+                    },
+                  ),
+          );
+    if (isDesktopInteraction) {
+      content = _buildOsDropArea(current, browser.path, content);
+    }
+
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: _onMouseBack,
@@ -375,79 +703,83 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
               _addressBar(l10n, browser),
               const Divider(height: 1),
             ],
-            Expanded(
-              child: current == null || listingAsync == null
-                  ? EmptyState(
-                      icon: Icons.devices_outlined,
-                      title: l10n.remoteSelectDeviceTitle,
-                      body: l10n.remoteSelectDeviceHint,
-                      actionLabel: l10n.addRemote,
-                      onAction: () => context.push('/remote/edit'),
-                    )
-                  : listingAsync.when(
-                      loading: () =>
-                          const Center(child: CircularProgressIndicator()),
-                      error: (error, _) => EmptyState(
-                        icon: Icons.error_outline,
-                        title: l10n.loadFailed,
-                        body: switch (error) {
-                          AppError(:final summary) => summary,
-                          _ => error.toString(),
-                        },
-                        actionLabel: l10n.retry,
-                        onAction: () => _refresh((
-                          remoteId: current.id,
-                          path: browser.path,
-                        )),
-                      ),
-                      data: (_) => sorted.isEmpty
-                          ? Center(
-                              child: Text(
-                                l10n.remoteDirEmpty,
-                                style: Theme.of(context).textTheme.bodyMedium
-                                    ?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant,
-                                    ),
-                              ),
-                            )
-                          : ListView.separated(
-                              itemCount: sorted.length,
-                              separatorBuilder: (_, _) => Divider(
-                                height: 1,
-                                thickness: 1,
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .outlineVariant
-                                    .withAlpha(90),
-                              ),
-                              itemBuilder: (context, index) => _EntryRow(
-                                entry: sorted[index],
-                                selecting: browser.selecting,
-                                selected: browser.selection.contains(
-                                  sorted[index].path,
-                                ),
-                                onTap: () => _onTap(browser, sorted[index]),
-                                onToggle: () => ref
-                                    .read(remoteBrowserProvider.notifier)
-                                    .toggle(sorted[index].path),
-                                onDownload: () =>
-                                    _download(current, sorted[index]),
-                                onRename: () => _rename(current, sorted[index]),
-                                onDelete: () =>
-                                    _delete(current, [sorted[index].path]),
-                                menu: _menuFor(l10n, current),
-                                onMenuSelected: (value) =>
-                                    _onMenu(value, current, [sorted[index]]),
-                              ),
-                            ),
+            Expanded(child: content),
+            if (_stagingName != null)
+              Container(
+                key: const Key('remote-staging-banner'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                child: Row(
+                  children: [
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     ),
-            ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        l10n.remotePreparingDrag(_stagingName!),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (quota != null) _quotaFooter(l10n, quota),
             if (current != null && browser.selecting)
               _selectionBar(l10n, browser, current, sorted),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// 桌面端：从系统资源管理器拖入文件/文件夹到列表区域即可上传。
+  Widget _buildOsDropArea(
+    RemoteConfig? current,
+    String currentPath,
+    Widget child,
+  ) {
+    final theme = Theme.of(context);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 120),
+      decoration: BoxDecoration(
+        color: _osHover
+            ? theme.colorScheme.primary.withAlpha(10)
+            : Colors.transparent,
+        border: Border.all(
+          color: _osHover
+              ? theme.colorScheme.primary.withAlpha(140)
+              : Colors.transparent,
+        ),
+      ),
+      child: Opacity(
+        opacity: _busy ? 0.82 : 1,
+        child: DropTarget(
+          enable: current != null,
+          onDragEntered: (_) {
+            if (mounted) setState(() => _osHover = true);
+          },
+          onDragExited: (_) {
+            if (mounted) setState(() => _osHover = false);
+          },
+          onDragDone: (details) {
+            if (mounted) setState(() => _osHover = false);
+            final paths = [
+              for (final file in details.files)
+                if (file.path.trim().isNotEmpty) file.path,
+            ];
+            if (paths.isEmpty || current == null) return;
+            final folder = _folderAt(details.globalPosition);
+            unawaited(_handleOsDrop(current, folder ?? currentPath, paths));
+          },
+          child: child,
         ),
       ),
     );
@@ -1104,8 +1436,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     if (choice == null || !mounted) return;
 
     final targetDir = ref.read(remoteBrowserProvider).path;
-    final uploads = <({String local, String remote})>[];
-
+    final paths = <String>[];
     if (choice == 'files') {
       final picked = await openFiles();
       if (picked.isEmpty) {
@@ -1113,49 +1444,17 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
         return;
       }
       for (final file in picked) {
-        uploads.add((
-          local: file.path,
-          remote: PathUtils.join(targetDir, p.basename(file.path)),
-        ));
+        paths.add(file.path);
       }
     } else {
       final dir = await getDirectoryPath();
       if (dir == null) return;
-      final base = p.basename(dir);
-      await for (final entity in Directory(
-        dir,
-      ).list(recursive: true, followLinks: false)) {
-        if (entity is! File) continue;
-        final rel = p.relative(entity.path, from: dir).replaceAll(r'\', '/');
-        uploads.add((
-          local: entity.path,
-          remote: PathUtils.join(targetDir, '$base/$rel'),
-        ));
-      }
-      if (uploads.isEmpty) {
-        _alert(l10n.remoteUploadEmpty, kind: AppAlertKind.warning);
-        return;
-      }
+      paths.add(dir);
     }
-
+    if (!mounted) return;
     // 上传交给传输任务链：和下载一样在进度页里显示实时进度、可取消，页面不
     // 用等它跑完。传完刷新一次列表，让新文件出现在当前目录里。
-    final location = _location(ref.read(remoteBrowserProvider));
-    unawaited(
-      ref
-          .read(transferTasksProvider.notifier)
-          .startUpload(
-            remote: remote,
-            files: uploads,
-            targetDir: targetDir,
-            label: uploads.length == 1
-                ? p.basename(uploads.first.local)
-                : l10n.transferFileCount(uploads.length),
-          )
-          .whenComplete(() {
-            if (mounted) _refresh(location);
-          }),
-    );
+    await _uploadLocalPathsToRemote(remote, paths, targetDir);
   }
 
   /// 提示统一走对话框：本项目不用底部浮层。
@@ -1266,6 +1565,9 @@ class _EntryRow extends StatefulWidget {
     required this.onDelete,
     required this.menu,
     required this.onMenuSelected,
+    this.dragData,
+    this.onDropOnFolder,
+    this.dragPayloadProvider,
   });
 
   final RemoteEntry entry;
@@ -1278,6 +1580,15 @@ class _EntryRow extends StatefulWidget {
   final VoidCallback onDelete;
   final List<MenuAction<String>> menu;
   final ValueChanged<String> onMenuSelected;
+
+  /// 桌面端应用内拖拽数据；移动端为 null（不启用拖拽）。
+  final _RemoteDragData? dragData;
+
+  /// 拖到文件夹行上时回调。
+  final Future<void> Function(_RemoteDragData data)? onDropOnFolder;
+
+  /// 右侧手柄拖到资源管理器时生成拖拽载荷。
+  final Future<DragPayload?> Function()? dragPayloadProvider;
 
   @override
   State<_EntryRow> createState() => _EntryRowState();
@@ -1314,24 +1625,22 @@ class _EntryRowState extends State<_EntryRow> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final entry = widget.entry;
-    final background = widget.selected || _menuOpen
-        ? theme.colorScheme.primary.withAlpha(28)
-        : _hovered
-        ? theme.colorScheme.surfaceContainerHighest.withAlpha(120)
-        : Colors.transparent;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onTap,
-      onSecondaryTapDown: (details) =>
-          _openMenu(cursor: details.globalPosition),
-      onLongPressStart: (_) => _openMenu(),
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 90),
-          color: background,
+    Widget buildRow({bool dropActive = false}) {
+      final background = dropActive
+          ? theme.colorScheme.primary.withAlpha(40)
+          : widget.selected || _menuOpen
+          ? theme.colorScheme.primary.withAlpha(28)
+          : _hovered
+          ? theme.colorScheme.surfaceContainerHighest.withAlpha(120)
+          : Colors.transparent;
+      final content = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onSecondaryTapDown: (details) =>
+            _openMenu(cursor: details.globalPosition),
+        onLongPressStart: (_) => _openMenu(),
+        child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
           child: Row(
             children: [
@@ -1402,6 +1711,85 @@ class _EntryRowState extends State<_EntryRow> {
             ],
           ),
         ),
+      );
+      final dragData = widget.dragData;
+      final Widget? draggable = dragData == null
+          ? null
+          : Draggable<_RemoteDragData>(
+              data: dragData,
+              dragAnchorStrategy: pointerDragAnchorStrategy,
+              feedback: _DragFeedback(
+                label: dragData.entries.length == 1
+                    ? entry.name
+                    : AppLocalizations.of(context)!
+                          .transferFileCount(dragData.entries.length),
+                isDirectory: entry.isDirectory,
+              ),
+              childWhenDragging: Opacity(opacity: 0.4, child: content),
+              child: content,
+            );
+      return MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 90),
+          color: background,
+          child: Row(
+            children: [
+              Expanded(child: draggable ?? content),
+              if (draggable != null) _dragGrip(context),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final onDrop = widget.onDropOnFolder;
+    if (onDrop == null || widget.dragData == null) return buildRow();
+    return DragTarget<_RemoteDragData>(
+      onWillAcceptWithDetails: (details) {
+        final entries = details.data.entries;
+        if (entries.isEmpty) return false;
+        for (final item in entries) {
+          if (PathUtils.samePath(item.path, entry.path)) return false;
+        }
+        return true;
+      },
+      onAcceptWithDetails: (details) {
+        unawaited(onDrop(details.data));
+      },
+      builder: (context, candidate, rejected) =>
+          buildRow(dropActive: candidate.isNotEmpty),
+    );
+  }
+
+  Widget _dragGrip(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: 28,
+      child: Center(
+        child: Tooltip(
+          message: l10n.remoteDragOutHint,
+          waitDuration: const Duration(milliseconds: 500),
+          child: DragSource(
+            payload: null,
+            payloadProvider: widget.dragPayloadProvider,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.grab,
+              child: Padding(
+                padding: const EdgeInsets.all(6),
+                child: Icon(
+                  Icons.drag_indicator,
+                  size: 16,
+                  color: theme.colorScheme.onSurfaceVariant.withAlpha(
+                    _hovered ? 220 : 110,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1460,6 +1848,49 @@ IconData _iconFor(RemoteEntry entry) {
     'xls' || 'xlsx' || 'csv' => Icons.table_chart_outlined,
     _ => Icons.insert_drive_file_outlined,
   };
+}
+
+/// 应用内拖拽时跟随指针的小标签。
+class _DragFeedback extends StatelessWidget {
+  const _DragFeedback({required this.label, required this.isDirectory});
+
+  final String label;
+  final bool isDirectory;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surfaceContainerHigh,
+      elevation: 4,
+      borderRadius: BorderRadius.circular(6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              isDirectory
+                  ? Icons.folder_outlined
+                  : Icons.insert_drive_file_outlined,
+              size: 16,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(width: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _RenameDialog extends StatefulWidget {

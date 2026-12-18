@@ -63,8 +63,8 @@ class RemoteDownloadService {
 
   /// 展开目录，得到「远端文件 → 本地路径」清单（目录本身不下载，但目录会建出来）。
   ///
-  /// 目录（包括空目录）在计划阶段就按远端结构建出来：远端页把文件夹拖到
-  /// 本地时，空文件夹也应该落地，而不是只在有文件时才顺带出现。
+  /// 目录（包括空目录）在计划阶段就按远端结构建出来：下载文件夹（包括拖到
+  /// 资源管理器导出）时，空文件夹也应该落地，而不是只在有文件时才顺带出现。
   Future<List<RemoteDownloadItem>> plan(List<RemoteEntry> roots) async {
     final items = <RemoteDownloadItem>[];
     Future<void> walk(RemoteEntry entry, String localPath) async {
