@@ -2012,4 +2012,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String remotePreparingDrag(String name) {
     return '正在准备导出：$name';
   }
+
+  @override
+  String get notificationPermissionTitle => '通知权限未开启';
+
+  @override
+  String get notificationPermissionBody =>
+      '未开启通知权限，同步进度和局域网服务通知将无法显示。请前往系统设置开启通知。';
+
+  @override
+  String get notificationPermissionOpenSettings => '去设置';
+
+  @override
+  String get notificationPermissionLater => '稍后';
 }

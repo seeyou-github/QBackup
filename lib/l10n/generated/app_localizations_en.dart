@@ -2079,4 +2079,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String remotePreparingDrag(String name) {
     return 'Preparing export: $name';
   }
+
+  @override
+  String get notificationPermissionTitle => 'Notifications are off';
+
+  @override
+  String get notificationPermissionBody =>
+      'Notifications are disabled, so sync progress and LAN service notifications cannot be shown. Enable them in system settings.';
+
+  @override
+  String get notificationPermissionOpenSettings => 'Open settings';
+
+  @override
+  String get notificationPermissionLater => 'Later';
 }

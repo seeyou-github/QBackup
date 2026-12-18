@@ -3733,6 +3733,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'正在准备导出：{name}'**
   String remotePreparingDrag(String name);
+
+  /// No description provided for @notificationPermissionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'通知权限未开启'**
+  String get notificationPermissionTitle;
+
+  /// No description provided for @notificationPermissionBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'未开启通知权限，同步进度和局域网服务通知将无法显示。请前往系统设置开启通知。'**
+  String get notificationPermissionBody;
+
+  /// No description provided for @notificationPermissionOpenSettings.
+  ///
+  /// In zh, this message translates to:
+  /// **'去设置'**
+  String get notificationPermissionOpenSettings;
+
+  /// No description provided for @notificationPermissionLater.
+  ///
+  /// In zh, this message translates to:
+  /// **'稍后'**
+  String get notificationPermissionLater;
 }
 
 class _AppLocalizationsDelegate

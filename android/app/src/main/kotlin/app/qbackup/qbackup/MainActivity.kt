@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -35,12 +36,6 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingOpenTasks = intent?.getBooleanExtra(EXTRA_OPEN_TASKS, false) == true
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4201)
-        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -175,6 +170,25 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        // 通知权限：由 Dart 首帧后检测，缺权限时弹应用内提示框并引导到
+        // 系统通知设置页，不在启动时直接弹系统权限框。
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "app.qbackup/notifications"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "hasPermission" -> result.success(hasNotificationPermission())
+                "openSettings" -> {
+                    try {
+                        openNotificationSettings()
+                        result.success(null)
+                    } catch (e: Exception) {
+                        result.error("openSettings", e.message, null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
         // 本地文件扫描需要共享存储访问权限：Android 11+ 申请「所有文件访问」，
         // 更低版本申请读写权限；未授权时扫描会拿到空目录，导致快照与差异都为空。
         MethodChannel(
@@ -260,6 +274,38 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    private fun hasNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        return NotificationManagerCompat.from(this).areNotificationsEnabled()
+    }
+
+    private fun openNotificationSettings() {
+        try {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                }
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            // 部分 ROM 没有应用通知设置页：退回应用详情页（权限入口在那里）。
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+            )
         }
     }
 

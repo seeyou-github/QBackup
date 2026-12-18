@@ -1261,5 +1261,9 @@
         "type": "String"
       }
     }
-  }
+  },
+  "notificationPermissionTitle": "Notifications are off",
+  "notificationPermissionBody": "Notifications are disabled, so sync progress and LAN service notifications cannot be shown. Enable them in system settings.",
+  "notificationPermissionOpenSettings": "Open settings",
+  "notificationPermissionLater": "Later"
 }

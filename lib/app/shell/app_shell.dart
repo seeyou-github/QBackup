@@ -8,6 +8,7 @@ import '../../core/widgets/hover_box_button.dart';
 import '../../features/profile/application/hide_compress_controller.dart';
 import '../../features/progress/presentation/clear_progress_records.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../notification_permission_host.dart';
 import 'retry_prompt_host.dart';
 
 /// 应用外壳：桌面端左侧常驻导航栏 + 右侧面板自带顶栏；移动端底部导航 + AppBar。
@@ -130,13 +131,15 @@ class AppShell extends ConsumerWidget {
     final labels = _labels(l10n);
     final index = navigationShell.currentIndex;
 
-    return RetryPromptHost(
-      child: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (event) => _onPointerDown(context, event),
-        child: _isDesktop
-            ? _buildDesktop(context, ref, l10n, labels, index)
-            : _buildMobile(context, ref, l10n, labels, index),
+    return NotificationPermissionHost(
+      child: RetryPromptHost(
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (event) => _onPointerDown(context, event),
+          child: _isDesktop
+              ? _buildDesktop(context, ref, l10n, labels, index)
+              : _buildMobile(context, ref, l10n, labels, index),
+        ),
       ),
     );
   }
