@@ -61,6 +61,22 @@ class LanPathGuard {
     return out.join('/');
   }
 
+  /// 上传临时目录（`.qbackup-tmp`）应放在哪个相对目录下。
+  ///
+  /// 优先使用任务目标根 [taskRoot]（远端路径，空串表示共享根），但仅当目标
+  /// 文件 [rel] 确实在它下面时；否则退回目标文件的父目录。这样 `.qbackup-tmp`
+  /// 始终落在目标远端路径文件夹内部，不会出现在对外开放的共享根目录里
+  /// （任务目标本身就是共享根时除外）。
+  static String tempBaseRel(String rel, {String? taskRoot}) {
+    if (taskRoot != null) {
+      final root = taskRoot.trim();
+      if (root.isEmpty) return '';
+      if (rel == root || rel.startsWith('$root/')) return root;
+    }
+    final slash = rel.lastIndexOf('/');
+    return slash <= 0 ? '' : rel.substring(0, slash);
+  }
+
   static bool _validSegment(String segment) {
     for (final unit in segment.codeUnits) {
       if (unit < 0x20 || unit == 0x7f) return false;

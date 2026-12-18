@@ -17,7 +17,8 @@ class LanRemoteService
         RemoteTransferAbort,
         RemotePreflight,
         RemoteUploadBatchUploader,
-        RemoteUploadBatchControl {
+        RemoteUploadBatchControl,
+        RemoteTempCleaner {
   LanRemoteService({required this.client});
 
   final LanClient client;
@@ -77,6 +78,10 @@ class LanRemoteService
     String batchId,
     RemoteUploadBatchState state,
   ) => client.setUploadBatchState(cfg, batchId, state);
+
+  @override
+  Future<void> cleanupTemp(RemoteConfig cfg, String path) =>
+      client.cleanupTemp(cfg, path);
 
   @override
   Future<TransferHandle> download(

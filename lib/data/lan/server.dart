@@ -62,6 +62,10 @@ class LanServer {
   final Map<String, _UploadSession> _uploads = {};
   final Map<String, _IncomingBatch> _incomingBatches = {};
 
+  /// 本次服务端进程用过的临时目录宿主目录（目标远端路径文件夹），
+  /// 用于在临时目录为空时及时收掉它。
+  final Set<String> _tempBaseDirs = {};
+
   /// 正在处理 `upload/begin` 的请求数：防止收尾删空目录时和刚创建的上传撞车。
   int _pendingUploadBegins = 0;
 
@@ -146,6 +150,7 @@ class LanServer {
     _uploads.clear();
     _limiter.reset();
     await _maybeRemoveTempDir();
+    _tempBaseDirs.clear();
   }
 
   /// 配对码变更 / 接收开关关闭时调用：让全部会话与未完成挑战立即失效。
@@ -219,6 +224,9 @@ class LanServer {
             return;
           case ('POST', '/fs/upload/state'):
             await _handleUploadState(request, response, session);
+            return;
+          case ('POST', '/fs/cleanup-temp'):
+            await _handleCleanupTemp(request, response);
             return;
         }
       }
@@ -441,7 +449,8 @@ class LanServer {
     final directory = Directory(dirPath);
     await for (final entity in directory.list(followLinks: false)) {
       final name = p.basename(entity.path);
-      if (rel.isEmpty && name.toLowerCase() == lanTempDirName) continue;
+      // 临时目录可能位于任意目标远端路径文件夹内，任何一层列表都不展示。
+      if (name.toLowerCase() == lanTempDirName) continue;
       // 只过滤卷根目录（C://、D:// 等）的第一级条目，进入子目录不再过滤：
       // 避免把用户自己目录里同名的 desktop.ini / thumbs.db 等误藏起来。
       if (atVolumeRoot) {
@@ -636,6 +645,7 @@ class LanServer {
     if (type != FileSystemEntityType.directory) return;
     await Directory(destination).create(recursive: true);
     await for (final entity in Directory(source).list(followLinks: false)) {
+      if (p.basename(entity.path).toLowerCase() == lanTempDirName) continue;
       final childType = await FileSystemEntity.type(
         entity.path,
         followLinks: false,
@@ -677,13 +687,41 @@ class LanServer {
           message: lanDefaultErrorMessage(lanErrRequestInvalid),
         );
       }
+      // 批次目标根（远端路径）：临时目录放在它里面，不放在共享根。
+      String? taskRoot;
+      final rawTaskRoot = body['taskRoot'];
+      if (rawTaskRoot != null) {
+        if (rawTaskRoot is! String) {
+          throw AppError(
+            AppErrorCategory.config,
+            code: lanErrRequestInvalid,
+            message: lanDefaultErrorMessage(lanErrRequestInvalid),
+          );
+        }
+        taskRoot = LanPathGuard.tryNormalize(
+          rawTaskRoot.trim(),
+          allowEmpty: true,
+        );
+        if (taskRoot == null) {
+          throw AppError(
+            AppErrorCategory.config,
+            code: lanErrRequestInvalid,
+            message: lanDefaultErrorMessage(lanErrRequestInvalid),
+          );
+        }
+      }
       final root = _requireRoot();
       // 先校验目标（父目录会按需创建，遇到链接/冲突直接拒绝）。
       await LanPathGuard.targetFileUnderRoot(root, rel);
-      final tempDir = Directory(p.join(root, lanTempDirName));
+      final baseRel = LanPathGuard.tempBaseRel(rel, taskRoot: taskRoot);
+      final baseDir = baseRel.isEmpty
+          ? root
+          : await LanPathGuard.mkdirUnderRoot(root, baseRel);
+      final tempDir = Directory(p.join(baseDir, lanTempDirName));
       await tempDir.create(recursive: true);
+      _tempBaseDirs.add(baseDir);
       final uploadId = _uploadIdFor(rel, size);
-      final session = await _openUpload(uploadId, rel, size, tempDir);
+      final session = await _openUpload(uploadId, rel, size, tempDir, baseDir);
       // 同步快照等内部文件在 `.qbackup/` 下，不作为用户传输显示在进度页。
       if (_isInternalIncomingPath(rel)) {
         session
@@ -718,6 +756,7 @@ class LanServer {
     String rel,
     int size,
     Directory tempDir,
+    String tempBaseDir,
   ) async {
     final existing = _uploads[uploadId];
     if (existing != null && existing.relPath == rel && existing.size == size) {
@@ -748,6 +787,7 @@ class LanServer {
               size: size,
               tempPath: part.path,
               metaPath: meta.path,
+              tempBaseDir: tempBaseDir,
               received: length,
               digest: digest,
             );
@@ -774,6 +814,7 @@ class LanServer {
       size: size,
       tempPath: part.path,
       metaPath: meta.path,
+      tempBaseDir: tempBaseDir,
       received: 0,
       digest: MD5Digest()..reset(),
     );
@@ -912,7 +953,7 @@ class LanServer {
     _uploads.remove(uploadId);
     _incomingFileCompleted(session);
     // 本次上传的 .part 已改名为正式文件、meta 已删：目录空了就收掉，
-    // 不让共享根里长期留着空 `.qbackup-tmp`。
+    // 不让目标远端路径文件夹里长期留着空 `.qbackup-tmp`。
     await _maybeRemoveTempDir();
     await _json(response, 200, {'size': session.size, 'md5': actual});
   }
@@ -953,6 +994,48 @@ class LanServer {
         _markIncomingRunning(batch);
     }
     await _json(response, 200, {'applied': true});
+  }
+
+  /// 同步任务开始前清理目标远端路径文件夹内的 `.qbackup-tmp`。
+  ///
+  /// 目录不存在或不是文件夹时按「没有残留」幂等返回；清理前会丢弃指向该
+  /// 临时目录的旧上传会话，避免后续 PUT/complete 继续写已删除的 `.part`。
+  Future<void> _handleCleanupTemp(
+    HttpRequest request,
+    HttpResponse response,
+  ) async {
+    final body = await _readJson(request);
+    final rel = LanPathGuard.normalize(
+      body['path'] as String? ?? '',
+      allowEmpty: true,
+    );
+    final root = _requireRoot();
+    String dirPath;
+    try {
+      dirPath = await LanPathGuard.existingUnderRoot(root, rel);
+    } on AppError catch (error) {
+      if (error.code == lanErrPathNotFound) {
+        await _json(response, 200, {'removed': false});
+        return;
+      }
+      rethrow;
+    }
+    final type = await FileSystemEntity.type(dirPath, followLinks: false);
+    if (type != FileSystemEntityType.directory) {
+      await _json(response, 200, {'removed': false});
+      return;
+    }
+    final removed = await _removeTempDirAt(dirPath);
+    await _json(response, 200, {'removed': removed});
+  }
+
+  Future<bool> _removeTempDirAt(String baseDir) async {
+    final tempDir = Directory(p.join(baseDir, lanTempDirName));
+    if (!await tempDir.exists()) return false;
+    _uploads.removeWhere((_, session) => session.tempBaseDir == baseDir);
+    final removed = await clearLanTempDir(baseDir);
+    await _maybeRemoveTempDir();
+    return removed;
   }
 
   Future<void> _discardUpload(
@@ -1308,35 +1391,33 @@ class LanServer {
     return lower.split('/').contains('.qbackup');
   }
 
-  /// 没有进行中的上传/建会话请求时，若临时目录已空就删掉它；仍有可续传的
-  /// `.part` 残留时保留，交给过期清理。
+  /// 没有进行中的上传/建会话请求时，收掉已经变空的 `.qbackup-tmp`；
+  /// 仍有可续传的 `.part` 残留时保留，交给下次同步任务前的清理。
   Future<void> _maybeRemoveTempDir() async {
-    if (_uploads.isNotEmpty || _pendingUploadBegins > 0) return;
-    await removeLanTempDirIfEmpty(_receiveRoot());
+    if (_pendingUploadBegins > 0) return;
+    for (final baseDir in _tempBaseDirs.toList(growable: false)) {
+      if (_uploads.values.any((session) => session.tempBaseDir == baseDir)) {
+        continue;
+      }
+      await removeLanTempDirIfEmpty(baseDir);
+      final dir = Directory(p.join(baseDir, lanTempDirName));
+      if (!await dir.exists()) _tempBaseDirs.remove(baseDir);
+    }
   }
 
   Future<void> _cleanupStaleTemp() async {
     try {
       final root = _receiveRoot().trim();
       if (root.isEmpty) return;
-      final dir = Directory(p.join(root, lanTempDirName));
-      if (!await dir.exists()) return;
-      final cutoff = _clock().subtract(const Duration(hours: 24));
-      await for (final entity in dir.list(followLinks: false)) {
-        if (entity is! File) continue;
-        try {
-          final stat = await entity.stat();
-          if (stat.modified.isBefore(cutoff)) await entity.delete();
-        } on Object {
-          // 忽略单个文件清理失败。
-        }
-      }
+      // 旧版本把临时目录放在共享根；现在放在目标远端路径文件夹内。
+      // 启动时没有任何进行中的上传，直接清掉共享根遗留的旧临时目录。
+      final legacy = Directory(p.join(root, lanTempDirName));
+      if (await legacy.exists()) await legacy.delete(recursive: true);
     } on Object catch (error) {
       AppLogger.instance.debug('lan', 'server.cleanupFailed', {
         'error': '$error',
       });
     }
-    await _maybeRemoveTempDir();
   }
 
   // -------------------------------------------------------------------------
@@ -1527,13 +1608,13 @@ class LanServer {
   }
 }
 
-/// 删除共享根下已空的 `.qbackup-tmp` 临时目录；还有文件时保留。
+/// 删除 [baseDir] 下已空的 `.qbackup-tmp` 临时目录；还有文件时保留。
 ///
-/// 局域网同步正常完成后不应在接收端（尤其是 Windows 的 `D://` 根）留下
-/// 空临时文件夹；目录里仍有未完成上传的 `.part`/`.json` 时保留给续传。
-Future<void> removeLanTempDirIfEmpty(String rootPath) async {
+/// 局域网同步正常完成后不应在目标远端路径文件夹里留下空临时文件夹；
+/// 目录里仍有未完成上传的 `.part`/`.json` 时保留，交给下次同步任务前的清理。
+Future<void> removeLanTempDirIfEmpty(String baseDir) async {
   try {
-    final root = rootPath.trim();
+    final root = baseDir.trim();
     if (root.isEmpty) return;
     final dir = Directory(p.join(root, lanTempDirName));
     if (!await dir.exists()) return;
@@ -1543,6 +1624,24 @@ Future<void> removeLanTempDirIfEmpty(String rootPath) async {
     await dir.delete();
   } on Object {
     // 并发创建/删除导致目录非空或已不存在：交给后续收尾。
+  }
+}
+
+/// 递归删除 [baseDir] 下的 `.qbackup-tmp` 临时目录（连同内部残留文件）。
+///
+/// 返回是否真的删除了目录；目录不存在返回 false。删除失败只记日志并返回
+/// false，不阻塞同步流程（后续上传会重新创建临时目录）。
+Future<bool> clearLanTempDir(String baseDir) async {
+  try {
+    final root = baseDir.trim();
+    if (root.isEmpty) return false;
+    final dir = Directory(p.join(root, lanTempDirName));
+    if (!await dir.exists()) return false;
+    await dir.delete(recursive: true);
+    return true;
+  } on Object catch (error) {
+    AppLogger.instance.warn('lan', 'temp.cleanupFailed', {'error': '$error'});
+    return false;
   }
 }
 
@@ -1666,6 +1765,7 @@ class _UploadSession {
     required this.size,
     required this.tempPath,
     required this.metaPath,
+    required this.tempBaseDir,
     required this.received,
     required this.digest,
   });
@@ -1675,6 +1775,9 @@ class _UploadSession {
   final int size;
   final String tempPath;
   final String metaPath;
+
+  /// 临时目录 `.qbackup-tmp` 的宿主目录（目标远端路径文件夹）。
+  final String tempBaseDir;
   int received;
   final MD5Digest digest;
 

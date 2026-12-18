@@ -26,13 +26,19 @@ import 'package:qbackup/domain/services/remote_service.dart';
 import '../../support/fake_remote_service.dart';
 import '../../support/tmp_config.dart';
 
-class _TrackingService extends FakeRemoteService {
+class _TrackingService extends FakeRemoteService implements RemoteTempCleaner {
   final List<String> uploads = [];
 
   /// 已写入远端的字节，供清单读取/合并用例断言。
   final Map<String, List<int>> files = {};
+  final List<String> cleanupCalls = [];
   AppError? uploadError;
   AppError? downloadError;
+
+  @override
+  Future<void> cleanupTemp(RemoteConfig cfg, String path) async {
+    cleanupCalls.add(path);
+  }
 
   /// 只让指定远端路径的上传失败（`uploadError` 是全量失败）。
   final Set<String> uploadFailures = {};
@@ -397,6 +403,31 @@ void main() {
     expect(second.status, RunStatus.success);
     // 局域网目标不能因为本地没变就跳过接收端列表。
     expect(service.listCalls, isNotEmpty);
+    expect(service.payloads, ['backup/a.txt']);
+  });
+
+  test('局域网任务开始前清理目标远端路径内的临时目录', () async {
+    final lanRemote = RemoteConfig(
+      id: 'lan1',
+      name: '客厅电脑',
+      kind: RemoteKind.lan,
+      lan: LanRemoteConfig(
+        fingerprint: 'fp-lan-1',
+        alias: '客厅电脑',
+        pairingCodeSealed: sealField('123456'),
+      ),
+    );
+    await remotes.save(lanRemote);
+    final task = _task(dir.path).copyWith(
+      remote: const LanTarget(deviceId: 'lan1', path: 'backup'),
+    );
+    await write('a.txt', 'abc');
+    service.cleanupCalls.clear();
+
+    final record = await runner.run(task);
+
+    expect(record.status, RunStatus.success);
+    expect(service.cleanupCalls, ['backup']);
     expect(service.payloads, ['backup/a.txt']);
   });
 

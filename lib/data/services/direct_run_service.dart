@@ -14,6 +14,7 @@ import '../../domain/models/transfer_settings.dart';
 import '../../domain/planning/diff_planner.dart';
 import '../../domain/retry/retry_policy.dart';
 import '../../domain/rules/exclude_rule_engine.dart';
+import '../../domain/rules/path_utils.dart';
 import '../../domain/run/cancellation.dart';
 import '../../domain/run/checkpoint.dart';
 import '../../domain/run/progress.dart';
@@ -361,6 +362,25 @@ class DirectRunService {
             );
           }
           rethrow;
+        }
+        token.throwIfCancelled();
+      }
+
+      // 局域网目标：同步开始前清理目标远端路径文件夹里上次残留的
+      // `.qbackup-tmp`（.part/.json），避免旧临时文件被续传或占用空间。
+      if (cfg.kind == RemoteKind.lan && service is RemoteTempCleaner) {
+        try {
+          await (service as RemoteTempCleaner).cleanupTemp(
+            cfg,
+            PathUtils.normalize(task.remote.path),
+          );
+        } on Object catch (error) {
+          AppLogger.instance.debug('run', 'temp.cleanupFailed', {
+            'runId': id,
+            'taskId': task.id,
+            'path': task.remote.path,
+            'error': '$error',
+          });
         }
         token.throwIfCancelled();
       }

@@ -134,12 +134,17 @@ class RemoteUploadBatch {
     required this.label,
     required this.totalFiles,
     required this.totalBytes,
+    required this.targetDir,
   });
 
   final String id;
   final String label;
   final int totalFiles;
   final int totalBytes;
+
+  /// 批次目标根目录（远端相对路径，空串表示共享根/根目录）。
+  /// 局域网接收端把上传临时目录 `.qbackup-tmp` 放在这个目录内部。
+  final String targetDir;
 }
 
 /// 可选能力：上传时顺带告知当前属于哪条任务。
@@ -171,6 +176,14 @@ abstract class RemoteUploadBatchControl {
     String batchId,
     RemoteUploadBatchState state,
   );
+}
+
+/// 可选能力：同步/上传任务开始前清理目标目录内的上传临时目录。
+///
+/// 目前只有局域网后端实现：接收端把上传中的 `.part` 放在目标远端路径文件夹
+/// 下的 `.qbackup-tmp/`，开始新任务前先删掉上次残留的临时文件。
+abstract class RemoteTempCleaner {
+  Future<void> cleanupTemp(RemoteConfig cfg, String path);
 }
 
 /// 有批次信息且后端支持时走带批次的实现，其余退回普通上传。

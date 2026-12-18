@@ -530,6 +530,23 @@ class LanClient {
         });
       });
 
+  /// 删除目标远端路径文件夹内残留的 `.qbackup-tmp`（同步任务开始前调用）。
+  Future<void> cleanupTemp(RemoteConfig cfg, String path) =>
+      _mapErrors(() async {
+        await _withSession(cfg, (pinned, session) async {
+          await _jsonCall(
+            pinned,
+            session.host,
+            session.port,
+            'POST',
+            '/fs/cleanup-temp',
+            body: {'path': path},
+            token: session.token,
+            timeout: const Duration(seconds: 15),
+          );
+        });
+      });
+
   /// 远端页的「复制到」：服务端根内复制，不经过本机中转。
   Future<void> copy(RemoteConfig cfg, String from, String to) =>
       _mapErrors(() async {
@@ -638,6 +655,7 @@ class LanClient {
               'taskLabel': _clip(batch.label, 200),
               'taskTotalFiles': batch.totalFiles,
               'taskTotalBytes': batch.totalBytes,
+              'taskRoot': _clip(batch.targetDir, 1024),
             },
           },
         );

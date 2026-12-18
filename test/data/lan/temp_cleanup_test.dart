@@ -41,4 +41,24 @@ void main() {
     await removeLanTempDirIfEmpty('');
     expect(await root.exists(), isTrue);
   });
+
+  test('目标远端路径文件夹内的临时目录可整体清空残留', () async {
+    final root = await Directory.systemTemp.createTemp('lan_temp_clear_');
+    addTearDown(() async {
+      if (await root.exists()) await root.delete(recursive: true);
+    });
+    final targetDir = Directory(p.join(root.path, 'backup'));
+    final temp = Directory(p.join(targetDir.path, lanTempDirName));
+    await temp.create(recursive: true);
+    await File(p.join(temp.path, 'u1.part')).writeAsString('partial');
+    await File(p.join(temp.path, 'u1.json')).writeAsString('{}');
+
+    expect(await clearLanTempDir(targetDir.path), isTrue);
+    expect(await temp.exists(), isFalse);
+    // 目标目录本身与用户文件不受影响。
+    expect(await targetDir.exists(), isTrue);
+    // 再清一次：目录已不存在，幂等返回 false。
+    expect(await clearLanTempDir(targetDir.path), isFalse);
+    expect(await clearLanTempDir(''), isFalse);
+  });
 }

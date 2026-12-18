@@ -10,7 +10,7 @@ const String lanMulticastGroup = '224.0.0.167';
 const int lanDiscoveryPort = 53317;
 const String lanApiPrefix = '/api/qbackup/v1';
 
-/// 接收端共享根目录下的内部临时目录名：不出现在列表里，也禁止客户端指定。
+/// 目标远端路径文件夹内的内部临时目录名：不出现在列表里，也禁止客户端指定。
 const String lanTempDirName = '.qbackup-tmp';
 
 const Duration lanAnnounceInterval = Duration(seconds: 5);

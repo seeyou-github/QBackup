@@ -15,6 +15,7 @@ import '../../../domain/models/remote_entry.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../domain/models/transfer_task.dart';
 import '../../../domain/run/progress.dart';
+import '../../../domain/rules/path_utils.dart';
 import '../../../domain/services/remote_service.dart';
 import '../../../platform/foreground_service.dart';
 
@@ -569,6 +570,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       0,
       (sum, item) => sum + (item.size > 0 ? item.size : 0),
     ),
+    targetDir: PathUtils.normalize(task.targetDir),
   );
 
   // -------------------------------------------------------------------------

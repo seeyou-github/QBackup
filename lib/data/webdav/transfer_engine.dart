@@ -136,6 +136,7 @@ class TransferEngine {
                 0,
                 (sum, op) => sum + (op.source?.size ?? 0),
               ),
+              targetDir: PathUtils.normalize(remoteRoot),
             );
           }();
 

@@ -23,7 +23,8 @@ class RoutingRemoteService
         RemoteQuotaReader,
         RemotePreflight,
         RemoteUploadBatchUploader,
-        RemoteUploadBatchControl {
+        RemoteUploadBatchControl,
+        RemoteTempCleaner {
   RoutingRemoteService({required this.webdav, required this.local, this.lan});
 
   final RemoteService webdav;
@@ -115,6 +116,17 @@ class RoutingRemoteService
         : null;
     if (control == null) return;
     await control.setUploadBatchState(cfg, batchId, state);
+  }
+
+  @override
+  Future<void> cleanupTemp(RemoteConfig cfg, String path) async {
+    if (cfg.kind != RemoteKind.lan) return;
+    final backend = _for(cfg);
+    final cleaner = backend is RemoteTempCleaner
+        ? backend as RemoteTempCleaner
+        : null;
+    if (cleaner == null) return;
+    await cleaner.cleanupTemp(cfg, path);
   }
 
   @override

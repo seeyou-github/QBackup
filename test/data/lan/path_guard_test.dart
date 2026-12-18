@@ -62,6 +62,34 @@ void main() {
         _throwsLanCode(lanErrPathOutsideRoot),
       );
     });
+
+    test('上传临时目录宿主：优先任务目标根，其次目标文件父目录', () {
+      // 远端路径 backup：临时目录放在 backup/.qbackup-tmp，不放在共享根。
+      expect(
+        LanPathGuard.tempBaseRel('backup/a.txt', taskRoot: 'backup'),
+        'backup',
+      );
+      expect(
+        LanPathGuard.tempBaseRel('backup/sub/a.txt', taskRoot: 'backup'),
+        'backup',
+      );
+      // 任务目标就是共享根：临时目录只能落在共享根。
+      expect(LanPathGuard.tempBaseRel('backup/a.txt', taskRoot: ''), '');
+      expect(LanPathGuard.tempBaseRel('a.txt', taskRoot: ''), '');
+      // 旧发送端不带 taskRoot：退回目标文件父目录。
+      expect(LanPathGuard.tempBaseRel('backup/a.txt'), 'backup');
+      expect(LanPathGuard.tempBaseRel('backup/sub/a.txt'), 'backup/sub');
+      expect(LanPathGuard.tempBaseRel('a.txt'), '');
+      // taskRoot 与文件不匹配时不能把临时目录放到无关目录，退回父目录。
+      expect(
+        LanPathGuard.tempBaseRel('backup/a.txt', taskRoot: 'other'),
+        'backup',
+      );
+      expect(
+        LanPathGuard.tempBaseRel('backup2/a.txt', taskRoot: 'backup'),
+        'backup2',
+      );
+    });
   });
 
   group('受保护的操作系统条目过滤', () {
