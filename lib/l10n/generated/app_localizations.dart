@@ -3734,6 +3734,12 @@ abstract class AppLocalizations {
   /// **'正在准备导出：{name}'**
   String remotePreparingDrag(String name);
 
+  /// No description provided for @remoteDragOutReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'「{name}」已准备好，请再次拖出到目标位置'**
+  String remoteDragOutReady(String name);
+
   /// No description provided for @notificationPermissionTitle.
   ///
   /// In zh, this message translates to:

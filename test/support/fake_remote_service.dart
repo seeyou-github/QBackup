@@ -12,6 +12,7 @@ class FakeRemoteService implements RemoteService {
   final Map<String, Map<String, List<RemoteEntry>>> trees = {};
   final List<ListCall> listCalls = [];
   final List<ListCall> mkdirCalls = [];
+  final List<String> downloadCalls = [];
   AppError? listError;
   AppError? mkdirError;
 
@@ -76,6 +77,7 @@ class FakeRemoteService implements RemoteService {
     String localPath, {
     void Function(int doneBytes)? onProgress,
   }) async {
+    downloadCalls.add(remotePath);
     final bytes = storedFiles[remotePath];
     if (bytes != null) {
       final target = File(localPath);

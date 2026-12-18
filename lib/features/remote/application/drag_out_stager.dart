@@ -16,17 +16,28 @@ import '../../../domain/services/remote_service.dart';
 /// 是系统在拖放开始时按真实路径去复制/移动的；远端文件没有本地路径，所以
 /// 只能先按拖拽意图下载一份临时副本。副本在拖拽后保留一段时间，避免
 /// 资源管理器异步复制还没结束就被删掉。
+///
+/// 文件按「远端 id + 路径 + 大小 + 修改时间」缓存：一次拖出被松手打断、
+/// 或者同一个文件再拖一次时，直接用已落盘的副本，不必重新下载。
 class DragOutStager {
-  const DragOutStager();
+  DragOutStager();
 
   static const _dirName = 'drag-out';
   static const _staleAfter = Duration(hours: 2);
+
+  final Map<String, String> _stagedFiles = {};
 
   Future<String> stageRemoteEntry({
     required RemoteService service,
     required RemoteConfig remote,
     required RemoteEntry entry,
   }) async {
+    final cacheKey = entry.isDirectory ? null : _cacheKey(remote, entry);
+    if (cacheKey != null) {
+      final cached = _stagedFiles[cacheKey];
+      if (cached != null && File(cached).existsSync()) return cached;
+      _stagedFiles.remove(cacheKey);
+    }
     final temp = await AppPaths.temp();
     final root = Directory(p.join(temp.path, _dirName));
     await root.create(recursive: true);
@@ -53,6 +64,7 @@ class DragOutStager {
       if (entry.isDirectory) {
         await Directory(targetPath).create(recursive: true);
       }
+      if (cacheKey != null) _stagedFiles[cacheKey] = targetPath;
       // 资源管理器拖放后的复制可能异步进行：不立即删临时副本，交给下一次
       // 导出/重启时的过期清理，避免复制还没结束文件就没了。
       return targetPath;
@@ -64,6 +76,11 @@ class DragOutStager {
       }
       rethrow;
     }
+  }
+
+  String _cacheKey(RemoteConfig remote, RemoteEntry entry) {
+    final modified = entry.modified?.millisecondsSinceEpoch ?? 0;
+    return '${remote.id}|${entry.path}|${entry.size}|$modified';
   }
 
   Future<void> _cleanupStale(Directory root) async {

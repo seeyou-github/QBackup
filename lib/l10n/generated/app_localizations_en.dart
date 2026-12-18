@@ -2081,6 +2081,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String remoteDragOutReady(String name) {
+    return '\"$name\" is ready. Drag it out again.';
+  }
+
+  @override
   String get notificationPermissionTitle => 'Notifications are off';
 
   @override

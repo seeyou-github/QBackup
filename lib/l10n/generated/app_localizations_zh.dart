@@ -2014,6 +2014,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String remoteDragOutReady(String name) {
+    return '「$name」已准备好，请再次拖出到目标位置';
+  }
+
+  @override
   String get notificationPermissionTitle => '通知权限未开启';
 
   @override

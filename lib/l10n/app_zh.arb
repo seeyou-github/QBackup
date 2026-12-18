@@ -1289,6 +1289,14 @@
       }
     }
   },
+  "remoteDragOutReady": "「{name}」已准备好，请再次拖出到目标位置",
+  "@remoteDragOutReady": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "notificationPermissionTitle": "通知权限未开启",
   "notificationPermissionBody": "未开启通知权限，同步进度和局域网服务通知将无法显示。请前往系统设置开启通知。",
   "notificationPermissionOpenSettings": "去设置",

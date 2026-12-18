@@ -24,7 +24,7 @@ void main() {
       ])
       ..seedFile('a.txt', 'hello'.codeUnits);
 
-    final staged = await const DragOutStager().stageRemoteEntry(
+    final staged = await DragOutStager().stageRemoteEntry(
       service: service,
       remote: _remote,
       entry: const RemoteEntry(path: 'a.txt', isDirectory: false, size: 5),
@@ -44,7 +44,7 @@ void main() {
       ])
       ..seedFile('folder/a.txt', [65]);
 
-    final staged = await const DragOutStager().stageRemoteEntry(
+    final staged = await DragOutStager().stageRemoteEntry(
       service: service,
       remote: _remote,
       entry: const RemoteEntry(path: 'folder', isDirectory: true),
@@ -54,5 +54,57 @@ void main() {
     expect(staged.endsWith('folder'), isTrue);
     expect(await File('$staged/a.txt').readAsString(), 'A');
     expect(Directory('$staged/empty').existsSync(), isTrue);
+  });
+
+  test('同一个文件再次导出复用已落盘副本，不重复下载', () async {
+    final service = FakeRemoteService()
+      ..seed('r1', '', const [
+        RemoteEntry(path: 'a.txt', isDirectory: false, size: 5),
+      ])
+      ..seedFile('a.txt', 'hello'.codeUnits);
+    final stager = DragOutStager();
+    const entry = RemoteEntry(path: 'a.txt', isDirectory: false, size: 5);
+
+    final first = await stager.stageRemoteEntry(
+      service: service,
+      remote: _remote,
+      entry: entry,
+    );
+    final second = await stager.stageRemoteEntry(
+      service: service,
+      remote: _remote,
+      entry: entry,
+    );
+
+    expect(second, first);
+    expect(service.downloadCalls, ['a.txt']);
+  });
+
+  test('远端条目大小或修改时间变化后重新导出', () async {
+    final service = FakeRemoteService()
+      ..seed('r1', '', const [
+        RemoteEntry(path: 'a.txt', isDirectory: false, size: 5),
+      ])
+      ..seedFile('a.txt', 'hello'.codeUnits);
+    final stager = DragOutStager();
+
+    final first = await stager.stageRemoteEntry(
+      service: service,
+      remote: _remote,
+      entry: const RemoteEntry(path: 'a.txt', isDirectory: false, size: 5),
+    );
+    final second = await stager.stageRemoteEntry(
+      service: service,
+      remote: _remote,
+      entry: RemoteEntry(
+        path: 'a.txt',
+        isDirectory: false,
+        size: 6,
+        modified: DateTime(2026, 12, 19),
+      ),
+    );
+
+    expect(second, isNot(first));
+    expect(service.downloadCalls, ['a.txt', 'a.txt']);
   });
 }

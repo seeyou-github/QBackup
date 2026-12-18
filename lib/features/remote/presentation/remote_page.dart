@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:ffi' hide Size;
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:desktop_drop/desktop_drop.dart';
+import 'package:ffi/ffi.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -29,6 +33,7 @@ import '../../../domain/models/remote_storage_quota.dart';
 import '../../../domain/rules/path_utils.dart';
 import '../../../domain/services/remote_service.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../../platform/windows_pointer_probe.dart';
 import '../../common/path_picker.dart';
 import '../../common/remote_folder_dialog.dart';
 import '../../profile/webdav/presentation/webdav_editor_page.dart';
@@ -146,11 +151,47 @@ class _RemoteChoice {
   bool get isUnaddedLan => saved == null && live != null;
 }
 
-/// 应用内拖拽的数据：被拖动的远端条目（单选或多选）。
-class _RemoteDragData {
-  const _RemoteDragData({required this.entries});
+/// 一次行拖拽的会话：应用内拖到文件夹移动，拖出窗口后交给系统 OLE 导出。
+class _DragSession {
+  _DragSession({
+    required this.remote,
+    required this.entries,
+    required this.primary,
+    required this.position,
+    required this.pointer,
+    required this.devicePixelRatio,
+  });
 
+  final RemoteConfig remote;
   final List<RemoteEntry> entries;
+
+  /// 指针按下的那一行：系统拖出一次只导出它（`CF_HDROP` 单路径）。
+  final RemoteEntry primary;
+  final int? pointer;
+  final double devicePixelRatio;
+
+  Offset position;
+  bool leftWindow = false;
+  bool stagingStarted = false;
+  bool stagingDone = false;
+  bool stagingFailed = false;
+  String? stagedPath;
+  bool osDragStarted = false;
+  bool finished = false;
+
+  /// 指针已拖出窗口但还没等暂存完成就松手了：暂存完成后提示用户再拖一次。
+  bool abortedOutside = false;
+}
+
+/// 给 OLE 拖拽虚影窗口用的 BGRA 像素缓冲。
+class _GhostBitmap {
+  _GhostBitmap(this.width, this.height, this.pixels);
+
+  final int width;
+  final int height;
+  final Pointer<Uint32> pixels;
+
+  void dispose() => calloc.free(pixels);
 }
 
 List<_RemoteChoice> _buildRemoteChoices(
@@ -213,10 +254,25 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
   /// 正在执行「刷新」：列表与容量都重新拉完（成功或失败）后复位，按钮据此播放/停止转圈。
   bool _refreshing = false;
 
-  final DragOutStager _dragOutStager = const DragOutStager();
+  final DragOutStager _dragOutStager = DragOutStager();
   final Map<String, GlobalKey> _folderKeys = {};
+  final ValueNotifier<Offset> _dragGhostPosition = ValueNotifier(Offset.zero);
+  final GlobalKey _dragGhostKey = GlobalKey();
+  OverlayEntry? _dragGhostEntry;
+  Timer? _dragPollTimer;
+  _DragSession? _dragSession;
+  String? _dropFolderPath;
   bool _osHover = false;
   String? _stagingName;
+
+  @override
+  void dispose() {
+    _dragPollTimer?.cancel();
+    _dragGhostEntry?.remove();
+    _dragGhostEntry = null;
+    _dragGhostPosition.dispose();
+    super.dispose();
+  }
 
   _RemoteChoice? _currentChoice(RemoteBrowserState browser) {
     for (final choice in widget.choices) {
@@ -372,28 +428,75 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
     return found;
   }
 
-  Future<DragPayload?> _stageRemoteForDragOut(
+  /// 小文件在行拖拽一开始就预暂存，拖出窗口时通常已就绪；大文件/文件夹
+  /// 等到真正拖出窗口再下载，避免应用内移动文件夹时白下整目录。
+  static const int _preStageMaxBytes = 4 * 1024 * 1024;
+
+  /// 开始一次行拖拽：显示跟随指针的标签，必要时预暂存。
+  void _startRowDrag(
     RemoteConfig? remote,
-    RemoteEntry entry,
-  ) async {
-    if (remote == null) return null;
+    List<RemoteEntry> entries,
+    RemoteEntry primary,
+    Offset globalPosition,
+    int? pointer,
+  ) {
+    if (remote == null || entries.isEmpty || _dragSession != null) return;
+    final session = _DragSession(
+      remote: remote,
+      entries: entries,
+      primary: primary,
+      position: globalPosition,
+      pointer: pointer,
+      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+    );
+    _dragSession = session;
+    _showDragGhost(session);
+    _startDragPolling();
+    if (!primary.isDirectory && primary.size <= _preStageMaxBytes) {
+      _ensureStaging(session);
+    }
+  }
+
+  /// 只有拖出应用窗口后才需要落临时副本：应用内拖到文件夹移动不该触发下载。
+  void _ensureStaging(_DragSession session) {
+    if (session.stagingStarted || session.finished) return;
+    session.stagingStarted = true;
+    unawaited(_stageForDragSession(session));
+  }
+
+  Future<void> _stageForDragSession(_DragSession session) async {
     final l10n = AppLocalizations.of(context)!;
-    setState(() => _stagingName = entry.name);
+    setState(() => _stagingName = session.primary.name);
     try {
       final path = await _dragOutStager.stageRemoteEntry(
         service: ref.read(remoteServiceProvider),
-        remote: remote,
-        entry: entry,
+        remote: session.remote,
+        entry: session.primary,
       );
-      return FilePayload(path);
+      session.stagedPath = path;
+      session.stagingDone = true;
+      if (session.finished) {
+        if (session.abortedOutside && mounted) {
+          showAppAlert(
+            context,
+            l10n.remoteDragOutReady(session.primary.name),
+            kind: AppAlertKind.info,
+          );
+        }
+        return;
+      }
+      _maybeStartOsDrag(session);
     } on Object catch (error, stack) {
+      session.stagingFailed = true;
       AppLogger.instance.exception(
         'ui',
         'remote.dragOut.failed',
         error,
         stack,
-        {'remoteId': remote.id, 'path': entry.path},
+        {'remoteId': session.remote.id, 'path': session.primary.path},
       );
+      if (session.finished) return;
+      _finishDragSession();
       if (mounted) {
         _alert(
           l10n.remoteActionFailed(
@@ -401,10 +504,289 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
           ),
         );
       }
-      return null;
     } finally {
-      if (mounted) setState(() => _stagingName = null);
+      if (mounted &&
+          _stagingName == session.primary.name &&
+          (_dragSession == null || _dragSession == session)) {
+        setState(() => _stagingName = null);
+      }
     }
+  }
+
+  void _startDragPolling() {
+    _dragPollTimer?.cancel();
+    if (!Platform.isWindows) return;
+    _dragPollTimer = Timer.periodic(
+      const Duration(milliseconds: 30),
+      (_) => _onDragPoll(),
+    );
+  }
+
+  void _onDragPoll() {
+    final session = _dragSession;
+    if (session == null || session.finished || session.osDragStarted) return;
+    if (!WindowsPointerProbe.isPrimaryButtonDown()) {
+      _finalizeDragRelease(session);
+      return;
+    }
+    if (!mounted) return;
+    final cursor = WindowsPointerProbe.cursorPosition();
+    final rect = WindowsPointerProbe.clientRectOnScreen();
+    if (cursor == null || rect == null) return;
+    final global = (cursor - rect.topLeft) / session.devicePixelRatio;
+    _updateDragPosition(session, global);
+  }
+
+  void _updateDragPosition(_DragSession session, Offset globalPosition) {
+    if (session.finished) return;
+    session.position = globalPosition;
+    _dragGhostPosition.value = globalPosition;
+    if (!mounted) return;
+    final inside = _isPointerInsideApp(globalPosition);
+    final leftWindowChanged = session.leftWindow != !inside;
+    session.leftWindow = !inside;
+    var folder = inside ? _folderAt(globalPosition) : null;
+    final candidate = folder;
+    if (candidate != null) {
+      for (final entry in session.entries) {
+        if (PathUtils.samePath(entry.path, candidate) ||
+            PathUtils.isWithin(candidate, entry.path)) {
+          folder = null;
+          break;
+        }
+      }
+    }
+    if (folder != _dropFolderPath || leftWindowChanged) {
+      setState(() => _dropFolderPath = folder);
+    }
+    if (!inside) {
+      _ensureStaging(session);
+      _maybeStartOsDrag(session);
+    }
+  }
+
+  bool _isPointerInsideApp(Offset globalPosition) {
+    final probe = WindowsPointerProbe.isCursorInsideClient();
+    if (probe != null) return probe;
+    if (!mounted) return true;
+    final size = MediaQuery.sizeOf(context);
+    return globalPosition.dx >= 0 &&
+        globalPosition.dy >= 0 &&
+        globalPosition.dx <= size.width &&
+        globalPosition.dy <= size.height;
+  }
+
+  void _maybeStartOsDrag(_DragSession session) {
+    if (!Platform.isWindows) return;
+    if (session.finished || session.osDragStarted || !session.stagingDone) {
+      return;
+    }
+    if (!session.leftWindow) return;
+    if (!WindowsPointerProbe.isPrimaryButtonDown()) return;
+    session.osDragStarted = true;
+    unawaited(_startOsDrag(session));
+  }
+
+  Future<void> _startOsDrag(_DragSession session) async {
+    final path = session.stagedPath;
+    if (path == null) {
+      session.osDragStarted = false;
+      return;
+    }
+    final ghost = await _captureDragGhost();
+    if (session.finished) {
+      ghost?.dispose();
+      return;
+    }
+    if (!WindowsPointerProbe.isPrimaryButtonDown()) {
+      ghost?.dispose();
+      session.osDragStarted = false;
+      _finalizeDragRelease(session);
+      return;
+    }
+    // 应用内拖拽提示收起，交给系统拖拽虚影。
+    _hideDragGhost();
+    if (mounted) setState(() => _dropFolderPath = null);
+    final width = ghost?.width ?? 1;
+    final height = ghost?.height ?? 1;
+    final hwnd = DragDrop.createDragWindow(width, height);
+    var started = false;
+    try {
+      if (hwnd != 0) {
+        if (ghost != null) {
+          DragDrop.setDragWindowPixels(
+            hwnd,
+            ghost.width,
+            ghost.height,
+            ghost.pixels,
+          );
+        } else {
+          final pixel = calloc.allocate<Uint32>(4);
+          try {
+            pixel.value = 0;
+            DragDrop.setDragWindowPixels(hwnd, 1, 1, pixel);
+          } finally {
+            calloc.free(pixel);
+          }
+        }
+        final cursor = DragDrop.getCursorPosition();
+        DragDrop.moveDragWindow(
+          hwnd,
+          cursor.x - width ~/ 2,
+          cursor.y - height ~/ 2,
+        );
+        DragDrop.showDragWindow(hwnd);
+        DragDrop.startFileDrag(path, hwnd, width ~/ 2, height ~/ 2);
+        started = true;
+      }
+    } on Object catch (error, stack) {
+      AppLogger.instance.exception(
+        'ui',
+        'remote.dragOut.startFailed',
+        error,
+        stack,
+        {'remoteId': session.remote.id, 'path': session.primary.path},
+      );
+    } finally {
+      if (hwnd != 0) DragDrop.destroyDragWindow(hwnd);
+      ghost?.dispose();
+      _finishDragSession(cancelPointer: session.pointer);
+      if (!started && mounted) {
+        _alert(AppLocalizations.of(context)!.remoteActionFailed('dragOut'));
+      }
+    }
+  }
+
+  Future<_GhostBitmap?> _captureDragGhost() async {
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return null;
+      final render = _dragGhostKey.currentContext?.findRenderObject();
+      if (render is! RenderRepaintBoundary) return null;
+      final image = await render.toImage(pixelRatio: 1.0);
+      try {
+        final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        if (data == null) return null;
+        final width = image.width;
+        final height = image.height;
+        if (width <= 0 || height <= 0) return null;
+        final pixels = calloc.allocate<Uint32>(4 * width * height);
+        final rgba = data.buffer.asUint32List(
+          data.offsetInBytes,
+          width * height,
+        );
+        for (var i = 0; i < width * height; i++) {
+          final px = rgba[i];
+          final r = px & 0xFF;
+          final g = (px >> 8) & 0xFF;
+          final b = (px >> 16) & 0xFF;
+          final a = (px >> 24) & 0xFF;
+          pixels[i] = (a << 24) | (r << 16) | (g << 8) | b;
+        }
+        return _GhostBitmap(width, height, pixels);
+      } finally {
+        image.dispose();
+      }
+    } on Object {
+      return null;
+    }
+  }
+
+  void _showDragGhost(_DragSession session) {
+    final l10n = AppLocalizations.of(context)!;
+    final label = session.entries.length == 1
+        ? session.primary.name
+        : l10n.transferFileCount(session.entries.length);
+    _dragGhostPosition.value = session.position;
+    _hideDragGhost();
+    final entry = OverlayEntry(
+      builder: (_) => Positioned.fill(
+        child: IgnorePointer(
+          child: Stack(
+            children: [
+              ValueListenableBuilder<Offset>(
+                valueListenable: _dragGhostPosition,
+                builder: (_, position, _) => Positioned(
+                  left: position.dx + 12,
+                  top: position.dy + 12,
+                  child: RepaintBoundary(
+                    key: _dragGhostKey,
+                    child: _DragFeedback(
+                      label: label,
+                      isDirectory: session.primary.isDirectory,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    _dragGhostEntry = entry;
+    Overlay.of(context).insert(entry);
+  }
+
+  void _hideDragGhost() {
+    _dragGhostEntry?.remove();
+    _dragGhostEntry = null;
+  }
+
+  void _onRowDragUpdate(Offset globalPosition) {
+    final session = _dragSession;
+    if (session == null || session.finished || session.osDragStarted) return;
+    _updateDragPosition(session, globalPosition);
+  }
+
+  void _onRowDragEnd() {
+    final session = _dragSession;
+    if (session == null || session.finished || session.osDragStarted) return;
+    if (Platform.isWindows && WindowsPointerProbe.isPrimaryButtonDown()) return;
+    _finalizeDragRelease(session);
+  }
+
+  void _onRowDragCancel() {
+    final session = _dragSession;
+    if (session == null || session.finished || session.osDragStarted) return;
+    // 指针移出窗口或系统收回鼠标捕获时 Flutter 会取消手势；只要左键还按着
+    // 就继续由轮询接管，等它真正松开或拖出窗口。
+    if (Platform.isWindows && WindowsPointerProbe.isPrimaryButtonDown()) return;
+    _finalizeDragRelease(session);
+  }
+
+  void _finalizeDragRelease(_DragSession session) {
+    if (session.finished || session.osDragStarted) return;
+    final folder = session.leftWindow ? null : _folderAt(session.position);
+    final pendingOutside =
+        session.leftWindow &&
+        session.stagingStarted &&
+        !session.stagingDone &&
+        !session.stagingFailed;
+    session.abortedOutside = pendingOutside;
+    _finishDragSession();
+    if (!mounted) return;
+    if (folder != null && session.entries.isNotEmpty) {
+      unawaited(_moveEntriesToFolder(session.remote, session.entries, folder));
+    }
+  }
+
+  void _finishDragSession({int? cancelPointer}) {
+    final session = _dragSession;
+    if (session != null) session.finished = true;
+    _dragSession = null;
+    _dragPollTimer?.cancel();
+    _dragPollTimer = null;
+    _hideDragGhost();
+    if (cancelPointer != null) {
+      // OLE 拖拽期间系统接管了鼠标，Flutter 收不到松手事件；补一个取消事件
+      // 让手势识别器复位，否则行会一直停在「拖拽中」。
+      GestureBinding.instance.cancelPointer(cancelPointer);
+    }
+    if (!mounted) return;
+    setState(() {
+      _stagingName = null;
+      _dropFolderPath = null;
+    });
   }
 
   Future<void> _handleOsDrop(
@@ -640,9 +1022,10 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
                     ),
                     itemBuilder: (context, index) {
                       final entry = sorted[index];
-                      final dragEntries =
-                          browser.selecting &&
-                              browser.selection.contains(entry.path)
+                      final dragEntries = !isDesktopInteraction
+                          ? null
+                          : browser.selecting &&
+                                browser.selection.contains(entry.path)
                           ? [
                               for (final item in sorted)
                                 if (browser.selection.contains(item.path)) item,
@@ -662,19 +1045,24 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
                         menu: _menuFor(l10n, current),
                         onMenuSelected: (value) =>
                             _onMenu(value, current, [entry]),
-                        dragData: isDesktopInteraction
-                            ? _RemoteDragData(entries: dragEntries)
-                            : null,
-                        onDropOnFolder: entry.isDirectory
-                            ? (data) => _moveEntriesToFolder(
+                        dragEntries: dragEntries,
+                        dropActive: _dropFolderPath == entry.path,
+                        onDragStart: dragEntries == null
+                            ? null
+                            : (position, pointer) => _startRowDrag(
                                 current,
-                                data.entries,
-                                entry.path,
-                              )
-                            : null,
-                        dragPayloadProvider: isDesktopInteraction
-                            ? () => _stageRemoteForDragOut(current, entry)
-                            : null,
+                                dragEntries,
+                                entry,
+                                position,
+                                pointer,
+                              ),
+                        onDragUpdate: dragEntries == null
+                            ? null
+                            : _onRowDragUpdate,
+                        onDragEnd: dragEntries == null ? null : _onRowDragEnd,
+                        onDragCancel: dragEntries == null
+                            ? null
+                            : _onRowDragCancel,
                       );
                       if (!isDesktopInteraction || !entry.isDirectory) {
                         return row;
@@ -704,7 +1092,7 @@ class _BrowserViewState extends ConsumerState<_BrowserView> {
               const Divider(height: 1),
             ],
             Expanded(child: content),
-            if (_stagingName != null)
+            if (_stagingName != null && (_dragSession?.leftWindow ?? false))
               Container(
                 key: const Key('remote-staging-banner'),
                 padding: const EdgeInsets.symmetric(
@@ -1565,9 +1953,12 @@ class _EntryRow extends StatefulWidget {
     required this.onDelete,
     required this.menu,
     required this.onMenuSelected,
-    this.dragData,
-    this.onDropOnFolder,
-    this.dragPayloadProvider,
+    required this.dropActive,
+    this.dragEntries,
+    this.onDragStart,
+    this.onDragUpdate,
+    this.onDragEnd,
+    this.onDragCancel,
   });
 
   final RemoteEntry entry;
@@ -1581,14 +1972,17 @@ class _EntryRow extends StatefulWidget {
   final List<MenuAction<String>> menu;
   final ValueChanged<String> onMenuSelected;
 
-  /// 桌面端应用内拖拽数据；移动端为 null（不启用拖拽）。
-  final _RemoteDragData? dragData;
+  /// 是否高亮为「拖拽落点文件夹」。
+  final bool dropActive;
 
-  /// 拖到文件夹行上时回调。
-  final Future<void> Function(_RemoteDragData data)? onDropOnFolder;
+  /// 桌面端拖拽时携带的条目（多选时是整批）；移动端为 null（不启用拖拽）。
+  final List<RemoteEntry>? dragEntries;
 
-  /// 右侧手柄拖到资源管理器时生成拖拽载荷。
-  final Future<DragPayload?> Function()? dragPayloadProvider;
+  /// 行拖拽开始（指针移动超过阈值）。
+  final void Function(Offset globalPosition, int? pointer)? onDragStart;
+  final ValueChanged<Offset>? onDragUpdate;
+  final VoidCallback? onDragEnd;
+  final VoidCallback? onDragCancel;
 
   @override
   State<_EntryRow> createState() => _EntryRowState();
@@ -1597,6 +1991,7 @@ class _EntryRow extends StatefulWidget {
 class _EntryRowState extends State<_EntryRow> {
   bool _hovered = false;
   bool _menuOpen = false;
+  int? _pointerId;
 
   /// [cursor] 为空表示长按（移动端）：菜单贴在本行下方；否则贴鼠标右侧。
   Future<void> _openMenu({Offset? cursor}) async {
@@ -1625,141 +2020,128 @@ class _EntryRowState extends State<_EntryRow> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final entry = widget.entry;
-
-    Widget buildRow({bool dropActive = false}) {
-      final background = dropActive
-          ? theme.colorScheme.primary.withAlpha(40)
-          : widget.selected || _menuOpen
-          ? theme.colorScheme.primary.withAlpha(28)
-          : _hovered
-          ? theme.colorScheme.surfaceContainerHighest.withAlpha(120)
-          : Colors.transparent;
-      final content = GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        onSecondaryTapDown: (details) =>
-            _openMenu(cursor: details.globalPosition),
-        onLongPressStart: (_) => _openMenu(),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-          child: Row(
-            children: [
-              if (widget.selecting) ...[
-                Checkbox(
-                  value: widget.selected,
-                  onChanged: (_) => widget.onToggle(),
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                const SizedBox(width: 6),
-              ],
-              Icon(
-                _iconFor(entry),
-                size: 20,
-                color: entry.isDirectory
-                    ? theme.colorScheme.primary
-                    : theme.colorScheme.onSurfaceVariant,
+    final dragEnabled = widget.dragEntries != null;
+    final background = widget.dropActive
+        ? theme.colorScheme.primary.withAlpha(40)
+        : widget.selected || _menuOpen
+        ? theme.colorScheme.primary.withAlpha(28)
+        : _hovered
+        ? theme.colorScheme.surfaceContainerHighest.withAlpha(120)
+        : Colors.transparent;
+    final content = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      onSecondaryTapDown: (details) =>
+          _openMenu(cursor: details.globalPosition),
+      onLongPressStart: (_) => _openMenu(),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+        child: Row(
+          children: [
+            if (widget.selecting) ...[
+              Checkbox(
+                value: widget.selected,
+                onChanged: (_) => widget.onToggle(),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      entry.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      _subtitle(entry),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              // 悬浮（或菜单打开）时露出三个行内操作，其余时候右侧留白。
-              if ((_hovered || _menuOpen) && !widget.selecting)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _rowAction(
-                      Icons.download_outlined,
-                      AppLocalizations.of(context)!.remoteDownload,
-                      widget.onDownload,
-                    ),
-                    _rowAction(
-                      Icons.drive_file_rename_outline,
-                      AppLocalizations.of(context)!.remoteRename,
-                      widget.onRename,
-                    ),
-                    _rowAction(
-                      Icons.delete_outline,
-                      AppLocalizations.of(context)!.remoteDelete,
-                      widget.onDelete,
-                      destructive: true,
-                    ),
-                  ],
-                ),
+              const SizedBox(width: 6),
             ],
-          ),
-        ),
-      );
-      final dragData = widget.dragData;
-      final Widget? draggable = dragData == null
-          ? null
-          : Draggable<_RemoteDragData>(
-              data: dragData,
-              dragAnchorStrategy: pointerDragAnchorStrategy,
-              feedback: _DragFeedback(
-                label: dragData.entries.length == 1
-                    ? entry.name
-                    : AppLocalizations.of(context)!
-                          .transferFileCount(dragData.entries.length),
-                isDirectory: entry.isDirectory,
+            Icon(
+              _iconFor(entry),
+              size: 20,
+              color: entry.isDirectory
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    entry.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    _subtitle(entry),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
-              childWhenDragging: Opacity(opacity: 0.4, child: content),
-              child: content,
-            );
-      return MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 90),
-          color: background,
-          child: Row(
-            children: [
-              Expanded(child: draggable ?? content),
-              if (draggable != null) _dragGrip(context),
-            ],
-          ),
+            ),
+            const SizedBox(width: 8),
+            // 悬浮（或菜单打开）时露出三个行内操作，其余时候右侧留白。
+            if ((_hovered || _menuOpen) && !widget.selecting)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _rowAction(
+                    Icons.download_outlined,
+                    AppLocalizations.of(context)!.remoteDownload,
+                    widget.onDownload,
+                  ),
+                  _rowAction(
+                    Icons.drive_file_rename_outline,
+                    AppLocalizations.of(context)!.remoteRename,
+                    widget.onRename,
+                  ),
+                  _rowAction(
+                    Icons.delete_outline,
+                    AppLocalizations.of(context)!.remoteDelete,
+                    widget.onDelete,
+                    destructive: true,
+                  ),
+                ],
+              ),
+            if (dragEnabled) _dragGrip(context),
+          ],
         ),
-      );
-    }
-
-    final onDrop = widget.onDropOnFolder;
-    if (onDrop == null || widget.dragData == null) return buildRow();
-    return DragTarget<_RemoteDragData>(
-      onWillAcceptWithDetails: (details) {
-        final entries = details.data.entries;
-        if (entries.isEmpty) return false;
-        for (final item in entries) {
-          if (PathUtils.samePath(item.path, entry.path)) return false;
-        }
-        return true;
-      },
-      onAcceptWithDetails: (details) {
-        unawaited(onDrop(details.data));
-      },
-      builder: (context, candidate, rejected) =>
-          buildRow(dropActive: candidate.isNotEmpty),
+      ),
+    );
+    // 拖拽只认鼠标/触控板/触控笔：Windows 触屏上手指滑动仍然滚动列表。
+    final interactive = dragEnabled
+        ? GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            supportedDevices: const {
+              PointerDeviceKind.mouse,
+              PointerDeviceKind.trackpad,
+              PointerDeviceKind.stylus,
+              PointerDeviceKind.invertedStylus,
+            },
+            onPanStart: (details) =>
+                widget.onDragStart?.call(details.globalPosition, _pointerId),
+            onPanUpdate: (details) =>
+                widget.onDragUpdate?.call(details.globalPosition),
+            onPanEnd: (_) => widget.onDragEnd?.call(),
+            onPanCancel: () => widget.onDragCancel?.call(),
+            child: content,
+          )
+        : content;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 90),
+        color: background,
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (event) {
+            if (event.buttons & kPrimaryButton != 0) {
+              _pointerId = event.pointer;
+            }
+          },
+          child: interactive,
+        ),
+      ),
     );
   }
 
@@ -1772,19 +2154,15 @@ class _EntryRowState extends State<_EntryRow> {
         child: Tooltip(
           message: l10n.remoteDragOutHint,
           waitDuration: const Duration(milliseconds: 500),
-          child: DragSource(
-            payload: null,
-            payloadProvider: widget.dragPayloadProvider,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.grab,
-              child: Padding(
-                padding: const EdgeInsets.all(6),
-                child: Icon(
-                  Icons.drag_indicator,
-                  size: 16,
-                  color: theme.colorScheme.onSurfaceVariant.withAlpha(
-                    _hovered ? 220 : 110,
-                  ),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.grab,
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Icon(
+                Icons.drag_indicator,
+                size: 16,
+                color: theme.colorScheme.onSurfaceVariant.withAlpha(
+                  _hovered ? 220 : 110,
                 ),
               ),
             ),
