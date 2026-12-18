@@ -10,6 +10,7 @@ import '../../../data/services/remote_upload_service.dart';
 import '../../../data/webdav/range_download.dart';
 import '../../../domain/models/lan_incoming.dart';
 import '../../../domain/models/remote.dart';
+import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/remote_entry.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../domain/models/transfer_task.dart';
@@ -77,9 +78,15 @@ final transferTasksProvider =
 /// 留着底层服务是为了「停止」：只置标记的话，正在流的大文件会一直传完
 /// （可能几分钟），用户看到的就是「点了没反应」。
 class _RunningTransfer {
-  _RunningTransfer(this.service);
+  _RunningTransfer(this.service, {this.remote});
 
   final RemoteService service;
+
+  /// 上传任务的远端配置：局域网批次状态同步需要它；下载任务为空。
+  final RemoteConfig? remote;
+
+  /// 最近一次已同步给接收端的批次状态（避免重复发同一状态）。
+  RemoteUploadBatchState? batchStateNotified;
 
   /// 已经要求停止（取消或暂停都算）。
   bool stopped = false;
@@ -324,7 +331,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
       remote: remote,
     );
     final service = ref.read(remoteServiceProvider);
-    final running = _RunningTransfer(service);
+    final running = _RunningTransfer(service, remote: remote);
     final upload = RemoteUploadService(
       service: service,
       remote: remote,
@@ -461,7 +468,10 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     List<TransferPlanItem> items,
   ) async {
     final service = ref.read(remoteServiceProvider);
-    final running = _RunningTransfer(service);
+    final running = _RunningTransfer(
+      service,
+      remote: task.isUpload ? remote : null,
+    );
     _running[id] = running;
     await _foregroundBegin(task.label);
     final download = task.isUpload
@@ -577,6 +587,10 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         _incomingFileCompleted(event);
       case LanIncomingEventType.fileFailed:
         _incomingFileFailed(event);
+      case LanIncomingEventType.paused:
+        _incomingPaused(event);
+      case LanIncomingEventType.resumed:
+        _incomingResumed(event);
       case LanIncomingEventType.finished:
         _finishIncoming(event);
     }
@@ -725,6 +739,64 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     _scheduleItemSave(incoming.id);
   }
 
+  void _incomingPaused(LanIncomingEvent event) {
+    final incoming = _incoming[event.taskId];
+    if (incoming == null) return;
+    if (event.totalFiles > 0) incoming.totalFiles = event.totalFiles;
+    if (event.totalBytes > 0) incoming.totalBytes = event.totalBytes;
+    _syncIncoming(incoming);
+    final snapshot = incoming.aggregator.snapshot();
+    _patch(
+      event.taskId,
+      (task) => task.copyWith(
+        status: TransferTaskStatus.paused,
+        finishedAt: event.time.toUtc(),
+        totalFiles: incoming.totalFiles,
+        doneFiles: snapshot.doneFiles,
+        failedFiles: snapshot.failedFiles,
+        totalBytes: incoming.totalBytes,
+        doneBytes: snapshot.doneBytes,
+        clearError: true,
+        clearErrorMessage: true,
+      ),
+    );
+    _publishProgress(incoming.id, snapshot);
+    _scheduleItemSave(event.taskId, immediate: true);
+    unawaited(_persist());
+    AppLogger.instance.info('transfer', 'lan.receive.pause', {
+      'id': event.taskId,
+    });
+  }
+
+  void _incomingResumed(LanIncomingEvent event) {
+    final incoming = _incoming[event.taskId];
+    if (incoming == null) return;
+    if (event.totalFiles > 0) incoming.totalFiles = event.totalFiles;
+    if (event.totalBytes > 0) incoming.totalBytes = event.totalBytes;
+    _syncIncoming(incoming);
+    final snapshot = incoming.aggregator.snapshot();
+    _patch(
+      event.taskId,
+      (task) => task.copyWith(
+        status: TransferTaskStatus.running,
+        clearFinishedAt: true,
+        totalFiles: incoming.totalFiles,
+        doneFiles: snapshot.doneFiles,
+        failedFiles: snapshot.failedFiles,
+        totalBytes: incoming.totalBytes,
+        doneBytes: snapshot.doneBytes,
+        clearError: true,
+        clearErrorMessage: true,
+      ),
+    );
+    _publishProgress(incoming.id, snapshot);
+    _scheduleItemSave(event.taskId, immediate: true);
+    unawaited(_persist());
+    AppLogger.instance.info('transfer', 'lan.receive.resume', {
+      'id': event.taskId,
+    });
+  }
+
   void _finishIncoming(LanIncomingEvent event) {
     final id = event.taskId;
     _incoming.remove(id);
@@ -817,6 +889,9 @@ class TransferTasksController extends Notifier<TransferTasksState> {
         if (!task.isUpload) {
           unawaited(_discardPausedDownloadPartials(task.plan));
         }
+        unawaited(
+          _notifyTaskBatchState(task, RemoteUploadBatchState.cancelled),
+        );
         unawaited(_finish(id, TransferTaskStatus.cancelled, 'run.cancelled'));
       }
       return;
@@ -824,6 +899,7 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     if (running.stopped && !running.pausing) return;
     running.stopped = true;
     running.pausing = false;
+    _notifyRunningBatchState(running, id, RemoteUploadBatchState.cancelled);
     _abort(running);
     _publish(
       cancelling: {...state.cancelling, id},
@@ -858,6 +934,13 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     running.stopped = true;
     final resumable = !running.planning;
     running.pausing = resumable;
+    _notifyRunningBatchState(
+      running,
+      id,
+      resumable
+          ? RemoteUploadBatchState.paused
+          : RemoteUploadBatchState.cancelled,
+    );
     _abort(running);
     if (resumable) {
       _publish(
@@ -1081,6 +1164,12 @@ class TransferTasksController extends Notifier<TransferTasksState> {
   }) async {
     // 没有剩余项就没什么可「继续」的：当成取消，别留一条点不动的暂停记录。
     final paused = running.pausing && remaining.isNotEmpty;
+    // 暂停阶段可能先报了 paused，收尾时发现没剩项会降级成取消：补一条更正。
+    _notifyRunningBatchState(
+      running,
+      task.id,
+      paused ? RemoteUploadBatchState.paused : RemoteUploadBatchState.cancelled,
+    );
     // 上传暂停后继续一定从头传：WebDAV 的 PUT 没有可用的断点续传语义，
     // 已传的字节在远端只是一个被覆盖的半成品。界面要提前说清楚。
     final resumeFromStart = paused && task.isUpload && interruptedBytes > 0;
@@ -1275,6 +1364,66 @@ class TransferTasksController extends Notifier<TransferTasksState> {
     final service = running.service;
     if (service is RemoteTransferAbort) {
       (service as RemoteTransferAbort).abortTransfers();
+    }
+  }
+
+  /// 局域网上传：把暂停 / 取消 / 继续同步给接收端进度页。
+  void _notifyRunningBatchState(
+    _RunningTransfer running,
+    String taskId,
+    RemoteUploadBatchState state,
+  ) {
+    final remote = running.remote;
+    if (remote == null || remote.kind != RemoteKind.lan) return;
+    if (running.batchStateNotified == state) return;
+    running.batchStateNotified = state;
+    unawaited(_sendBatchState(running.service, remote, taskId, state));
+  }
+
+  Future<void> _sendBatchState(
+    RemoteService service,
+    RemoteConfig remote,
+    String taskId,
+    RemoteUploadBatchState state,
+  ) async {
+    final control = service is RemoteUploadBatchControl
+        ? service as RemoteUploadBatchControl
+        : null;
+    if (control == null) return;
+    try {
+      await control.setUploadBatchState(remote, taskId, state);
+    } on Object catch (error) {
+      AppLogger.instance.debug('transfer', 'batchState.syncFailed', {
+        'id': taskId,
+        'state': state.name,
+        'error': '$error',
+      });
+    }
+  }
+
+  /// 没有在跑记录时（取消已暂停的任务）按任务记录找远端再同步状态。
+  Future<void> _notifyTaskBatchState(
+    TransferTask task,
+    RemoteUploadBatchState state,
+  ) async {
+    if (!task.isUpload) return;
+    try {
+      final remote = await ref
+          .read(remoteRepositoryProvider)
+          .findById(task.remoteId);
+      if (remote == null || remote.kind != RemoteKind.lan) return;
+      await _sendBatchState(
+        ref.read(remoteServiceProvider),
+        remote,
+        task.id,
+        state,
+      );
+    } on Object catch (error) {
+      AppLogger.instance.debug('transfer', 'batchState.syncFailed', {
+        'id': task.id,
+        'state': state.name,
+        'error': '$error',
+      });
     }
   }
 

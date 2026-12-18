@@ -9,7 +9,9 @@ import '../../../core/logging/app_logger.dart';
 import '../../../data/archive/archive_engine.dart';
 import '../../../data/services/compress_run_coordinator.dart';
 import '../../../data/services/direct_run_service.dart';
+import '../../../data/services/target_resolver.dart';
 import '../../../domain/models/archive.dart';
+import '../../../domain/models/remote_config.dart';
 import '../../../domain/models/run_record.dart';
 import '../../../domain/models/sync_trash.dart';
 import '../../../domain/models/task.dart';
@@ -234,6 +236,8 @@ class RunController extends Notifier<RunViewState> {
     if (state.running) return;
     final repos = ref.read(runRepositoryProvider);
     await repos.abandon(record.id);
+    // 暂停在队首的局域网同步任务被放弃：通知接收端把对应任务收尾为已取消。
+    unawaited(_notifyBatchCancelled(record));
     state = state.copyWith(record: await repos.find(record.id));
     ref.invalidate(latestRunProvider(record.taskId));
     ref.invalidate(runHistoryProvider);
@@ -556,6 +560,37 @@ class RunController extends Notifier<RunViewState> {
       errorCode: paused ? null : appError.code,
       clearError: paused,
     );
+  }
+
+  /// 已暂停的局域网同步运行被放弃时，把 cancelled 状态同步给接收端。
+  Future<void> _notifyBatchCancelled(RunRecord record) async {
+    try {
+      final task = await ref
+          .read(taskRepositoryProvider)
+          .findById(record.taskId);
+      if (task == null || task.direction.isRemoteToLocal) return;
+      final remote = await resolveTargetConfig(
+        ref.read(remoteRepositoryProvider),
+        task.remote,
+      );
+      if (remote == null || remote.kind != RemoteKind.lan) return;
+      final service = ref.read(remoteServiceProvider);
+      final control = service is RemoteUploadBatchControl
+          ? service as RemoteUploadBatchControl
+          : null;
+      if (control == null) return;
+      await control.setUploadBatchState(
+        remote,
+        task.id,
+        RemoteUploadBatchState.cancelled,
+      );
+    } on Object catch (error) {
+      AppLogger.instance.debug('run', 'batchState.syncFailed', {
+        'runId': record.id,
+        'state': RemoteUploadBatchState.cancelled.name,
+        'error': '$error',
+      });
+    }
   }
 
   void _onProgress(RunProgress progress) {

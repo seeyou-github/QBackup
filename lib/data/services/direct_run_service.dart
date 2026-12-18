@@ -4,6 +4,7 @@ import 'dart:io';
 import '../../core/errors/app_error.dart';
 import '../../core/logging/app_logger.dart';
 import '../../domain/models/fs_entry.dart';
+import '../../domain/models/remote.dart';
 import '../../domain/models/remote_config.dart';
 import '../../domain/models/run_item.dart';
 import '../../domain/models/run_record.dart';
@@ -89,12 +90,20 @@ class DirectRunService {
   final String Function() _idFactory;
   final Map<String, CancellationToken> _tokens = {};
 
+  /// 运行中的局域网上传批次上下文：暂停 / 取消时把状态同步给接收端。
+  final Map<String, ({RemoteConfig remote, String batchId})> _batchContexts =
+      {};
+
   /// 取消进行中的运行；未知 id 静默忽略。
   ///
   /// 除了置令牌，还要**断掉在途连接**：令牌只在两个文件之间检查，一个正在
   /// 流的大文件不会自己停，用户点了取消会看到进度条不动但磁盘还在涨。
   void cancel(String runId) {
-    _tokens[runId]?.cancel();
+    final token = _tokens[runId];
+    token?.cancel();
+    if (token != null) {
+      _notifyBatchState(runId, RemoteUploadBatchState.cancelled);
+    }
     _abortInFlight();
   }
 
@@ -102,7 +111,11 @@ class DirectRunService {
   /// 暂停把记录落成 `paused` 并保留检查点，点「继续」时跳过已完成文件，
   /// 停在半路的那个文件从头重传。
   void pause(String runId) {
-    _tokens[runId]?.pause();
+    final token = _tokens[runId];
+    token?.pause();
+    if (token != null) {
+      _notifyBatchState(runId, RemoteUploadBatchState.paused);
+    }
     _abortInFlight();
   }
 
@@ -111,6 +124,37 @@ class DirectRunService {
         ? service as RemoteTransferAbort
         : null;
     abort?.abortTransfers();
+  }
+
+  /// 把当前局域网同步上传批次的暂停 / 取消状态同步给接收端进度页。
+  ///
+  /// 在 [_abortInFlight] 之前调用：客户端要趁现有会话还在时同步拿到它，
+  /// 断连清会话后再发就得重新配对了。
+  void _notifyBatchState(String runId, RemoteUploadBatchState state) {
+    final context = _batchContexts[runId];
+    if (context == null || context.remote.kind != RemoteKind.lan) return;
+    final control = service is RemoteUploadBatchControl
+        ? service as RemoteUploadBatchControl
+        : null;
+    if (control == null) return;
+    unawaited(_sendBatchState(control, context, runId, state));
+  }
+
+  Future<void> _sendBatchState(
+    RemoteUploadBatchControl control,
+    ({RemoteConfig remote, String batchId}) context,
+    String runId,
+    RemoteUploadBatchState state,
+  ) async {
+    try {
+      await control.setUploadBatchState(context.remote, context.batchId, state);
+    } on Object catch (error) {
+      AppLogger.instance.debug('run', 'batchState.syncFailed', {
+        'runId': runId,
+        'state': state.name,
+        'error': '$error',
+      });
+    }
   }
 
   /// 从 interrupted / paused / failed / partial 记录继续：已完成路径跳过，
@@ -206,6 +250,9 @@ class DirectRunService {
     final id = runId ?? _idFactory();
     final token = CancellationToken();
     _tokens[id] = token;
+    if (cfg.kind == RemoteKind.lan && !task.direction.isRemoteToLocal) {
+      _batchContexts[id] = (remote: cfg, batchId: task.id);
+    }
     // 垃圾箱目录恒定排除：它就在目标端同步根下，不排除的话每一轮都会被判成
     // 「目标端多余」，然后被挪进它自己里面。源端若有同名目录也一并忽略，
     // 免得把用户的 `.Delete` 传上去（两边语义必须一致，否则会来回打架）。
@@ -787,6 +834,7 @@ class DirectRunService {
       // 下一次加载才能看到「已经传成功的文件」，不会重复上传。
       await snapshotStore?.flush();
       _tokens.remove(id);
+      _batchContexts.remove(id);
     }
   }
 

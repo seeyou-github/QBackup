@@ -216,6 +216,9 @@ class LanServer {
           case ('POST', '/fs/upload/complete'):
             await _handleUploadComplete(request, response);
             return;
+          case ('POST', '/fs/upload/state'):
+            await _handleUploadState(request, response, session);
+            return;
         }
       }
       await _json(response, 404, _errorBody(lanErrNotFound));
@@ -909,6 +912,44 @@ class LanServer {
     await _json(response, 200, {'size': session.size, 'md5': actual});
   }
 
+  /// 发送端同步上传批次状态（暂停 / 取消 / 继续）。
+  ///
+  /// 按「发送端指纹 + taskId」找回接收任务：暂停保留进度等继续，取消直接把
+  /// 任务收尾为已取消，继续则恢复接收并重新挂上空闲超时。
+  Future<void> _handleUploadState(
+    HttpRequest request,
+    HttpResponse response,
+    _LanSession auth,
+  ) async {
+    final body = await _readJson(request);
+    final taskId = _clipText((body['taskId'] as String? ?? '').trim(), 128);
+    final rawState = (body['state'] as String? ?? '').trim().toLowerCase();
+    const validStates = {'paused', 'cancelled', 'running'};
+    if (taskId.isEmpty || !validStates.contains(rawState)) {
+      throw AppError(
+        AppErrorCategory.config,
+        code: lanErrRequestInvalid,
+        message: lanDefaultErrorMessage(lanErrRequestInvalid),
+      );
+    }
+    final key = '${auth.senderFingerprint}|$taskId';
+    final batch = _incomingBatches[key];
+    if (batch == null) {
+      // 任务可能已经收尾（例如取消通知晚到）或接收端重启过：幂等返回。
+      await _json(response, 200, {'applied': false});
+      return;
+    }
+    switch (rawState) {
+      case 'paused':
+        _pauseIncoming(batch);
+      case 'cancelled':
+        _finalizeIncoming(batch, status: TransferTaskStatus.cancelled);
+      case 'running':
+        _markIncomingRunning(batch);
+    }
+    await _json(response, 200, {'applied': true});
+  }
+
   Future<void> _discardUpload(
     _UploadSession session, {
     required bool deleteFiles,
@@ -967,7 +1008,11 @@ class LanServer {
   ) {
     final key = '${auth.senderFingerprint}|${meta.taskId}';
     final existing = _incomingBatches[key];
-    if (existing != null) return existing;
+    if (existing != null) {
+      // 暂停后发送端直接重传（状态通知晚到/丢失）也要恢复成运行中。
+      _markIncomingRunning(existing);
+      return existing;
+    }
     final batch = _IncomingBatch(
       id: key,
       taskId: _incomingTaskIdFor(key),
@@ -1096,6 +1141,8 @@ class LanServer {
     if (key == null) return;
     final batch = _incomingBatches[key];
     if (batch == null) return;
+    // 暂停时断连导致的写入收尾不算失败：继续后从已收字节接着传。
+    if (batch.paused) return;
     final file = batch.files[session.relPath];
     if (file == null) return;
     file
@@ -1115,6 +1162,23 @@ class LanServer {
       ),
     );
     _maybeFinalizeIncoming(batch);
+  }
+
+  void _pauseIncoming(_IncomingBatch batch) {
+    if (!identical(_incomingBatches[batch.id], batch)) return;
+    if (batch.paused) return;
+    batch.paused = true;
+    batch.idleTimer?.cancel();
+    batch.idleTimer = null;
+    _emitIncoming(_incomingEvent(batch, type: LanIncomingEventType.paused));
+  }
+
+  void _markIncomingRunning(_IncomingBatch batch) {
+    if (!identical(_incomingBatches[batch.id], batch)) return;
+    if (!batch.paused) return;
+    batch.paused = false;
+    _touchIncoming(batch);
+    _emitIncoming(_incomingEvent(batch, type: LanIncomingEventType.resumed));
   }
 
   void _maybeFinalizeIncoming(_IncomingBatch batch) {
@@ -1147,15 +1211,17 @@ class LanServer {
             : TransferTaskStatus.partial);
     final code = errorCode ?? batch.firstFailedCode;
     final message = errorMessage ?? batch.firstFailedMessage;
+    // 成功与用户主动取消都不带错误摘要：取消不是失败。
+    final clearError =
+        finalStatus == TransferTaskStatus.success ||
+        finalStatus == TransferTaskStatus.cancelled;
     _emitIncoming(
       _incomingEvent(
         batch,
         type: LanIncomingEventType.finished,
         status: finalStatus,
-        errorCode: finalStatus == TransferTaskStatus.success ? null : code,
-        errorMessage: finalStatus == TransferTaskStatus.success
-            ? null
-            : message,
+        errorCode: clearError ? null : code,
+        errorMessage: clearError ? null : message,
       ),
     );
   }
@@ -1168,6 +1234,9 @@ class LanServer {
 
   void _touchIncoming(_IncomingBatch batch) {
     batch.idleTimer?.cancel();
+    batch.idleTimer = null;
+    // 发送端明确暂停期间不能按空闲超时判失败：等它继续或取消。
+    if (batch.paused) return;
     batch.idleTimer = Timer(const Duration(seconds: 30), () {
       if (!identical(_incomingBatches[batch.id], batch)) return;
       final partial = batch.doneFiles > 0;
@@ -1537,6 +1606,9 @@ class _IncomingBatch {
   final DateTime startedAt;
   final Map<String, _IncomingFile> files = {};
   Timer? idleTimer;
+
+  /// 发送端已暂停：不挂空闲超时，等继续 / 取消状态。
+  bool paused = false;
 
   int get effectiveTotalFiles => totalFiles > 0 ? totalFiles : files.length;
 

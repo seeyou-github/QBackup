@@ -22,7 +22,8 @@ class RoutingRemoteService
         RemoteTransferAbort,
         RemoteQuotaReader,
         RemotePreflight,
-        RemoteUploadBatchUploader {
+        RemoteUploadBatchUploader,
+        RemoteUploadBatchControl {
   RoutingRemoteService({required this.webdav, required this.local, this.lan});
 
   final RemoteService webdav;
@@ -101,6 +102,20 @@ class RoutingRemoteService
     onSourceChunk: onSourceChunk,
     onSourceRestart: onSourceRestart,
   );
+
+  @override
+  Future<void> setUploadBatchState(
+    RemoteConfig cfg,
+    String batchId,
+    RemoteUploadBatchState state,
+  ) async {
+    final backend = _for(cfg);
+    final control = backend is RemoteUploadBatchControl
+        ? backend as RemoteUploadBatchControl
+        : null;
+    if (control == null) return;
+    await control.setUploadBatchState(cfg, batchId, state);
+  }
 
   @override
   Future<TransferHandle> download(

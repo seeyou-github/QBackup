@@ -563,7 +563,8 @@ class _TransferTile extends ConsumerWidget {
             ),
           ],
           // 暂停后：进度条换成「继续」——已完成的不重做，停在半路那个文件从头来。
-          if (task.paused && !task.incoming) ...[
+          // 局域网接收任务也会同步发送端的暂停状态，但只展示进度、不提供按钮。
+          if (task.paused) ...[
             const SizedBox(height: 8),
             Row(
               children: [
@@ -581,28 +582,30 @@ class _TransferTile extends ConsumerWidget {
                   l10n.progressPercent((task.fraction * 100).round()),
                   style: theme.textTheme.labelSmall,
                 ),
-                const SizedBox(width: 4),
-                TextButton(
-                  key: Key('transfer-resume-$taskId'),
-                  style: _tileButtonStyle,
-                  onPressed: () =>
-                      ref.read(transferTasksProvider.notifier).resume(taskId),
-                  child: Text(l10n.progressResume),
-                ),
-                // 暂停记录也要能直接丢掉：只能「继续」的话，用户想放弃这条任务
-                // 就得先把它跑起来再取消。控制器的暂停取消分支一直在这儿等着。
-                TextButton(
-                  key: Key('transfer-cancel-$taskId'),
-                  style: _tileButtonStyle,
-                  onPressed: () =>
-                      ref.read(transferTasksProvider.notifier).cancel(taskId),
-                  child: Text(l10n.cancel),
-                ),
+                if (!task.incoming) ...[
+                  const SizedBox(width: 4),
+                  TextButton(
+                    key: Key('transfer-resume-$taskId'),
+                    style: _tileButtonStyle,
+                    onPressed: () =>
+                        ref.read(transferTasksProvider.notifier).resume(taskId),
+                    child: Text(l10n.progressResume),
+                  ),
+                  // 暂停记录也要能直接丢掉：只能「继续」的话，用户想放弃这条任务
+                  // 就得先把它跑起来再取消。控制器的暂停取消分支一直在这儿等着。
+                  TextButton(
+                    key: Key('transfer-cancel-$taskId'),
+                    style: _tileButtonStyle,
+                    onPressed: () =>
+                        ref.read(transferTasksProvider.notifier).cancel(taskId),
+                    child: Text(l10n.cancel),
+                  ),
+                ],
               ],
             ),
             // 服务器不支持分块时，暂停在 19MB 也只是「这次传到哪」，继续
             // 会从头重传；提前说清楚，别让人以为能接着传。
-            if (task.resumeFromStart) ...[
+            if (!task.incoming && task.resumeFromStart) ...[
               const SizedBox(height: 4),
               Text(
                 l10n.progressResumeRestarts,

@@ -161,6 +161,28 @@ class _AbortableUploadService extends _UploadService
   }
 }
 
+/// 记录批次状态同步的局域网上传假服务。
+class _BatchAwareUploadService extends _AbortableUploadService
+    implements RemoteUploadBatchControl {
+  final List<({String batchId, RemoteUploadBatchState state})> states = [];
+
+  @override
+  Future<void> setUploadBatchState(
+    RemoteConfig cfg,
+    String batchId,
+    RemoteUploadBatchState state,
+  ) async {
+    states.add((batchId: batchId, state: state));
+  }
+}
+
+const _lanRemote = RemoteConfig(
+  id: 'lan1',
+  name: '客厅电脑',
+  kind: RemoteKind.lan,
+  lan: LanRemoteConfig(fingerprint: 'fp-lan-1', alias: '客厅电脑'),
+);
+
 /// 列举（定计划）可以挂在闸门上的下载服务：验证「计划阶段被打断」。
 ///
 /// `src` 下有两个子目录；第二个子目录的列举会挂住——此刻点暂停，计划里只有
@@ -726,6 +748,87 @@ void main() {
     // 没有可续的计划：继续入口什么都不做。
     await container.read(transferTasksProvider.notifier).resume(id);
     expect(lister.downloads, isEmpty);
+    expect(state().tasks.single.status, TransferTaskStatus.cancelled);
+  });
+
+  test('暂停局域网任务时同步 paused，取消已暂停任务时同步 cancelled', () async {
+    await RemoteRepository(tmpRemotes()).save(_lanRemote);
+    final abortable = _BatchAwareUploadService()..gate = Completer<void>();
+    container.dispose();
+    container = ProviderContainer(
+      overrides: [
+        transferTaskStoreProvider.overrideWith((ref) async => store),
+        transferItemStoreProvider.overrideWith(
+          (ref) async => TransferItemStore('${dir.path}/items'),
+        ),
+        remoteServiceProvider.overrideWithValue(abortable),
+      ],
+    );
+    final files = await localFiles();
+
+    final running = container
+        .read(transferTasksProvider.notifier)
+        .startUpload(
+          remote: _lanRemote,
+          files: files,
+          targetDir: 'dst',
+          label: 'a.txt',
+        );
+    await abortable.started.future;
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    final id = state().tasks.single.id;
+
+    container.read(transferTasksProvider.notifier).pause(id);
+    expect(abortable.states.map((s) => s.state), [
+      RemoteUploadBatchState.paused,
+    ]);
+    await running;
+    expect(state().tasks.single.status, TransferTaskStatus.paused);
+
+    container.read(transferTasksProvider.notifier).cancel(id);
+    for (var i = 0; i < 100 && abortable.states.length < 2; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(abortable.states.map((s) => s.state), [
+      RemoteUploadBatchState.paused,
+      RemoteUploadBatchState.cancelled,
+    ]);
+    expect(abortable.states.every((s) => s.batchId == id), isTrue);
+    expect(state().tasks.single.status, TransferTaskStatus.cancelled);
+  });
+
+  test('取消正在上传的局域网任务时同步 cancelled', () async {
+    await RemoteRepository(tmpRemotes()).save(_lanRemote);
+    final abortable = _BatchAwareUploadService()..gate = Completer<void>();
+    container.dispose();
+    container = ProviderContainer(
+      overrides: [
+        transferTaskStoreProvider.overrideWith((ref) async => store),
+        transferItemStoreProvider.overrideWith(
+          (ref) async => TransferItemStore('${dir.path}/items'),
+        ),
+        remoteServiceProvider.overrideWithValue(abortable),
+      ],
+    );
+    final files = await localFiles();
+
+    final running = container
+        .read(transferTasksProvider.notifier)
+        .startUpload(
+          remote: _lanRemote,
+          files: files,
+          targetDir: 'dst',
+          label: 'a.txt',
+        );
+    await abortable.started.future;
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    final id = state().tasks.single.id;
+
+    container.read(transferTasksProvider.notifier).cancel(id);
+    expect(abortable.states.map((s) => s.state), [
+      RemoteUploadBatchState.cancelled,
+    ]);
+    await running;
     expect(state().tasks.single.status, TransferTaskStatus.cancelled);
   });
 

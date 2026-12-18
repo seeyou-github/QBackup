@@ -747,6 +747,47 @@ class LanClient {
     }
   }
 
+  /// 把上传批次状态同步给接收端（暂停 / 取消 / 继续）。
+  ///
+  /// 尽力而为：接收端不在线或通道不支持时只记日志，不能影响发送端本地的
+  /// 暂停、取消流程。连接不登记在 [_activeClients] 里，避免紧随其后的
+  /// `abortAll()` 把这条状态通知一起掐掉。
+  Future<void> setUploadBatchState(
+    RemoteConfig cfg,
+    String batchId,
+    RemoteUploadBatchState state,
+  ) async {
+    final id = batchId.trim();
+    if (id.isEmpty) return;
+    try {
+      final session = await _ensureSession(cfg);
+      final pinned = _newPinned(
+        cfg.lan!.fingerprint,
+        connectionTimeout: const Duration(seconds: 5),
+      );
+      try {
+        await _jsonCall(
+          pinned,
+          session.host,
+          session.port,
+          'POST',
+          '/fs/upload/state',
+          token: session.token,
+          body: {'taskId': _clip(id, 128), 'state': state.name},
+          timeout: const Duration(seconds: 5),
+        );
+      } finally {
+        _closePinned(pinned);
+      }
+    } on Object catch (error) {
+      AppLogger.instance.debug('lan', 'upload.stateSyncFailed', {
+        'taskId': id,
+        'state': state.name,
+        'error': '$error',
+      });
+    }
+  }
+
   // -------------------------------------------------------------------------
   // 下载：单流 + Range 续传 + 落盘复验后原子改名
   // -------------------------------------------------------------------------
@@ -1021,7 +1062,7 @@ class LanClient {
     return null;
   }
 
-  _PinnedClient _createPinned(
+  _PinnedClient _newPinned(
     String expectedFingerprint, {
     required Duration connectionTimeout,
   }) {
@@ -1043,6 +1084,17 @@ class LanClient {
       pinned.mismatch = true;
       return false;
     };
+    return pinned;
+  }
+
+  _PinnedClient _createPinned(
+    String expectedFingerprint, {
+    required Duration connectionTimeout,
+  }) {
+    final pinned = _newPinned(
+      expectedFingerprint,
+      connectionTimeout: connectionTimeout,
+    );
     _activeClients.add(pinned);
     return pinned;
   }

@@ -16,7 +16,8 @@ class LanRemoteService
         RemoteFileCopier,
         RemoteTransferAbort,
         RemotePreflight,
-        RemoteUploadBatchUploader {
+        RemoteUploadBatchUploader,
+        RemoteUploadBatchControl {
   LanRemoteService({required this.client});
 
   final LanClient client;
@@ -69,6 +70,13 @@ class LanRemoteService
     onSourceRestart: onSourceRestart,
     batch: batch,
   );
+
+  @override
+  Future<void> setUploadBatchState(
+    RemoteConfig cfg,
+    String batchId,
+    RemoteUploadBatchState state,
+  ) => client.setUploadBatchState(cfg, batchId, state);
 
   @override
   Future<TransferHandle> download(

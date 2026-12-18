@@ -158,6 +158,21 @@ abstract class RemoteUploadBatchUploader {
   });
 }
 
+/// 一次上传批次的状态：局域网接收端据此同步显示暂停 / 取消 / 继续。
+enum RemoteUploadBatchState { running, paused, cancelled }
+
+/// 可选能力：把上传批次的状态变化同步给接收端。
+///
+/// 目前只有局域网后端实现：WebDAV / 本地没有「接收端进度页」，调用方探测不到
+/// 时直接跳过，不影响暂停 / 取消本身。
+abstract class RemoteUploadBatchControl {
+  Future<void> setUploadBatchState(
+    RemoteConfig cfg,
+    String batchId,
+    RemoteUploadBatchState state,
+  );
+}
+
 /// 有批次信息且后端支持时走带批次的实现，其余退回普通上传。
 Future<TransferHandle> uploadWithBatch(
   RemoteService service,

@@ -251,6 +251,79 @@ void main() {
     expect(state().tasks.single.errorCode, 'lan.upload.incomplete');
   });
 
+  test('接收端同步发送端的暂停、继续与取消状态', () async {
+    report(event(LanIncomingEventType.started, taskId: 'lan-rx-4'));
+    report(
+      event(
+        LanIncomingEventType.fileStarted,
+        taskId: 'lan-rx-4',
+        path: 'a.txt',
+        localPath: 'D:/recv/a.txt',
+        size: 10,
+      ),
+    );
+    report(
+      event(
+        LanIncomingEventType.fileProgress,
+        taskId: 'lan-rx-4',
+        path: 'a.txt',
+        localPath: 'D:/recv/a.txt',
+        size: 10,
+        doneBytes: 4,
+      ),
+    );
+    await settle();
+    expect(state().tasks.single.status, TransferTaskStatus.running);
+
+    report(
+      event(
+        LanIncomingEventType.paused,
+        taskId: 'lan-rx-4',
+        doneFiles: 0,
+        failedFiles: 0,
+        doneBytes: 4,
+      ),
+    );
+    await settle();
+    var task = state().tasks.single;
+    expect(task.status, TransferTaskStatus.paused);
+    expect(task.doneBytes, 4);
+    expect(task.finishedAt, isNotNull);
+    expect(state().progress['lan-rx-4']!.doneBytes, 4);
+
+    report(
+      event(
+        LanIncomingEventType.resumed,
+        taskId: 'lan-rx-4',
+        doneFiles: 0,
+        failedFiles: 0,
+        doneBytes: 4,
+      ),
+    );
+    await settle();
+    task = state().tasks.single;
+    expect(task.status, TransferTaskStatus.running);
+    expect(task.finishedAt, isNull);
+    expect(task.doneBytes, 4);
+
+    report(
+      event(
+        LanIncomingEventType.finished,
+        taskId: 'lan-rx-4',
+        status: TransferTaskStatus.cancelled,
+        doneFiles: 0,
+        failedFiles: 0,
+        doneBytes: 4,
+      ),
+    );
+    await settle();
+    task = state().tasks.single;
+    expect(task.status, TransferTaskStatus.cancelled);
+    expect(task.errorCode, isNull);
+    expect(task.finishedAt, isNotNull);
+    expect(state().progress, isEmpty);
+  });
+
   test('传输任务序列化保留 incoming 标记', () {
     final task = TransferTask(
       id: 'lan-rx-1',
